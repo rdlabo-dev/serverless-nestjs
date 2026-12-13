@@ -105,7 +105,9 @@ export function createScreenAssistant<
   Context extends object = object,
   Scope = string,
 >(options: ScreenAssistantOptions<Input, Reply, Context, Scope>): ScreenAssistant<Input, Reply, Context> {
-  const { provider, schema, allow, rates } = options;
+  const { provider, schema, rates } = options;
+  const gate = options.allow;
+  const allow = typeof gate === 'function' ? gate.bind(options) : gate;
   async function plan(input: Input & ScreenInput): Promise<ScreenPlan<Reply, Context> | Response> {
     if (!provider) return assistantError('unavailable');
     const turn = await options.tools(input);

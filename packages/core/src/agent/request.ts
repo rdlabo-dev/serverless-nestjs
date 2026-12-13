@@ -31,6 +31,7 @@ interface OwnerOptions {
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
 export interface ThreadOptions extends OwnerOptions, WithoutRequest {
+  principal?: never;
   threadId?: never;
   budget?: never;
   signal?: never;
@@ -38,8 +39,8 @@ export interface ThreadOptions extends OwnerOptions, WithoutRequest {
   allowedTools?: never;
 }
 const runOnly = ['allowedTools', 'context', 'signal', 'threadId'];
-const agentForbidden = [...runOnly, 'scope'];
-const threadForbidden = [...runOnly, 'budget'];
+const agentForbidden = [...runOnly, 'scope', 'principal', 'permissions'];
+const threadForbidden = [...runOnly, 'budget', 'permissions'];
 export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
   checkNoRequest(options);
   const keys = target === 'agent' ? agentForbidden : threadForbidden;
@@ -49,6 +50,8 @@ export function checkPlacement(options: WithoutRequest, target: 'agent' | 'threa
   }
 }
 export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest & {
+  principal?: never;
+  permissions?: never;
   /** An empty list denies every application tool. Omit only for a trusted catalog. */
   allowedTools?: readonly Name[];
   budget?: BudgetOptions | undefined;

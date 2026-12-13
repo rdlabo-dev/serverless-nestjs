@@ -1,3 +1,4 @@
+import { snapshotOptions } from './admission.js';
 import type { z } from 'zod';
 import {
   createScreenAssistant,
@@ -59,14 +60,45 @@ export function createScreenAgent<
   T extends Record<string, ServerTool<R>> = Record<string, ServerTool<R>>,
   Fields extends z.ZodRawShape = {},
 >(options: ScreenAgentOptions<I, C, R, Facts, Scope, T, Fields>): ScreenAssistant<I, R, Facts> {
-  const { prepare, presentation, instructions, budget } = options;
+  const plan = snapshotOptions(options, [
+    'provider',
+    'models',
+    'schema',
+    'allow',
+    'rates',
+    'modelInputBytes',
+    'maxToolOutputBytes',
+    'instructions',
+    'budget',
+  ]);
+  const { prepare, presentation } = options;
+  const { allow, instructions, budget } = plan;
   const bind = prepareScreenTools<C, R, T, Fields>(options);
   return createScreenAssistant<I, R, Facts, Scope>({
-    ...options,
+    ...plan,
+    allow: typeof allow === 'function' ? allow.bind(options) : allow,
     async tools(input) {
-      const request = await prepare(input);
+      const request = await prepare.call(options, input);
       if (request instanceof Response) return request;
-      const { context, facts, ...turn } = request;
+      const { context, facts, ...turn } = snapshotOptions(request, [
+        'message',
+        'context',
+        'facts',
+        'history',
+        'isolated',
+        'selected',
+        'acknowledgement',
+        'budget',
+        'constraints',
+        'instructions',
+        'lookup',
+        'data',
+        'maxLength',
+        'maxFields',
+        'maxValueLength',
+        'descriptions',
+        'readInstructions',
+      ]);
       if (budget !== undefined && turn.budget !== undefined) throw new TypeError('Supply one budget per turn');
       if (context !== null && (!context || typeof context !== 'object'))
         throw new TypeError('Expected an authorized tool context or null');
@@ -74,7 +106,7 @@ export function createScreenAgent<
         ? turn.history.map(({ role, content }) => ({ role, content }))
         : [{ role: 'user' as const, content: turn.message }];
       const reads = context === null ? [] : await bind(context, messages);
-      const cards = presentation?.(input, context);
+      const cards = presentation?.call(options, input, context);
       if (cards) {
         for (const name of Object.keys(cards)) {
           if (Object.hasOwn(options.tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);

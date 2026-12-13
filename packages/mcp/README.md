@@ -30,7 +30,15 @@ const tools = {
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
-For example, in Hono, authenticate each request and derive the grant list and services
+For built-in authentication, use [Agent Inside Auth](../auth/README.md).
+Declare `permissions: ['inventory.read']` on the inventory tool and require
+an explicit permission list on every other tool in the authenticated catalog.
+With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
+to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
+Every permission declared by a tool must be present. A trusted adapter can also
+supply `{ context, permissions }` directly to a server configured without auth.
+
+For the manual example above with no permission declarations, authenticate each request and derive the grant list and services
 from the verified identity. The names below refer to application middleware and services.
 
 ```ts

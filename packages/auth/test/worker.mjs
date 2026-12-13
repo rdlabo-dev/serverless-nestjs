@@ -1,0 +1,65 @@
+import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
+
+import { createMcpServer } from '@agent-inside/mcp';
+import { tool, ToolKind } from '@agent-inside/core/tools';
+import { z } from 'zod';
+
+const read = (permission) =>
+  tool({
+    permissions: [permission],
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({}),
+    execute: (_, { context }) => ({ user: context.subject, tenant: context.tenant }),
+  });
+const mcp = createMcpServer({
+  name: 'shop',
+  version: '1',
+  tools: { stock: read('inventory.read'), reserve: read('inventory.write') },
+});
+
+export default createWorkersOAuthProvider({
+  resourceMetadata: { resource: 'https://shop.example/mcp' },
+  requiredScopes: ['mcp.access'],
+  scopesSupported: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
+  authorizeEndpoint: '/authorize',
+  tokenEndpoint: '/token',
+  clientRegistrationEndpoint: '/register',
+  // Local test fixture only. Production hosts require login and explicit consent.
+  defaultHandler: {
+    async fetch(request, env) {
+      if (new URL(request.url).pathname === '/test-revoke') {
+        const api = env.OAUTH_PROVIDER;
+        const { items } = await api.listUserGrants('alice');
+        await api.revokeGrant(items[0].id, 'alice');
+        return new Response(null, { status: 204 });
+      }
+      const grant = await env.OAUTH_PROVIDER.parseAuthRequest(request);
+      const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+        request: grant,
+        ...workersGrant({ userId: 'alice', tenantId: 'shop', venueId: 'paris' }),
+        scope: ['mcp.access', 'inventory.read', 'tokens.issue'],
+      });
+      return Response.redirect(redirectTo);
+    },
+  },
+  storage: (env) => ({
+    put: (record) => env.OAUTH_KV.put('pat:' + record.id, JSON.stringify(record)),
+    async get(id) {
+      if (await env.OAUTH_KV.get('test-store-failure')) throw new Error('private storage details');
+      return env.OAUTH_KV.get('pat:' + id, 'json');
+    },
+    delete: (id) => env.OAUTH_KV.delete('pat:' + id),
+    list: async () => [],
+  }),
+  authorize: async ({ userId, tenantId, venueId }, env) => {
+    if (venueId !== 'paris') return null;
+    if (await env.OAUTH_KV.get('test-policy-failure')) throw new Error('internal details');
+    return {
+      context: { subject: userId, tenant: tenantId },
+      accessVersion: '1',
+      permissions: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
+    };
+  },
+  mcp,
+});

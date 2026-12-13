@@ -19,42 +19,76 @@ export interface McpServerOptions<C extends object, Name extends string> {
   allowedOrigins?: readonly string[];
 }
 
-export interface McpRequestOptions<C extends object, Name extends string> {
-  context: C;
-  allowedTools: readonly Name[];
-}
+export type McpRequestOptions<C extends object, Name extends string> = { context: C } & (
+  { allowedTools: readonly Name[]; permissions?: never } | { permissions: readonly string[]; allowedTools?: never }
+);
 
 export interface McpServer<C extends object, Name extends string> {
   handle(request: Request, options: McpRequestOptions<C, Name>): Promise<Response>;
 }
+export interface McpAuth<C extends object> {
+  authenticate(request: Request): Promise<{ context: C; permissions: readonly string[] } | Response>;
+}
+export interface AuthenticatedMcpServer {
+  handle(request: Request): Promise<Response>;
+}
+
 export function createMcpServer<T extends PortableTools>(
-  options: McpServerOptions<never, keyof T & string> & { tools: T },
+  options: McpServerOptions<never, keyof T & string> & {
+    tools: T;
+    auth: McpAuth<ToolServices<NoInfer<T>>>;
+  },
+): AuthenticatedMcpServer;
+export function createMcpServer<T extends PortableTools>(
+  options: McpServerOptions<never, keyof T & string> & { tools: T; auth?: never },
 ): McpServer<ToolServices<T>, keyof T & string>;
 export function createMcpServer<C extends object, Name extends string>(
-  options: McpServerOptions<C, Name>,
+  options: McpServerOptions<C, Name> & { auth?: never },
 ): McpServer<C, Name>;
-export function createMcpServer<C extends object, Name extends string>(options: McpServerOptions<C, Name>) {
+export function createMcpServer<C extends object, Name extends string>(
+  options: McpServerOptions<C, Name> & {
+    auth?: McpAuth<C>;
+  },
+) {
+  const { auth } = options;
+  if ('auth' in options && typeof auth?.authenticate !== 'function') throw new TypeError('Invalid MCP auth');
   const { name, version } = options;
   const origins = new Set(options.allowedOrigins);
-  const catalog = bindTools<C>(options.tools).map(({ name, description, kind, parameters, execute }) => {
-    const hints = options.annotations?.[name as Name];
-    const tool: Tool = {
-      name,
-      description,
-      inputSchema: parameters as Tool['inputSchema'],
-      annotations: { ...hints, readOnlyHint: kind !== ToolKind.Action },
-    };
-    return { tool, execute };
-  });
+  const catalog = bindTools<C>(options.tools).map(
+    ({ name, description, kind, parameters, execute, permits, permissions }) => {
+      if (auth && !permissions) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+      const hints = options.annotations?.[name as Name];
+      const tool: Tool = {
+        name,
+        description,
+        inputSchema: parameters as Tool['inputSchema'],
+        annotations: { ...hints, readOnlyHint: kind !== ToolKind.Action },
+      };
+      return { tool, execute, permits };
+    },
+  );
 
   return {
-    async handle(request: Request, { context, allowedTools }: McpRequestOptions<C, Name>): Promise<Response> {
+    async handle(request: Request, supplied?: McpRequestOptions<C, Name>): Promise<Response> {
       const origin = request.headers.get('origin');
       if (origin !== null && !origins.has(origin)) return new Response('Forbidden', { status: 403 });
-      if (!context || typeof context !== 'object' || !Array.isArray(allowedTools))
+      // When configured, only the authenticator may supply a grant.
+      const access = auth ? await auth.authenticate(request) : supplied;
+      if (access instanceof Response) return access;
+      if (!access) return new Response('Forbidden', { status: 403 });
+      const { context } = access;
+      const permissions = access.permissions;
+      const names = 'allowedTools' in access ? access.allowedTools : undefined;
+      if (
+        !context ||
+        typeof context !== 'object' ||
+        (permissions === undefined ? auth || !Array.isArray(names) : !Array.isArray(permissions) || names !== undefined)
+      )
         return new Response('Forbidden', { status: 403 });
-      const allowed = new Set<string>(allowedTools);
-      const visible = catalog.filter(({ tool }) => allowed.has(tool.name));
+      const grants = permissions && [...permissions];
+      const visible = catalog.filter(
+        ({ tool, permits }) => permits(grants) && (!names || names.includes(tool.name as Name)),
+      );
       return createMcpHandler(() => {
         const server = new Server({ name, version }, { capabilities: { tools: {} } });
         server.setRequestHandler('tools/list', () => ({ tools: visible.map(({ tool }) => tool) }));
@@ -67,6 +101,7 @@ export function createMcpServer<C extends object, Name extends string>(options: 
           try {
             const value = await operation.execute(params.arguments ?? {}, {
               context,
+              permissions: grants,
               abortSignal,
               onInvalidArguments: (fields) => {
                 invalid = fields;

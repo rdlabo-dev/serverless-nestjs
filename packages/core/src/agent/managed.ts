@@ -7,12 +7,10 @@ import { sdkInference } from '../providers/ai-sdk/inference.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { turnGeneration, turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/outputs.js';
-import type { ThreadStore } from '../conversation/thread.js';
 import { tokenAllowance, type TokenAllowance, type TokenGrant } from '../usage/budget.js';
 import { modelHistory, recordRoutingOutcome, type ModelHistory } from '../routing/outcomes.js';
 import { repairs } from '../loop/repair.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
-import type { ConversationStore } from '../conversation/store.js';
 export type { ConversationStore } from '../conversation/store.js';
 import { languageInstructions } from '../tools/replies.js';
 import { isRead, evidenceInstructions } from '../tools/reads.js';
@@ -33,7 +31,7 @@ import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import { optionalPrice } from '../usage/cost.js';
 import { decisions } from '../loop/decisions.js';
-import { TurnError, withSettlement } from '../usage/settlement.js';
+import { withSettlement } from '../usage/settlement.js';
 import type { Rates } from '../usage/accounting.js';
 
 /** A per-turn token admission check backed by a shared or reserved balance. */
@@ -48,10 +46,7 @@ export interface TurnBudget {
 export interface ManagedOptions
   extends
     WithoutRequest,
-    Pick<
-      AiAssistantOptions<Observation>,
-      'context' | 'system' | 'maxSteps' | 'maxToolOutputBytes' | 'recall' | 'onUsage'
-    > {
+    Pick<AiAssistantOptions<Observation>, 'system' | 'maxSteps' | 'maxToolOutputBytes' | 'recall' | 'onUsage'> {
   tools?: AssistantTools;
   sdkTools?: never;
   /** System guidance prepended to every turn, in place of `system`. */
@@ -63,10 +58,6 @@ export interface ManagedOptions
   provider?: never;
   /** One model per tier; routing escalates from `routine` when review or retries call for it. */
   models: Record<Tier, LanguageModel>;
-  /** Persists the packed conversation envelope between `ask` calls. */
-  memory?: ConversationStore;
-  /** Persists resumable threads; defaults to in-memory for the assistant's lifetime. */
-  threads?: ThreadStore;
   /** Shared persistence supplying `conversations`, `usage` and `modelHistory` in one place. */
   storage?: AssistantStorage;
   /** Admission and settlement in tokens. Context size is specified separately. */
@@ -168,7 +159,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     thread?: ThreadExecution,
   ): Promise<ConversationResult> {
     signal?.throwIfAborted();
-    const store = options.memory;
     const emit = thread?.emit;
     const allowance = thread?.allowance ?? defaultAllowance;
     const maxTurnTokens = thread?.allowance
@@ -192,7 +182,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       (stage) => emit?.({ type: 'stage.started', stage }),
       signal,
     );
-    if (store && state !== undefined) throw new TypeError('Pass either a conversation store or explicit state');
     const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
     let routingHistory = history;
@@ -208,10 +197,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           // Catalog outages must not prevent a turn. Fall back to configured tiers.
           const catalog = (await optionalPrice(prices, 1000, signal)) ?? {};
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
-          signal?.throwIfAborted();
-        }
-        if (store) {
-          state = await store.load();
           signal?.throwIfAborted();
         }
         const { restored, memory, historyPrefix, live } = prepareConversation(state, count, contextBytes, compaction);
@@ -262,7 +247,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             },
             tools: selection.tools,
             sdkTools: activeSdk,
-            context: thread?.context ?? options.context,
+            context: thread?.context,
             system: guidance,
             contextBytes,
             maxToolOutputBytes: outputBytes,
@@ -329,14 +314,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       }),
     );
     await recordRoutingOutcome(routingHistory, ledger.total());
-    if (!result.errorCode && store) {
-      try {
-        signal?.throwIfAborted();
-        await store.save(result.state);
-      } catch (cause) {
-        throw new TurnError(cause, result.usage, result.trace, balance || undefined);
-      }
-    }
     if (balance) result.budget = balance;
     return result;
   }

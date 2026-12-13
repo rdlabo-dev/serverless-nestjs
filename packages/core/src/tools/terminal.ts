@@ -1,5 +1,5 @@
 import { toolSchema, type SchemaView } from './schema.js';
-import type { BoundOptions } from './contract.js';
+import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
 import { z } from 'zod';
 import type { ToolCall } from './arguments.js';
@@ -34,6 +34,7 @@ interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string
   name: Name;
   description: string;
   inputSchema: S;
+  permissions?: never;
   kind?: never;
   approve?: never;
   needsApproval?: never;
@@ -78,6 +79,7 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   io: SchemaView = 'model',
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
   if (typeof input !== 'string') {
+    checkNoPermissions(input);
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
       throw new TypeError('Use defineTool with kind "action" and approve for an operation requiring confirmation');
     if (typeof input.execute !== 'function') throw new TypeError('A terminal tool needs an execute handler');
@@ -187,12 +189,14 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
   description: string,
   schema: S,
   options: {
+    permissions?: never;
     toModelOutput?: ActionProjection<Result>;
     approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Promise<boolean>;
     execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
   },
   io: SchemaView = 'model',
 ) {
+  checkNoPermissions(options);
   const tool = defineTerminalTool(
     name,
     description,

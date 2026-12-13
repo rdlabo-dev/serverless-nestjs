@@ -1,3 +1,4 @@
+import { checkNoPermissions } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { z } from 'zod';
 import { type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
@@ -22,6 +23,7 @@ export type Operation<S extends z.ZodObject, T, C = unknown> =
 
 // Never silently discard policies when an SDK tool is spread into a catalog.
 function checkToolOptions(options: object) {
+  checkNoPermissions(options);
   if ('needsApproval' in options)
     throw new TypeError('Pass AI SDK tools through the tools map or use kind "action" with approve');
   if ('constraints' in options)
@@ -34,6 +36,7 @@ type Definition<S extends z.ZodObject, Name extends string> = {
   name: Name;
   description: string;
   inputSchema: S;
+  permissions?: never;
   needsApproval?: never;
   constraints?: never;
 };

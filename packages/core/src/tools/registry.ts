@@ -8,8 +8,42 @@ import { bindOperation, ToolKind, type Operation } from './define.js';
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
 const bind = Symbol('bind operation');
+const required = Symbol('required permissions');
+
+function requirements(value: readonly string[] | undefined) {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    !Array.from(value).every((s) => typeof s === 'string' && s.trim() === s && s.length)
+  )
+    throw new TypeError('Expected a nonempty list of permissions');
+  return Object.freeze([...new Set<string>(value)]);
+}
+
+function permits(needed: readonly string[] | undefined, granted?: readonly string[]) {
+  return needed === undefined
+    ? granted === undefined
+    : Array.isArray(granted) && needed.every((permission) => granted.includes(permission));
+}
+
+// Both agent providers use this same catalog before offering tools to the model.
+export function agentPermissions(tools: Record<string, object>, authenticated: boolean) {
+  if (!authenticated) {
+    if (Object.values(tools).some((entry) => (entry as ToolOperation)?.[required] !== undefined))
+      throw new TypeError('Tool permissions require auth');
+    return () => [];
+  }
+  const entries = Object.entries(tools).map(([name, entry]) => {
+    const needed = (entry as ToolOperation)[required];
+    if (!needed) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+    return { name, needed };
+  });
+  return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);
+}
 declare const requiresContext: unique symbol;
 export interface ToolOperation<C extends object = object> {
+  readonly [required]?: readonly string[];
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
@@ -20,6 +54,7 @@ export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T] extends ToolOperation<infer C> ? C : never;
 
 type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
+  permissions?: readonly string[];
   kind: ToolKind;
   description: string;
   inputSchema: S;
@@ -34,17 +69,20 @@ export function tool<S extends z.ZodObject, Result, C extends object | undefined
 ): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
   if (!('kind' in options)) {
+    if ('permissions' in options) throw new TypeError('Tool permissions require an explicit kind');
     if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
     return options;
   }
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
-  const definition = { ...options } as Explicit<z.ZodObject, unknown>;
+  const { permissions, ...definition } = options as Explicit<z.ZodObject, unknown>;
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
-  return {
+  const needed = requirements(permissions);
+  return Object.freeze({
+    ...(needed && { [required]: needed }),
     [bind](name: string, io: SchemaView) {
       return bindOperation({ ...definition, name }, io);
     },
-  } satisfies ToolOperation;
+  } satisfies ToolOperation);
 }
 
 function bindTool(name: string, entry: object, io: SchemaView) {
@@ -82,9 +120,10 @@ export function bindTools(tools: PortableTools) {
 
 function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) {
   // Protocol clients supply input before defaults and transforms. Model catalogs also enforce provider constraints.
-  return toolEntries(tools, 'input').map(({ operation }) => {
+  return toolEntries(tools, 'input').map(({ operation, entry }) => {
     if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
     const { name, description, parameters } = operation;
+    const needed = entry[required];
     const kind =
       'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
     return {
@@ -92,7 +131,13 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) 
       kind,
       description,
       parameters,
-      async execute(args: unknown, options: ToolContext<C> & { onInvalidArguments?: (fields: string[]) => void }) {
+      permissions: needed,
+      permits: (granted?: readonly string[]) => permits(needed, granted),
+      async execute(
+        args: unknown,
+        options: ToolContext<C> & { permissions?: readonly string[]; onInvalidArguments?: (fields: string[]) => void },
+      ) {
+        if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
         const call = dispatchCall({ name, args });
         const context = { experimental_context: options.context, abortSignal: options.abortSignal };
         options.abortSignal?.throwIfAborted();

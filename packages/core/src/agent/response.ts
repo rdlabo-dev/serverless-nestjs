@@ -1,15 +1,9 @@
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from './conversation.js';
-import { checkNoRequest } from './admission.js';
+import { checkNoRequest, snapshotPlan } from './admission.js';
 import { modelHistory } from '../routing/outcomes.js';
 import { assistantError, streamError } from '../transport/errors.js';
-import {
-  threadText,
-  threadMethods,
-  type ThreadAccess,
-  type ThreadStore,
-  type ThreadProgress,
-} from '../conversation/thread.js';
+import { threadText, threadMethods, type ThreadAccess, type ThreadStore } from '../conversation/thread.js';
 import { checkBudget } from '../usage/limits.js';
 import { budgetExceeded, tokenAllowance, type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
 import { observations } from '../tools/reads.js';
@@ -111,6 +105,7 @@ function acceptsEvents(request: Request) {
 }
 
 export interface StructuredResult<Reply extends object> extends TurnAccounting {
+  denied?: boolean;
   maxStepsReached?: boolean;
   /** Accepted reply or a `Response` to forward on denial or failure. */
   reply: Reply | Response;
@@ -154,7 +149,8 @@ export function createResponseAssistant<Reply extends object>(
 export function createResponseAssistant<Reply extends object>(
   options: TextPlan | PresetPlan<TextPlan> | ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>,
 ) {
-  return resolveResponse<Reply>({ ...options, models: resolveModels(options.provider, options.models) });
+  const plan = snapshotPlan(options);
+  return resolveResponse<Reply>({ ...plan, models: resolveModels(plan.provider, plan.models) });
 }
 
 function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextPlan) {
@@ -298,6 +294,8 @@ export async function structuredResponse<Reply extends object>(
   plan: ResponsePlan<Reply>,
   delivery: Delivery = {},
 ): Promise<Response> {
+  plan = snapshotPlan(plan);
+  checkNoRequest(plan);
   checkRequestBudget(plan);
   const bound = bindBudget(plan);
   return deliver(
@@ -419,11 +417,11 @@ export async function handleAssistant<Input, Reply extends object = object>(
   const result = schema.safeParse(body);
   if (!result.success) return assistantError('invalid_request', errors?.invalid);
   if (!provider) return unavailable();
-  if (allow !== undefined && (typeof allow !== 'function' || (await allow()) !== true))
+  if (allow !== undefined && (typeof allow !== 'function' || (await allow.call(options)) !== true))
     return assistantError('rate_limited', errors?.limited);
-  const config = await configure(result.data);
+  const config = await configure.call(options, result.data);
   if (config instanceof Response) return config;
-  const { message, ...plan } = config;
+  const { message, ...plan } = snapshotPlan(config);
   checkRequestBudget(plan);
   return resolveResponse<Reply>({ unavailable, ...plan, provider }).handle(request, { ...delivery, message });
 }

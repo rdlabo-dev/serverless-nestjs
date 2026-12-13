@@ -1,3 +1,4 @@
+import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot, type Conversation } from '../context/conversation.js';
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
@@ -33,7 +34,8 @@ const supported = new Set<string>(sharedSettings);
 
 /** Direct Jev + Responses presets accept explicitly declared operations. */
 export type DirectAssistantOptions = WithoutRequest &
-  Pick<TextPlan, (typeof sharedSettings)[number]> & {
+  Pick<TextPlan, Exclude<(typeof sharedSettings)[number], 'budget'>> & {
+    budget?: ReservedBudget | TokenAllowance;
     provider: StructuredPreset;
     models?: Partial<StructuredPreset['models']>;
     tools?: Record<string, Operation>;
@@ -126,15 +128,15 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
           next = value;
         },
       };
-      const { reply, usage, trace, budget, maxStepsReached } = await run(question, signal, {
+      const { reply, usage, trace, budget, maxStepsReached, denied } = await run(question, signal, {
         ...thread,
         store: memory,
       });
+      if (denied) throw new BudgetDenied(reply);
       const accounting = { usage, trace, budget, state: next ?? snapshot({ messages: [] }, 6) };
       if (reply instanceof Response) {
         const failure = responseFailure(reply);
-        // Only a pre-inference denial has no billed work to report.
-        if (!failure || (reply.status === 429 && !usage.samples.length)) throw new BudgetDenied(reply);
+        if (!failure) throw new TypeError('Unexpected provider response');
         return { ...accounting, ...failure, maxStepsReached };
       }
       if (usage.budgetStopped)

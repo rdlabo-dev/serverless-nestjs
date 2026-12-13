@@ -1,5 +1,5 @@
 import { withSettlement, rethrowCause } from '../usage/settlement.js';
-import { checkNoRequest, type WithoutRequest } from './admission.js';
+import { checkNoRequest, snapshotPlan, type WithoutRequest } from './admission.js';
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { turnGeneration, turnLimits } from '../loop/generation.js';
@@ -144,7 +144,7 @@ export function structuredRuntime<Reply, Context extends object>(
   checkNoRequest(input);
   let config: Options<Reply, Context> | Declarative<Reply, Context>;
   if ('provider' in input) {
-    const { provider, ...plan } = input;
+    const { provider, ...plan } = snapshotPlan(input);
     const connection = typeof provider === 'function' ? provider(plan.models) : provider;
     config = { ...plan, jev: connection.jev.bind(connection), transport: connection.transport.bind(connection) };
   } else {
@@ -196,6 +196,7 @@ export function structuredRuntime<Reply, Context extends object>(
         const admission = checkAdmission(await budget.reserve(estimate));
         if ('reply' in admission)
           return {
+            denied: true,
             reply: admission.reply,
             checkpoint: config.memory?.checkpoint,
             usage: ledger.total(),

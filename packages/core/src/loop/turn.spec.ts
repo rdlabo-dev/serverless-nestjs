@@ -601,6 +601,7 @@ describe('invalid and aborted calls', () => {
       }),
       answer: () => 'next',
     });
+    expect(reply).toBe('next');
     expect(executed).toEqual(['a']);
     expect(items[1]).toEqual({ kind: 'output', name: 'a', error: 'invalid' });
     expect(items[3]).toEqual({ kind: 'output', name: 'a', result: 'done' });

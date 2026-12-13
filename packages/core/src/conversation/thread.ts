@@ -13,7 +13,20 @@ export interface ThreadStore {
   save(key: string, state: Conversation): Promise<void>;
 }
 
-export interface ThreadOptions {
+interface StructuredOptions {
+  allowedTools?: never;
+  budget?: never;
+  context?: never;
+  threadId?: never;
+}
+
+function checkOptions(options: StructuredOptions, run: boolean) {
+  const unsupported = ['allowedTools', 'budget', 'context', 'threadId', ...(run ? ['scope', 'id'] : ['signal'])];
+  for (const key of unsupported)
+    if (key in options) throw new TypeError('Unsupported structured thread option: ' + key);
+}
+
+export interface ThreadOptions extends StructuredOptions {
   /** Stable, ordered partition from the authenticated session, e.g. [tenantId, userId]. */
   scope: readonly string[];
   /** Omit to start a chat. Unknown or foreign IDs fail on first use. */
@@ -44,7 +57,7 @@ export type ThreadProgress = { type: 'stage.started'; stage: Sample['stage'] } |
 export type ThreadEvent<Reply> =
   ThreadProgress | { type: 'turn.started'; threadId: string } | { type: 'turn.completed'; turn: ThreadTurn<Reply> };
 
-type RunOptions = { signal?: AbortSignal };
+type RunOptions = StructuredOptions & { signal?: AbortSignal; scope?: never; id?: never };
 export interface Thread<Reply> {
   /** Public conversation ID. Reuse the original scope when resuming. */
   readonly id: string;
@@ -154,12 +167,11 @@ export function threadMethods<R extends object | string>(
   repository: ThreadStore | undefined,
   fixed: boolean,
   execute: Execute<R>,
-  allowedTools?: readonly string[],
 ) {
   function open(id: string, fresh: boolean, scope?: readonly string[]): Thread<R> {
     if (fixed)
       throw new TypeError('Threads own conversation history. Use threads instead of a fixed memory or dialogue.');
-    const key = threadKey(id, scope, allowedTools);
+    const key = threadKey(id, scope);
     const store = (repository ??= memoryThreadStore());
     async function turn(
       message: string,
@@ -198,10 +210,14 @@ export function threadMethods<R extends object | string>(
     }
     return {
       id,
-      run(message, { signal } = {}) {
+      run(message, options = {}) {
+        checkOptions(options, true);
+        const { signal } = options;
         return serialize(store, key, () => turn(message, signal));
       },
-      runStreamed(message, { signal } = {}) {
+      runStreamed(message, options = {}) {
+        checkOptions(options, true);
+        const { signal } = options;
         return streamTurn<ThreadTurn<R>>((emit) => serialize(store, key, () => turn(message, signal, emit)));
       },
       handle(request) {
@@ -221,7 +237,9 @@ export function threadMethods<R extends object | string>(
     };
   }
   return {
-    thread({ scope, id }: ThreadOptions) {
+    thread(options: ThreadOptions) {
+      checkOptions(options, false);
+      const { scope, id } = options;
       if (!Array.isArray(scope) || scope.length === 0) throw new TypeError('Expected a nonempty thread scope');
       for (const part of scope)
         if (typeof part !== 'string' || !part.trim()) throw new TypeError('Invalid thread scope component');

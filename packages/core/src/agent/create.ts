@@ -1,7 +1,9 @@
-import type { PortableTools, ToolServices, ToolOperation } from '../tools/registry.js';
+import { snapshotOptions } from './admission.js';
+import { agentPermissions, type PortableTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, sharedSettings, type DirectAssistantOptions } from './direct.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { bindAgent, type Agent } from './conversation.js';
+import type { AgentAuth } from './authorization.js';
+import { bindAgent, type Agent, type AuthenticatedAgent } from './conversation.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
 
@@ -18,6 +20,8 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
 type Config<O, C extends object, N extends string> = O extends Connection
   ? Omit<O, 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
+      auth?: never;
+      principal?: never;
       scope?: never;
       signal?: never;
       threadId?: never;
@@ -34,6 +38,7 @@ export type AgentOptions<C extends object = object, Name extends string = string
 // accessors for supported settings and preserve unknown own fields for validation.
 const registrationKeys = [
   ...sharedSettings,
+  'auth',
   'provider',
   'models',
   'tools',
@@ -48,14 +53,11 @@ const registrationKeys = [
   'routing',
   'infer',
 ] as const;
-function registration(options: AgentOptions | AgentOptions<never>) {
-  const snapshot = { ...options };
-  for (const key of registrationKeys) {
-    if (!Object.hasOwn(snapshot, key) && key in options) Reflect.set(snapshot, key, Reflect.get(options, key));
-  }
-  return snapshot;
-}
-
+type ProtectedOptions<T extends PortableTools, P> = OmitAuth<AgentOptions<never>> & {
+  tools: T;
+  auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
+};
+type OmitAuth<T> = T extends unknown ? Omit<T, 'auth'> : never;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
 export function createAgent<Name extends string>(
   options: AgentOptions & { tools: Record<Name, unknown> },
@@ -67,13 +69,21 @@ export function createAgent(options: AgentOptions): Agent;
 export function createAgent<C extends object, Name extends string = string>(
   options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C>> },
 ): Agent<C, Name>;
-export function createAgent(options: AgentOptions | AgentOptions<never>): Agent | Agent<never> {
+export function createAgent<T extends PortableTools, P>(options: ProtectedOptions<T, P>): AuthenticatedAgent<P>;
+export function createAgent(
+  options: AgentOptions | AgentOptions<never> | (OmitAuth<AgentOptions<never>> & { auth: AgentAuth<unknown, object> }),
+): unknown {
   checkPlacement(options, 'agent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
   if (options.prepare !== undefined || options.reply !== undefined || options.presentation !== undefined)
     throw new TypeError('Use createScreenAgent for screen policies and a request schema');
-  const config = registration(options);
+  const snapshot = snapshotOptions(options, registrationKeys);
+  const { auth, ...config } = snapshot;
+  if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
+  if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
+    config.tools = { ...config.tools };
+  const select = agentPermissions(config.tools ?? {}, !!auth);
   const { budget, storage } = config;
   if (budget && typeof budget === 'object' && 'scope' in budget) throw new TypeError('Use budget.accountId');
   const connection = config as AssistantOptions | DirectAssistantOptions;
@@ -81,5 +91,7 @@ export function createAgent(options: AgentOptions | AgentOptions<never>): Agent 
   return bindAgent(isDirect(connection) ? directAssistant(connection) : managedRuntime(connection), {
     storage,
     budget,
+    auth,
+    select,
   });
 }

@@ -1,3 +1,4 @@
+import { InvalidAdmission } from '../usage/limits.js';
 import { assistantError, type AssistantErrorCode } from './errors.js';
 import type { Conversation } from '../context/conversation.js';
 import type { TurnAccounting, TokenReport } from '../usage/budget.js';
@@ -24,8 +25,11 @@ export interface ConversationResult extends TurnAccounting {
 }
 
 export class BudgetDenied extends Error {
-  constructor(readonly response: Response) {
+  readonly response: Response;
+  constructor(response: unknown) {
     super('Assistant budget reservation denied');
+    if (!(response instanceof Response)) throw new InvalidAdmission('Agent budget denials require a Response');
+    this.response = response;
     this.name = 'BudgetDenied';
   }
 }

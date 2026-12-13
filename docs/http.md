@@ -65,6 +65,16 @@ Success includes `X-Thread-Id` and JSON with `text`, `threadId`, `finishReason`,
 
 ## Per-user tool permissions
 
+For the [shared authorization policy](../packages/auth/README.md), supply a verified
+`principal` instead of manual context, scope or tool names. The server resolves
+permissions after acquiring the thread lock. It partitions stored history by
+principal, access version, permissions and available tools. Use a new access
+version after revoking and restoring membership. The lock key is stable across
+versions. A per-run budget defaults to the same tenant and user across venues.
+
+The following examples use manual authorization.
+
+
 Pass `allowedTools` from server-side authorization. TypeScript infers the
 names from the tools map. Define lists once per role if useful. The runtime
 takes a snapshot before awaiting I/O and reuses the registered handlers.

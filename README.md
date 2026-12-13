@@ -15,10 +15,25 @@ const turn = await agent.run('How many red bottles are in stock?');
 console.log(turn.text, turn.usage.totalTokens);
 ```
 
-The [MCP adapter](packages/mcp/README.md) is optional. Both entry points share
-one tool definition. Your application can grant different tools to each caller
-on each request. MCP requires an explicit `allowedTools` list. The agent allows
-all registered tools when the list is omitted. Pass `[]` to deny every app tool on either path.
+The [MCP adapter](packages/mcp/README.md) is optional. For a shared application,
+declare business permissions on each tool and use the same
+[authorization policy](packages/auth/README.md) for both entry points.
+
+```ts
+const agent = createAgent({ provider, tools, auth });
+const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
+
+await agent.run(message, { principal, threadId });
+await mcp.handle(request);
+```
+
+The agent checks current membership on each turn. OAuth and personal tokens
+can only narrow access. The [Workers integration](packages/auth/README.md#cloudflare-workers)
+also supports issuing a scoped personal token from an authorized OAuth grant.
+
+For tools without permission declarations, use the manual `allowedTools` list.
+MCP requires it on every manual request. An agent with no auth allows all
+registered tools when the list is omitted. Pass `[]` to deny all application tools.
 
 Try the same stock lookup with `npm run example` and
 `npm run example:mcp` after installing the workspace.
@@ -205,6 +220,7 @@ See [why we built the loop](docs/architecture.md), the [production checklist](GU
 
 - [Core](packages/core/) contains the TypeScript runtime, portable tools, provider adapters and contract tests.
 - [MCP](packages/mcp/) serves portable tools over Streamable HTTP.
+- [Auth](packages/auth/) connects token verification and application permissions to MCP.
 - [Examples](examples/) run against the local workspace. [Guides](docs/) cover integration and deployment.
 - [Evaluation](eval/) compares behavior offline by default.
 

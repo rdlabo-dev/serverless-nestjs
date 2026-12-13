@@ -7,6 +7,7 @@ const inputSchema = z.strictObject({ wine: z.string() });
 const inventory = tool({
   kind: ToolKind.Read,
   description: 'Count bottles',
+  permissions: ['inventory.read'],
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
@@ -43,3 +44,25 @@ const [first] = bindTools(tools);
 first.execute({}, { context: services });
 // @ts-expect-error The adapter also needs both services.
 first.execute({}, { context });
+
+import { createAuth } from '@agent-inside/auth';
+const auth = createAuth({
+  resource: 'https://app.example/mcp',
+  oauth: { issuer: 'https://issuer.example', verify: async () => null },
+  authorize: async () => ({ context, permissions: ['inventory.read'], accessVersion: '1' }),
+});
+const protectedServer = createMcpServer({ name: 'shop', version: '1', tools: { inventory }, auth });
+protectedServer.handle(request);
+// @ts-expect-error The authenticator owns the service context and grants.
+protectedServer.handle(request, { context, allowedTools: ['inventory'] });
+const missing = createAuth({ authorize: async () => ({ context: {}, permissions: [], accessVersion: '1' }) });
+// @ts-expect-error Required services cannot be omitted.
+createMcpServer({ name: 'shop', version: '1', tools: { inventory }, auth: missing });
+
+declare const storage: import('@agent-inside/auth').TokenStore;
+const personal = createAuth({
+  resource: 'https://app.example/mcp',
+  storage,
+  authorize: async () => ({ context, permissions: ['inventory.read'], accessVersion: '1' }),
+});
+personal.tokens.list({ userId: 'alice', tenantId: 'org', venueId: 'shop' });

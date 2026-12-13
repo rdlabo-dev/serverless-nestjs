@@ -229,3 +229,84 @@ test('list describes input before defaults and transforms, call parses it once',
   assert.deepEqual((await call(client, 'stock')).structuredContent, { wine: 'RED', quantity: 1 });
   assert.equal(parses, 1);
 });
+
+test('authenticated MCP rechecks grants and revocation on every list and call', async (t) => {
+  const { createAuth } = await import('@agent-inside/auth');
+  let record;
+  let permissions = ['inventory.read', 'tokens.issue'];
+  const principal = { userId: 'alice', tenantId: 'shop', venueId: 'A' };
+  let calls = 0;
+  const auth = createAuth({
+    resource: url.href,
+    storage: {
+      async put(value) {
+        record = value;
+      },
+      async get(id) {
+        return record?.id === id ? record : undefined;
+      },
+      async delete() {
+        record = undefined;
+      },
+      async list() {
+        return record ? [record] : [];
+      },
+    },
+    authorize: async ({ tenantId, userId, venueId }) => ({
+      context: { subject: tenantId + '/' + userId, venueId },
+      permissions,
+      accessVersion: '1',
+    }),
+  });
+  const { secret, id } = await auth.tokens.issue({
+    principal,
+    scopes: ['inventory.read'],
+    expiresAt: Date.now() + 60000,
+    label: 'client',
+  });
+  const server = createMcpServer({
+    name: 'shop',
+    version: '1',
+    auth,
+    tools: {
+      stock: tool({
+        kind: ToolKind.Read,
+        inputSchema,
+        description: 'Stock',
+        permissions: ['inventory.read'],
+        execute: (_, { context }) => {
+          calls++;
+          return { subject: context.subject, venueId: context.venueId };
+        },
+      }),
+      hidden: tool({
+        kind: ToolKind.Read,
+        inputSchema,
+        description: 'Hidden',
+        permissions: ['inventory.write'],
+        execute: () => {
+          throw Error('hidden');
+        },
+      }),
+    },
+  });
+  const override = { context: { subject: 'bob' }, allowedTools: ['hidden'] };
+  assert.equal((await server.handle(new Request(url), override)).status, 401);
+  const client = await connect(t, {
+    handle(request) {
+      request.headers.set('authorization', 'Bearer ' + secret);
+      return server.handle(request, override);
+    },
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map((t) => t.name),
+    ['stock'],
+  );
+  assert.match(JSON.stringify(await call(client, 'stock')), /shop\/alice/);
+  permissions = ['inventory.write'];
+  assert.deepEqual((await client.listTools()).tools, []);
+  await assert.rejects(call(client, 'stock'));
+  assert.equal(calls, 1);
+  await auth.tokens.revoke(principal, id);
+  assert.equal((await server.handle(new Request(url, { headers: { authorization: 'Bearer ' + secret } }))).status, 401);
+});

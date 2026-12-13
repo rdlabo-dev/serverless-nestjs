@@ -1,6 +1,14 @@
 export { createAgent } from './agent/create.js';
 export type { AgentOptions, Provider } from './agent/create.js';
-export type { Agent, Thread, StreamedTurn, TurnEvent } from './agent/conversation.js';
+export type { AgentAuth } from './agent/authorization.js';
+export type {
+  Agent,
+  AuthenticatedAgent,
+  AuthenticatedThread,
+  Thread,
+  StreamedTurn,
+  TurnEvent,
+} from './agent/conversation.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
 export { createScreenAgent, type ScreenAgentOptions, type AppScreen } from './agent/screen.js';

@@ -348,3 +348,138 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     assert.equal(transformed, 1);
   });
 }
+
+test('screen admission runs before prepare for class and plain configurations', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  class Policy {
+    enabled = false;
+    allow() {
+      return this.enabled;
+    }
+  }
+  for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
+    let prepared = 0;
+    const screen = createScreenAgent(
+      Object.assign(policy, {
+        provider: workers(),
+        schema: z.object({}),
+        tools: {},
+        reply: (message) => ({ message }),
+        prepare() {
+          prepared++;
+          return new Response('prepared');
+        },
+      }),
+    );
+    const send = () => screen.handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
+    assert.equal((await send()).status, 429);
+    assert.equal(prepared, 0);
+    if (policy instanceof Policy) {
+      policy.enabled = true;
+      assert.equal((await send()).status, 200);
+      assert.equal(prepared, 1);
+    }
+  }
+});
+
+test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
+  const { createResponseAssistant } = await import('@agent-inside/core/structured');
+  const options = Object.assign(Object.create({ budget: { limitTokens: 0 } }), { provider: workers() });
+  assert.equal((await createResponseAssistant(options).ask('red')).reply.status, 429);
+  assert.throws(() => createResponseAssistant(Object.create({ ...options, allow: () => false })), TypeError);
+  const assistant = createResponseAssistant({ provider: workers() });
+  const thread = assistant.startThread();
+  for (const option of [{ allowedTools: [] }, { budget: { limitTokens: 0 } }, { context: {} }]) {
+    assert.throws(() => assistant.thread({ scope: ['a'], ...option }), TypeError);
+    assert.throws(() => thread.run('red', option), TypeError);
+    assert.throws(() => thread.runStreamed('red', option), TypeError);
+  }
+});
+
+for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
+  test(name + ' forwards a reservation denial verbatim and never commits a turn', async () => {
+    const { assistantError } = await import('@agent-inside/core/errors');
+    const denial = assistantError('forbidden', 'account paused');
+    denial.headers.set('x-reason', 'paused');
+    let saves = 0;
+    const create = (reply) =>
+      createAgent({
+        provider: connect(),
+        storage: {
+          conversations: {
+            load: async () => undefined,
+            save: async () => {
+              saves++;
+            },
+          },
+        },
+        budget: { maxTurnTokens: 100, maxOutputTokens: 100, reserve: async () => ({ reply }) },
+      });
+    const turn = await create(denial).run('red');
+    assert.equal(turn.errorCode, 'forbidden');
+    assert.equal(turn.usage.totalTokens, 0);
+    assert.equal(turn.toResponse().headers.get('x-reason'), 'paused');
+    assert.equal(await turn.toResponse().text(), await denial.text());
+    await assert.rejects(create({ message: 'not admitted' }).run('red'), /Response/);
+    assert.equal(saves, 0);
+  });
+}
+
+test('screen isolation survives a class-based turn and reads the gate only once', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  let reads = 0;
+  const screen = createScreenAgent({
+    provider: workers(),
+    schema: z.object({}),
+    tools: {},
+    reply: (message) => ({ message }),
+    get allow() {
+      reads++;
+      return async () => true;
+    },
+    prepare: async () => Object.assign(Object.create({ isolated: true }), { message: 'stock', context: {} }),
+  });
+  const plan = await screen.plan({ memory: { checkpoint: 'private' } });
+  assert.equal(plan.memory, undefined);
+  assert.equal(reads, 1);
+});
+
+test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
+  const { handleAssistant } = await import('@agent-inside/core/structured');
+  const provider = workers();
+  const plan = Object.create({ message: 'red', models: provider.models });
+  Object.defineProperty(plan, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
+  const response = await handleAssistant(new Request('https://app.test', { method: 'POST', body: '{}' }), {
+    schema: z.object({}),
+    provider,
+    configure: async () => plan,
+  });
+  assert.equal(response.status, 429);
+});
+
+for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
+  test(name + ' requires all declared business permissions on every invocation', async () => {
+    const { createAuth } = await import('@agent-inside/auth');
+    const principal = { userId: 'alice', tenantId: 'shop', venueId: 'A' };
+    const calls = [];
+    let permissions = ['inventory.read'];
+    const stock = tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      permissions: ['inventory.read', 'price.read'],
+      inputSchema: z.strictObject({ sku: z.string() }),
+      execute: ({ sku }, { context }) => {
+        calls.push(context.venueId);
+        return { sku, count: 3 };
+      },
+    });
+    const auth = createAuth({ authorize: async (owner) => ({ context: owner, permissions, accessVersion: '1' }) });
+    const create = () => createAgent({ provider: connect(), tools: { stock }, auth });
+    await create().run('red', { principal });
+    assert.deepEqual(calls, []);
+    permissions = ['price.read', 'inventory.read'];
+    const result = await create().runStreamed('red', { principal }).result;
+    assert.equal(result.finishReason, 'completed');
+    assert.deepEqual(calls, ['A']);
+  });
+}

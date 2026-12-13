@@ -1,5 +1,4 @@
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { conversationQueue } from '../conversation/store.js';
 import { createAgent } from '../index.js';
 
 import { MockLanguageModelV3 } from 'ai/test';
@@ -11,8 +10,7 @@ import type { JevDecision } from '../index.js';
 // The engine also accepts explicit snapshots for compaction and accounting tests.
 function managedFixture(options: AssistantOptions) {
   const { run } = managedRuntime(options);
-  const enqueue = conversationQueue(options.memory);
-  return { ask: (...args: Parameters<typeof run>) => enqueue(() => run(...args)) };
+  return { ask: run };
 }
 
 const call = (sku: string, id = 'a') => ({
@@ -372,29 +370,26 @@ it('uses the OpenRouter connection for Jev and model selection', async () => {
   expect(result.usage.tokens).toBe(13);
 });
 
-it('serializes a bound conversation across ask and HTTP while settling each reservation once', async () => {
+it('serializes a public thread and settles each reservation once', async () => {
   const h = setup(['one', 'two', 'three']);
   let saved: import('../index.js').Conversation | undefined;
-  const save = vi.fn(async (state: NonNullable<typeof saved>) => {
+  const save = vi.fn(async (_key: string, state: NonNullable<typeof saved>) => {
     saved = state;
   });
   const settle = vi.fn(async () => {});
   const reserve = vi.fn(async () => ({ settle }));
-  const assistant = managedFixture({
+  const thread = createAgent({
     models: h.models,
     jev: h.decide,
     tools: h.tools,
-    memory: { load: async () => saved, save },
+    storage: { conversations: { load: async () => saved, save } },
     budget: { maxTurnTokens: 100, reserve },
-  });
-  const [first, second] = await Promise.all([assistant.ask('first'), assistant.ask('next')]);
-  expect(first.state.recent).toEqual(['first', 'one']);
-  expect(second.state.recent).toEqual(['first', 'one', 'next', 'two']);
-  expect(saved).toEqual(second.state);
+  }).startThread();
+  const [first, second] = await Promise.all([thread.run('first'), thread.run('next')]);
+  expect([first.text, second.text]).toEqual(['one', 'two']);
+  expect(saved?.recent).toEqual(['first', 'one', 'next', 'two']);
   expect(reserve.mock.calls).toEqual([[100], [100]]);
-  expect(settle.mock.calls).toEqual([[first.usage], [second.usage]]);
-  await expect(assistant.ask('invalid', first.state)).rejects.toThrow('explicit state');
-  expect((await assistant.ask('final')).reply).toBe('three');
+  expect((await thread.run('final')).text).toBe('three');
   expect(saved?.recent).toEqual(['first', 'one', 'next', 'two', 'final', 'three']);
   expect(save).toHaveBeenCalledTimes(3);
   expect(settle).toHaveBeenCalledTimes(3);
@@ -408,21 +403,21 @@ it('passes HTTP denials through before inference and settles failed turns withou
   const reserve = vi
     .fn(async () => ({ settle }) as { settle: typeof settle } | { reply: Response })
     .mockResolvedValueOnce({ reply: new Response(null, { status: 429 }) });
-  const assistant = managedFixture({
+  const assistant = createAgent({
     models: h.models,
     tools: h.tools,
     jev: async (input) => {
       if (input.questions.review) throw Error('offline');
       return h.decide(input);
     },
-    memory: { load, save },
+    storage: { conversations: { load, save } },
     budget: { maxTurnTokens: 100, reserve },
   });
-  await expect(assistant.ask('hi')).rejects.toMatchObject({ response: { status: 429 } });
-  expect(load).not.toHaveBeenCalled();
+  expect((await assistant.run('hi')).toResponse().status).toBe(429);
+  expect(load).toHaveBeenCalledOnce();
   expect(h.decide).not.toHaveBeenCalled();
   expect(settle).not.toHaveBeenCalled();
-  await expect(assistant.ask('hi')).rejects.toMatchObject({ usage: { tokens: 9 } });
+  expect((await assistant.run('hi')).usage.totalTokens).toBe(9);
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ tokens: 9 })]]);
   expect(save).not.toHaveBeenCalled();
 });
@@ -443,24 +438,25 @@ it('selects the cheaper capable provider model and charges actual rates', async 
   expect(result.usage.cost).toBeCloseTo(0.00201, 9);
 });
 
-it('settles an admitted turn with zero usage when loading memory fails', async () => {
+it('loads before reserving and never charges a failed load', async () => {
   const h = setup([]);
-  const settle = vi.fn(async () => {});
-  const failure = new Error('store unavailable');
-  const assistant = managedFixture({
+  const reserve = vi.fn(async () => ({ settle: async () => {} }));
+  const agent = createAgent({
     models: h.models,
     jev: h.decide,
-    memory: {
-      load: async () => {
-        throw failure;
+    storage: {
+      conversations: {
+        load: async () => {
+          throw Error('store unavailable');
+        },
+        save: vi.fn(),
       },
-      save: vi.fn(),
     },
-    budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
+    budget: { maxTurnTokens: 100, reserve },
   });
-  await expect(assistant.ask('hi')).rejects.toMatchObject({ cause: failure });
+  expect((await agent.run('hi')).errorCode).toBe('internal_error');
   expect(h.decide).not.toHaveBeenCalled();
-  expect(settle.mock.calls).toEqual([[{ tokens: 0, cost: 0, samples: [] }]]);
+  expect(reserve).not.toHaveBeenCalled();
 });
 
 it('queues a streamed turn before a subsequent run on the same thread', async () => {
@@ -765,7 +761,7 @@ it('stops when rejected arguments repeat even with steps to spare', async () => 
   expect(h.seen).toEqual(['small', 'small']);
 });
 
-it('settles missing reviews without saving fallback text across HTTP, memory, and threads', async () => {
+it('settles missing reviews without saving fallback text across HTTP and threads', async () => {
   const h = setup(['draft', 'draft', 'draft']);
   const save = vi.fn(async () => {});
   const settle = vi.fn(async () => {});
@@ -783,11 +779,8 @@ it('settles missing reviews without saving fallback text across HTTP, memory, an
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({ code: 'unavailable' });
   expect((await assistant.startThread().run('hello')).errorCode).toBe('unavailable');
-  const result = await managedFixture({ ...options, memory: { load: async () => undefined, save } }).ask('hello');
-  expect(result.errorCode).toBe('unavailable');
-  expect(result.state.history.messages).toEqual([]);
   expect(save).not.toHaveBeenCalled();
-  expect(settle).toHaveBeenCalledTimes(3);
+  expect(settle).toHaveBeenCalledTimes(2);
   expect(settle).toHaveBeenCalledWith(expect.objectContaining({ tokens: 7 }));
 });
 
@@ -836,18 +829,15 @@ it('settles before saving and keeps an undelivered reply out of the next prompt'
   const h = setup(['never delivered', 'delivered']);
   const settle = vi.fn(async () => {}).mockRejectedValueOnce(Error('settlement failed'));
   const save = vi.fn(async () => {});
-  const assistant = managedFixture({
+  const assistant = createAgent({
     models: h.models,
     jev: h.decide,
-    memory: { load: async () => undefined, save },
+    storage: { conversations: { load: async () => undefined, save } },
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  await expect(assistant.ask('first')).rejects.toMatchObject({
-    usage: { tokens: 11 },
-    cause: { message: 'settlement failed' },
-  });
+  expect(await assistant.run('first')).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
   expect(save).not.toHaveBeenCalled();
-  expect((await assistant.ask('second')).reply).toBe('delivered');
+  expect((await assistant.run('second')).text).toBe('delivered');
   expect(JSON.stringify(h.prompts[1])).not.toContain('never delivered');
   expect(settle).toHaveBeenCalledTimes(2);
   expect(save).toHaveBeenCalledOnce();
@@ -859,16 +849,13 @@ it('settles exactly once even when the conversation store rejects the save', asy
   const save = vi.fn(async () => {
     throw Error('save failed');
   });
-  const assistant = managedFixture({
+  const assistant = createAgent({
     models: h.models,
     jev: h.decide,
-    memory: { load: async () => undefined, save },
+    storage: { conversations: { load: async () => undefined, save } },
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  await expect(assistant.ask('first')).rejects.toMatchObject({
-    usage: { tokens: 11 },
-    cause: { message: 'save failed' },
-  });
+  expect(await assistant.run('first')).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
   expect(settle).toHaveBeenCalledOnce();
   expect(settle.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]!);
 });

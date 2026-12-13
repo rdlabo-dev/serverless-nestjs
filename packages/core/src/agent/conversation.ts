@@ -1,3 +1,4 @@
+import { bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
 import {
   memoryThreadStore,
@@ -11,7 +12,6 @@ import type { AssistantStorage } from '../conversation/store.js';
 import { BudgetDenied, type ConversationResult } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import {
-  owner,
   checkPlacement,
   requestScope,
   type ResolvedRequest,
@@ -47,6 +47,24 @@ export interface Agent<C extends object = object, Name extends string = string> 
   startThread(options?: ThreadOptions): Thread<C, Name>;
   resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
 }
+type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal'> & {
+  scope?: never;
+  context?: never;
+  allowedTools?: never;
+  permissions?: never;
+};
+type Owner<P> = { principal: P; scope?: never; allowedTools?: never; context?: never };
+export interface AuthenticatedThread extends Runner<object, ProtectedRun & { principal?: never; threadId?: never }> {
+  readonly id: string;
+}
+export interface AuthenticatedAgent<P> extends Runner<
+  { principal: P },
+  ProtectedRun & Owner<P> & { threadId?: string }
+> {
+  startThread(options: Owner<P>): AuthenticatedThread;
+  resumeThread(threadId: string, options: Owner<P>): AuthenticatedThread;
+}
+
 export interface ThreadExecution extends ResolvedRequest {
   emit?: (event: ThreadProgress) => void;
 }
@@ -60,11 +78,20 @@ export interface Runtime {
   ): Promise<ConversationResult>;
 }
 
-export function bindAgent(runtime: Runtime, options: { storage?: AssistantStorage; budget?: unknown }): Agent {
+export function bindAgent(
+  runtime: Runtime,
+  options: {
+    storage?: AssistantStorage;
+    budget?: unknown;
+    auth?: AgentAuth<unknown, object>;
+    select: (permissions: readonly string[]) => string[];
+  },
+): Agent {
   const store = options.storage?.conversations ?? memoryThreadStore();
   const resolve = requestScope(options, runtime.names);
 
-  function open(id: string, fresh: boolean, scope?: readonly string[]) {
+  function open(id: string, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
+    const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
     threadKey(id, scope);
     async function submit(
       message: string,
@@ -73,20 +100,29 @@ export function bindAgent(runtime: Runtime, options: { storage?: AssistantStorag
     ): Promise<Turn> {
       if (typeof message !== 'string' || !message.trim())
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-      const request = resolve(settings, scope);
-      const { signal, allowedTools } = request;
-      const key = threadKey(id, scope, allowedTools);
+      if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
+        throw new TypeError('The authorization policy owns permissions and context');
+      const request = resolve(settings, billingScope);
+      const { signal } = request;
+      const lock = threadKey(id, scope, request.allowedTools);
       let result: ConversationResult | undefined;
       emit?.({ type: 'turn.started', threadId: id });
       try {
-        return await serialize(store, key, async () => {
+        return await serialize(store, lock, async () => {
           signal?.throwIfAborted();
+          // Queue identity stays stable. Resolve current membership only once the lock is held.
+          const access = await authorize?.(lock);
+          signal?.throwIfAborted();
+          if (access === null) return finishTurn(id, undefined, { errorCode: 'forbidden' });
+          const key = access?.key ?? lock;
+          const allowedTools = access?.allowedTools ?? request.allowedTools;
           const state = await store.load(key);
           signal?.throwIfAborted();
           if (!fresh && !state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
           if (fresh && state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
           result = await runtime.run(message, structuredClone(state), signal, {
             ...request,
+            context: access?.context ?? request.context,
             emit,
             allowedTools: allowedTools === runtime.names ? undefined : allowedTools,
           });
@@ -116,9 +152,10 @@ export function bindAgent(runtime: Runtime, options: { storage?: AssistantStorag
 
   function thread(id: string, fresh: boolean, options: ThreadOptions): Thread {
     checkPlacement(options, 'thread');
-    const submit = open(id, fresh, owner(options));
+    const submit = open(id, fresh, options);
     async function run(message: string, settings: ThreadRunOptions = {}, emit?: (event: TurnEvent) => void) {
-      if ('threadId' in settings || 'scope' in settings) throw new TypeError('A thread already owns its ID and scope');
+      if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
+        throw new TypeError('A thread already owns its ID and scope');
       return submit(message, settings, emit);
     }
     return {
@@ -131,11 +168,7 @@ export function bindAgent(runtime: Runtime, options: { storage?: AssistantStorag
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
   async function run(message: string, settings: RunOptions = {}, emit?: (event: TurnEvent) => void) {
     const { threadId } = settings;
-    const submit = open(
-      threadId === undefined ? crypto.randomUUID() : threadId,
-      threadId === undefined,
-      owner(settings),
-    );
+    const submit = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId === undefined, settings);
     return submit(message, settings, emit);
   }
   return {

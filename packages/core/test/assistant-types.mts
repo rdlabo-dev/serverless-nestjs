@@ -256,3 +256,37 @@ connect({
     inline: operation({ kind: ToolKind.Read, description: 'Read', inputSchema: base.inputSchema, execute: () => 1 }),
   },
 }).run(req);
+
+import { createAuth } from '@agent-inside/auth';
+const principal = { userId: 'user', tenantId: 'org', venueId: 'A' };
+const confidential = operation({
+  kind: ToolKind.Read,
+  description: 'Price',
+  permissions: ['price.read'],
+  inputSchema: base.inputSchema,
+  execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+});
+const auth = createAuth({
+  authorize: async () => ({ permissions: ['price.read'], accessVersion: '1', context: { prices: { red: 2 } } }),
+});
+const secured = connect({ provider: selectedProvider, tools: { confidential }, auth });
+secured.run('red', { principal });
+secured.startThread({ principal }).run('red');
+secured.resumeThread('id', { principal }).runStreamed('red');
+// @ts-expect-error Authenticated turns need a principal.
+secured.run('red');
+// @ts-expect-error The venue must be explicitly selected.
+secured.run('red', { principal: { userId: 'user', tenantId: 'org' } });
+// @ts-expect-error A caller cannot supply a grant list.
+secured.run('red', { principal, allowedTools: ['confidential'] });
+// @ts-expect-error Service context comes from the policy.
+secured.runStreamed('red', { principal, context: { prices: {} } });
+// @ts-expect-error An authenticated thread must be bound to a principal.
+secured.startThread();
+const missingService = createAuth({ authorize: async () => ({ permissions: [], accessVersion: '1', context: {} }) });
+// @ts-expect-error The policy must supply every service required by the catalog.
+connect({ provider: selectedProvider, tools: { confidential }, auth: missingService });
+
+const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read'], execute: () => 1 };
+// @ts-expect-error Only the portable tool builder can bind permissions.
+tool(restricted);
