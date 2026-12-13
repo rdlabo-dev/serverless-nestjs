@@ -100,4 +100,12 @@ for await (const event of typed.events) {
 // @ts-expect-error Model output must be a schema.
 agent.run('count', { principal, output: { total: 1 } });
 // @ts-expect-error Interrupts require a locking store.
-createAgent({ provider, interrupts: { version: '1' } });
+createAgent({ provider, execution: { interrupts: true, version: '1' } });
+
+import type { ExecutionConfig } from '@agent-inside/core';
+const readRecovery: ExecutionConfig = { version: '1', checkpoints: true };
+// @ts-expect-error No capability enabled
+const inactive: ExecutionConfig = { version: '1', checkpoints: false };
+// @ts-expect-error Invalid flag
+const invalid: ExecutionConfig = { version: '1', interrupts: true, checkpoints: 'yes' };
+void [readRecovery, inactive, invalid];

@@ -47,7 +47,7 @@ const agent = createAgent({
   provider,
   tools: { reserve },
   storage: { conversations },
-  interrupts: { version: 'inventory-v1', ttlMs: 300_000 },
+  execution: { interrupts: true, version: 'inventory-v1', ttlMs: 300_000 },
 });
 
 const thread = agent.startThread({ scope: [tenantId, userId] });
@@ -70,7 +70,7 @@ rejects extra fields. Never treat a free-text reply as approval. Manual
 scopes must be derived from the trusted session and include membership and
 access versions. Supply the same server-derived tool restrictions on resume.
 
-The default TTL is five minutes. Change `interrupts.version` when the
+The default TTL is five minutes. Change `execution.version` when the
 tool implementation or schema changes incompatibly. Arguments must round-trip
 through JSON. The runtime revalidates the original input and checks the
 parsed result against the saved arguments. By default a resume returns a text Turn

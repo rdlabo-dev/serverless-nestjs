@@ -59,7 +59,7 @@ async function setup(t, confirmation = false, onEvent) {
     tools,
     auth,
     storage: { conversations: lockedStore() },
-    interrupts: { version: '1' },
+    execution: { interrupts: true, version: '1' },
   });
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
   const client = await connect(mcp, auth, ['stock.write']);

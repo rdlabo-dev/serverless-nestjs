@@ -18,13 +18,15 @@ export const writeBoundary = new WeakMap<
   object,
   { expiresAt: number; release(): Promise<void>; claim(): Promise<string>; complete(): Promise<void> }
 >();
-export interface InterruptOptions {
-  /** Persist portable read evidence and write receipts at tool boundaries. */
-  checkpoints?: boolean;
+/** Enable at least one durable capability with a shared version and lifetime. */
+export type ExecutionConfig = (
+  | { readonly checkpoints: true; readonly interrupts?: boolean }
+  | { readonly interrupts: true; readonly checkpoints?: boolean }
+) & {
   /** Change on incompatible handler or schema updates. */
   readonly version: string;
   readonly ttlMs?: number;
-}
+};
 
 export interface Pending extends Interrupt {
   name: string;

@@ -6,7 +6,7 @@ import {
   reconcilers,
   resumable,
   type Pause,
-  type InterruptOptions,
+  type ExecutionConfig,
   type InterruptDecision,
 } from '../tools/confirmation.js';
 import type { Runtime } from './conversation.js';
@@ -35,16 +35,14 @@ function append(state: Conversation | undefined, message: string, reply: string)
   return snapshot({ ...history, messages }, 6, state?.checkpoint);
 }
 
-export type Interrupts = NonNullable<ReturnType<typeof interruptsFor>>;
-export function interruptsFor(
-  settings: InterruptOptions | undefined,
-  { catalog, names }: Runtime,
-  store?: ThreadStore,
-) {
+export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
+export function executionFor(settings: ExecutionConfig | undefined, { catalog, names }: Runtime, store?: ThreadStore) {
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
-    throw new TypeError('Interrupts require a durable conversation store with withLock');
-  const { version, ttlMs = 300000 } = settings;
+    throw new TypeError('Durable execution requires a durable conversation store with withLock');
+  const { version, ttlMs = 300000, interrupts = false, checkpoints: enabled = false } = settings;
+  if (typeof interrupts !== 'boolean' || typeof enabled !== 'boolean' || !(interrupts || enabled))
+    throw new TypeError('Enable execution.checkpoints or execution.interrupts');
   if (
     typeof version !== 'string' ||
     !version.trim() ||
@@ -52,18 +50,18 @@ export function interruptsFor(
     ttlMs < 1 ||
     !Number.isSafeInteger(Date.now() + ttlMs)
   )
-    throw new TypeError('Expected interrupts.version and a positive ttlMs');
+    throw new TypeError('Expected execution.version and a positive ttlMs');
   const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
   for (const operation of catalog) {
     const handler = resumable.get(operation);
     if (handler) handlers.set(operation.name, handler);
   }
-  const checkpoints = settings.checkpoints === true ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
-  if (settings.checkpoints !== undefined && typeof settings.checkpoints !== 'boolean')
-    throw new TypeError('Expected boolean checkpoints');
-  if (!handlers.size && !checkpoints) throw new TypeError('Interrupts require a portable action');
+  const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
+  if (!names.length) throw new TypeError('Durable execution requires tools');
+  if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
   return {
     checkpoints,
+    interrupts,
     async reconcile(
       id: string,
       key: string,

@@ -155,9 +155,7 @@ export class Observation {
       signal?.throwIfAborted();
       const journal = this.journal;
       if (journal) {
-        const prior = journal.restored.find(
-          (f) => f.name === name && JSON.stringify(f.args) === JSON.stringify(call.args),
-        );
+        const prior = journal.lookup(call);
         if (prior) {
           end('completed');
           return structuredClone(prior.result) as R;

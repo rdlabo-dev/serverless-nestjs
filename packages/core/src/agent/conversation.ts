@@ -1,7 +1,7 @@
 import { Journal } from '../conversation/checkpoint.js';
 import type { z } from 'zod';
 import { Pause, type InterruptDecision } from '../tools/confirmation.js';
-import { decision, type Interrupts } from './interrupt.js';
+import { decision, type ExecutionServices } from './interrupt.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observation } from '../conversation/observation.js';
@@ -49,6 +49,10 @@ export interface Thread<C extends object = object, Name extends string = string>
   ThreadRunOptions<C, Name>
 > {
   readonly id: string;
+  discard(
+    runId: string,
+    options?: Pick<ThreadRunOptions<C, Name>, 'allowedTools' | 'budget' | 'signal'>,
+  ): Promise<boolean>;
   recover(runId: string, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
   resume(input: InterruptDecision, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
 }
@@ -74,6 +78,7 @@ type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limit
 type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
 export interface AuthenticatedThread extends Runner<object, ProtectedRun & { principal?: never; threadId?: never }> {
   readonly id: string;
+  discard(runId: string, options?: Pick<ExecutionOptions, 'budget' | 'signal'>): Promise<boolean>;
   recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>): Promise<Turn>;
   resume(
     input: InterruptDecision,
@@ -106,7 +111,7 @@ export function bindAgent(
   options: {
     onEvent?: Observer;
     limits?: InvocationLimits;
-    interrupts?: Interrupts;
+    execution?: ExecutionServices;
     storage?: AssistantStorage;
     budget?: unknown;
     auth?: AgentAuth<unknown, object>;
@@ -129,12 +134,12 @@ export function bindAgent(
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
-      if (options.interrupts && !scope) throw new TypeError('Interrupts require a trusted scope or principal');
+      if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
       const request = resolve(settings, billingScope);
       if (
         request.limits?.maxOutputTokens !== undefined &&
         runtime.supportsMaxOutputTokens === false &&
-        (typeof message === 'string' || options.interrupts?.checkpoints)
+        (typeof message === 'string' || options.execution?.checkpoints)
       )
         throw new InvalidAdmission('This provider does not support maxOutputTokens');
       if (control) request.signal = control.bind(request.signal);
@@ -142,6 +147,7 @@ export function bindAgent(
       const lock = threadKey(id, scope, request.allowedTools);
       let result: ConversationResult | undefined;
       let settled: TurnError | undefined;
+      let originalId = typeof message !== 'string' && 'runId' in message ? message.runId : undefined;
       async function execute(observation: Observation): Promise<Turn> {
         signal?.throwIfAborted();
         // Queue identity stays stable. Resolve current membership only once the lock is held.
@@ -157,14 +163,23 @@ export function bindAgent(
         observation.control = control;
         observation.ephemeral = request.ephemeral;
         observation.maxParallelReads = request.limits?.maxParallelReads;
-        const policy = options.interrupts?.checkpoints;
+        const policy = options.execution?.checkpoints;
+        if (
+          typeof message !== 'string' &&
+          state?.execution &&
+          'interruptId' in message &&
+          state.interrupt?.interruptId === message.interruptId
+        )
+          originalId = state.execution.runId;
+        if (typeof message !== 'string' && 'interruptId' in message && !options.execution?.interrupts)
+          return finishTurn(id, undefined, { errorCode: 'invalid_request' });
         if (
           typeof message !== 'string' &&
           state &&
-          options.interrupts &&
+          options.execution &&
           (state.interrupt?.state === 'claimed' || state.execution?.write?.state === 'claimed')
         ) {
-          return options.interrupts.reconcile(
+          return options.execution.reconcile(
             id,
             key,
             state,
@@ -195,8 +210,8 @@ export function bindAgent(
           restored = true;
         }
         if (typeof message !== 'string') {
-          if (!options.interrupts || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-          const resumed = await options.interrupts.resume(
+          if (!options.execution || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
+          const resumed = await options.execution.resume(
             id,
             key,
             state,
@@ -257,8 +272,8 @@ export function bindAgent(
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
             signal?.throwIfAborted();
-            if (!options.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
-            const paused = await options.interrupts.pause(
+            if (!options.execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
+            const paused = await options.execution.pause(
               id,
               key,
               state,
@@ -289,10 +304,12 @@ export function bindAgent(
         fresh = false;
         return finishTurn(id, result, { text: result.reply, structured });
       }
-      return observeRun(
+      let segmentId!: string;
+      const turn = await observeRun(
         options.onEvent,
         signal,
         async (observation) => {
+          segmentId = observation.runId;
           emit?.({ type: 'turn.started', threadId: id, runId: observation.runId });
           try {
             return await serialize(store, lock, () => execute(observation));
@@ -315,13 +332,53 @@ export function bindAgent(
         },
         emit,
       );
+      turn.runId = originalId ?? segmentId;
+      return turn;
     }
-    return submit;
+    async function discard(runId: string, settings: Pick<ExecutionOptions, 'allowedTools' | 'signal' | 'budget'> = {}) {
+      const policy = options.execution?.checkpoints;
+      if (!scope || !policy || !runId || typeof runId !== 'string') return false;
+      if (
+        ['threadId', 'scope', 'principal', 'permissions', 'context', 'ephemeral', 'limits', 'output'].some(
+          (key) => key in settings,
+        )
+      )
+        throw new TypeError('Invalid discard options');
+      if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns permissions');
+      const { allowedTools, signal, budgetScope } = resolve(settings, billingScope);
+      const lock = threadKey(id, scope, allowedTools);
+      return serialize(store, lock, async () => {
+        signal?.throwIfAborted();
+        if (fresh) return false;
+        const access = await authorize?.(lock);
+        if (access === null) return false;
+        const key = access?.key ?? lock;
+        const state = await store.load(key);
+        const row = state?.execution;
+        if (
+          !state ||
+          !row ||
+          row.runId !== runId ||
+          row.version !== policy.version ||
+          row.budgetScope !== budgetScope ||
+          row.write !== undefined ||
+          state.interrupt !== undefined ||
+          !row.facts.length ||
+          !row.facts.every((f) => policy.reads.has(f.name))
+        )
+          return false;
+        signal?.throwIfAborted();
+        const { execution, ...history } = state;
+        await store.save(key, history);
+        return true;
+      });
+    }
+    return { submit, discard };
   }
 
   function thread(id: string, fresh: boolean, identity: ThreadOptions) {
     checkPlacement(identity, 'thread');
-    const submit = open(id, fresh, identity);
+    const { submit, discard } = open(id, fresh, identity);
     async function run(
       message: string,
       settings: ThreadRunOptions = {},
@@ -335,6 +392,7 @@ export function bindAgent(
     }
     return {
       id,
+      discard,
       recover(runId: string, settings: ThreadRunOptions = {}) {
         if (
           typeof runId !== 'string' ||
@@ -361,7 +419,7 @@ export function bindAgent(
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
   async function run(message: string, settings: RunOptions = {}, emit?: (event: TurnEvent) => void, control?: Control) {
     const { threadId } = settings;
-    const submit = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId === undefined, settings);
+    const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId === undefined, settings);
     if (typeof message !== 'string')
       return finishTurn(threadId ?? crypto.randomUUID(), undefined, { errorCode: 'invalid_request' });
     return submit(message, settings, emit, control);

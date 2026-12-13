@@ -1,4 +1,4 @@
-export type { Interrupt, InterruptDecision, InterruptOptions } from './tools/confirmation.js';
+export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { Confirmation } from './tools/confirmation.js';
 export type { AgentEvent } from './conversation/event-types.js';

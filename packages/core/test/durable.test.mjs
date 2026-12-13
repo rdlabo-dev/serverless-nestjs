@@ -82,7 +82,7 @@ function setup({ checkpoints = false, approval = true, onEvent, reconcile, execu
   const agent = createAgent({
     tools: { reserve },
     provider: actionSdk(log),
-    interrupts: { version: 'v1', checkpoints },
+    execution: { interrupts: true, version: 'v1', checkpoints },
     storage: { conversations: store },
     onEvent,
   });
@@ -148,7 +148,7 @@ test('old approval cannot resolve a newer request and duplicate submissions do n
   const again = createAgent({
     provider: actionSdk(log),
     storage: { conversations: store },
-    interrupts: { version: 'v1' },
+    execution: { interrupts: true, version: 'v1' },
     tools: {
       reserve: tool({
         kind: ToolKind.Action,

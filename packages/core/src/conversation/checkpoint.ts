@@ -1,7 +1,7 @@
 import { snapshot } from '../context/conversation.js';
 import { encode, resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';
-import type { ToolCall } from '../tools/arguments.js';
+import { signature, type ToolCall } from '../tools/arguments.js';
 import type { ThreadState, ThreadStore } from './thread-store.js';
 
 export interface ExecutionCheckpoint {
@@ -31,7 +31,11 @@ export function checkpointPolicy(
 }
 export type Policy = ReturnType<typeof checkpointPolicy>;
 export class Journal {
+  private readonly snapshots = new Map<string, Fact>();
   readonly restored: Fact[];
+  lookup(call: ToolCall) {
+    return this.policy.reads.has(call.name) ? this.snapshots.get(signature(call)) : undefined;
+  }
   private readonly previous: number;
   private readonly restoredWrite: ExecutionCheckpoint['write'];
   private queue = Promise.resolve();
@@ -42,7 +46,13 @@ export class Journal {
   ) {
     this.restoredWrite = structuredClone(row.write);
     this.previous = row.totalTokens;
-    this.restored = structuredClone(row.facts);
+    // Keep the most recent matching snapshot in evidence order, including after a restart.
+    for (const fact of structuredClone(row.facts)) {
+      const id = signature(fact);
+      this.snapshots.delete(id);
+      this.snapshots.set(id, fact);
+    }
+    this.restored = [...this.snapshots.values()];
   }
   static open(
     policy: Policy,

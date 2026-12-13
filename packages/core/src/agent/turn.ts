@@ -25,6 +25,8 @@ export type TurnResponse = {
 } & ({ finishReason: 'completed' } | { finishReason: 'interrupted'; interrupt: Interrupt });
 
 export interface TurnDetails {
+  /** Original execution ID. Keep server-side for recovery. */
+  runId: string;
   text: string;
   threadId: string;
   usage: Usage;
@@ -61,6 +63,7 @@ export function finishTurn(
     remainingTokens: budget.remainingTokens,
   };
   const details = {
+    runId: crypto.randomUUID(),
     threadId,
     trace,
     usage: { totalTokens: usage?.totalTokens ?? 0, cost: usage ? usage.cost : 0, calls: usage?.calls ?? [] },

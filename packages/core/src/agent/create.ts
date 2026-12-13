@@ -1,6 +1,6 @@
 import { validateLimits, type InvocationLimits } from '../usage/invocation.js';
-import type { InterruptOptions } from '../tools/confirmation.js';
-import { interruptsFor } from './interrupt.js';
+import type { ExecutionConfig } from '../tools/confirmation.js';
+import { executionFor } from './interrupt.js';
 import { snapshotOptions } from './admission.js';
 import { agentPermissions, type PortableTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, sharedSettings, type DirectAssistantOptions } from './direct.js';
@@ -21,10 +21,11 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
   budget?: TokenAllowance;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
-type InterruptConfig =
-  | { interrupts?: never }
+type Durability =
+  | { execution?: never }
   | {
-      interrupts: InterruptOptions;
+      execution: ExecutionConfig;
+      tools: object;
       storage: import('../conversation/store.js').AssistantStorage & {
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
       };
@@ -32,6 +33,7 @@ type InterruptConfig =
 type Config<O, C extends object, N extends string> = O extends Connection
   ? Omit<O, 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
       limits?: InvocationLimits;
+      interrupts?: never;
       ephemeral?: never;
       output?: never;
       onEvent?: import('../conversation/event-types.js').Observer;
@@ -46,7 +48,7 @@ type Config<O, C extends object, N extends string> = O extends Connection
       context?: never;
       threads?: never;
       budget?: BudgetOptions | Exclude<O['budget'], TokenAllowance>;
-    } & InterruptConfig &
+    } & Durability &
       (object extends C ? Pick<O, 'tools'> : { tools: Record<N, ToolOperation<C, false>> })
   : never;
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
@@ -56,7 +58,7 @@ export type AgentOptions<C extends object = object, Name extends string = string
 const registrationKeys = [
   ...sharedSettings,
   'limits',
-  'interrupts',
+  'execution',
   'onEvent',
   'auth',
   'provider',
@@ -81,17 +83,17 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
 export function createAgent<Name extends string>(
-  options: AgentOptions & { interrupts?: never; tools: Record<Name, unknown> },
+  options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
 ): Agent<object, Name>;
 export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
-  options: AgentOptions<never> & { tools: T; interrupts: InterruptOptions },
+  options: AgentOptions<never> & { tools: T; execution: ExecutionConfig },
 ): ScopedAgent<ToolServices<T>, keyof T & string>;
 export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
-  options: AgentOptions<never> & { tools: T },
+  options: AgentOptions<never> & { tools: T; execution?: never },
 ): Agent<ToolServices<T>, keyof T & string>;
-export function createAgent(options: AgentOptions): Agent;
+export function createAgent(options: AgentOptions & { execution?: never }): Agent;
 export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>>; interrupts: InterruptOptions },
+  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>>; execution: ExecutionConfig },
 ): ScopedAgent<C, Name>;
 export function createAgent<C extends object, Name extends string = string>(
   options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>> },
@@ -106,12 +108,13 @@ export function createAgent(
     | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> }),
 ): unknown {
   checkPlacement(options, 'agent');
+  if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
   if (options.prepare !== undefined || options.reply !== undefined || options.presentation !== undefined)
     throw new TypeError('Use createScreenAgent for screen policies and a request schema');
   const snapshot = snapshotOptions(options, registrationKeys);
-  const { auth, onEvent, limits, interrupts, ...config } = snapshot;
+  const { auth, onEvent, limits, execution, ...config } = snapshot;
   if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
@@ -121,15 +124,16 @@ export function createAgent(
   const connection = config as AssistantOptions | DirectAssistantOptions;
   if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
   const account = connection.budget;
-  if (interrupts?.checkpoints && account && 'reserve' in account)
-    throw new TypeError('Checkpoints require an identifiable token allowance');
   const runtime = isDirect(connection) ? directAssistant(connection) : managedRuntime(connection);
+  const services = executionFor(execution, runtime, storage?.conversations);
+  if (services?.checkpoints && account && 'reserve' in account)
+    throw new TypeError('Checkpoints require an identifiable token allowance');
   return bindAgent(runtime, {
     storage,
     budget: account,
     onEvent,
     limits: validateLimits(limits),
-    interrupts: interruptsFor(interrupts, runtime, storage?.conversations),
+    execution: services,
     auth,
     select,
   });

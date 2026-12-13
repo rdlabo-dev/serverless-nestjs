@@ -43,6 +43,7 @@ export interface ThreadOptions extends OwnerOptions, WithoutRequest {
   limits?: never;
   output?: never;
   interrupts?: never;
+  execution?: never;
   onEvent?: never;
   budget?: never;
   signal?: never;
@@ -51,7 +52,17 @@ export interface ThreadOptions extends OwnerOptions, WithoutRequest {
 }
 const runOnly = ['ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
 const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
-const threadForbidden = ['interrupts', 'onEvent', 'limits', 'output', 'auth', ...runOnly, 'budget', 'permissions'];
+const threadForbidden = [
+  'execution',
+  'interrupts',
+  'onEvent',
+  'limits',
+  'output',
+  'auth',
+  ...runOnly,
+  'budget',
+  'permissions',
+];
 export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
   checkNoRequest(options);
   const keys = target === 'agent' ? agentForbidden : threadForbidden;
@@ -69,6 +80,7 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
   allowedTools?: readonly Name[];
   onEvent?: never;
   interrupts?: never;
+  execution?: never;
   budget?: BudgetOptions | undefined;
   limits?: InvocationLimits;
   ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
@@ -141,8 +153,8 @@ export function requestScope(
   }
   return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
     checkNoRequest(session);
-    if ('onEvent' in session || 'interrupts' in session)
-      throw new TypeError('Configure interrupts and onEvent on createAgent');
+    if ('onEvent' in session || 'interrupts' in session || 'execution' in session)
+      throw new TypeError('Configure execution and onEvent on createAgent');
     if ('auth' in session) throw new TypeError('Configure auth on createAgent');
     if ('state' in session || 'save' in session)
       throw new TypeError('Use storage.conversations to persist a conversation');

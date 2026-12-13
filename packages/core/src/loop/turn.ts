@@ -1,4 +1,4 @@
-import { signature } from './progress.js';
+import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';

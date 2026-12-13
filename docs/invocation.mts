@@ -21,7 +21,7 @@ const explicit = createAgent<{ inventory: number }>({
   provider,
   tools: { reserve },
   storage: { conversations },
-  interrupts: { version: 'v1' },
+  execution: { interrupts: true, version: 'v1' },
 });
 // @ts-expect-error Explicit context types must preserve the same ownership requirement.
 explicit.startThread();
@@ -31,7 +31,7 @@ export const agent = createAgent({
   provider,
   tools: { reserve },
   storage: { conversations },
-  interrupts: { version: 'v1' },
+  execution: { interrupts: true, version: 'v1' },
   limits: { maxSteps: 4 },
 });
 // @ts-expect-error Resumable manual agents need a trusted owner scope.
@@ -64,3 +64,6 @@ if (result.finishReason === 'completed') {
 turn.output;
 // @ts-expect-error Account balances belong to budget.
 await thread.run('stock', { limits: { usedTokens: 10 } });
+
+// @ts-expect-error A checkpoint needs an actual tool boundary.
+createAgent({ provider, storage: { conversations }, execution: { version: '1', checkpoints: true } });

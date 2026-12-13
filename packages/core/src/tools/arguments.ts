@@ -46,3 +46,16 @@ export function parsedArguments<T>(call: ToolCall, parser: object) {
   const entry = prepared.get(call);
   if (entry?.parser === parser) return { success: true as const, data: entry.value as T };
 }
+
+// Provider call IDs and JSON object key order are not corrections.
+export function signature(call: ToolCall) {
+  return JSON.stringify([call.name, call.args], (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  );
+}

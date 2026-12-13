@@ -55,7 +55,7 @@ const register = (provider, tools, conversations, options = {}) =>
     provider,
     tools,
     storage: { conversations },
-    interrupts: { version: '1', checkpoints: true },
+    execution: { interrupts: !!tools.reserve, version: '1', checkpoints: true },
     ...options,
   });
 const checkpoint = (store) => Array.from(store.rows.values())[0].execution;
@@ -125,6 +125,7 @@ for (const kind of ['direct', 'sdk'])
     const first = await thread.run('red');
     assert.equal(first.errorCode, 'internal_error');
     const { runId, totalTokens } = checkpoint(store);
+    assert.equal(first.runId, runId);
     assert.ok(totalTokens > 0);
     const reopen = create().resumeThread(thread.id, { scope });
     assert.equal((await reopen.run('replace')).errorCode, 'thread_conflict');
@@ -138,6 +139,7 @@ for (const kind of ['direct', 'sdk'])
       'thread_not_found',
     );
     const recovered = await reopen.recover(runId);
+    assert.equal(recovered.runId, first.runId);
     assert.equal(recovered.finishReason, 'completed');
     assert.match(recovered.text, /12/);
     assert.equal(calls, 1);
@@ -167,6 +169,7 @@ for (const uncertain of [true, false])
     const thread = register(actionSdk(log), tools, store).startThread({ scope });
     await thread.run('reserve');
     const row = checkpoint(store);
+    assert.equal(await thread.discard(row.runId), false);
     assert.equal(row.write.state, uncertain ? 'claimed' : 'completed');
     assert.doesNotMatch(JSON.stringify(row), /private/);
     const turn = await thread.recover(row.runId);
@@ -893,3 +896,80 @@ for (const target of ['generation', 'decision', 'workers'])
     assert.equal(result.usage.calls.at(-1)?.tokens, target === 'generation' ? 130 : 510);
     if (target !== 'generation') assert.equal(result.usage.calls.length, 1);
   });
+
+test('discard only the exact authorized read checkpoint after cancellation', async () => {
+  const store = lockedStore();
+  const controller = new AbortController();
+  const save = store.save;
+  store.save = async (key, state) => {
+    await save(key, state);
+    if (state.execution) controller.abort();
+  };
+  const agent = register(
+    direct([]),
+    { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => ({ unit: 'bottles' }) }) },
+    store,
+  );
+  const thread = agent.startThread({ scope });
+  const turn = await thread.run('red', { signal: controller.signal });
+  assert.equal(turn.finishReason, 'cancelled');
+  assert.equal(checkpoint(store).runId, turn.runId);
+  const cancelled = await thread.recover(turn.runId, { signal: AbortSignal.abort() });
+  assert.equal(cancelled.runId, turn.runId);
+  for (const key of ['threadId', 'scope', 'permissions', 'principal', 'context'])
+    await assert.rejects(thread.discard(turn.runId, { [key]: 'other' }), TypeError);
+  assert.equal(await thread.discard('wrong'), false);
+  assert.equal(await agent.resumeThread(thread.id, { scope: ['other'] }).discard(turn.runId), false);
+  assert.equal(await thread.discard(turn.runId), true);
+  assert.equal(await thread.discard(turn.runId), false);
+  assert.equal((await thread.recover(turn.runId)).errorCode, 'thread_conflict');
+  assert.equal((await thread.run('red')).finishReason, 'completed');
+});
+
+test('checkpoints alone never authorize or persist a confirmation', async () => {
+  const store = lockedStore();
+  let calls = 0;
+  const options = {
+    provider: actionSdk([]),
+    storage: { conversations: store },
+    tools: {
+      reserve: tool({
+        kind: ToolKind.Action,
+        inputSchema,
+        description: 'Reserve',
+        approve: () => ({ summary: 'red', version: '1' }),
+        execute: () => ++calls,
+      }),
+    },
+  };
+  let reads = 0;
+  assert.throws(
+    () =>
+      createAgent({
+        ...options,
+        budget: { maxTurnTokens: 100, reserve: async () => {} },
+        execution: {
+          version: '1',
+          get checkpoints() {
+            reads++;
+            return true;
+          },
+        },
+      }),
+    /identifiable/,
+  );
+  assert.equal(reads, 1);
+  for (const execution of [
+    { version: '1' },
+    { version: '1', interrupts: false, checkpoints: false },
+    { version: '1', checkpoints: true, interrupts: 1 },
+  ])
+    assert.throws(() => createAgent({ ...options, execution }), TypeError);
+  assert.throws(() => createAgent({ ...options, interrupts: { version: '1' } }), TypeError);
+  const result = await createAgent({ ...options, execution: { version: '1', checkpoints: true } }).run('reserve', {
+    scope,
+  });
+  assert.equal(result.errorCode, 'forbidden');
+  assert.equal(calls, 0);
+  assert.equal(store.rows.size, 0);
+});

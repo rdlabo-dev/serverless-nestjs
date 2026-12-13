@@ -731,7 +731,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     createAgent({
       provider: connect([]),
       tools: { reserve },
-      interrupts: { version: '1' },
+      execution: { interrupts: true, version: '1' },
       storage: { conversations: lockedStore() },
     });
     assert.equal(defaults, 1);
@@ -759,7 +759,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         tools: { reserve },
         onEvent: (e) => events.push(e),
         storage: { conversations },
-        interrupts: { version: '1' },
+        execution: { interrupts: true, version: '1' },
       });
     const scope = ['tenant', 'owner'];
     const thread = create().startThread({ scope });
@@ -929,7 +929,7 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
         tools: { reserve },
         provider: connect([]),
         storage: { conversations },
-        interrupts: { version: 'v1' },
+        execution: { interrupts: true, version: 'v1' },
         auth,
       });
       const thread = agent.startThread({ principal });
@@ -970,7 +970,7 @@ test('direct validates continuation limits before committing a confirmed write',
     provider: Object.assign(actionWorkers([]), { supportsMaxOutputTokens: false }),
     tools: { reserve },
     storage: { conversations: lockedStore() },
-    interrupts: { version: '1', checkpoints: true },
+    execution: { interrupts: true, version: '1', checkpoints: true },
   });
   const thread = agent.startThread({ scope: ['tenant'] });
   const turn = await thread.run('Reserve red');

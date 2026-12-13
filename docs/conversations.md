@@ -111,7 +111,7 @@ const agent = createAgent({ provider, tools: { stock, reserve } });
 
 The example consumes a receipt managed by the host. For a built-in approval
 flow, [pause and resume the exact reviewed command](confirmation.md). Configure
-`interrupts` with a locking store and return a summary and version from
+`execution.interrupts` with a locking store and return a summary and version from
 `approve`. An ordinary boolean refusal reports
 `confirmation_required` and skips the handler and projector.
 For every `createAgent` provider, an approved action exposes only

@@ -7,7 +7,7 @@ checkpoints on a trusted thread with a persistent, locking conversation store.
 const agent = createAgent({
   provider, tools, auth,
   storage: { conversations },
-  interrupts: { version: 'inventory-v1', checkpoints: true },
+  execution: { version: 'inventory-v1', checkpoints: true },
 });
 const thread = agent.startThread({ principal });
 const execution = thread.runStreamed('Analyze red wine inventory');
@@ -25,6 +25,19 @@ const thread = agent.resumeThread(threadId, { principal });
 const turn = await thread.recover(runId);
 ```
 
+Every server-side turn includes `turn.threadId` and `turn.runId`, including
+failed and cancelled runs. Keep the starting event if the process may exit
+before returning a turn. A recovery keeps the original execution ID on the
+turn. Events and trace entries identify each new inference segment separately.
+The public HTTP response excludes the execution ID.
+
+Cancellation stops work but preserves saved evidence. After cancellation or
+disconnect, call `await thread.discard(turn.runId)` to abandon a read-only
+checkpoint. Supply the same tool restrictions and budget account as for
+recovery. It returns true only when the matching checkpoint was removed.
+It preserves conversation history and settled charges. A stale ID, different
+owner, approval or write receipt prevents removal. Store failures reject.
+
 Recovery starts a new, separately metered inference segment. Pass the same
 budget account, fresh balances and appropriate limits on each segment.
 The stored token count covers usage through the last saved tool boundary.
@@ -33,8 +46,9 @@ until its TTL expires.
 
 - Only portable reads and actions support checkpoints. Use text turns.
 - Each successful read records JSON arguments and results. Keep these
-  records private. A repeated read with the same arguments can reuse the
-  saved snapshot. Recheck current state in the business API before writing.
+  records private. Recovery uses the last saved result per read and validated
+  argument set. Nested object key order is ignored. Array order matters.
+  A snapshot reflects the prior run and may be out of date. Recheck current state in the business API before writing.
 - An immediate write records a claim before dispatch. Enforce the provided
   idempotency key in your API. A completed receipt allows answer generation
   with no tools. An uncertain claim blocks recovery and new messages until
@@ -49,7 +63,7 @@ until its TTL expires.
 
 ## Continue after confirmation
 
-With checkpoints enabled, `thread.resume({ interruptId, approved: true })`
+Enable both capabilities with `execution: { version: "inventory-v1", checkpoints: true, interrupts: true }`. Then `thread.resume({ interruptId, approved: true })`
 rechecks the command, records its receipt and continues to a reviewed
 answer using the prior evidence and completion status. No tools are offered
 after the write. Supply the original budget account on resume. Declining
