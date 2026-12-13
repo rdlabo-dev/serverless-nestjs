@@ -2,8 +2,11 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool as portable } from './registry.js';
 import { tool } from 'ai';
-import { prepareScreenTools, toolContext } from './policies.js';
+import { Evidence } from './evidence.js';
+import { bindTools, definePermissions } from './registry.js';
+import { forScreen, prepareScreenTools, toolContext } from './policies.js';
 
+const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };
 const reply = (message: string) => ({ message });
 const context = { shop: 'north', allowed: true };
@@ -264,7 +267,7 @@ it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { c
 
 it('filters portable reads before routing and retains the screen guard and input schema', async () => {
   const execute = vi.fn(({ item }: { item: string }, options: { context: Shop }) => options.context.shop + '/' + item);
-  const stock = portable({ kind: 'read', permissions: ['stock', 'shop'], description: 'Stock', inputSchema, execute });
+  const stock = catalog.tool({ kind: 'read', permissions: ['stock', 'shop'], description: 'Stock', inputSchema, execute });
   const bind = prepareScreenTools({
     tools: { stock },
     reply,
@@ -298,8 +301,30 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
   const stock = { inputSchema, execute: () => 'private' };
   if (mode === 'guard') Object.defineProperty(stock, 'permissions', { value: ['secret'] });
   else Object.setPrototypeOf(stock, { permissions: ['secret'] });
-  const options = mode === 'guard'
-    ? { guard: { fields, check: () => undefined } }
-    : { policies: { stock: { progress: 'Reading' } } };
+  const options =
+    mode === 'guard' ? { guard: { fields, check: () => undefined } } : { policies: { stock: { progress: 'Reading' } } };
   expect(() => prepareScreenTools({ tools: { stock }, reply, ...options })).toThrow('Declare permissions');
+});
+
+it('drafts only on screen and preserves the public read, guard and permissions', async () => {
+  const execute = vi.fn(async () => ({ stock: 12 }));
+  const stock = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
+  const bind = prepareScreenTools({
+    tools: { stock: forScreen(stock, { instructions: 'Explain stock', includeQuestion: false }) },
+    reply: (text) => ({ text }),
+    guard: { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
+  });
+  expect(await bind(context)).toEqual([]);
+  const [denied] = await bind({ ...context, shop: 'south' }, [], ['stock']);
+  expect(await denied!.execute(call, {})).toEqual({ text: 'Denied' });
+  expect(execute).not.toHaveBeenCalled();
+  const [op] = await bind(context, [], ['stock']);
+  const draft = await op!.execute(call, {});
+  if (!(draft instanceof Evidence)) throw new Error('Expected a draft');
+  const answer = vi.fn(async () => '12 bottles');
+  expect(await draft.resolve(answer)).toEqual({ text: '12 bottles' });
+  expect(answer).toHaveBeenCalledWith('Explain stock', { stock: 12 }, { includeQuestion: false });
+  expect(execute).toHaveBeenCalledOnce();
+  const [operation] = bindTools({ stock });
+  expect(await operation!.execute({ item: 'apple' }, { context, permissions: ['stock'] })).toEqual({ stock: 12 });
 });

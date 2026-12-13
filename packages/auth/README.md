@@ -7,16 +7,19 @@ tenant and scope, and supplies a fresh set of services and permissions.
 ## Define your policy
 
 ```ts
-import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';
 
+const Permission = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue' } as const;
+const permissions = definePermissions(Permission);
+
 type Services = { inventory: ReturnType<typeof inventoryFor> };
 const tools = {
-  stock: tool({
+  stock: permissions.tool({
     kind: ToolKind.Read,
-    permissions: ['inventory.read'],
+    permissions: [Permission.InventoryRead],
     description: 'Get the current stock for a SKU',
     inputSchema: z.object({ sku: z.string() }),
     execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
@@ -28,14 +31,26 @@ async function authorize(principal: Principal) {
   if (!member) return null;
   return {
     context: { inventory: inventoryFor(member) },
-    permissions: member.permissions,
+    permissions: member.permissions.filter(permissions.isPermission),
     accessVersion: member.accessVersion,
     credentialVersion: member.membershipId,
   };
 }
 ```
 
-For in-app use alone, `createAuth({ authorize })` is sufficient. Every protected
+Use your existing string enum or an `as const` map. `permissions.tool` requires
+at least one known permission and checks each name when registering a tool.
+Let TypeScript infer the service and permission types. Supplying only the
+service type as in `createAuth<Services>` leaves grant names typed as `string`.
+Pass the catalog to `createAuth` or `createWorkersOAuthProvider` to check
+the grants returned by `authorize` against the same names. Use
+`permissions.isPermission` to narrow database strings. Unknown grants are
+discarded at runtime. The catalog never grants access by itself. OAuth scopes remain
+strings on the wire. Use plain `tool()` only for operations without declared permissions.
+`createAuth` resolves the credential version once. Custom `AgentAuth` adapters
+must supply both versions in the resolved access object.
+
+For in-app use alone, `createAuth({ permissions, authorize })` is sufficient. Every protected
 tool declares at least one permission. All listed permissions are required.
 Multiple tools may require the same permission. The names of the tools are
 independent of the scopes. Keep business checks in the service, including row
@@ -45,22 +60,26 @@ ownership, current permissions at write time and Action approval.
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-const agent = createAgent({ provider, tools, auth: createAuth({ authorize }) });
+const agent = createAgent({ provider, tools, auth: createAuth({ permissions, authorize }) });
 const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
-const turn = await agent.run(message, { principal, threadId, budget: { limitTokens, accountId: tenant.id } });
+const budget = { limitTokens, accountId: tenant.id };
+const turn = await agent.run(message, { principal, threadId, budget });
 const thread = agent.resumeThread(turn.threadId, { principal });
-await thread.run('How many would remain after selling two?');
+await thread.run('How many would remain after selling two?', { budget });
 ```
 
+Supply a per-run budget on each call, including resumed threads.
 Use a trusted server session to select the principal. Use `scopeId: null` only
 for intentional tenant-wide access. Reject an unknown tenant, scope or membership.
 Never substitute a currently selected scope for the one in a grant.
 
 A thread binds the principal. Each turn resolves membership after obtaining the
 thread lock. History, including compacted summaries, is partitioned by principal,
-permissions, tool list and `accessVersion`. Use a persistent, nonempty version
-string that changes whenever data visibility changes, including revocation and
-re-grant between turns. A role name alone cannot distinguish these events.
+permissions, tool list, `credentialVersion` and `accessVersion`. Change
+`accessVersion` whenever visibility changes within a membership. A new
+membership with a fresh `credentialVersion` may restart its local access
+counter. When using a single version, never reuse it after re-enrollment.
+A role name alone cannot distinguish these events.
 A changed partition returns `thread_not_found`. Start a fresh conversation.
 Old records remain subject to the host's retention policy.
 
@@ -72,7 +91,7 @@ transactional storage for shared balances. A startup budget remains shared.
 
 ```ts
 import { createMcpServer } from '@agent-inside/mcp';
-const auth = createAuth({ resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
+const auth = createAuth({ permissions, resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
 app.all('/mcp', c => mcp.handle(c.req.raw));
 app.get('/.well-known/oauth-protected-resource/mcp', () => auth.metadata());
@@ -102,7 +121,7 @@ whole record, including its parent grant. Only the secret digest is persisted.
 
 ```ts
 const { id, secret } = await auth.tokens.issue({
-  principal, scopes: ['inventory.read'], label: 'Warehouse', expiresAt: Date.now() + 3600000,
+  principal, scopes: [Permission.InventoryRead], label: 'Warehouse', expiresAt: Date.now() + 3600000,
 });
 const connected = await auth.tokens.list(principal);
 await auth.tokens.revoke(principal, id);
@@ -118,7 +137,7 @@ Send a Bearer access token to `POST /mcp/tokens` with this JSON shape.
 Use Unix milliseconds for all expiry values.
 
 ```ts
-const body = { label: 'Stock reader', scopes: ['inventory.read'], expiresAt: Date.now() + 60000 };
+const body = { label: 'Stock reader', scopes: [Permission.InventoryRead], expiresAt: Date.now() + 60000 };
 ```
 
 The server derives the principal and parent from the verified OAuth grant.
@@ -151,9 +170,10 @@ export default createWorkersOAuthProvider({
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/token',
   clientRegistrationEndpoint: '/register',
-  scopesSupported: ['inventory.read', 'tokens.issue'],
+  scopesSupported: [Permission.InventoryRead, Permission.IssueTokens],
   defaultHandler: loginAndConsent,
   storage: env => tokenStore(env),
+  permissions,
   authorize,
 });
 ```

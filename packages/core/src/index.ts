@@ -14,9 +14,15 @@ export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, ty
 export { createScreenAgent, type ScreenAgentOptions, type AppScreen } from './agent/screen.js';
 export type { ScreenAssistant as ScreenAgent } from './screen/assistant.js';
 export type { ToolContext } from './tools/terminal.js';
-export type { ToolPolicies } from './tools/policies.js';
+export type { ToolPolicies, ScreenDraft } from './tools/policies.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
-export type { ToolOperation } from './tools/registry.js';
+export {
+  definePermissions,
+  type PermissionCatalog,
+  type PermissionedTool,
+  type PortableRead,
+  type ToolOperation,
+} from './tools/registry.js';
 export type { LanguageModel, ModelMessage, Tool, ToolSet } from 'ai';
 export { openRouterJev, openRouterProvider } from './providers/openrouter/decisions.js';
 export type { ChoiceQuestion, JevDecision } from './routing/jev.js';
@@ -40,4 +46,4 @@ export type { ThreadStore, ThreadProgress } from './conversation/thread.js';
 export { AssistantErrorCode, assistantError } from './transport/errors.js';
 
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
-export { toolContext } from './tools/policies.js';
+export { forScreen, toolContext } from './tools/policies.js';

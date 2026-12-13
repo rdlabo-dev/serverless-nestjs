@@ -4,16 +4,17 @@ import OAuthProvider, {
   type OAuthProviderOptions,
   type OAuthResourceAuth,
 } from '@cloudflare/workers-oauth-provider';
-import { grant, snapshot, validId, type Access, type Principal, type Identity } from './policy.js';
+import { grant, snapshot, validId, type Access, type Policy, type Principal, type Identity } from './policy.js';
 import { personalTokens, type TokenStore } from './tokens.js';
 
-export type WorkersAuthOptions<Env, C extends object> = Omit<
+export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<
   OAuthProviderOptions<Env>,
   'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'
 > & {
   resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
   mcp: { handle(request: Request, access: { context: C; permissions: readonly string[] }): Promise<Response> };
-  authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>> | null>;
+  permissions?: Policy<C, P>['permissions'];
+  authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
   storage?(env: Env): TokenStore;
 };
 
@@ -29,15 +30,17 @@ export function workersGrant(principal: Principal, credentialVersion: string) {
   };
 }
 
-export function createWorkersOAuthProvider<Env, C extends object>(options: WorkersAuthOptions<Env, C>) {
-  const { mcp, authorize, storage: configure, ...provider } = options;
+export function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(
+  options: WorkersAuthOptions<Env, C, P>,
+) {
+  const { mcp, authorize, permissions, storage: configure, ...provider } = options;
   const resource = new URL(provider.resourceMetadata.resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
   const required = provider.requiredScopes ?? [];
   if (configure && required.includes('tokens.issue'))
     throw new TypeError('Personal tokens cannot require tokens.issue');
-  const policy = (env: Env) => ({ authorize: (p: Principal) => authorize(p, env) });
+  const policy = (env: Env) => ({ permissions, authorize: (p: Principal) => authorize(p, env) });
   const tokens = (env: Env) =>
     configure &&
     personalTokens(

@@ -8,7 +8,7 @@ export interface OAuthVerifier {
   /** Use the issuer SDK to validate signature, issuer, expiration and resource. */
   verify(token: string, resource: string): Promise<Identity | null>;
 }
-export type AuthOptions<C extends object> = Policy<C> &
+export type AuthOptions<C extends object, P extends string = string> = Policy<C, P> &
   Partial<TokenOptions> & {
     resource?: string;
     oauth?: OAuthVerifier;
@@ -31,10 +31,10 @@ export interface Auth<C extends object> {
   issueToken(request: Request): Promise<Response>;
 }
 
-export function createAuth<C extends object>(
-  options: AuthOptions<C> & TokenOptions,
+export function createAuth<C extends object, P extends string = string>(
+  options: AuthOptions<C, P> & TokenOptions,
 ): Auth<C> & { tokens: PersonalTokens };
-export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C>;
+export function createAuth<C extends object, P extends string = string>(options: AuthOptions<C, P>): Auth<C>;
 export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> {
   const { storage, oauth, resource } = options;
   if ((storage || oauth) && !resource) throw new TypeError('Supply an MCP resource URL');

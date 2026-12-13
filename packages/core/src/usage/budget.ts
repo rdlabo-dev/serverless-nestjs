@@ -247,9 +247,8 @@ function createBudget(
 
 // For applications with an existing transactional quota table. Keep admission
 // and settlement on the same scoped hold, even across a billing boundary.
-export type ReservationOptions<Scope> = (
-  { limitTokens: number; limit?: never } | { /** @deprecated Use limitTokens. */ limit: number; limitTokens?: never }
-) & {
+export type ReservationOptions<Scope> = {
+  limitTokens: number;
   /** Authenticated quota key. */
   scope: Scope;
   /** Billing-period key derived from the clock (e.g. UTC month). */
@@ -261,7 +260,7 @@ export type ReservationOptions<Scope> = (
       scope: Scope,
       period: string,
       tokens: number,
-      limit: number,
+      limitTokens: number,
     ): Promise<{ status: 'reserved'; id: string; outcomes?: Outcomes } | { status: 'busy' | 'limit' }>;
     /** Commit actual usage under the hold, merging review outcomes. */
     settle(
@@ -293,13 +292,12 @@ export function reservedResponseTokens<Scope>(options: ReservationOptions<Scope>
 }
 
 function reservation<Scope>(options: ReservationOptions<Scope>) {
-  const { scope, store } = options;
-  const limit = options.limitTokens ?? options.limit;
-  if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid token allowance');
+  const { scope, store, limitTokens } = options;
+  if (!Number.isSafeInteger(limitTokens) || limitTokens < 0) throw new RangeError('Invalid token allowance');
   return {
     async reserve(tokens: number) {
       const period = options.period(new Date());
-      const hold = await store.reserve(scope, period, tokens, limit);
+      const hold = await store.reserve(scope, period, tokens, limitTokens);
       if (hold.status !== 'reserved') {
         const custom = options.denied?.[hold.status];
         const reply = custom
@@ -311,7 +309,7 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
         const result = hold.outcomes
           ? await store.settle(scope, period, hold.id, usage.tokens, turnOutcomes(usage))
           : await store.settle(scope, period, hold.id, usage.tokens);
-        if (result) return balance(limit, result.usedTokens);
+        if (result) return balance(limitTokens, result.usedTokens);
       };
       let pending: ReturnType<typeof commit> | undefined;
       return { outcomes: hold.outcomes, settle: (usage: TurnUsage) => (pending ??= commit(usage)) };

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { definePermissions } from '@agent-inside/core/tools';
 import { createAuth } from '@agent-inside/auth';
 
 const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'paris' };
@@ -160,4 +161,28 @@ test('personal tokens cannot cross membership lifetimes or omit their issuance v
   assert.equal((await auth.authenticate(request(current.secret))).status, 403);
   delete rows.get(current.id).credentialVersion;
   assert.equal((await auth.authenticate(request(current.secret))).status, 401);
+});
+
+test('catalog membership narrows live grants, OAuth scopes and personal token issuance', async () => {
+  const { storage } = fixture();
+  const permissions = definePermissions({ Read: 'inventory.read', Issue: 'tokens.issue', Cost: 'cost.read' });
+  let live = ['inventory.read', 'unknown', 'tokens.issue'];
+  const auth = createAuth({
+    resource,
+    permissions,
+    storage,
+    authorize: async () => ({ context: {}, permissions: live, accessVersion: '1' }),
+    oauth: {
+      issuer: 'https://issuer.example',
+      verify: async () => ({ principal, credentialVersion: '1', scopes: ['unknown', 'inventory.read', 'cost.read'] }),
+    },
+  });
+  assert.deepEqual(live.filter(permissions.isPermission), ['inventory.read', 'tokens.issue']);
+  assert.deepEqual((await auth.session(principal).authorize()).permissions, ['inventory.read', 'tokens.issue']);
+  assert.deepEqual((await auth.authenticate(request('oauth'))).permissions, ['inventory.read']);
+  await assert.rejects(auth.tokens.issue({ ...input, scopes: ['unknown'] }));
+  const { secret } = await auth.tokens.issue(input);
+  live = ['unknown'];
+  assert.deepEqual((await auth.authenticate(request(secret))).permissions, []);
+  assert.deepEqual((await auth.authenticate(request('oauth'))).permissions, []);
 });

@@ -1,13 +1,23 @@
-import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
 type Services = { inventory: { count(wine: string): number } };
 const inputSchema = z.strictObject({ wine: z.string() });
-const inventory = tool({
+const Permission = { InventoryRead: 'inventory.read' } as const;
+const permissions = definePermissions(Permission);
+const protectedTool = permissions.tool;
+const draft = { kind: ToolKind.Proposal, description: 'Draft', inputSchema } as const;
+// @ts-expect-error Misspelled application permission.
+protectedTool({ ...draft, permissions: ['inventory.raed'] });
+// @ts-expect-error Protected tools require permissions.
+protectedTool(draft);
+// @ts-expect-error Empty permission lists cannot grant access.
+protectedTool({ ...draft, permissions: [] });
+const inventory = protectedTool({
   kind: ToolKind.Read,
   description: 'Count bottles',
-  permissions: ['inventory.read'],
+  permissions: [Permission.InventoryRead],
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
@@ -46,10 +56,15 @@ first.execute({}, { context: services });
 first.execute({}, { context });
 
 import { createAuth } from '@agent-inside/auth';
+const fromDatabase: string[] = ['inventory.read', 'other'];
+const grants: 'inventory.read'[] = fromDatabase.filter(permissions.isPermission);
+// @ts-expect-error The application's permission catalog owns the allowed grant names.
+createAuth({ permissions, authorize: async () => ({ context, permissions: ['inventory.raed'], accessVersion: '1' }) });
 const auth = createAuth({
+  permissions,
   resource: 'https://app.example/mcp',
   oauth: { issuer: 'https://issuer.example', verify: async () => null },
-  authorize: async () => ({ context, permissions: ['inventory.read'], accessVersion: '1' }),
+  authorize: async () => ({ context, permissions: [Permission.InventoryRead], accessVersion: '1' }),
 });
 const protectedServer = createMcpServer({ name: 'shop', version: '1', tools: { inventory }, auth });
 protectedServer.handle(request);
@@ -63,6 +78,6 @@ declare const storage: import('@agent-inside/auth').TokenStore;
 const personal = createAuth({
   resource: 'https://app.example/mcp',
   storage,
-  authorize: async () => ({ context, permissions: ['inventory.read'], accessVersion: '1' }),
+  authorize: async () => ({ context, permissions: [Permission.InventoryRead], accessVersion: '1' }),
 });
 personal.tokens.list({ userId: 'alice', tenantId: 'org', scopeId: 'shop' });

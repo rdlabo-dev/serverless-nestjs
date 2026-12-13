@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { createAgent, definePermissions, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAssistantClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/local-provider.mjs';
@@ -463,7 +463,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
     let permissions = ['inventory.read'];
-    const stock = tool({
+    const stock = definePermissions({ Read: 'inventory.read', Price: 'price.read' }).tool({
       kind: ToolKind.Read,
       description: 'Stock',
       permissions: ['inventory.read', 'price.read'],
@@ -486,7 +486,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
 test('screen plans filter portable reads on every request', async () => {
   const { createScreenAgent } = await import('@agent-inside/core');
-  const stock = tool({
+  const stock = definePermissions({ Stock: 'stock.read' }).tool({
     kind: ToolKind.Read,
     permissions: ['stock.read'],
     description: 'Stock',

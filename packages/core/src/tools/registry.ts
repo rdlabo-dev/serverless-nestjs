@@ -1,7 +1,7 @@
 import type { SchemaView } from './schema.js';
 import { dispatchCall } from './arguments.js';
 import { modelOutput, type ToolContext } from './terminal.js';
-import { checkBoundTool } from './contract.js';
+import { checkBoundTool, checkNoPermissions } from './contract.js';
 import type { z } from 'zod';
 import { bindOperation, ToolKind, type Operation } from './define.js';
 
@@ -31,8 +31,7 @@ export function screenRead<C extends object, R>(name: string, entry: PortableRea
 
 const required = Symbol('required permissions');
 
-function requirements(value: readonly string[] | undefined) {
-  if (value === undefined) return undefined;
+function requirements(value: readonly string[]) {
   if (
     !Array.isArray(value) ||
     !value.length ||
@@ -75,7 +74,6 @@ export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T] extends ToolOperation<infer C> ? C : never;
 
 type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
-  permissions?: readonly string[];
   kind: ToolKind;
   description: string;
   inputSchema: S;
@@ -86,21 +84,24 @@ type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result,
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
 export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
-  options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read },
+  options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; permissions?: never },
 ): PortableRead<C extends object ? C : object, Result>;
 export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
-  options: Explicit<S, Result, C>,
+  options: Explicit<S, Result, C> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
+  checkNoPermissions(options);
   if (!('kind' in options)) {
-    if ('permissions' in options) throw new TypeError('Tool permissions require an explicit kind');
     if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
     return options;
   }
+  return register(options as Explicit<z.ZodObject, unknown>);
+}
+
+function register(options: Explicit<z.ZodObject, unknown>, needed?: readonly string[]) {
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
-  const { permissions, ...definition } = options as Explicit<z.ZodObject, unknown>;
+  const definition = { ...options };
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
-  const needed = requirements(permissions);
   return Object.freeze({
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
     ...(needed && { [required]: needed }),
@@ -108,6 +109,40 @@ export function tool(options: object): unknown {
       return bindOperation({ ...definition, name }, io);
     },
   } satisfies ToolOperation);
+}
+
+type Protected<S extends z.ZodObject, Result, C, P extends string> = Explicit<S, Result, C> & {
+  permissions: readonly [P, ...P[]];
+};
+
+export interface PermissionedTool<P extends string> {
+  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+    options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read },
+  ): PortableRead<C extends object ? C : object, Result>;
+  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+    options: Protected<S, Result, C, P>,
+  ): ToolOperation<C extends object ? C : object>;
+}
+
+export interface PermissionCatalog<P extends string> {
+  readonly tool: PermissionedTool<P>;
+  isPermission(value: string): value is P;
+}
+
+/** Use the same permission names when registering tools and resolving live grants. */
+export function definePermissions<const P extends Record<string, string>>(
+  permissions: P,
+): PermissionCatalog<P[keyof P]>;
+export function definePermissions(permissions: Record<string, string>): unknown {
+  const known = new Set(requirements(Object.values(permissions)));
+  function define(options: Protected<z.ZodObject, unknown, unknown, string>) {
+    const { permissions, ...definition } = options;
+    const needed = requirements(permissions);
+    if (!needed.every((name) => known.has(name)))
+      throw new TypeError('Expected permissions from the application catalog');
+    return register(definition, needed);
+  }
+  return Object.freeze({ tool: define, isPermission: (value: string) => known.has(value) });
 }
 
 function bindTool(name: string, entry: object, io: SchemaView) {

@@ -2,30 +2,40 @@
 
 [Developer guide](../GUIDE.md)
 
-For a normal conversation use `tools: { stock }` and the server's `context` as in the [HTTP example](http.md#pass-private-context-to-an-ai-sdk-tool). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+For a normal conversation with the protected `stock` tool below, pass `auth` to
+`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
-import { createScreenAgent, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createScreenAgent, forScreen, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
+const Permission = { InventoryRead: 'inventory.read' } as const;
+const { tool, isPermission } = definePermissions(Permission);
 type Shop = { name: string; count(item: string): Promise<number> };
 const stock = tool({
   kind: ToolKind.Read,
-  permissions: ['inventory.read'],
+  permissions: [Permission.InventoryRead],
   description: 'Count an item at the selected shop.',
   inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
   async execute({ item }, { context }: ToolContext<Shop>) {
-    return String(await context.count(item));
+    return { stock: await context.count(item) };
   },
 });
 
-export function inventory(ai: WorkersProviderBinding, gateway: string, shop: Shop, permissions: readonly string[]) {
+// Resolve access from the trusted request context on every turn.
+type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
+
+export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
   return createScreenAgent({
     provider: workersProvider(ai, gateway),
     schema: z.object({ message: z.string().trim().min(1) }),
-    tools: { stock },
-    prepare: ({ message }) => ({ message, context: shop, permissions }),
+    tools: { stock: forScreen(stock, { instructions: 'Explain the current stock.' }) },
+    async prepare({ message }) {
+      const access = await currentAccess();
+      if (!access) return new Response('Forbidden', { status: 403 });
+      return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
+    },
     reply: (message) => ({ message, fields: [], action: null }),
     guard: {
       fields: { shop: z.string().nullable() },
@@ -37,9 +47,17 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, shop: Sho
 }
 ```
 
+The shared `stock` tool returns only public facts such as `{ stock: 12 }`.
+Register it directly with MCP or an agent. On a screen, `forScreen` passes those
+facts to a reviewed draft and formats the accepted text with `reply`. Set
+`includeQuestion: false` to omit the latest question from the draft input.
+The screen guard runs before the read. A guard refusal skips drafting.
+Use `fromEvidence` directly only in screen-specific or structured handlers.
+Evidence cannot be serialized as a tool result.
+
 Return current server permissions from `prepare` for protected portable reads.
 Every declared permission is required before routing. Omitting permissions selects
-only unmarked portable reads. SDK tools still use their own `policies.enabled`.
+only unmarked portable reads. An empty list hides all portable reads. SDK tools still require their own `policies.enabled` to restrict access.
 Portable actions and proposals cannot run on this read-only path.
 
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
@@ -69,9 +87,10 @@ export const tools = { inventory };
 export const operations = bindTools(tools);
 ```
 
-To use [Agent Inside Auth](../packages/auth/README.md), declare business
-permissions on every portable tool, for example `permissions: ['inventory.read',
-'prices.read']`. Both permissions are required. Multiple tools can share them.
+For [Agent Inside Auth](../packages/auth/README.md), register every protected
+tool with `definePermissions(Permission).tool` as in the screen example above.
+All listed permissions are required. Multiple tools can share them.
+Plain `tool()` rejects permission declarations.
 Raw `bindTools` adapters should filter using `operation.permits(permissions)`
 and pass the same `permissions` with `context` to `operation.execute`.
 The operation checks again before validation, approval or execution.

@@ -123,11 +123,28 @@ test('the README first conversation type-checks as a strict Node ESM module', as
   const file = ts.sys.resolvePath('first.mts');
   const endpoint = ts.sys.resolvePath('endpoint.mts');
   const actions = ts.sys.resolvePath('actions.mts');
+  // Resolve as a downstream package, outside Core's self-reference boundary.
+  const screen = fileURLToPath(new URL('../../../screen.mts', import.meta.url));
+  const screenExample = (await readFile(new URL('../../../docs/tools.md', import.meta.url), 'utf8'))
+    .split('```ts\n')[1]
+    ?.split('```')[0];
+  assert.ok(screenExample?.includes('forScreen(stock,'));
+  const examples = new Map([
+    [file, source],
+    [endpoint, http],
+    [actions, combined],
+    [
+      screen,
+      screenExample +
+        `
+export { tool, stock };
+export const draft = forScreen(stock, { instructions: 'Count' });`,
+    ],
+  ]);
   const read = host.readFile;
-  host.readFile = (path) =>
-    path === file ? source : path === endpoint ? http : path === actions ? combined : read(path);
+  host.readFile = (path) => examples.get(path) ?? read(path);
   const program = ts.createProgram(
-    [file, endpoint, actions, fileURLToPath(new URL('./assistant-types.mts', import.meta.url))],
+    [...examples.keys(), fileURLToPath(new URL('./assistant-types.mts', import.meta.url))],
     options,
     host,
   );

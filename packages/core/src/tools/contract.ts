@@ -3,7 +3,7 @@ export type SdkOptions = { permissions?: never; kind?: never; approve?: never; c
 export type BoundOptions = SdkOptions & { needsApproval?: never };
 
 export function checkNoPermissions(options: object) {
-  if ('permissions' in options) throw new TypeError('Declare permissions with tool() and an explicit kind');
+  if ('permissions' in options) throw new TypeError('Declare permissions with definePermissions(...).tool()');
 }
 
 export function checkSdkOptions(tool: object) {

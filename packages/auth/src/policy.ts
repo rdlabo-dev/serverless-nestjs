@@ -16,16 +16,18 @@ export interface Identity {
   expiresAt?: number;
 }
 
-export interface Access<C extends object> {
+export interface Access<C extends object, P extends string = string> {
   context: C;
-  permissions: readonly string[];
-  /** Change on every membership or visibility change, including revoke/regrant. */
+  permissions: readonly P[];
+  /** Change on visibility changes. Never reuse within a credential lifetime. */
   accessVersion: string;
   /** Stable across role changes, unique per membership. Defaults to accessVersion. */
   credentialVersion?: string;
 }
-export interface Policy<C extends object> {
-  authorize(principal: Principal): Promise<Access<C> | null>;
+export interface Policy<C extends object, P extends string = string> {
+  /** Application vocabulary, never a grant by itself. */
+  permissions?: { isPermission(value: string): value is P };
+  authorize(principal: Principal): Promise<Access<C, NoInfer<P>> | null>;
 }
 
 export function validId(value: unknown): value is string {
@@ -59,7 +61,10 @@ export function session<C extends object>(policy: Policy<C>, input: Principal) {
         !validId(credentialVersion)
       )
         throw new TypeError('Invalid application access');
-      return { context, permissions: [...new Set(permissions)], accessVersion, credentialVersion };
+      const catalog = policy.permissions;
+      const granted =
+        catalog === undefined ? permissions : permissions.filter((name) => catalog.isPermission(name) === true);
+      return { context, permissions: [...new Set(granted)], accessVersion, credentialVersion };
     },
   };
 }

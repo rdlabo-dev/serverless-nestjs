@@ -259,7 +259,8 @@ connect({
 
 import { createAuth } from '@agent-inside/auth';
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
-const confidential = operation({
+import { definePermissions } from '@agent-inside/core/tools';
+const confidential = definePermissions({ Price: 'price.read' }).tool({
   kind: ToolKind.Read,
   description: 'Price',
   permissions: ['price.read'],
@@ -288,5 +289,7 @@ const missingService = createAuth({ authorize: async () => ({ permissions: [], a
 connect({ provider: selectedProvider, tools: { confidential }, auth: missingService });
 
 const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read'], execute: () => 1 };
-// @ts-expect-error Only the portable tool builder can bind permissions.
+// @ts-expect-error Plain tools cannot bypass the application's catalog.
+operation(restricted);
+// @ts-expect-error Only the catalog builder can bind permissions.
 tool(restricted);

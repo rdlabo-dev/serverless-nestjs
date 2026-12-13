@@ -292,10 +292,11 @@ test('external token holds settle only once under the original scope and billing
   const calls = [];
   let period = 'last',
     status = 'reserved';
+  assert.throws(() => reservedResponseTokens({ limit: 200 }), /Invalid token allowance/);
   const budget = reservedResponseTokens({
     scope: 'team',
     period: () => period,
-    limit: 200,
+    limitTokens: 200,
     maxOutputTokens: 50,
     store: {
       async reserve(...args) {

@@ -21,6 +21,10 @@ export class Evidence<R> {
     this.#facts = facts;
     this.#draft = draft;
   }
+  // Never serialize a draft as a successful empty object, even inside another result.
+  toJSON(): never {
+    throw new TypeError('Evidence requires a reviewed draft. Return public data from shared tools.');
+  }
   async resolve(answer: AnswerStep['answer']) {
     const { instructions, includeQuestion, format, fallback } = this.#draft;
     const message = await answer(instructions, this.#facts, { includeQuestion });

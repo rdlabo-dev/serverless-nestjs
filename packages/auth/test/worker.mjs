@@ -1,11 +1,17 @@
 import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { tool, ToolKind } from '@agent-inside/core/tools';
+import { definePermissions, ToolKind } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
+const permissions = definePermissions({
+  Access: 'mcp.access',
+  Read: 'inventory.read',
+  Write: 'inventory.write',
+  Issue: 'tokens.issue',
+});
 const read = (permission) =>
-  tool({
+  permissions.tool({
     permissions: [permission],
     kind: ToolKind.Read,
     description: 'Stock',
@@ -19,6 +25,7 @@ const mcp = createMcpServer({
 });
 
 export default createWorkersOAuthProvider({
+  permissions,
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   requiredScopes: ['mcp.access'],
   scopesSupported: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],

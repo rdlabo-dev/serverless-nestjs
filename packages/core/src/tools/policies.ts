@@ -4,9 +4,25 @@ import type { ModelMessage, Tool, ToolExecutionOptions } from 'ai';
 import type { z } from 'zod';
 import { fromAiSdkTool, toolProgress } from '../providers/ai-sdk/tool.js';
 import { bindReads, type ScopedRead, type ScreenOperation } from './scoped-reads.js';
-import type { Evidence } from './evidence.js';
+import { fromEvidence, Evidence } from './evidence.js';
 
-export type ScreenTool<C extends object, R> = ServerTool<R> | PortableRead<C, Result<R>>;
+export class ScreenDraft<C extends object> {
+  constructor(
+    readonly source: PortableRead<C, object>,
+    readonly instructions: string,
+    readonly includeQuestion?: boolean,
+  ) {}
+}
+
+/** Draft a screen reply from a portable read without changing its public result. */
+export function forScreen<C extends object>(
+  source: PortableRead<C, object>,
+  { instructions, includeQuestion }: { instructions: string; includeQuestion?: boolean },
+) {
+  return new ScreenDraft(source, instructions, includeQuestion);
+}
+
+export type ScreenTool<C extends object, R> = ServerTool<R> | PortableRead<C, Result<R>> | ScreenDraft<C>;
 type Result<R> = R | Evidence<R> | string | null | undefined;
 
 export type ToolPolicy<C extends object, R extends object> = Pick<
@@ -68,16 +84,27 @@ export function prepareScreenTools<
   }
   const definitions = Object.entries(tools).map(([name, entry]) => {
     checkNoPermissions(entry);
-    const readTool = screenRead<C, Result<R>>(name, entry);
+    const draft = entry instanceof ScreenDraft ? entry : undefined;
+    const readTool = screenRead<C, Result<R>>(name, draft ? draft.source : entry);
+    if (draft && !readTool) throw new TypeError('Expected a portable read for ' + name);
     const tool: ServerTool<R> = readTool
       ? {
           inputSchema: readTool.inputSchema,
           description: readTool.description,
-          execute: async (input: unknown, sdk: ToolExecutionOptions) =>
-            readTool.execute(input, {
+          execute: async (input: unknown, sdk: ToolExecutionOptions) => {
+            const value = await readTool.execute(input, {
               context: toolContext<C>(sdk),
               abortSignal: sdk.abortSignal,
-            }),
+            });
+            if (!draft || value == null) return value;
+            if (typeof value !== 'object' || value instanceof Evidence)
+              throw new TypeError('Expected public facts from ' + name);
+            return fromEvidence(value, {
+              instructions: draft.instructions,
+              includeQuestion: draft.includeQuestion,
+              format: reply,
+            });
+          },
         }
       : (entry as ServerTool<R>);
     const policy = policies && Object.hasOwn(policies, name) ? policies[name] : undefined;

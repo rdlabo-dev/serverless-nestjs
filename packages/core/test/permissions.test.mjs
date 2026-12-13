@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { bindTools, defineTool, defineTerminalTool, defineAction } from '@agent-inside/core/tools';
+import { definePermissions, bindTools, defineTool, defineTerminalTool, defineAction } from '@agent-inside/core/tools';
 import { localProvider as provider } from '../../../examples/local-provider.mjs';
 import { z } from 'zod';
 
 const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };
-const stock = tool({
+const catalog = definePermissions({ Read: 'inventory.read', Cost: 'cost.read' });
+const stock = catalog.tool({
   kind: ToolKind.Read,
   description: 'stock',
   permissions: ['inventory.read', 'cost.read'],
@@ -105,7 +106,36 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   assert.equal(rows.size, 1);
 });
 
-test('changing venue or access version does not renew a budget', async () => {
+test('only Auth resolves a missing credential version before handing access to Core', async () => {
+  const auth = createAuth({ authorize: async () => policy });
+  const session = auth.session(principal);
+  assert.equal((await session.authorize()).credentialVersion, policy.accessVersion);
+  const custom = { session: () => ({ ...session, authorize: async () => policy }) };
+  const turn = await createAgent({ provider, tools, auth: custom }).run('red', { principal });
+  assert.equal(turn.errorCode, 'internal_error');
+  assert.equal(turn.usage.totalTokens, 0);
+});
+
+test('rejoining with the same local access version isolates history without resetting spending', async () => {
+  let membership = 'first';
+  const auth = createAuth({
+    authorize: async () => ({ ...policy, accessVersion: '1', credentialVersion: membership }),
+  });
+  const agent = createAgent({ provider, tools, auth });
+  const budget = { limitTokens: 999 };
+  const first = await agent.run('red', { principal, budget });
+  assert.match(first.text, /92/);
+  const thread = agent.resumeThread(first.threadId, { principal });
+  membership = 'second';
+  const stale = await thread.run('red', { budget });
+  assert.equal(stale.errorCode, 'thread_not_found');
+  assert.equal(stale.usage.totalTokens, 0);
+  const next = await agent.run('red', { principal, budget });
+  assert.match(next.text, /92/);
+  assert.equal(next.budget.usedTokens, first.usage.totalTokens + next.usage.totalTokens);
+});
+
+test('changing scope or access version does not renew a budget', async () => {
   let accessVersion = '1';
   const agent = createAgent({
     provider,
@@ -134,4 +164,19 @@ test('low-level builders never discard permission declarations', () => {
   assert.throws(() => defineTerminalTool(restricted), /permissions/);
   const action = { ...restricted, approve: () => true };
   assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /permissions/);
+});
+
+test('permission catalogs check registration and preserve the runtime grant intersection', async () => {
+  const permissions = { Stock: 'inventory.read', Cost: 'cost.read' };
+  const { tool: define } = definePermissions(permissions);
+  const read = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 12 };
+  assert.throws(() => tool({ ...read, permissions: ['inventory.read'] }), /definePermissions/);
+  permissions.Stock = 'unknown';
+  for (const names of [undefined, [], ['inventory.raed'], ['inventory.read', 'unknown']]) {
+    assert.throws(() => define({ ...read, permissions: names }), TypeError);
+  }
+  const stock = define({ ...read, permissions: ['inventory.read', 'cost.read'] });
+  const [operation] = bindTools({ stock });
+  assert.equal(operation.permits(['inventory.read']), false);
+  assert.equal(operation.permits(['cost.read', 'inventory.read']), true);
 });

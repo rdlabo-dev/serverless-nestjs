@@ -4,7 +4,12 @@ export interface AgentAuth<P, C extends object> {
   session(principal: P): {
     scope: readonly string[];
     billingScope: readonly string[];
-    authorize(): Promise<{ context: C; permissions: readonly string[]; accessVersion: string } | null>;
+    authorize(): Promise<{
+      context: C;
+      permissions: readonly string[];
+      accessVersion: string;
+      credentialVersion: string;
+    } | null>;
   };
 }
 
@@ -30,19 +35,27 @@ export function bindIdentity(
     async authorize(lock: string) {
       const access = await session.authorize();
       if (!access) return null;
-      const { accessVersion, permissions, context } = access;
+      const { accessVersion, credentialVersion, permissions, context } = access;
       if (
         !context ||
         typeof context !== 'object' ||
         !Array.isArray(permissions) ||
         typeof accessVersion !== 'string' ||
-        !accessVersion.trim()
+        !accessVersion.trim() ||
+        typeof credentialVersion !== 'string' ||
+        !credentialVersion.trim()
       )
         throw new TypeError('Invalid authorization result');
       const granted = [...new Set<string>(permissions)].sort();
       const allowedTools = select(granted).sort();
-      // The revision distinguishes identical grants before and after a revocation.
-      const key = JSON.stringify({ lock, accessVersion, permissions: granted, tools: allowedTools });
+      // Membership changes can restart a local access counter. Billing stays independent.
+      const key = JSON.stringify({
+        lock,
+        accessVersion,
+        credentialVersion,
+        permissions: granted,
+        tools: allowedTools,
+      });
       return { key, allowedTools, context };
     },
   };

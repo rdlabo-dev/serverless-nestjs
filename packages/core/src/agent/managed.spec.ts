@@ -553,7 +553,7 @@ it('reserves and settles an external token hold through the root assistant', asy
   const budget = reservedTokens({
     scope: 'tenant',
     period: () => 'month',
-    limit: 400,
+    limitTokens: 400,
     maxTurnTokens: 100,
     store: { reserve, settle },
   });

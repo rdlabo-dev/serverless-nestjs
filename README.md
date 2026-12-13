@@ -4,6 +4,10 @@
 
 Define your tools and permissions once. Choose the entry point your app needs.
 
+Both examples use the same [permissioned tools and authorization policy](packages/auth/README.md#define-your-policy).
+The app supplies a trusted `principal` from its login session. MCP authenticates
+the caller from the request using OAuth or a personal token.
+
 ## Add an in-app agent
 
 Use [Core](packages/core/README.md) when your app runs the model and answers the user.
@@ -12,8 +16,8 @@ Try it offline with `npm run example` after installing the workspace.
 ```ts
 import { createAgent } from '@agent-inside/core';
 
-const agent = createAgent({ provider, tools });
-const turn = await agent.run('How many red bottles are in stock?');
+const agent = createAgent({ provider, tools, auth });
+const turn = await agent.run('How many red bottles are in stock?', { principal });
 console.log(turn.text, turn.usage.totalTokens);
 ```
 

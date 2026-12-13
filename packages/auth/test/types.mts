@@ -1,8 +1,9 @@
 import { createMcpServer } from '@agent-inside/mcp';
 import { createWorkersOAuthProvider } from '@agent-inside/auth/cloudflare';
-import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { z } from 'zod';
-const stock = tool({
+const permissions = definePermissions({ InventoryRead: 'inventory.read' });
+const stock = permissions.tool({
   kind: ToolKind.Read,
   description: 'stock',
   permissions: ['inventory.read'],
@@ -31,4 +32,16 @@ createWorkersOAuthProvider({
   ...config,
   // @ts-expect-error The service context must satisfy every registered tool.
   authorize: async () => ({ context: {}, permissions: ['inventory.read'], accessVersion: '1' }),
+});
+
+createWorkersOAuthProvider({
+  ...config,
+  permissions,
+  authorize: async () => ({ context: { tenant: 'shop' }, permissions: ['inventory.read'], accessVersion: '1' }),
+});
+createWorkersOAuthProvider({
+  ...config,
+  permissions,
+  // @ts-expect-error A grant cannot widen the permission vocabulary.
+  authorize: async () => ({ context: { tenant: 'shop' }, permissions: ['inventory.raed'], accessVersion: '1' }),
 });

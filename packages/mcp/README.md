@@ -5,6 +5,13 @@ the [official TypeScript SDK](https://github.com/modelcontextprotocol/typescript
 for the protocol and `@agent-inside/core/tools` for input validation, approval and result disclosure.
 It runs without an AI SDK, agent, provider or conversation store.
 
+## Share a read with a screen
+
+Return only fields the external client may see, for example `{ stock: 12 }`.
+Register the original read with MCP. Use [`forScreen`](../../docs/tools.md) in
+the screen configuration to draft a reply from those fields. Returning
+`fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
+
 ## Connect a route
 
 Define tools once. The request supplies the inventory service for the authenticated tenant.
@@ -31,8 +38,8 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
 For built-in authentication, use [Agent Inside Auth](../auth/README.md).
-Declare `permissions: ['inventory.read']` on the inventory tool and require
-an explicit permission list on every other tool in the authenticated catalog.
+Use `definePermissions(Permission).tool` to declare the permissions required
+by every tool in the authenticated catalog.
 With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
 to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
 Every permission declared by a tool must be present. A trusted adapter can also

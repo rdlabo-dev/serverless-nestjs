@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { tool, ToolKind } from '@agent-inside/core/tools';
+import { definePermissions, tool, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -234,6 +234,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
   const { createAuth } = await import('@agent-inside/auth');
   let record;
   let permissions = ['inventory.read', 'tokens.issue'];
+  const catalog = definePermissions({ Read: 'inventory.read', Write: 'inventory.write' });
   const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
   let calls = 0;
   const auth = createAuth({
@@ -269,7 +270,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
     version: '1',
     auth,
     tools: {
-      stock: tool({
+      stock: catalog.tool({
         kind: ToolKind.Read,
         inputSchema,
         description: 'Stock',
@@ -279,7 +280,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
           return { subject: context.subject, scopeId: context.scopeId };
         },
       }),
-      hidden: tool({
+      hidden: catalog.tool({
         kind: ToolKind.Read,
         inputSchema,
         description: 'Hidden',
@@ -309,4 +310,23 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
   assert.equal(calls, 1);
   await auth.tokens.revoke(principal, id);
   assert.equal((await server.handle(new Request(url, { headers: { authorization: 'Bearer ' + secret } }))).status, 401);
+});
+
+test('screen evidence cannot become an empty successful MCP result or leak private facts', async (t) => {
+  const { fromEvidence } = await import('@agent-inside/core');
+  const evidence = fromEvidence({ privateStock: 12 }, { instructions: 'private prompt' });
+  const tools = {
+    draft: read(() => evidence),
+    nested: read(() => ({ value: evidence })),
+    stock: read(() => ({ stock: 12 })),
+  };
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const client = await connect(t, server, { context: {}, allowedTools: Object.keys(tools) });
+  for (const name of ['draft', 'nested']) {
+    const response = await call(client, name);
+    assert.equal(response.isError, true);
+    assert.equal(response.structuredContent, undefined);
+    assert.deepEqual(response.content, [{ type: 'text', text: 'Tool execution failed.' }]);
+  }
+  assert.deepEqual((await call(client, 'stock')).structuredContent, { stock: 12 });
 });
