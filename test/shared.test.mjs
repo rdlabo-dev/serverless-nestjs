@@ -7,6 +7,8 @@ import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth, principal } from '../examples/local-auth.mjs';
+import { inventoryScreen, history } from '../examples/screen.mjs';
+import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
 
 test('the authenticated offline example prints both results documented in the README', () => {
@@ -224,4 +226,57 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
   );
   await denied.agent.run('reserve red', { principal });
   assert.deepEqual(denied.writes, []);
+});
+
+test('the screen example checks access before exposing a read and projects only public facts', async () => {
+  const provider = workersProvider({ run: async () => assert.fail('unexpected inference') }, 'offline');
+  let access;
+  const screen = inventoryScreen(provider, () => access);
+  const input = { message: 'How many red bottles?' };
+  assert.equal((await screen.plan(input)).status, 403);
+  access = { context: {}, permissions: [] };
+  assert.equal((await screen.plan(input)).tools.some((t) => t.name === 'stock'), false);
+  access.permissions.push('inventory.read');
+  assert.equal((await screen.plan(input)).tools.some((t) => t.name === 'stock'), true);
+  const rows = [
+    { id: 'q', speaker: 'user', time: 1, text: 'red' },
+    { id: 'a', speaker: 'assistant', time: 2, text: 'private', context: '12 bottles', sku: 'red', internalId: 42 },
+  ];
+  const packed = history.pack(history.restore(rows, 'red', () => '2026-12-01'));
+  assert.deepEqual(packed.messages, ['Q red', 'A 12 bottles']);
+  assert.equal(packed.observations.at(-1).sku, 'red');
+  assert.equal(packed.observations.at(-1).origin.businessDate, '2026-12-01');
+  assert.doesNotMatch(JSON.stringify(packed), /private|internalId/);
+});
+
+test('the screen HTTP example reads the authorized inventory exactly once before drafting', async () => {
+  const reads = [];
+  const inventory = { count(sku) { reads.push(sku); return 12; } };
+  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+  const provider = workersProvider({
+    async run(_, body) {
+      if (body.questions) {
+        const answers = body.questions.difficulty
+          ? { difficulty: choice('routine'), read: choice('stock') }
+          : { review: choice('accept') };
+        return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
+      }
+      const name = body.tools.some((tool) => tool.name === 'stock') ? 'stock' : 'answer_question';
+      const args = name === 'stock' ? { sku: 'red' } : { message: 'red: 12 bottles' };
+      return {
+        status: 'completed',
+        output: [{ type: 'function_call', name, arguments: JSON.stringify(args) }],
+        usage: { total_tokens: 5 },
+      };
+    },
+  }, 'offline');
+  const screen = inventoryScreen(provider, () => ({ context: { inventory }, permissions: ['inventory.read'] }));
+  const response = await screen.handle(new Request('https://example.test/screen', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'How many red bottles?' }),
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(reads, ['red']);
+  assert.deepEqual(await response.json(), { message: 'red: 12 bottles', action: null, fields: [] });
 });

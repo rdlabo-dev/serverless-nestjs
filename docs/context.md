@@ -152,8 +152,8 @@ policy. Use `memory` on complete authorized pairs, `restore` for relevant
 and recent messages, `pack` for the wire budget and `inspect` to recover
 reply indices and UI events. Supply model-safe `context` for private
 display text and explicitly project allowed evidence in `facts`.
-The restaurant app's projection shows
-how to attach business dates and product names.
+[The public transcript example](../examples/screen.mjs) shows
+how to attach business dates and SKUs.
 
 ## Limits between steps
 

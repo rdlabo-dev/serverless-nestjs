@@ -112,7 +112,9 @@ try {
         'README.md',
         'test/shared.test.mjs',
         'packages/core/test/action-fixture.mjs',
-        ...['shared', 'inventory', 'local-auth', 'local-provider'].map((name) => 'examples/' + name + '.mjs'),
+        ...['shared', 'staff-tools', 'screen', 'inventory', 'local-auth', 'local-provider'].map(
+          (name) => 'examples/' + name + '.mjs',
+        ),
       ])
         copyFileSync(file, join(cwd, file));
       execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });

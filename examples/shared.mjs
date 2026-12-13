@@ -1,14 +1,10 @@
-import { createAgent, definePermissions } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
-import { inventory, lookup } from './inventory.mjs';
+import { inventory } from './inventory.mjs';
+import { Permission, permissions, tools } from './staff-tools.mjs';
 import { connect, localAuth, principal } from './local-auth.mjs';
 import { localProvider as provider } from './local-provider.mjs';
 
-const Permission = { Read: 'inventory.read', Issue: 'tokens.issue' };
-const permissions = definePermissions(Permission);
-const tools = {
-  stock: permissions.tool({ ...lookup, permissions: [Permission.Read] }),
-};
 const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
   if (tenantId !== 'shop' || userId !== 'alice' || scopeId !== null) return null;
   return { context: { inventory }, permissions: [Permission.Read, Permission.Issue], accessVersion: '1' };
