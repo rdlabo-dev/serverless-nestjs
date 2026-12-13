@@ -935,7 +935,7 @@ it('recovers an SDK generation without repeating the completed read', async () =
   expect(events.filter((e) => e.type === 'tool.completed')).toHaveLength(1);
   expect(result.usage.calls.filter((sample) => sample.stage === 'generate')).toMatchObject([
     { tokens: 7 },
-    { failure: 'transient', tokens: 0 },
+    { failure: 'transient', tokens: 0, usageStatus: 'unknown' },
     { tokens: 7 },
   ]);
 });
@@ -953,4 +953,70 @@ it('checks the managed model message size before every generation', async () => 
   expect(h.read).toHaveBeenCalledOnce();
   expect(h.seen).toEqual(['small']);
   expect(result.usage.totalTokens).toBe(11);
+});
+
+it('retains corrections and protected observations across repeated handoffs, rejecting an expanding replacement', async () => {
+  const h = setup(['French only', 'ok', 'French only, red', 'ok', '界'.repeat(500), 'ok']);
+  const agent = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, compaction: { turns: 1 } });
+  const messages = Array.from(
+    { length: 8 },
+    (_, i) => ['French only', 'ok', 'Correction: red only'][i] ?? 'details'.repeat(10),
+  );
+  const first = await agent.ask('next', {
+    history: { messages, observations: [{ turn: 1, role: 'assistant', references: ['private-id'] }] },
+    recent: messages.slice(-6),
+  });
+  const next = await agent.ask('again', first.state);
+  expect(next.state.checkpoint).toEqual({ through: '3', summary: 'French only, red' });
+  const last = await agent.ask('again', next.state);
+  expect(last.state.checkpoint).toEqual(next.state.checkpoint);
+  expect(last.state.history.observations?.[0]?.references).toEqual(['private-id']);
+  expect(last.usage.calls.filter((c) => c.stage === 'compact').map((c) => c.tokens)).toEqual([7]);
+  expect(JSON.stringify(h.prompts.at(-1))).toContain('French only, red');
+});
+
+it('retains reported SDK charges when a failed generation is retried', async () => {
+  const h = setup(['done']);
+  const model = h.models.routine;
+  const original = model.doGenerate.bind(model);
+  vi.spyOn(model, 'doGenerate')
+    .mockRejectedValueOnce(
+      Object.assign(Error('lost'), {
+        statusCode: 503,
+        responseHeaders: { 'retry-after': '0' },
+        data: { usage: { prompt_tokens: 400, completion_tokens: 100, cost: '0.02' } },
+      }),
+    )
+    .mockImplementation(original);
+  const result = await createAgent({ models: h.models, jev: h.decide }).run('hello');
+  expect(result.usage.calls.filter((c) => c.stage === 'generate')).toMatchObject([
+    { tokens: 500, cost: 0.02, failure: 'transient' },
+    { tokens: 7 },
+  ]);
+  expect(result.usage.totalTokens).toBe(511);
+});
+
+it.each([
+  [503, { prompt_tokens: 500 }, 500, 'unknown'],
+  [500, { total_tokens: 500 }, 500, undefined],
+  [500, { total_tokens: 0 }, 0, undefined],
+] as const)('distinguishes partial and explicit SDK error usage (%i %j)', async (statusCode, usage, tokens, status) => {
+  const h = setup([]);
+  const generate = vi
+    .spyOn(h.models.routine, 'doGenerate')
+    .mockRejectedValue(
+      Object.assign(Error('failed'), {
+        statusCode,
+        data: { usage: { ...usage, cost: 0.02 } },
+        responseHeaders: { 'retry-after': '0' },
+      }),
+    );
+  const result = await createAgent({ models: h.models, jev: h.decide, limits: { maxTokens: 100 } }).run('test', {
+    budget: { limitTokens: 10000 },
+  });
+  expect(generate).toHaveBeenCalledOnce();
+  const sample = result.usage.calls.find((c) => c.stage === 'generate');
+  expect(sample).toMatchObject({ tokens, cost: 0.02 });
+  expect(sample?.usageStatus).toBe(status);
+  expect(result.budget?.usedTokens).toBe(2 + tokens);
 });

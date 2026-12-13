@@ -74,3 +74,13 @@ answer. Supply the original budget account and updated balances.
 distinguishes failure and confirmation. A pause ends with one
 `turn.completed` event whose status is `interrupted`. Only the trusted
 Turn and its HTTP projection contain the interrupt. See [events](api.md#observing-a-run).
+
+### Pre-dispatch decisions
+
+Server-side `onEvent` receives `tool.rejected` once per rejected proposal
+batch, with a run ID and a reason only. Reasons include unavailable tools,
+invalid arguments, multiple calls, a rejected review and exhausted budget.
+No names or inputs are exposed to clients. A failure after dispatch uses
+`tool.completed` instead. A failed attempt with no reliable count has
+`usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count contributes
+zero to the total without implying a free request. Totals include all reported attempts, including retries.

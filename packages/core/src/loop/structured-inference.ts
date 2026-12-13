@@ -19,7 +19,15 @@ export interface StructuredQuery {
 export type StructuredTransport = (
   query: StructuredQuery & { model: string; maxOutputTokens?: number; maxParallelReads?: number },
   selected?: (name: string) => Promise<void>,
-) => Promise<Inference & { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; cost?: number }>;
+) => Promise<
+  Inference & {
+    usageStatus?: 'unknown';
+    inputTokens?: number;
+    cachedInputTokens?: number;
+    outputTokens?: number;
+    cost?: number;
+  }
+>;
 
 // Both compaction and generation are billable even if the result is
 // rejected or the caller cancels while the provider is working.
@@ -38,12 +46,15 @@ export function structuredInference(
       const [query, selected] = args;
       result = await transport(maxOutputTokens === undefined ? query : { ...query, maxOutputTokens }, selected);
     } catch (error) {
-      result = requestFailed(error);
+      result = requestFailed(error, (usage) =>
+        ledger.add({ stage, model: args[0].model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'),
+      );
     }
     const { tokens, inputTokens, cachedInputTokens, outputTokens, cost } = result;
     ledger.add(
       {
         stage,
+        ...(result.usageStatus && { usageStatus: result.usageStatus }),
         ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
         model: args[0].model,
         tokens,

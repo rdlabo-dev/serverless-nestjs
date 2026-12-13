@@ -72,7 +72,10 @@ it('keeps an unloaded checkpoint incomplete until the corresponding pair is load
   const checkpoint = { through: 'a0', summary: 'previous' };
   const suffix = [rows[2]!, { ...rows[3]!, checkpoint }];
   expect(hasCheckpointBoundary(suffix)).toBe(false);
-  expect(openTranscript(suffix, { project }).memory).toMatchObject({ checkpoint, incomplete: true });
+  expect(openTranscript(suffix, { project }).memory).toEqual({
+    pending: [{ id: 'a1', text: 'q1/a1' }],
+    incomplete: true,
+  });
   expect(hasCheckpointBoundary([...rows.slice(0, 2), ...suffix])).toBe(true);
 });
 
@@ -167,4 +170,13 @@ it('applies transcript thresholds per question and leaves recent questions intac
   ].map((row, time) => ({ ...row, time, text: row.id }));
   expect(format.memory(input.slice(0, -2), String).memory.batch).toBeUndefined();
   expect(format.memory(input, String).memory.batch?.ids).toEqual(['a0', 'fix', 'a1']);
+});
+
+it('orders identical timestamps by reply identity and rejects a larger UTF-8 envelope', () => {
+  const same = rows.map((row) => ({ ...row, createdAt: 100 }));
+  const transcript = openTranscript([...same.slice(2, 4), ...same.slice(0, 2), ...same.slice(4)], { project });
+  expect(transcript.memory.batch?.ids).toEqual(['a1', 'a0', 'a2', 'a3', 'a4', 'a5', 'a6']);
+  expect(transcript.advance({ through: 'a6', summary: '界'.repeat(30) })).toBeUndefined();
+  expect(transcript.memory.pending).toHaveLength(10);
+  expect(transcript.memory.batch).toBeUndefined();
 });

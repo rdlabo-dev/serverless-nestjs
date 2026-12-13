@@ -1,3 +1,4 @@
+import { FailedDecision } from '../failure.js';
 import { reportedCost } from '../../usage/cost.js';
 import type { DecisionInput, JevDecision } from '../../routing/jev.js';
 
@@ -13,7 +14,10 @@ export function openRouterJev(
   model = 'typesafe/jev-1.14',
 ): JevDecision {
   return async (input) => {
-    const result = await decisions.create({ decisionsRequest: { ...input, model } }).catch(() => undefined);
+    const result = await decisions
+      .create({ decisionsRequest: { ...input, model } })
+      .catch((error) => new FailedDecision(error, model));
+    if (result instanceof FailedDecision) return result;
     if (!result?.usage) return undefined;
     const { answers, usage } = result;
     if (![usage.inputTokens, usage.outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0)) return undefined;

@@ -17,6 +17,8 @@ export function sdkInference(options: {
   onUsage?: (tokens: number) => void;
 }) {
   const { ledger, generation, live, limits, signal } = options;
+  const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) =>
+    requestFailed(error, (usage) => ledger.add({ stage, model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'));
   function record(
     stage: 'generate' | 'compact',
     model: LanguageModel,
@@ -49,10 +51,19 @@ export function sdkInference(options: {
         abortSignal: signal,
         maxOutputTokens: options.maxOutputTokens,
         maxRetries: 0,
-      }).catch(requestFailed);
+      }).catch(failed('generate', modelId));
       if ('reason' in result) {
         ledger.add(
-          { stage: 'generate', failure: result.reason, tokens: 0, model: modelId },
+          {
+            stage: 'generate',
+            failure: result.reason,
+            tokens: result.tokens,
+            ...(result.usageStatus && { usageStatus: result.usageStatus }),
+            cost: result.cost,
+            inputTokens: result.inputTokens,
+            outputTokens: result.outputTokens,
+            model: modelId,
+          },
           signal?.aborted ? 'cancelled' : 'failed',
         );
         return result;
@@ -78,13 +89,17 @@ export function sdkInference(options: {
       maxOutputTokens: Math.min(1200, options.maxOutputTokens ?? Infinity),
       maxRetries: 0,
       abortSignal: signal,
-    }).catch(requestFailed);
+    }).catch(failed('compact', typeof model === 'string' ? model : model.modelId));
     if ('reason' in result) {
       ledger.add(
         {
           stage: 'compact',
           model: typeof model === 'string' ? model : model.modelId,
-          tokens: 0,
+          tokens: result.tokens,
+          ...(result.usageStatus && { usageStatus: result.usageStatus }),
+          cost: result.cost,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
           failure: result.reason,
         },
         signal?.aborted ? 'cancelled' : 'failed',

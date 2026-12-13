@@ -167,7 +167,9 @@ test('an exception releases a reservation after charging completed steps', async
   const { provider } = fixture([]);
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
   await assert.rejects(createStructuredAgent({ models, provider, budget }).ask('fail'));
-  assert.deepEqual(await budget.snapshot(), { tokens: 1, usd: 0.001, unpriced: 0, holds: {} });
+  const { outcomes, ...balance } = await budget.snapshot();
+  assert.deepEqual(balance, { tokens: 1, usd: 0.001, unpriced: 1, holds: {} });
+  assert.equal(outcomes['["routine","small"]'].attempts, 0);
 });
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -432,4 +434,34 @@ test('expired reservations release tokens and USD, late usage settles once in th
   await replacement.settle({ totalTokens: 90, cost: 0.4 });
   assert.equal((await a.snapshot()).tokens, 109);
   assert.equal((await a.reserve(1)).reply.status, 429);
+});
+
+test('encrypted exchanges expire together and reject partial or delayed records', async (t) => {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  let bytes;
+  const expiresAt = Date.now() + 30000;
+  const store = encryptedConversation({
+    scope: 'a',
+    key,
+    expiresAt,
+    load: async () => bytes,
+    save: async (b) => {
+      bytes = b;
+    },
+  });
+  const messages = ['red', '12'];
+  const state = {
+    history: { messages, observations: [{ turn: 1, tools: [{ name: 'stock', args: { sku: 'red' }, result: 12 }] }] },
+    recent: messages,
+  };
+  await store.save(state);
+  const full = bytes;
+  bytes = full.slice(0, -3);
+  await assert.rejects(store.load());
+  bytes = full;
+  assert.deepEqual(await store.load(), state);
+  await assert.rejects(store.save({ ...state, history: { messages: ['red'] } }));
+  t.mock.method(Date, 'now', () => expiresAt);
+  assert.equal(await store.load(), undefined);
+  await assert.rejects(store.save(state));
 });

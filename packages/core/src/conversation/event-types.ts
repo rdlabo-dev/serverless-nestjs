@@ -15,9 +15,11 @@ export type ProgressEvent = Readonly<
   | (Step & { type: 'review.completed'; targetStepId: number; verdict: NonNullable<Sample['verdict']> | 'unavailable' })
 >;
 /** Metadata only. No thread identifiers, inputs, outputs or exception messages. */
+export type Rejection = 'unavailable' | 'invalid_arguments' | 'multiple_calls' | 'review_rejected' | 'budget_exceeded';
 export type AgentEvent =
   | ProgressEvent
   | Readonly<
+      | { type: 'tool.rejected'; runId: string; reason: Rejection }
       | { type: 'interrupt.created'; runId: string }
       | { type: 'interrupt.resolved'; runId: string; resolution: 'approved' | 'declined' | 'expired' | 'invalidated' }
       | { type: 'turn.started'; runId: string; startedAt: number }

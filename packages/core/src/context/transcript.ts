@@ -1,4 +1,4 @@
-import { planGroupedCompaction, resumeMemory } from './compaction.js';
+import { smallerHandoff, planGroupedCompaction, resumeMemory } from './compaction.js';
 import type { Checkpoint, CompactionOptions, Memory } from './compaction.js';
 
 export interface Transcript {
@@ -94,6 +94,9 @@ export function openTranscript<Row extends TranscriptRow>(
       compaction: options.compaction,
     },
   );
+  // A missing cursor may be a late page or a deletion. Never reuse its
+  // summary until the corresponding exchange is available.
+  if (checkpoint && !covered) memory = { pending: memory.pending, incomplete: true };
   return {
     get memory() {
       return memory;
@@ -101,7 +104,13 @@ export function openTranscript<Row extends TranscriptRow>(
     // Only an acknowledged batch may advance the cursor. A missing or stale
     // response puts the original turns back, including any clipped in transit.
     advance(accepted?: Checkpoint) {
-      const next = accepted && accepted.through === memory.batch?.through ? accepted : memory.checkpoint;
+      const next =
+        accepted &&
+        accepted.summary.trim() &&
+        accepted.through === memory.batch?.through &&
+        smallerHandoff(memory, accepted)
+          ? accepted
+          : memory.checkpoint;
       memory = resumeMemory(memory, next);
       return memory.checkpoint;
     },

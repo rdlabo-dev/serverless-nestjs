@@ -191,3 +191,21 @@ local actions. Zero disables work. A final answer already approved can return.
 `usage.budgetStopped` is true when the check prevented work.
 An in-flight request can exceed the threshold and its full reported usage
 still counts. Keep provider output limits and account quotas separate.
+
+### Acceptance and missing data
+
+After review, compare the UTF-8 bytes of the serialized history message
+with and without the candidate summary, including JSON escaping. This is
+a portable size check, not a provider token count. A tie or expansion
+retains the old boundary and raw backlog. Each request tries a batch once
+and meters even discarded work. A later request can try again.
+Keep durable constraints in application instructions and exact option IDs
+in private references. Summary review cannot guarantee verbatim recall.
+A missing checkpoint target in a stored conversation blocks restoration and prevents automatic replacement. Repair the record before retrying.
+Purge dependent summaries when deleting source records.
+
+For encrypted conversations, set `expiresAt` to a trusted absolute Unix
+millisecond deadline. Keep that deadline stable alongside the ciphertext.
+The deadline binds the whole record. Missing or expired records return
+undefined. Corruption rejects the load. This fixed conversation adapter
+does not manage action claims. Never expire unresolved writes.

@@ -1,10 +1,11 @@
+import { FailedDecision, failureUsage } from '../providers/failure.js';
 import type { Observation } from '../conversation/observation.js';
 import { reviewQuestion } from './repair.js';
 import { turnProgress } from './progress.js';
 import type { ReviewKind } from './repair.js';
 import type { ToolCall } from './turn.js';
 import type { Memory } from '../context/compaction.js';
-import { summaryInstructions, summaryParts, maxSummaryLength } from '../context/compaction.js';
+import { smallerHandoff, summaryInstructions, summaryParts, maxSummaryLength } from '../context/compaction.js';
 import { readChoice } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import { usageLedger } from '../usage/accounting.js';
@@ -23,7 +24,18 @@ export function decisions(
       if (!ledger.canStart()) return undefined;
       return ledger.observation.stage(stage, turnSignal, async () => {
         if (turnSignal?.aborted) return undefined;
-        const result = await options.jev(input);
+        let result;
+        try {
+          result = await options.jev(input);
+        } catch (error) {
+          ledger.add({ stage, ...failureUsage(error) }, turnSignal?.aborted ? 'cancelled' : 'failed');
+          throw error;
+        }
+        if (result instanceof FailedDecision) {
+          ledger.add({ stage, model: result.model, ...result.usage }, turnSignal?.aborted ? 'cancelled' : 'failed');
+          if (stage === 'review') options.onUsage?.(result.tokens);
+          return undefined;
+        }
         if (result) {
           const { tokens, inputTokens, outputTokens, cost, model } = result;
           ledger.add(
@@ -31,7 +43,7 @@ export function decisions(
             turnSignal?.aborted ? 'cancelled' : undefined,
           );
           if (stage === 'review') options.onUsage?.(tokens);
-        } else ledger.add({ stage, tokens: 0 }, 'failed');
+        } else ledger.add({ stage, tokens: 0, usageStatus: 'unknown' }, 'failed');
         return result;
       });
     };
@@ -60,7 +72,8 @@ export function decisions(
     ) {
       const previous = memory?.checkpoint;
       const batch = memory?.batch;
-      if (!batch || signal?.aborted || !ledger.canStart()) return previous;
+      if (!memory || !batch || batch.through === previous?.through || signal?.aborted || !ledger.canStart())
+        return previous;
       const check = {
         ...reviewQuestion('answer'),
         instructions:
@@ -79,7 +92,9 @@ export function decisions(
         if (verdict !== 'accept' || signal?.aborted) return previous;
         summary = draft.trim();
       }
-      return summary ? { through: batch.through, summary } : previous;
+      if (!summary) return previous;
+      const candidate = { through: batch.through, summary };
+      return smallerHandoff(memory, candidate) ? candidate : previous;
     },
     async review(
       proposal: { calls: ToolCall[] } | { answer: unknown },

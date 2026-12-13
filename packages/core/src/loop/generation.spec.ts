@@ -70,6 +70,7 @@ it('only admits one offered local call and preserves charges on rejection', () =
     expect(restrictInference({ status: 'calls', calls, tokens: 3 }, ['read'])).toEqual({
       status: 'calls',
       calls: [],
+      ...(calls.length && { rejection: calls.length > 1 ? 'multiple_calls' : 'unavailable' }),
       tokens: 3,
     });
   }

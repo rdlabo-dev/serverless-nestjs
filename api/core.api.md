@@ -1525,6 +1525,7 @@ export interface ExecutionCheckpoint {
 import type { ConversationStore } from './store.js';
 export declare function encryptedConversation(options: {
     scope: string;
+    expiresAt?: number;
     key: CryptoKey;
     load(): Promise<Uint8Array | undefined>;
     save(bytes: Uint8Array): Promise<void>;
@@ -1571,7 +1572,12 @@ export type ProgressEvent = Readonly<(Step & {
     targetStepId: number;
     verdict: NonNullable<Sample['verdict']> | 'unavailable';
 })>;
+export type Rejection = 'unavailable' | 'invalid_arguments' | 'multiple_calls' | 'review_rejected' | 'budget_exceeded';
 export type AgentEvent = ProgressEvent | Readonly<{
+    type: 'tool.rejected';
+    runId: string;
+    reason: Rejection;
+} | {
     type: 'interrupt.created';
     runId: string;
 } | {
@@ -1802,6 +1808,7 @@ export type StructuredTransport = (query: StructuredQuery & {
     maxOutputTokens?: number;
     maxParallelReads?: number;
 }, selected?: (name: string) => Promise<void>) => Promise<Inference & {
+    usageStatus?: 'unknown';
     inputTokens?: number;
     cachedInputTokens?: number;
     outputTokens?: number;
@@ -1840,6 +1847,7 @@ export type Inference = {
     status: 'calls';
     tokens: number;
     calls: ToolCall[];
+    rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
 };
 export interface TurnTool<Context, Reply> extends BoundOptions {
     name: string;
@@ -1855,6 +1863,7 @@ export interface TurnOptions<Context, Reply, Query extends {
     tools: readonly TurnTool<Context, Reply>[];
 }> {
     items?: Item[];
+    onRejected?: (reason: import('../conversation/event-types.js').Rejection) => void;
     maxParallelReads?: number;
     control?: {
         readonly stale: boolean;
@@ -2987,6 +2996,7 @@ export interface Sample {
     difficulty?: Tier;
     failure?: FailureReason;
     verdict?: 'accept' | Repair;
+    usageStatus?: 'unknown';
     tokens: number;
     inputTokens?: number;
     cachedInputTokens?: number;

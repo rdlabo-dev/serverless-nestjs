@@ -44,7 +44,12 @@ export type Item =
 export type Inference =
   | { status: 'unavailable'; tokens: number; reason?: FailureReason; retryAfterMs?: number }
   | { status: 'answer'; tokens: number; answer: unknown }
-  | { status: 'calls'; tokens: number; calls: ToolCall[] };
+  | {
+      status: 'calls';
+      tokens: number;
+      calls: ToolCall[];
+      rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
+    };
 
 // A tool is executable only while offered on this step. `terminal` marks a
 // tool whose result completes the turn — through finalize, or as the reply
@@ -71,6 +76,7 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
 export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
+  onRejected?: (reason: import('../conversation/event-types.js').Rejection) => void;
   maxParallelReads?: number;
   control?: { readonly stale: boolean; apply(): Promise<void>; seal(): void };
   /** Maximum infer→dispatch iterations. */
@@ -268,10 +274,20 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       return options.aborted?.() ?? options.exhausted();
     }
     if (options.control?.stale) continue;
+    // One private decision per rejected proposal batch, before any dispatch.
+    if (result.rejection) options.onRejected?.(result.rejection);
+    else if (singleViolation && result.calls.length > 1) options.onRejected?.('multiple_calls');
+    else if (
+      verdicts.includes('not_offered') ||
+      result.calls.some((call) => !call.providerExecuted && !query.tools.some((tool) => tool.name === call.name))
+    )
+      options.onRejected?.('unavailable');
+    else if (verdicts.includes('invalid')) options.onRejected?.('invalid_arguments');
     if (
       parallel &&
       (verdicts.some((v) => v !== 'execute') || new Set(result.calls.map(signature)).size !== result.calls.length)
     ) {
+      if (verdicts.every((v) => v === 'execute')) options.onRejected?.('multiple_calls');
       recordRest(0);
       continue;
     }
@@ -297,6 +313,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       if (options.control?.stale) continue;
       if (!accepted) {
+        options.onRejected?.('review_rejected');
         verdicts.forEach((verdict, index) => recordOutcome(index, verdict === 'execute' ? 'rejected' : verdict));
         continue;
       }

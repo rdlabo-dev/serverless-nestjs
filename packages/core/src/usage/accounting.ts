@@ -16,6 +16,8 @@ export interface Sample {
   failure?: FailureReason;
   /** Review outcome for proposed work. */
   verdict?: 'accept' | Repair;
+  /** Unknown means no reliable token count, even when the numeric placeholder is zero. */
+  usageStatus?: 'unknown';
   /** Total reported tokens for the call. */
   tokens: number;
   inputTokens?: number;
@@ -56,12 +58,12 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   if (maxTurnTokens !== undefined && (!Number.isSafeInteger(maxTurnTokens) || maxTurnTokens < 0))
     throw new RangeError('maxTurnTokens must be a nonnegative integer');
   let tokens = 0;
-  let budgetStopped = false;
+
   // Admission only. Always account for the complete response that crossed
   // the threshold, including work completed during cancellation.
   function canStart() {
-    if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) budgetStopped = true;
-    return !budgetStopped;
+    if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
+    return !observation.budgetStopped;
   }
   let difficulty: Tier | undefined;
   const samples: Sample[] = [];
@@ -70,7 +72,13 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     if (sample.stage === 'generate' && difficulty) sample = { ...sample, difficulty };
     // Reject invalid increments before they can reduce spend or poison settlement.
     if (!Number.isSafeInteger(sample.tokens) || sample.tokens < 0 || !Number.isSafeInteger(tokens + sample.tokens)) {
-      const invalid = { stage: sample.stage, model: sample.model, tokens: 0, cost: reportedCost(sample.cost) };
+      const invalid = {
+        stage: sample.stage,
+        model: sample.model,
+        tokens: 0,
+        usageStatus: 'unknown' as const,
+        cost: reportedCost(sample.cost),
+      };
       samples.push(invalid);
       observation.record(invalid, 'failed');
       throw new InvalidUsage('Invalid token count');
@@ -104,7 +112,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     return {
       calls: samples,
       totalTokens: tokens,
-      ...(budgetStopped && { budgetStopped: true as const }),
+      ...(observation.budgetStopped && { budgetStopped: true as const }),
       cost: samples.reduce<number | null>((sum, s) => (sum === null || s.cost === undefined ? null : sum + s.cost), 0),
     };
   }

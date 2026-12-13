@@ -209,7 +209,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           signal?.throwIfAborted();
         }
         const { restored, memory, historyPrefix, live } = prepareConversation(state, count, contextBytes, compaction);
-        let checkpoint = state?.checkpoint;
+        let checkpoint = memory.checkpoint;
         const allowed = thread?.allowedTools;
         const active = allowed ? catalog.filter((tool) => allowed.includes(tool.name)) : catalog;
         const readQuestion = allowed ? lookupQuestion(active.filter(isRead)) : defaultQuestion;
@@ -301,6 +301,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           },
           progress,
           ledger.observation,
+          memory.incomplete ? Math.max(0, (restored?.messages.length ?? 0) - 2 * Math.ceil(count / 2)) : 0,
         );
         const session = assistant.open(restored);
         checkpoint = await advance(memory, signal, inference.summarize);

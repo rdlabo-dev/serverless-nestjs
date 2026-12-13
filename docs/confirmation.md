@@ -104,6 +104,16 @@ means the claim was stored, not that the write succeeded. Other outcomes
 are declined, expired or invalidated. Expiry is observed on access. Events
 are best-effort telemetry without approval IDs and never replace receipts.
 
+### Cancel a pending operation
+
+Disconnecting, closing a stream or aborting an HTTP request does not revoke a
+saved approval request. To cancel it, submit `approved: false` for its exact
+interrupt ID. The first durable decision wins across devices. Cancellation
+cannot undo a dispatched write. Only the original principal under the same
+authorization scope can decide. Do not impersonate a requester to delegate
+approval. MCP and `bindTools()` independently enforce grants and confirmation
+and have no access to the saved decision.
+
 ### Reconcile an uncertain write
 
 An Action can supply `reconcile: async ({ idempotencyKey, context, abortSignal }) =>

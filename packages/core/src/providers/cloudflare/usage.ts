@@ -39,6 +39,7 @@ export function gatewayUsage(ai: GatewayBinding, gatewayId: string, deadline = I
         const error = record(body) ? body.error : undefined;
         throw Object.assign(new Error('Workers AI request failed'), {
           status: raw.status,
+          usage: record(body) ? body.usage : undefined,
           error,
           responseHeaders: { 'retry-after': raw.headers.get('retry-after') },
         });

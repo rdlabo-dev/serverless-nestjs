@@ -55,7 +55,7 @@ const wire = z.strictObject({
     execution: execution.optional(),
   }),
 });
-function validate(value: unknown): ThreadState {
+export function validateSnapshot(value: unknown): ThreadState {
   const { state } = wire.parse(value);
   const { history, checkpoint, interrupt: i, execution: e } = state;
   const length = history.messages.length;
@@ -92,12 +92,12 @@ export const threadSnapshot = {
   },
   encode(state: ThreadState): string {
     const envelope = { schemaVersion: 1, state: structuredClone(state) };
-    validate(envelope);
+    validateSnapshot(envelope);
     const data = JSON.stringify(envelope);
-    validate(JSON.parse(data));
+    validateSnapshot(JSON.parse(data));
     return data;
   },
   decode(data: string): ThreadState {
-    return validate(JSON.parse(data));
+    return validateSnapshot(JSON.parse(data));
   },
 };

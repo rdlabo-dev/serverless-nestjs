@@ -333,4 +333,4 @@ in that scope. Use durable conversation and usage stores across workers.
 - [Examples](examples/) run against the local workspace. [Guides](docs/) cover integration and deployment.
 - [Evaluation](eval/) compares behavior offline by default.
 
-Run `npm run verify` from the repository root. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
+Run the [offline conformance suite](test/README.md) with `npm run conformance`. Run `npm run verify` from the repository root. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).

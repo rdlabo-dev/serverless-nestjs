@@ -3,6 +3,7 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createAgent, definePermissions, ToolKind } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth, principal } from '../examples/local-auth.mjs';
@@ -24,7 +25,7 @@ test('the authenticated offline example prints both results documented in the RE
   assert.equal(output.trim(), expected);
 });
 
-async function setup(t, confirmation = false) {
+async function setup(t, confirmation = false, onEvent) {
   const permissions = definePermissions({ Write: 'stock.write', Issue: 'tokens.issue' });
   const writes = [],
     log = [];
@@ -54,6 +55,7 @@ async function setup(t, confirmation = false) {
   };
   const agent = createAgent({
     provider: actionSdk(log),
+    onEvent,
     tools,
     auth,
     storage: { conversations: lockedStore() },
@@ -65,6 +67,7 @@ async function setup(t, confirmation = false) {
   const call = () => client.callTool({ name: 'reserve', arguments: { sku: 'red' } });
   return {
     agent,
+    operation: bindTools(tools)[0],
     client,
     call,
     writes,
@@ -118,4 +121,45 @@ test('permission removal hides a listed MCP tool and blocks the pending chat wri
   const resumed = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });
   assert.equal(resumed.errorCode, 'thread_not_found');
   assert.equal(writes.length, 0);
+});
+
+for (const cancel of [false, true])
+  test('saved approval after disconnect, explicit cancellation=' + cancel, async (t) => {
+    const { agent, writes, operation, client, log } = await setup(t, true, (e) => {
+      if (e.type === 'interrupt.created') controller.abort();
+    });
+    const controller = new AbortController();
+    const thread = agent.startThread({ principal });
+    const run = thread.runStreamed('reserve red', { signal: controller.signal });
+    for await (const event of run.events) break;
+    const { interrupt } = await run.result;
+    assert.ok(controller.signal.aborted);
+    const access = { context: { shop: 'shop' }, permissions: ['stock.write'] };
+    const args = { sku: 'red' };
+    await assert.rejects(operation.execute(args, { ...access, permissions: [] }), /permission/);
+    assert.equal(await operation.execute({ sku: 1 }, access), undefined);
+    assert.deepEqual(await operation.execute(args, access), { status: 'confirmation_required' });
+    assert.equal((await client.callTool({ name: 'reserve', arguments: { sku: 1 } })).isError, true);
+    assert.equal(writes.length, 0);
+    const device = agent.resumeThread(thread.id, { principal });
+    const approval = { interruptId: interrupt.interruptId, approved: true };
+    const calls = log.length;
+    if (cancel) await device.resume({ ...approval, approved: false });
+    const turn = await thread.resume(approval);
+    assert.equal(turn.finishReason === 'completed', !cancel);
+    assert.equal(log.length, calls);
+    assert.deepEqual(writes, cancel ? [] : [['shop', 'red']]);
+  });
+
+test('approval cannot rebuild the order from a changed selection', async (t) => {
+  const { agent, writes, log } = await setup(t, true);
+  const thread = agent.startThread({ principal });
+  const { interrupt } = await thread.run('reserve red');
+  const saved = { interruptId: interrupt.interruptId, approved: true };
+  const calls = log.length;
+  assert.throws(() => thread.resume({ ...saved, args: { sku: 'blue' } }), TypeError);
+  assert.equal(writes.length, 0);
+  await thread.resume(saved);
+  assert.deepEqual(writes, [['shop', 'red']]);
+  assert.equal(log.length, calls);
 });

@@ -20,7 +20,14 @@ export function restrictInference(result: Inference, allowed: readonly string[],
     result.calls.every((call) => !call.providerExecuted && allowed.includes(call.name))
   )
     return result;
-  return { status: 'calls' as const, calls: [], tokens: result.tokens };
+  if (result.status === 'calls' && !result.calls.length) return result;
+  const rejection =
+    result.status === 'calls'
+      ? result.calls.length > maximum
+        ? ('multiple_calls' as const)
+        : ('unavailable' as const)
+      : undefined;
+  return { status: 'calls' as const, calls: [], tokens: result.tokens, ...(rejection && { rejection }) };
 }
 
 // A single generation policy for managed turns, structured proposals and

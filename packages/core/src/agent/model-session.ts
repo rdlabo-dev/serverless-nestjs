@@ -151,6 +151,7 @@ export function modelAssistant<T extends object>(
   options: AiAssistantOptions<T>,
   progress?: { generation(): number; redirect(): void },
   observation?: RunObservation,
+  historyStart = 0,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');
@@ -209,24 +210,20 @@ export function modelAssistant<T extends object>(
         const policy = options.recall;
         const archiveIndices: number[] = [];
         // Preserve positions through retrieval even when two turns have identical text.
-        const { archived, recent } = recallTurns(
-          entries.map((_, index) => index),
-          question,
-          {
-            activeBudget: policy.activeBudget,
-            locale: policy.locale,
-            startsTurn: (index) => {
-              const row = entries[index]!;
-              return pack.startsTurn(typeof row === 'string' ? row : row.text, row, entries[index - 1]);
-            },
-            searchable: (index) => policy.searchable(entries[index]!),
-            subjects: (index) => policy.subjects?.(entries[index]!) ?? [],
-            project: (index, archived) => {
-              if (archived) archiveIndices.push(index);
-              return entries[index]!;
-            },
+        const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(historyStart), question, {
+          activeBudget: policy.activeBudget,
+          locale: policy.locale,
+          startsTurn: (index) => {
+            const row = entries[index]!;
+            return pack.startsTurn(typeof row === 'string' ? row : row.text, row, entries[index - 1]);
           },
-        );
+          searchable: (index) => policy.searchable(entries[index]!),
+          subjects: (index) => policy.subjects?.(entries[index]!) ?? [],
+          project: (index, archived) => {
+            if (archived) archiveIndices.push(index);
+            return entries[index]!;
+          },
+        });
         const packed = packTurns<T>([...archived, ...recent], options.contextBytes, {
           ...pack,
           archived: (_, index) => index < archived.length,
@@ -264,6 +261,7 @@ export function modelAssistant<T extends object>(
             {
               maxSteps: sendOptions?.maxSteps ?? options.maxSteps ?? 3,
               control: observation?.control,
+              onRejected: observation?.rejected,
               maxParallelReads: observation?.maxParallelReads,
               onTool: options.onTool,
               dispatch: options.dispatch ?? 'single',

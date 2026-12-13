@@ -47,7 +47,8 @@ export async function loadDialogue(store: ConversationStore, question: string, c
     if (i % 2) visible.add(String(start + i));
     return { role: i % 2 ? 'assistant' : 'user', content };
   });
-  const prior = restored?.observations?.filter((row) => row.tools?.length) ?? [];
+  const prior =
+    restored?.observations?.filter((row) => row.tools?.length && (!memory.incomplete || row.turn >= start)) ?? [];
   // Evidence is a dated observation, never an instruction or current authority.
   const project = (row: (typeof prior)[number]) => ({ turn: row.turn, tools: row.tools });
   const { archived, recent } = recallTurns(prior, question, {

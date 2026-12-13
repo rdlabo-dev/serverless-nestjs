@@ -1,3 +1,4 @@
+import { FailedDecision } from '../failure.js';
 import { gatewayUsage, record, type GatewayBinding, type GatewayUsage } from './usage.js';
 import { defaultMaxOutputTokens } from '../../usage/limits.js';
 import type { StructuredFactory } from '../../agent/structured.js';
@@ -31,7 +32,8 @@ export function workersJev(ai: JevBinding, gatewayId: string): JevDecision {
         },
       )
       .then((raw) => usage.read(raw))
-      .catch(() => undefined);
+      .catch((error) => new FailedDecision(error, model));
+    if (response instanceof FailedDecision) return response;
     const result = record(response) && 'result' in response ? response.result : response;
     if (!record(result) || !record(result.usage)) return undefined;
     const { input_tokens: inputTokens, output_tokens: outputTokens } = result.usage;

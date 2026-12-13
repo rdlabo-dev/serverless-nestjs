@@ -1,4 +1,4 @@
-import { providerFailure } from './failure.js';
+import { providerFailure, failureUsage } from './failure.js';
 import { reportedCost } from '../usage/cost.js';
 import type { StructuredTransport } from '../agent/structured.js';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
@@ -84,7 +84,7 @@ function callResult(
   const failure = providerFailure(body);
   if (tokens === undefined) {
     if (failure) return failure;
-    return { status: 'unavailable', tokens: 0 };
+    return { status: 'unavailable', ...failureUsage(body) };
   }
   const sample = {
     tokens,
@@ -100,7 +100,12 @@ function callResult(
     results.length > maximum ||
     results.some((r) => requiredName !== undefined && r.name !== requiredName)
   )
-    return { status: 'calls', ...sample, calls: [] };
+    return {
+      status: 'calls',
+      ...sample,
+      calls: [],
+      ...(results && { rejection: results.length > maximum ? ('multiple_calls' as const) : ('unavailable' as const) }),
+    };
   try {
     return {
       status: 'calls',
@@ -112,7 +117,7 @@ function callResult(
       })),
     };
   } catch {
-    return { status: 'calls', ...sample, calls: [] };
+    return { status: 'calls', ...sample, calls: [], rejection: 'invalid_arguments' };
   }
 }
 
@@ -149,7 +154,7 @@ export function responsesTransport(
       }).then((body) => (selected && isStream(body) ? readResponsesStream(body, selected) : body));
       return callResult(body, required, maxParallelReads);
     } catch (error) {
-      return providerFailure(error) ?? { status: 'unavailable', tokens: 0 };
+      return providerFailure(error) ?? { status: 'unavailable', ...failureUsage(error) };
     }
   };
 }

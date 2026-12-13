@@ -233,8 +233,16 @@ function createBudget(
           const delta = turnOutcomes(usage);
           if (Object.keys(delta).length) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
           row.tokens += usage.totalTokens;
+          const known =
+            usage.cost ??
+            (usage.calls ?? []).reduce((sum, call) => {
+              if (call.cost !== undefined && (!Number.isFinite(call.cost) || call.cost < 0))
+                throw new RangeError('Invalid cost');
+              return sum + (call.cost ?? 0);
+            }, 0);
+          if (!Number.isFinite(known + row.usd) || known < 0) throw new RangeError('Invalid cost');
           if (usage.cost === null) row.unpriced++;
-          else row.usd += usage.cost;
+          row.usd += known;
           delete row.holds[id];
           if (limitTokens !== undefined) return balance(limitTokens, row.tokens);
         });

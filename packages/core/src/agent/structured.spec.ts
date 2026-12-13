@@ -68,7 +68,7 @@ it('never advances a missing boundary and only folds complete turns before the t
     turns: turns.slice(3, 9).map((t) => t.text),
   });
   expect(plan.pending).toEqual(turns.slice(9));
-  expect(planCompaction(turns.slice(3), checkpoint)).toEqual({ checkpoint, pending: turns.slice(3), incomplete: true });
+  expect(planCompaction(turns.slice(3), checkpoint)).toEqual({ pending: turns.slice(-3), incomplete: true });
   const retry = resumeMemory(plan);
   expect(retry.batch).toBeUndefined();
   expect(retry.pending).toEqual(turns.slice(3));

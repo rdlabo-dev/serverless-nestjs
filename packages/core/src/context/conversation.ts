@@ -26,6 +26,12 @@ export function restore(state?: Conversation) {
   if (!state) return;
   const { history, recent } = state;
   if (recent.length > history.messages.length) throw new RangeError('Recent messages exceed history length');
+  if (
+    state.checkpoint &&
+    (!boundary(state.checkpoint, history.messages.length) ||
+      String(Number(state.checkpoint.through)) !== state.checkpoint.through)
+  )
+    throw new RangeError('Missing conversation checkpoint target');
   const pending = state.pending ?? [];
   const end = history.messages.length - recent.length - pending.length;
   if (end < 0) throw new RangeError('Pending messages exceed history length');
@@ -92,8 +98,14 @@ export function prepareConversation(
   function historyPrefix(retained: ReadonlySet<number>, checkpoint?: Checkpoint) {
     if (!retained.has(messages.length)) throw new RangeError('The current question exceeds the conversation budget');
     const start = boundary(checkpoint, messages.length) / 2;
-    const omitted = turns.slice(start).filter((turn) => !retained.has(Number(turn.id)));
-    const prefix = live.render({ checkpoint, ...fitPending(omitted, 3 * budget) });
+    const omitted = (memory.incomplete ? (memory.pending ?? []) : turns.slice(start)).filter(
+      (turn) => !retained.has(Number(turn.id)),
+    );
+    const prefix = live.render({
+      checkpoint,
+      ...fitPending(omitted, 3 * budget),
+      ...(memory.incomplete && { incomplete: true }),
+    });
     return prefix ? [prefix] : [];
   }
   return { restored, memory, historyPrefix, live };

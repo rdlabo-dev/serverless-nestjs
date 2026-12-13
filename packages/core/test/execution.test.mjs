@@ -728,3 +728,168 @@ test('temporary model input never becomes SDK tool context or replaces the lates
   assert.equal(result.text, 'red: 12 bottles');
   assert.doesNotMatch(JSON.stringify(seen), /temporary-tag/);
 });
+
+for (const kind of ['direct', 'sdk'])
+  test(kind + ' drops summaries with deleted boundaries', async () => {
+    const log = [];
+    const messages = ['OLD-CANARY', 'answer', ...Array.from({ length: 18 }, (_, i) => 'recent' + i)];
+    let state = {
+      history: { messages },
+      recent: messages.slice(-6),
+      checkpoint: { through: '99', summary: 'deleted-private-summary' },
+    };
+    const sdk = actionSdk(log);
+    const agent = createAgent({
+      provider: kind === 'direct' ? direct(log) : sdk,
+      storage: {
+        conversations: {
+          load: async () => state,
+          save: async (_, saved) => {
+            state = saved;
+          },
+        },
+      },
+      tools: {
+        stock: tool({ kind: ToolKind.Read, inputSchema, description: 'Stock', execute: () => ({ unit: 'bottles' }) }),
+      },
+    });
+    const thread = agent.resumeThread(crypto.randomUUID());
+    for (const msg of ['red', 'blue']) {
+      const result = await thread.run(msg);
+      assert.notEqual(result.finishReason, 'completed');
+      assert.equal(state.checkpoint.through, '99');
+    }
+    assert.equal(log.length, 0);
+    assert.doesNotMatch(JSON.stringify(log), /deleted-private-summary|OLD-CANARY/);
+  });
+
+for (const kind of ['sdk', 'direct'])
+  for (const reason of ['unavailable', 'invalid_arguments', 'multiple_calls', 'review_rejected', 'budget_exceeded']) {
+    test(kind + ' private rejection ' + reason, async () => {
+      const events = [];
+      const proposals = Array.from({ length: reason === 'multiple_calls' ? 2 : 1 }, (_, i) => ({
+        name: reason === 'unavailable' ? 'privateName' : 'stock',
+        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' },
+        id: 'id' + i,
+      }));
+      const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+      const answers = (q) =>
+        q.difficulty
+          ? { difficulty: choice('routine'), read: choice('other') }
+          : { review: choice(reason === 'review_rejected' ? 'arguments' : 'accept') };
+      const sdk = actionSdk([]);
+      sdk.jev = async ({ questions }) => ({ tokens: 1, answers: answers(questions) });
+      sdk.models.routine.doGenerate = async () => ({
+        content: proposals.map((p) => ({
+          type: 'tool-call',
+          toolName: p.name,
+          toolCallId: p.id,
+          input: JSON.stringify(p.args),
+        })),
+        finishReason: { unified: 'tool-calls' },
+        usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
+        warnings: [],
+      });
+      const workers = workersProvider(
+        {
+          async run(_, body) {
+            if (body.questions)
+              return { result: { answers: answers(body.questions), usage: { input_tokens: 1, output_tokens: 1 } } };
+            return {
+              status: 'completed',
+              output: proposals.map((p) => ({
+                type: 'function_call',
+                name: p.name,
+                call_id: p.id,
+                arguments: JSON.stringify(p.args),
+              })),
+              usage: { total_tokens: 3 },
+            };
+          },
+        },
+        'gw',
+      );
+      let calls = 0;
+      const stock = tool({ kind: ToolKind.Read, inputSchema, description: 'stock', execute: () => ++calls });
+      const agent = createAgent({
+        provider: kind === 'sdk' ? sdk : workers,
+        tools: { stock },
+        onEvent: (e) => events.push(e),
+      });
+      const stream = agent.runStreamed('red', {
+        limits: { maxSteps: 1, ...(reason === 'budget_exceeded' && { maxTokens: 4 }) },
+      });
+      const observed = await Array.fromAsync(stream.events);
+      const turn = await stream.result;
+      assert.equal(calls, 0);
+      assert.ok(turn.usage.totalTokens >= 4);
+      assert.deepEqual(
+        events.filter((e) => e.type === 'tool.rejected').map((e) => e.reason),
+        [reason],
+      );
+      assert.ok(!observed.some((e) => e.type === 'tool.rejected'));
+      assert.doesNotMatch(JSON.stringify(events), /privateName|privateSku/);
+    });
+  }
+
+test('failed usage and retry success are each counted once', async () => {
+  let attempts = 0;
+  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+  const provider = workersProvider(
+    {
+      async run(_, body) {
+        if (body.questions)
+          return {
+            result: {
+              answers: body.questions.difficulty ? { difficulty: choice('routine') } : { review: choice('accept') },
+              usage: { input_tokens: 1, output_tokens: 1 },
+            },
+          };
+        if (!attempts++)
+          return {
+            status: 503,
+            headers: { 'retry-after': '0' },
+            error: { code: 'server_error' },
+            usage: { total_tokens: 500, cost: 0.005 },
+          };
+        return {
+          status: 'completed',
+          output: [{ type: 'function_call', name: 'answer_question', arguments: '{"message":"ok"}' }],
+          usage: { total_tokens: 300, cost: 0.003 },
+        };
+      },
+    },
+    'gw',
+  );
+  const result = await createAgent({ provider }).run('test', { budget: { limitTokens: 5000 } });
+  assert.equal(result.finishReason, 'completed');
+  assert.deepEqual(
+    result.usage.calls.filter((c) => c.stage === 'generate').map((c) => [c.tokens, c.cost]),
+    [
+      [500, 0.005],
+      [300, 0.003],
+    ],
+  );
+  assert.equal(result.usage.totalTokens, 804);
+  assert.equal(result.budget.usedTokens, 804);
+});
+
+for (const target of ['generation', 'decision', 'workers'])
+  test('meters failures from ' + target, async () => {
+    const fail = async () => {
+      throw Object.assign(Error('offline'), {
+        usage: target === 'generation' ? { input_tokens: 130 } : { input_tokens: 500, output_tokens: 10, cost: 0.02 },
+      });
+    };
+    const sdk = actionSdk([]);
+    if (target === 'generation') sdk.models.routine.doGenerate = fail;
+    else sdk.jev = fail;
+    const provider = target === 'workers' ? workersProvider({ run: fail }, 'gateway') : sdk;
+    const result = await createAgent({
+      provider,
+      limits: { maxTokens: 100 },
+      tools: { stock: tool({ kind: ToolKind.Read, inputSchema, description: 'Stock', execute: () => 1 }) },
+    }).run('red');
+    assert.equal(result.usage.calls.at(-1)?.tokens, target === 'generation' ? 130 : 510);
+    if (target !== 'generation') assert.equal(result.usage.calls.length, 1);
+  });

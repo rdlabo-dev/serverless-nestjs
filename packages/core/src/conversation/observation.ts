@@ -26,6 +26,13 @@ export class Observation {
   journal?: Journal;
   control?: import('./control.js').Control;
   tokens = 0;
+  budgetStopped = false;
+  rejected = (reason: import('./event-types.js').Rejection) =>
+    this.notify({
+      type: 'tool.rejected',
+      runId: this.runId,
+      reason: reason === 'review_rejected' && this.budgetStopped ? 'budget_exceeded' : reason,
+    });
   // A host may render a domain reply even when execution failed.
   failure?: 'unavailable' | 'cancelled' | 'budget_exceeded' | 'exhausted';
   maxStepsReached = false;

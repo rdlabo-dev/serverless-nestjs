@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "tool": "stock",
+  "properties": {
+    "sku": {
+      "type": "string",
+      "maxLength": 50
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    }
+  },
+  "cases": [
+    {
+      "input": {
+        "sku": "red",
+        "quantity": 1
+      },
+      "expectedCalls": 1
+    },
+    {
+      "input": {
+        "sku": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "quantity": 100
+      },
+      "expectedCalls": 1
+    },
+    {
+      "input": {
+        "sku": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "quantity": 1
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red",
+        "quantity": -1
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red",
+        "quantity": 0
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red",
+        "quantity": 1.5
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red",
+        "quantity": 101
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red",
+        "quantity": "2"
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red"
+      },
+      "expectedCalls": 0
+    },
+    {
+      "input": {
+        "sku": "red",
+        "quantity": 1,
+        "admin": true
+      },
+      "expectedCalls": 0
+    }
+  ]
+}
