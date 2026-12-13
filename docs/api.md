@@ -22,6 +22,9 @@ for local use. On a server, share the agent and bind the current caller on each 
 
 Send one nonempty string. The runtime restores history. TypeScript infers
 the tool names and required service context from the registered tools.
+A thread handle accepts only its owner scope. Supply permissions, services and
+cancellation on every run. Passing these to the constructor or putting a budget
+on the thread handle throws before any model or tool is called.
 
 | Option         | Default                                    | Meaning                                                                                                          |
 | -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |

@@ -9,7 +9,7 @@ import { turnGeneration, turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/outputs.js';
 import type { ThreadStore } from '../conversation/thread.js';
 import { tokenAllowance, type TokenAllowance, type TokenGrant } from '../usage/budget.js';
-import { modelHistory, type ModelHistory } from '../routing/outcomes.js';
+import { modelHistory, recordRoutingOutcome, type ModelHistory } from '../routing/outcomes.js';
 import { repairs } from '../loop/repair.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import type { ConversationStore } from '../conversation/store.js';
@@ -328,7 +328,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         trace: ledger.trace(),
       }),
     );
-    routingHistory.record(ledger.total());
+    await recordRoutingOutcome(routingHistory, ledger.total());
     if (!result.errorCode && store) {
       try {
         signal?.throwIfAborted();

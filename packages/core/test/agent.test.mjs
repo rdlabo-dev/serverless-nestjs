@@ -213,3 +213,20 @@ test('a lock failure cannot replay tools or discard billed usage', async () => {
   assert.ok(turn.usage.totalTokens > 0);
   assert.equal(saves, 1);
 });
+
+test('a JSON-shaped explicit account cannot consume an owner balance, but named budgets share across handles', async () => {
+  const { memoryBudgetStore } = await import('@agent-inside/core');
+  const storage = { usage: memoryBudgetStore() };
+  const agent = createAgent({ provider, tools, storage });
+  const limitTokens = 17;
+  const scope = ['shop'];
+  const budget = { limitTokens, accountId: JSON.stringify(scope) };
+  const owner = await agent.run('red', { scope, budget: { limitTokens } });
+  assert.equal(owner.budget.remainingTokens, 0);
+  const named = await agent.run('red', { scope: ['other'], budget });
+  assert.equal(named.finishReason, 'completed');
+  const fixed = createAgent({ provider, tools, storage, budget });
+  assert.equal((await fixed.run('red')).finishReason, 'budget_exceeded');
+  for (const accountId of ['', null, 17])
+    await assert.rejects(agent.run('red', { budget: { limitTokens, accountId } }), TypeError);
+});

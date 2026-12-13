@@ -11,7 +11,8 @@ it('defineTerminalTool emits a provider-neutral spec and executes validated inpu
   expect(def.name).toBe('lookup');
   expect(def.description).toBe('Read records');
   expect(def.parameters).toMatchObject({ type: 'object', properties: { q: { type: 'string' } } });
-  expect(def.strict).toBe(true);
+  expect(def.strict).toBe(false);
+  expect(defineTerminalTool('explicit', 'Explicit strictness', schema, run, true).strict).toBe(true);
 
   expect(await def.execute!({ name: 'lookup', args: { q: 'a' } }, undefined)).toBe('found:a');
   expect(run).toHaveBeenCalledWith({ q: 'a' }, undefined);

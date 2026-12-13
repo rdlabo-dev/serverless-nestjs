@@ -1,3 +1,4 @@
+import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import { memoryBudgetStore, tokenAllowance, type TokenAllowance } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
@@ -8,8 +9,11 @@ export type BudgetOptions = AccountOptions<TokenAllowance>;
 // Snapshot public fields explicitly so prototype accessors cannot drop the opening balance.
 export function allowanceOptions(budget: BudgetOptions, defaultScope?: string): TokenAllowance {
   const { accountId, limitTokens, monthlyTokens, store, usedTokens, maxTurnTokens } = budget;
+  if (accountId !== undefined && (typeof accountId !== 'string' || !accountId.trim()))
+    throw new TypeError('Expected a nonempty budget accountId');
   const base = {
-    scope: accountId ?? defaultScope,
+    // An owner partition is a JSON array. Named accounts occupy a disjoint namespace.
+    scope: accountId === undefined ? defaultScope : JSON.stringify({ accountId }),
     store,
     usedTokens,
     maxTurnTokens,
@@ -21,11 +25,30 @@ export function allowanceOptions(budget: BudgetOptions, defaultScope?: string): 
   return limitTokens === undefined ? { ...base, monthlyTokens } : { ...base, limitTokens };
 }
 
-export interface ThreadOptions {
+interface OwnerOptions {
   /** Stable owner partition. Always set this from authentication on a shared server. */
   scope?: readonly string[];
 }
-export type ExecutionOptions<C extends object = object, Name extends string = string> = {
+// Handles carry identity only. Reject misplaced grants even through variables.
+export interface ThreadOptions extends OwnerOptions, WithoutRequest {
+  threadId?: never;
+  budget?: never;
+  signal?: never;
+  context?: never;
+  allowedTools?: never;
+}
+const runOnly = ['allowedTools', 'context', 'signal', 'threadId'];
+const agentForbidden = [...runOnly, 'scope'];
+const threadForbidden = [...runOnly, 'budget'];
+export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
+  checkNoRequest(options);
+  const keys = target === 'agent' ? agentForbidden : threadForbidden;
+  for (const key of keys) {
+    if (key in options)
+      throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
+  }
+}
+export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest & {
   /** An empty list denies every application tool. Omit only for a trusted catalog. */
   allowedTools?: readonly Name[];
   budget?: BudgetOptions | undefined;
@@ -36,7 +59,7 @@ export type ThreadRunOptions<C extends object = object, Name extends string = st
   scope?: never;
 };
 export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> &
-  ThreadOptions & {
+  OwnerOptions & {
     /** Omit for a new chat. Unknown IDs never start a replacement conversation. */
     threadId?: string | undefined;
   };
@@ -47,10 +70,11 @@ export interface ResolvedRequest {
   signal?: AbortSignal;
 }
 
-export function owner(options: ThreadOptions) {
+export function owner(options: OwnerOptions) {
   if (!('scope' in options)) return undefined;
-  if (!Array.isArray(options.scope) || !options.scope.length) throw new TypeError('Expected a nonempty thread scope');
-  const scope: string[] = [...options.scope];
+  const value = options.scope;
+  if (!Array.isArray(value) || !value.length) throw new TypeError('Expected a nonempty thread scope');
+  const scope: string[] = [...value];
   for (const part of scope)
     if (typeof part !== 'string' || !part.trim()) throw new TypeError('Invalid thread scope component');
   return scope;
@@ -68,6 +92,7 @@ export function requestScope(options: { storage?: AssistantStorage; budget?: unk
     return names.length === registered.length ? registered : names.sort();
   }
   return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
+    checkNoRequest(session);
     if ('state' in session || 'save' in session)
       throw new TypeError('Use storage.conversations to persist a conversation');
     const { context, budget, signal } = session;

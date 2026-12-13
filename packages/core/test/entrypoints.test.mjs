@@ -234,3 +234,24 @@ test('portable input defaults do not relax the strict model declaration', async 
   assert.deepEqual(portable.parameters.required ?? [], []);
   assert.deepEqual(await portable.execute({}, { context: {} }), { status: 'completed', quantity: 1 });
 });
+
+test('all model operation kinds distinguish optional input from explicit defaults', async () => {
+  const { defineTool, ToolKind } = await import('@agent-inside/core/tools');
+  const { z } = await import('zod');
+  for (const options of [
+    { kind: ToolKind.Read, execute: () => 1 },
+    { kind: ToolKind.Action, approve: () => false, execute: () => 1 },
+    { kind: ToolKind.Proposal },
+  ]) {
+    for (const required of [true, false]) {
+      const inputSchema = z.object({
+        sku: z.string(),
+        detail: required ? z.boolean().default(false) : z.boolean().optional(),
+      });
+      const operation = defineTool({ name: 'stock', description: 'Stock', inputSchema, ...options });
+      assert.equal(operation.strict, required);
+      assert.equal(operation.parameters.additionalProperties, false);
+      assert.deepEqual(operation.parameters.required, required ? ['sku', 'detail'] : ['sku']);
+    }
+  }
+});

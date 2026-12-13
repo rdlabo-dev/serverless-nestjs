@@ -1,5 +1,6 @@
+import type { SchemaView } from './schema.js';
 import { dispatchCall } from './arguments.js';
-import { modelOutput, type SchemaView, type ToolContext } from './terminal.js';
+import { modelOutput, type ToolContext } from './terminal.js';
 import { checkBoundTool } from './contract.js';
 import type { z } from 'zod';
 import { bindOperation, ToolKind, type Operation } from './define.js';
@@ -12,6 +13,11 @@ export interface ToolOperation<C extends object = object> {
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
+
+// Handlers consume context contravariantly, so a catalog requires all
+// services used by any of its entries, while preserving its exact keys.
+export type PortableTools = Record<string, ToolOperation<never>>;
+export type ToolServices<T extends PortableTools> = T[keyof T] extends ToolOperation<infer C> ? C : never;
 
 type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
   kind: ToolKind;
@@ -50,7 +56,7 @@ function bindTool(name: string, entry: object, io: SchemaView) {
 }
 
 // Preserve the map's order for declaration and classify names consistently across providers.
-export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'output') {
+export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
     throw new TypeError('Use a tools map keyed by name with tool or defineTool');
   return Object.entries(tools).map(([name, entry]) => {
@@ -68,8 +74,14 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
 
 // A protocol adapter can expose the same definitions without loading the agent.
 // Every invocation parses arguments and uses the same action disclosure policy.
-export function bindTools<C extends object = object>(tools: Record<string, ToolOperation<C>>) {
-  // Protocol clients supply input before defaults and transforms. Strict model catalogs keep their output schema.
+export function bindTools<T extends PortableTools>(tools: T): ReturnType<typeof bindCatalog<ToolServices<T>>>;
+export function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>): ReturnType<typeof bindCatalog<C>>;
+export function bindTools(tools: PortableTools) {
+  return bindCatalog(tools);
+}
+
+function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) {
+  // Protocol clients supply input before defaults and transforms. Model catalogs also enforce provider constraints.
   return toolEntries(tools, 'input').map(({ operation }) => {
     if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
     const { name, description, parameters } = operation;

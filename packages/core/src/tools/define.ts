@@ -1,12 +1,6 @@
+import type { SchemaView } from './schema.js';
 import type { z } from 'zod';
-import {
-  type ActionProjection,
-  type SchemaView,
-  type ToolContext,
-  defineAction,
-  defineProposal,
-  defineRead,
-} from './terminal.js';
+import { type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
 
 export const ToolKind = Object.freeze({
   Read: 'read',
@@ -61,7 +55,7 @@ export function defineTool<S extends z.ZodObject, Name extends string, Result>(
 
 export function bindOperation<S extends z.ZodObject, Name extends string, Result>(
   options: Definition<S, Name> & Operation<S, Result>,
-  io: SchemaView = 'output',
+  io: SchemaView = 'model',
 ) {
   const { name, description, inputSchema } = options;
   if (!name?.trim() || !description?.trim() || !inputSchema)

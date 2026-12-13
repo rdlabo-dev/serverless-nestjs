@@ -20,6 +20,13 @@ For a [shared server](http.md#share-one-agent), pass the budget in
 `agent.run(message, { scope, context, budget })` instead of setting a fixed
 budget. Each owner scope has one balance across threads. Specify
 `budget.accountId` explicitly to charge multiple users to one organization.
+Named accounts use a separate key from owner scopes, even when the ID contains
+a JSON representation of a scope. Use the same account ID and store at startup
+or on a run to share a balance across agents. Store keys are opaque.
+
+Only the transactional account settles usage. The optional `modelHistory.record`
+callback feeds future routing. If that callback fails, the settled turn retains
+its answer, trace and usage. Report statistics failures inside your callback.
 Use a stable, unique billing key and expose the totals only to authorized
 users. Configure `storage.usage` with a transactional store across processes.
 The greater of stored usage and `usedTokens` wins. Starting a chat does

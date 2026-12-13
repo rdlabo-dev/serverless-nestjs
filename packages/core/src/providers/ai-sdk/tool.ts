@@ -1,3 +1,4 @@
+import { modelSchema } from '../../tools/schema.js';
 import { checkSdkOptions, type SdkOptions } from '../../tools/contract.js';
 import { acceptArguments, parsedArguments } from '../../tools/arguments.js';
 import { asSchema } from 'ai';
@@ -33,8 +34,7 @@ export async function fromAiSdkTool<Input, Reply = never>(
     throw new Error('Expected an executable, validated server tool without an approval flow');
   }
   const parameters = await schema.jsonSchema;
-  const wire =
-    definition.strict === false ? { parameters, strict: false } : serverSchema(parameters, definition.strict);
+  const wire = definition.strict === false ? { parameters, strict: false } : modelSchema(parameters, definition.strict);
   return {
     name,
     description: definition.description ?? name,
@@ -71,32 +71,4 @@ export async function fromAiSdkTool<Input, Reply = never>(
 }
 function isAsyncIterable<T>(value: T | AsyncIterable<T>): value is AsyncIterable<T> {
   return value != null && typeof value === 'object' && Symbol.asyncIterator in value;
-}
-
-// The SDK describes inputs before defaults are applied. Strict function
-// calls must supply those fields explicitly, including inside union branches.
-// Keep actual optional inputs optional and validate them on the server.
-function serverSchema(input: object, strict?: boolean) {
-  const parameters = structuredClone(input);
-  let closed = true;
-  function visit(schema: unknown) {
-    if (!schema || typeof schema !== 'object') return;
-    const node = schema as Record<string, unknown>;
-    if (node.type === 'object' || node.properties) {
-      const properties = Object.entries(node.properties ?? {});
-      const required = new Set(Array.isArray(node.required) ? node.required : []);
-      for (const [key, child] of properties) {
-        if (child && typeof child === 'object' && Object.hasOwn(child, 'default')) required.add(key);
-        if (!required.has(key)) closed = false;
-        visit(child);
-      }
-      if (required.size) node.required = [...required];
-      if (node.additionalProperties !== false) closed = false;
-    }
-    for (const key of ['items', 'additionalProperties', 'not']) visit(node[key]);
-    for (const key of ['anyOf', 'oneOf', 'allOf', 'definitions', '$defs', 'prefixItems'])
-      if (node[key] && typeof node[key] === 'object') Object.values(node[key]).forEach(visit);
-  }
-  visit(parameters);
-  return { parameters, strict: strict ?? closed };
 }

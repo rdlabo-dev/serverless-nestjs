@@ -1,4 +1,10 @@
-import { bindTools, ToolKind, type ToolOperation } from '@agent-inside/core/tools';
+import {
+  bindTools,
+  ToolKind,
+  type PortableTools,
+  type ToolServices,
+  type ToolOperation,
+} from '@agent-inside/core/tools';
 import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type Tool } from '@modelcontextprotocol/server';
 import { failure, result } from './result.js';
 
@@ -18,6 +24,15 @@ export interface McpRequestOptions<C extends object, Name extends string> {
   allowedTools: readonly Name[];
 }
 
+export interface McpServer<C extends object, Name extends string> {
+  handle(request: Request, options: McpRequestOptions<C, Name>): Promise<Response>;
+}
+export function createMcpServer<T extends PortableTools>(
+  options: McpServerOptions<never, keyof T & string> & { tools: T },
+): McpServer<ToolServices<T>, keyof T & string>;
+export function createMcpServer<C extends object, Name extends string>(
+  options: McpServerOptions<C, Name>,
+): McpServer<C, Name>;
 export function createMcpServer<C extends object, Name extends string>(options: McpServerOptions<C, Name>) {
   const { name, version } = options;
   const origins = new Set(options.allowedOrigins);

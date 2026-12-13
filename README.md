@@ -17,7 +17,10 @@ console.log(turn.text, turn.usage.totalTokens);
 
 The [MCP adapter](packages/mcp/README.md) is optional. Both entry points share
 one tool definition. Your application can grant different tools to each caller
-on each request. Try the same stock lookup with `npm run example` and
+on each request. MCP requires an explicit `allowedTools` list. The agent allows
+all registered tools when the list is omitted. Pass `[]` to deny every app tool on either path.
+
+Try the same stock lookup with `npm run example` and
 `npm run example:mcp` after installing the workspace.
 
 | What would you have to build?     | What Agent Inside does                                                                                         |

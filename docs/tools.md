@@ -62,7 +62,17 @@ export const tools = { inventory };
 export const operations = bindTools(tools);
 ```
 
-Pass `tools` directly to `createAgent({ provider, tools })`. Adapter authors
+Pass `tools` directly to `createAgent({ provider, tools })` or `createMcpServer({ name, version, tools })`.
+A shared map must avoid the agent's reserved names `other`, `ask_user`, `answer_question`
+and `explain_blocker`. MCP-only maps do not reserve these names.
+
+Use `ToolContext<Services>` to declare each handler's dependencies. For a map with
+inventory and pricing handlers, TypeScript requires both services on the execution
+context and limits `allowedTools` to keys of that map. Both paths describe the
+input before Zod transforms and validate it once per invocation. Strict model
+schemas can require explicit values where MCP clients may rely on defaults.
+
+Adapter authors
 can instead use `operations` to access each operation's name, `kind`, description,
 JSON Schema in `parameters`, and `execute(args, { context, abortSignal })`.
 Invalid arguments return `undefined` without invoking the handler. Pass an optional

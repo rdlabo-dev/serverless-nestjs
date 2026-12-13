@@ -223,3 +223,36 @@ const publish = portable({
 });
 connect({ provider: direct, tools: { publish } });
 connect({ provider: preset, tools: { publish } });
+
+import type { Provider } from '@agent-inside/core';
+declare const selectedProvider: Provider;
+connect({ provider: selectedProvider });
+const grants = { scope: ['tenant'], allowedTools: [] };
+const fixedGrants = { provider: preset, allowedTools: [] };
+// @ts-expect-error Permissions must be bound at execution, even via a variable.
+connect(fixedGrants);
+// @ts-expect-error A thread stores only identity.
+agent.startThread(grants);
+// @ts-expect-error Budgets belong on execution or registration.
+agent.resumeThread('id', { ...grants, budget: { limitTokens: 0 } });
+const price = operation({
+  kind: ToolKind.Read,
+  description: 'Price',
+  inputSchema: base.inputSchema,
+  execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+});
+const combinedTools = { scopedStock, price };
+const combined = connect({ provider: selectedProvider, tools: combinedTools });
+combined.run(req, { context: { ...scopeOptions.context, prices: { red: 2 } }, allowedTools: ['price'] });
+// @ts-expect-error Both services must be supplied.
+combined.run(req, scopeOptions);
+// @ts-expect-error Names cannot widen to string.
+combined.run(req, { context: { ...scopeOptions.context, prices: {} }, allowedTools: ['unknown'] });
+
+connect({ provider: direct, tools: {} }).run(req);
+connect({
+  provider: preset,
+  tools: {
+    inline: operation({ kind: ToolKind.Read, description: 'Read', inputSchema: base.inputSchema, execute: () => 1 }),
+  },
+}).run(req);

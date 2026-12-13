@@ -15,7 +15,7 @@ import type { TextReply } from '../tools/replies.js';
 
 type Operation = ToolOperation | ReturnType<typeof bindOperation>;
 
-const settings = [
+export const sharedSettings = [
   'instructions',
   'threads',
   'storage',
@@ -29,11 +29,11 @@ const settings = [
   'modelInputBytes',
   'maxToolOutputBytes',
 ] as const;
-const supported = new Set<string>(settings);
+const supported = new Set<string>(sharedSettings);
 
 /** Direct Jev + Responses presets accept explicitly declared operations. */
 export type DirectAssistantOptions = WithoutRequest &
-  Pick<TextPlan, (typeof settings)[number]> & {
+  Pick<TextPlan, (typeof sharedSettings)[number]> & {
     provider: StructuredPreset;
     models?: Partial<StructuredPreset['models']>;
     tools?: Record<string, Operation>;

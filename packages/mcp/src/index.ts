@@ -1,1 +1,1 @@
-export { createMcpServer, type McpServerOptions, type McpRequestOptions } from './server.js';
+export { createMcpServer, type McpServer, type McpServerOptions, type McpRequestOptions } from './server.js';

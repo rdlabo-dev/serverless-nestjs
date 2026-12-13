@@ -61,6 +61,16 @@ export function modelHistory(initial: Outcomes = {}, minimum = 10) {
 }
 export type ModelHistory = ReturnType<typeof modelHistory>;
 
+// This only informs future model selection. Never invalidate a settled turn
+// or invite a repeated action because the optional statistics sink failed.
+export async function recordRoutingOutcome(history: ModelHistory, usage: TurnUsage): Promise<void> {
+  try {
+    await history.record(usage);
+  } catch {
+    // The budget store already committed the authoritative usage.
+  }
+}
+
 // Merge only the newly completed turn under the account lock.
 export function mergeOutcomes(current: Outcomes, delta: Outcomes): Outcomes {
   const merged = new Map(Object.entries(current));

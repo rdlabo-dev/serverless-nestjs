@@ -12,6 +12,7 @@ import { BudgetDenied, type ConversationResult } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import {
   owner,
+  checkPlacement,
   requestScope,
   type ResolvedRequest,
   type ExecutionOptions,
@@ -114,6 +115,7 @@ export function bindAgent(runtime: Runtime, options: { storage?: AssistantStorag
   }
 
   function thread(id: string, fresh: boolean, options: ThreadOptions): Thread {
+    checkPlacement(options, 'thread');
     const submit = open(id, fresh, owner(options));
     async function run(message: string, settings: ThreadRunOptions = {}, emit?: (event: TurnEvent) => void) {
       if ('threadId' in settings || 'scope' in settings) throw new TypeError('A thread already owns its ID and scope');

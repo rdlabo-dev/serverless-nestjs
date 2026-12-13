@@ -259,3 +259,92 @@ function testAgentContract(name, connect) {
 }
 for (const [name, provider] of Object.entries({ workers: actionWorkers, sdk: actionSdk }))
   testAgentContract(name, provider);
+
+for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
+  test(name + ' rejects grants, budgets and admission hooks in the wrong place', async () => {
+    const options = { provider: connect(), tools };
+    const agent = createAgent(options);
+    const id = agent.startThread().id;
+    const admission = { allow: () => false };
+    assert.throws(() => agent.startThread(admission), TypeError);
+    await assert.rejects(agent.run('red', admission), TypeError);
+    const inheritedCap = Object.assign(Object.create({ maxTurnTokens: 0 }), options);
+    const stopped = await createAgent(inheritedCap).run('red');
+    assert.equal(stopped.finishReason, 'budget_exceeded');
+    assert.equal(stopped.usage.totalTokens, 0);
+    const inherited = Object.create({ ...options, budget: { limitTokens: 0 } });
+    assert.equal((await createAgent(inherited).run('red')).finishReason, 'budget_exceeded');
+    for (const bad of [
+      { allowedTools: [] },
+      { budget: { limitTokens: 0 } },
+      { context: {} },
+      { signal: AbortSignal.abort() },
+      { threadId: id },
+    ]) {
+      const settings = Object.assign(Object.create(bad), { scope: ['tenant'] });
+      assert.throws(() => agent.startThread(settings), TypeError);
+      assert.throws(() => agent.resumeThread(id, settings), TypeError);
+      if (!('budget' in bad)) assert.throws(() => createAgent({ ...options, ...bad }), TypeError);
+    }
+    assert.throws(
+      () =>
+        createAgent(
+          Object.defineProperty({ ...options, budget: { limitTokens: 10 } }, 'allow', { value: () => false }),
+        ),
+      TypeError,
+    );
+  });
+
+  test(name + ' preserves settled work and history when routing statistics fail', async () => {
+    const { modelHistory } = await import('@agent-inside/core');
+    let attempts = 0;
+    const agent = createAgent({
+      provider: connect(),
+      tools,
+      storage: {
+        modelHistory: {
+          ...modelHistory(),
+          record() {
+            if (++attempts === 1) throw Error('write failed');
+            return Promise.reject(Error('async write failed'));
+          },
+        },
+      },
+    });
+    const thread = agent.startThread();
+    let spent = 0;
+    for (const message of ['red', 'blue']) {
+      const turn = await thread.run(message, { budget: { limitTokens: 5000 } });
+      assert.equal(turn.finishReason, 'completed');
+      assert.ok(turn.usage.totalTokens > 0);
+      assert.ok(turn.trace.length);
+      spent += turn.usage.totalTokens;
+      assert.equal(turn.budget.usedTokens, spent);
+    }
+    assert.equal(attempts, 2);
+  });
+
+  test(name + ' consumes transformed portable input exactly once', async () => {
+    let transformed = 0,
+      observed;
+    const stock = tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema: z.strictObject({
+        sku: z.string().transform((value) => {
+          transformed++;
+          return value.toUpperCase();
+        }),
+        quantity: z.number().default(1),
+      }),
+      execute(args) {
+        observed = args;
+        return { sku: args.sku, count: 2 };
+      },
+    });
+    const agent = createAgent({ provider: connect(), tools: { stock } });
+    await agent.run('red');
+    assert.deepEqual(observed, { sku: 'RED', quantity: 1 });
+    assert.equal(transformed, 1);
+  });
+}

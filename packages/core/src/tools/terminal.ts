@@ -1,11 +1,8 @@
+import { toolSchema, type SchemaView } from './schema.js';
 import type { BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
 import { z } from 'zod';
 import type { ToolCall } from './arguments.js';
-
-// Strict model catalogs describe the parsed shape. External callers need
-// the wire shape before defaults and transforms are applied.
-export type SchemaView = 'input' | 'output';
 
 // A catalog tool defined from a zod schema. The definition is provider-neutral:
 // name, description, and parameters as JSON Schema; each protocol adapter
@@ -77,8 +74,8 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   description?: string,
   schema?: S,
   execute?: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
-  strict = true,
-  io: SchemaView = 'output',
+  strict?: boolean,
+  io: SchemaView = 'model',
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
   if (typeof input !== 'string') {
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
@@ -103,7 +100,7 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   }
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
-  const declaration = { name, description, parameters: z.toJSONSchema(schema, { io }), strict };
+  const declaration = { name, description, ...toolSchema(schema, io, strict) };
   return execute
     ? {
         ...declaration,
@@ -150,9 +147,9 @@ export function defineRead<S extends z.ZodObject, Name extends string, Facts>(
   description: string,
   schema: S,
   lookup: (args: z.output<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
-  io: SchemaView = 'output',
+  io: SchemaView = 'model',
 ): ReadTool & { name: Name } {
-  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, true, io);
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, undefined, io);
   return { ...definition, read: (call, ctx) => execute(call, executionContext(ctx)) };
 }
 
@@ -194,7 +191,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Promise<boolean>;
     execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
   },
-  io: SchemaView = 'output',
+  io: SchemaView = 'model',
 ) {
   const tool = defineTerminalTool(
     name,
@@ -211,7 +208,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
       if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
       return outcome;
     },
-    true,
+    undefined,
     io,
   );
   return { ...tool, confirmation: true as const };
@@ -221,7 +218,7 @@ export function defineProposal<S extends z.ZodObject, Name extends string>(
   name: Name,
   description: string,
   schema: S,
-  io: SchemaView = 'output',
+  io: SchemaView = 'model',
 ) {
   const tool = defineTerminalTool(
     name,
@@ -231,7 +228,7 @@ export function defineProposal<S extends z.ZodObject, Name extends string>(
       status: 'proposed' as const,
       proposal: { name, args },
     }),
-    true,
+    undefined,
     io,
   );
   return { ...tool, presentation: true as const };
