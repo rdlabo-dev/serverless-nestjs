@@ -10,7 +10,7 @@ and structured text replies require no screen configuration.
 Start with the [inventory screen](../examples/screen.mjs) to reuse a permissioned MCP read.
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. It can return an immediate `Response`. Build its result from trusted settings and never spread the request into it.
 
-- `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate SDK tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. `toolProgress(options)` from `@agent-inside/core/ai-sdk` returns the optional progress callback separately from application services.
+- `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate read tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
 - `facts` contains public routing hints. Set `selected: true` for an existing subject even on the first turn. The runtime does not infer selection from field names.
 - When supplying `history`, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier, model and SDK tools. Without history, SDK tools receive the current question. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
 - Add `policies: { stock: { enabled: ctx => ctx.canRead, progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
@@ -163,6 +163,6 @@ encrypted reply. The server stores opaque envelopes.
 
 For XHR or another transport that owns authentication, pass your application payload schema to
 `createReplyDecoder({ replySchema, onProgress })` from `@agent-inside/core/client`.
-Use `decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
+Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
 `decoder.finish()` at EOF. Both validate usage, budget and checkpoint separately from your schema.
 A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.

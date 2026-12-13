@@ -189,3 +189,16 @@ assistant.thread(invalidCeiling);
 const misplacedBudget = { stream: true, budget: { limitTokens: 0 } };
 // @ts-expect-error Delivery cannot own the budget.
 assistant.handle(new Request('https://example.test'), misplacedBudget);
+
+import { transcriptFormat } from '@agent-inside/core/context';
+const dialogueTurn = transcriptFormat({
+  tags: { user: 'Q ', assistant: 'A ' },
+  maxTextLength: 100,
+  metadata: () => ({}),
+  facts: () => ({}),
+}).openTurn([], 'test', { date: String });
+dialogueTurn.request({ controls: ['a'] }, { maxBytes: 1024, trimTail: 'controls' });
+// @ts-expect-error The current question cannot be removed for space.
+dialogueTurn.request({}, { maxBytes: 20, trimTail: 'messages' });
+// @ts-expect-error Evidence indices belong to the dialogue.
+dialogueTurn.request({}, { maxBytes: 20, trimTail: 'observations' });

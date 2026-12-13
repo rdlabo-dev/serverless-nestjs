@@ -8,5 +8,5 @@ export {
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export { fromAiSdkTool, toolProgress } from './providers/ai-sdk/tool.js';
 export { toolContext } from './tools/policies.js';
-export type { AppScreen } from './agent/screen.js';
-export type { ToolPolicies, ServerTool } from './tools/policies.js';
+export type { AppScreen, ToolPolicies } from './screen/options.js';
+export type { ServerTool } from './tools/policies.js';

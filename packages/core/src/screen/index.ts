@@ -4,4 +4,5 @@ export type { ScreenHandler, ScreenHandlerOptions, ScreenCatalog, ScreenTurn, Sc
 export { bindReads } from '../tools/scoped-reads.js';
 export type { ScreenLookup, ScreenOperation, ScopedRead } from '../tools/scoped-reads.js';
 export type { ScreenOptions } from './plan.js';
+export type { AppScreen, ToolPolicies } from './options.js';
 export { conversationContext, screenPlan, screenTools, ScreenTool } from './plan.js';

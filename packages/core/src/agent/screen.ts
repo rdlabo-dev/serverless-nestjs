@@ -1,3 +1,4 @@
+import type { AppScreen } from '../screen/options.js';
 import { checkBudget } from '../usage/limits.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, snapshotOptions } from './admission.js';
@@ -8,24 +9,9 @@ import {
   type ScreenConnection,
   type ScreenTurn,
 } from '../screen/assistant.js';
-import { prepareScreenTools, type ServerTool, type ScreenTool, type ScreenRegistry } from '../tools/policies.js';
+import { prepareScreenTools, type ScreenTool, type ScreenRegistry } from '../tools/policies.js';
 
 type Awaitable<T> = T | Promise<T>;
-
-// There is no implicit path from private tool services to public model input.
-export type AppScreen<C extends object, R extends object, Facts extends object = object> = Omit<
-  ScreenTurn<R, Facts>,
-  'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'
-> & {
-  /** Null disables scoped access. Only explicitly supplied presentation tools remain. */
-  context: C | null;
-  /** Current server grants for permissioned portable reads. */
-  permissions?: readonly string[];
-  /** Model-visible routing hints for this request; never private data. */
-  facts?: Facts;
-  /** Localized reply for a standalone thank-you, without generation. */
-  acknowledgement?: string;
-};
 
 export type ScreenAgentOptions<
   I extends object,
@@ -45,7 +31,7 @@ export type ScreenAgentOptions<
      * Read-only renderers offered even without an authorized context. They run outside
      * the shared guard — use only authorized data in their closures.
      */
-    presentation?(input: I, context: C | null): Record<string, ServerTool<R>> | undefined;
+    presentation?(input: I, context: C | null): Record<string, ScreenTool<object, R>> | undefined;
     /**
      * Runs after request validation and rate limiting. Return the authorized turn —
      * message, tool `context`, optional `budget`/`history` — or an immediate `Response`.

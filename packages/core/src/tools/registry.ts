@@ -207,7 +207,11 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) 
       ) {
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
         const call = dispatchCall({ name, args });
-        const context = { experimental_context: options.context, abortSignal: options.abortSignal };
+        const context = {
+          experimental_context: options.context,
+          abortSignal: options.abortSignal,
+          progress: options.progress,
+        };
         options.abortSignal?.throwIfAborted();
         if (!(await operation.validate(call, options.onInvalidArguments))) return undefined;
         options.abortSignal?.throwIfAborted();

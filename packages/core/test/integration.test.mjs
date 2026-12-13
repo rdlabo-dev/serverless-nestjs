@@ -9,7 +9,7 @@ import {
   reservedResponseTokens,
   ReplyTool,
 } from '@agent-inside/core/structured';
-import { createAgentClient, createReplyDecoder, AgentClientError } from '@agent-inside/core/client';
+import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
 import { singleCallResult } from '@agent-inside/core/experimental/responses';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -355,7 +355,8 @@ test('custom transports validate JSON and SSE with the same payload and accounti
   assert.deepEqual(createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), reply);
   for (const invalid of [{ stock: '12' }, { stock: 12, usage: { totalTokens: -1 } }, { stock: 12, budget: {} }]) {
     assert.throws(() => createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
-      status: 502, code: 'invalid_response',
+      status: 502,
+      code: 'invalid_response',
     });
   }
 });
@@ -365,4 +366,14 @@ test('a malformed stream cannot later publish a prior valid reply', () => {
   decoder.feed('event: reply\ndata: {"stock":12}\n\n');
   assert.throws(() => decoder.feed('event: reply\ndata: {"stock":13}\n\n'), AgentClientError);
   assert.throws(() => decoder.finish(), AgentClientError);
+});
+
+test('XHR and fetch agree on stream type and error envelopes', () => {
+  assert.equal(isEventStream('Text/Event-Stream ; charset=UTF-8'), true);
+  assert.equal(isEventStream(null), false);
+  assert.equal(isEventStream('text/event-stream-extra'), false);
+  for (const body of [{ code: 'busy' }, '{"code":"busy"}']) {
+    assert.equal(AgentClientError.fromResponse(429, body).code, 'busy');
+  }
+  assert.equal(AgentClientError.fromResponse(502, 'proxy').code, 'unknown');
 });

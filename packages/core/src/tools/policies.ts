@@ -1,3 +1,4 @@
+import type { ToolPolicies } from '../screen/options.js';
 import { screenRead, type PortableRead } from './registry.js';
 import { checkNoPermissions, type SdkOptions } from './contract.js';
 import type { ModelMessage, Tool, ToolExecutionOptions } from 'ai';
@@ -25,10 +26,6 @@ export function forScreen<C extends object>(
 export type ScreenTool<C extends object, R> = ServerTool<R> | PortableRead<C, Result<R>> | ScreenDraft<C>;
 type Result<R> = R | Evidence<R> | string | null | undefined;
 
-export type ToolPolicy<C extends object, R extends object> = Pick<
-  ScopedRead<C, R>,
-  'enabled' | 'instructions' | 'read' | 'topic' | 'lookup' | 'presentation'
-> & { progress?: string };
 // Input types vary by key. The SDK validator owns the input/handler pairing.
 /** An AI SDK tool registered server-side; executions return the app's reply type. */
 export type ServerTool<R> = Tool &
@@ -40,11 +37,6 @@ export function toolContext<C extends object>({ experimental_context }: ToolExec
   if (!experimental_context || typeof experimental_context !== 'object') throw new TypeError('Missing request context');
   return experimental_context as C;
 }
-
-/** Per-tool authorization and routing hints keyed by tool name; unknown keys fail registration. */
-export type ToolPolicies<T, C extends object, R extends object> = {
-  [K in keyof T]?: ToolPolicy<C, R> & { scoped?: false };
-};
 
 /**
  * Compile-time tool registration for a screen assistant: the tool map plus the
@@ -94,6 +86,7 @@ export function prepareScreenTools<
           execute: async (input: unknown, sdk: ToolExecutionOptions) => {
             const value = await readTool.execute(input, {
               context: toolContext<C>(sdk),
+              progress: toolProgress(sdk),
               abortSignal: sdk.abortSignal,
             });
             if (!draft || value == null) return value;

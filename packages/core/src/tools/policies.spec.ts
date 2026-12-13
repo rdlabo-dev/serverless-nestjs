@@ -267,7 +267,13 @@ it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { c
 
 it('filters portable reads before routing and retains the screen guard and input schema', async () => {
   const execute = vi.fn(({ item }: { item: string }, options: { context: Shop }) => options.context.shop + '/' + item);
-  const stock = catalog.tool({ kind: 'read', permissions: ['stock', 'shop'], description: 'Stock', inputSchema, execute });
+  const stock = catalog.tool({
+    kind: 'read',
+    permissions: ['stock', 'shop'],
+    description: 'Stock',
+    inputSchema,
+    execute,
+  });
   const bind = prepareScreenTools({
     tools: { stock },
     reply,
@@ -281,7 +287,9 @@ it('filters portable reads before routing and retains the screen guard and input
   const [op] = await bind(context, [], ['stock', 'shop']);
   expect(await op!.execute({ ...call, args: { ...call.args, shop: 'south' } }, {})).toEqual(reply('Wrong shop'));
   expect(execute).not.toHaveBeenCalled();
-  expect(await op!.execute(call, {})).toEqual(reply('north/apple'));
+  const progress = vi.fn(async () => {});
+  expect(await op!.execute(call, { progress })).toEqual(reply('north/apple'));
+  expect(execute.mock.calls[0]?.[1]).toMatchObject({ progress });
   expect(execute).toHaveBeenCalledOnce();
 });
 

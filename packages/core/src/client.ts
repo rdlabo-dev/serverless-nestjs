@@ -7,10 +7,24 @@ import type { Checkpoint } from './context/compaction.js';
 import type { Transcript } from './context/transcript.js';
 
 export const agentAccept = 'text/event-stream, application/json;q=0.9';
+export function isEventStream(contentType: string | null): boolean {
+  return contentType?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream';
+}
 export type ClientReply<Reply extends object = TurnResponse> = Reply & { checkpoint?: Checkpoint };
 type Progress = (stage: string, detail?: string) => void;
 
 export class AgentClientError extends Error {
+  static fromResponse(status: number, body: unknown): AgentClientError {
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        body = undefined;
+      }
+    }
+    return failure(status, body);
+  }
+
   constructor(
     readonly status: number,
     readonly code: string,
@@ -46,9 +60,10 @@ interface Decoder<R> {
 
 type DecoderOptions = { onProgress?: Progress; replySchema?: { parse(value: unknown): object } };
 export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientReply>;
-export function createReplyDecoder<R extends object>(
-  options: { onProgress?: Progress; replySchema: ReplySchema<R> },
-): Decoder<StructuredClientReply<R>>;
+export function createReplyDecoder<R extends object>(options: {
+  onProgress?: Progress;
+  replySchema: ReplySchema<R>;
+}): Decoder<StructuredClientReply<R>>;
 export function createReplyDecoder(options?: DecoderOptions) {
   return decoderFor(options);
 }
@@ -159,7 +174,7 @@ export function createAgentClient(options: ClientOptions & { replySchema?: { par
       if (!response.ok) throw failure(response.status, await response.json().catch(() => undefined));
       const decoder = decoderFor({ onProgress, replySchema: options.replySchema });
       let json: string | undefined;
-      if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream') {
+      if (isEventStream(response.headers.get('content-type'))) {
         if (!response.body) throw failure(502, undefined);
         const reader = response.body.getReader();
         const text = new TextDecoder();

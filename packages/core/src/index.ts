@@ -17,7 +17,8 @@ export type {
 } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
-export { createScreenAgent, type ScreenAgentOptions, type AppScreen } from './agent/screen.js';
+export type { AppScreen } from './screen/options.js';
+export { createScreenAgent, type ScreenAgentOptions } from './agent/screen.js';
 export type { ScreenHandler as ScreenAgent } from './screen/assistant.js';
 export type { ToolContext } from './tools/terminal.js';
 export type { ScreenDraft } from './tools/policies.js';

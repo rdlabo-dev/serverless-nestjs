@@ -129,6 +129,8 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
 export interface ToolContext<C> {
   /** Private server services. Never included in a model prompt. */
   readonly context: C;
+  /** Optional screen progress channel. Use only display-safe stage and detail values. */
+  readonly progress?: (stage: string, detail?: string) => Promise<void>;
   /** On confirmed writes, pass this key to the business API for idempotency. */
   readonly idempotencyKey?: string;
   readonly expectedVersion?: string;
@@ -139,6 +141,8 @@ function executionContext(ctx: unknown): ToolContext<unknown> {
   const source = ctx && typeof ctx === 'object' ? ctx : {};
   return {
     context: 'experimental_context' in source ? source.experimental_context : undefined,
+    ...('progress' in source &&
+      typeof source.progress === 'function' && { progress: source.progress as ToolContext<unknown>['progress'] }),
     abortSignal: 'abortSignal' in source && source.abortSignal instanceof AbortSignal ? source.abortSignal : undefined,
   };
 }

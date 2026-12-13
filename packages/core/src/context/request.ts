@@ -5,8 +5,14 @@ const encoder = new TextEncoder();
 const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 
 // Only arrays that can also represent an empty or shortened prefix are safe.
-type TrimmableKey<T> = {
-  [K in keyof T]-?: T[K] extends readonly (infer E)[] ? (E[] extends T[K] ? K : never) : never;
+export type TrimmableKey<T> = {
+  [K in keyof T]-?: K extends 'messages' | 'observations' | 'memory'
+    ? never
+    : T[K] extends readonly (infer E)[]
+      ? E[] extends T[K]
+        ? K
+        : never
+      : never;
 }[keyof T];
 
 // The host chooses the array whose last entries may be discarded. Keep the
@@ -28,6 +34,8 @@ export function packWithMemory<T extends object>(
   const minimum = memory && fitMemory(memory, visible, 0);
   let remaining = maxBytes - bytes(minimum ? { ...body, memory: minimum } : body);
   if (trimTail !== undefined) {
+    if (['messages', 'observations', 'memory'].includes(String(trimTail)))
+      throw new TypeError('Cannot trim dialogue fields');
     const original = body[trimTail];
     if (!Array.isArray(original)) throw new TypeError('Expected an array to trim');
     const tail = original.slice();

@@ -148,10 +148,22 @@ Only return facts suitable for storage and future model calls.
 
 For an existing client transcript, `transcriptFormat` from
 `@agent-inside/core/context` binds role and event prefixes to the history
-policy. Use `memory` on complete authorized pairs, `restore` for relevant
-and recent messages, `pack` for the wire budget and `inspect` to recover
-reply indices and UI events. Supply model-safe `context` for private
-display text and explicitly project allowed evidence in `facts`.
+policy. Pass authorized rows to `openTurn` once per question. For a retry
+pass the saved question as `saved`. Commit the turn in your UI only after
+saving the question. Use a model-safe reply and allowlist evidence in `facts`.
+
+```ts
+const turn = history.openTurn(rows, question, { date: businessDate, previous, scope });
+const body = turn.request({ controls }, { maxBytes: 65536, trimTail: 'controls' });
+const reply = await send(body);
+const checkpoint = turn.advance(reply.checkpoint);
+turn.reply(reply.message, { sku: reply.sku });
+```
+
+Persist the accepted checkpoint with the reply. After a UI action,
+`turn.event(tag, detail)` accepts a configured event prefix. Only trailing
+events in the same scope carry over via `previous`. Reset it on account
+changes. A filtered selection skips global memory.
 [The public transcript example](../examples/screen.mjs) shows
 how to attach business dates and SKUs.
 

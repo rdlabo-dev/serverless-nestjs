@@ -1,5 +1,6 @@
 import { bindReads, screenPlan, createScreenHandler } from './index.js';
 import { tool, createScreenAgent as appAssistant } from '../index.js';
+import { tool as portable } from '../tools/registry.js';
 import { toolContext } from '../ai-sdk.js';
 import { preparePlan } from '../agent/structured-plan.js';
 import { expect, it, vi } from 'vitest';
@@ -392,7 +393,14 @@ it('offers only explicit renderers without scope and rejects collisions even wit
     tools: { stock: card },
     reply: (message) => ({ message }),
     prepare: ({ message }) => ({ message, context: null }),
-    presentation: ({ message }) => ({ [message]: card }),
+    presentation: ({ message }) => ({
+      [message]: portable({
+        kind: 'read',
+        description: 'Display',
+        inputSchema: z.strictObject({}),
+        execute: () => 'display',
+      }),
+    }),
   });
   const plan = await app.plan({ message: 'card' });
   if (plan instanceof Response) throw Error('Expected plan');

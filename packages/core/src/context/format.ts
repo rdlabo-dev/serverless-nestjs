@@ -1,11 +1,15 @@
 import { renderDialogue } from './dialogue.js';
-import { packWithMemory } from './request.js';
+import { packWithMemory, type TrimmableKey } from './request.js';
 import { openTranscript, dialogueRows } from './transcript.js';
-import { transcriptThresholds, type Checkpoint, type TranscriptThresholds } from './compaction.js';
+import { transcriptThresholds, type Memory, type Checkpoint, type TranscriptThresholds } from './compaction.js';
 import { recallTurns } from './recall.js';
 import { packTurns } from './history.js';
 import type { Entry, PackedTurns } from './history.js';
 
+type RequestLimits<T extends object> = {
+  maxBytes: number;
+  trimTail?: TrimmableKey<T>;
+};
 type Origin = { id: string; time: number; archived?: true };
 type DateLabel = (time: number) => string;
 export type TranscriptMessage = {
@@ -74,7 +78,7 @@ type FactFields<Facts> = Omit<Facts, keyof TranscriptMessage | 'turn' | 'origin'
 // Even an identity projection must not put private display text, checkpoints
 // or routing fields into the model-visible observations.
 function factFields<Facts extends object>(
-  row: Facts & TranscriptMessage & { turn?: unknown; origin?: unknown },
+  row: Facts & Partial<TranscriptMessage> & { turn?: unknown; origin?: unknown },
 ): FactFields<Facts> {
   const { id, time, speaker, text, context, replyTo, checkpoint, turn, origin, ...fields } = row;
   return fields;
@@ -173,37 +177,58 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       date: DateLabel;
       saved?: Pick<TranscriptMessage, 'id' | 'time'>;
       scope?: string;
-      previous?: { scope?: string; history: readonly (string | { text: string })[] };
+      previous?: { scope?: string; events: readonly string[] };
       include?: (row: T) => boolean;
       memory?: boolean;
       canCompact?: boolean;
     },
   ) {
     const { date, saved, scope, include } = config;
-    const previous = config.previous?.scope === scope && (!include || scope) ? config.previous?.history : undefined;
+    const previous = config.previous?.scope === scope && (!include || scope) ? config.previous?.events : undefined;
     const prior = saved ? rows.filter((row) => row.id !== saved.id) : rows;
     const history: Entry<Observation>[] = restore(prior, question, date, include);
-    if (history.length && previous) {
-      const events: string[] = [];
-      for (let i = previous.length - 1; i >= 0; i--) {
-        const entry = previous[i]!;
-        const text = typeof entry === 'string' ? entry : entry.text;
-        if (!format.isEvent(text)) break;
-        events.push(text);
-      }
-      history.push(...events.reverse());
-    }
+    if (history.length && previous) history.push(...previous.filter(format.isEvent));
     const text = options.tags.user + question;
+    const empty: Projection = {};
     const input = saved
-      ? { text, context: { origin: { ...options.metadata(date(saved.time)), id: saved.id, time: saved.time } } }
+      ? {
+          text,
+          context: { ...empty, origin: { ...options.metadata(date(saved.time)), id: saved.id, time: saved.time } },
+        }
       : text;
     const transcript = config.memory === false || include ? undefined : memory(prior, date, config.canCompact);
-    return { history, input, transcript, scope };
+    history.push(input);
+    const events: string[] = [];
+    return {
+      scope,
+      get events(): readonly string[] {
+        return events.slice();
+      },
+      event(tag: string, detail: string) {
+        if (!options.tags.events?.includes(tag)) throw new TypeError('Unknown dialogue event');
+        const entry = tag + detail;
+        history.push(entry);
+        events.push(entry);
+      },
+      reply(message: string, facts?: Facts) {
+        const text = options.tags.assistant + message;
+        const context: Observation = facts ? { ...options.facts(factFields<Facts>(facts)), origin: undefined } : {};
+        history.push(facts ? { text, context } : text);
+        events.length = 0;
+      },
+      request<Body extends object>(
+        body: Body & { memory?: never },
+        limits: RequestLimits<Body & PackedTurns<Observation>>,
+      ) {
+        return request<Body>(body, history, { ...limits, memory: transcript?.memory });
+      },
+      advance: (accepted?: Checkpoint) => transcript?.advance(accepted),
+    };
   }
   function request<T extends object>(
     body: T & { memory?: never },
     history: readonly Entry<Observation>[],
-    config: Omit<Parameters<typeof packWithMemory<T & PackedTurns<Observation>>>[1], 'visible'>,
+    config: RequestLimits<T & PackedTurns<Observation>> & { memory?: Memory },
   ) {
     const recent = pack(history);
     const packed = packWithMemory<T & PackedTurns<Observation>>(
