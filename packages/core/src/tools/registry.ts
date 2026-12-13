@@ -1,4 +1,5 @@
-import { modelOutput, type ToolContext } from './terminal.js';
+import { dispatchCall } from './arguments.js';
+import { modelOutput, type SchemaView, type ToolContext } from './terminal.js';
 import { checkBoundTool } from './contract.js';
 import type { z } from 'zod';
 import { bindOperation, ToolKind, type Operation } from './define.js';
@@ -9,7 +10,7 @@ const bind = Symbol('bind operation');
 declare const requiresContext: unique symbol;
 export interface ToolOperation<C extends object = object> {
   readonly [requiresContext]?: (context: C) => void;
-  [bind](name: string): ReturnType<typeof bindOperation>;
+  [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
 
 type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
@@ -34,28 +35,28 @@ export function tool(options: object): unknown {
   const definition = { ...options } as Explicit<z.ZodObject, unknown>;
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
   return {
-    [bind](name: string) {
-      return bindOperation({ ...definition, name });
+    [bind](name: string, io: SchemaView) {
+      return bindOperation({ ...definition, name }, io);
     },
   } satisfies ToolOperation;
 }
 
-function bindTool(name: string, entry: object) {
+function bindTool(name: string, entry: object, io: SchemaView) {
   if (!(bind in entry)) return undefined;
   checkBoundTool(entry);
   if ('execute' in entry || typeof entry[bind] !== 'function')
     throw new TypeError('Cannot override a registered operation');
-  return (entry as ToolOperation)[bind](name);
+  return (entry as ToolOperation)[bind](name, io);
 }
 
 // Preserve the map's order for declaration and classify names consistently across providers.
-export function toolEntries<T extends object>(tools: Record<string, T>) {
+export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'output') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
     throw new TypeError('Use a tools map keyed by name with tool or defineTool');
   return Object.entries(tools).map(([name, entry]) => {
     if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
       throw new TypeError('Invalid tool name or definition: ' + name);
-    const operation = bindTool(name, entry);
+    const operation = bindTool(name, entry, io);
     if (!operation && 'parameters' in entry && !('inputSchema' in entry)) {
       checkBoundTool(entry);
       if (!('name' in entry) || entry.name !== name || !('validate' in entry) || typeof entry.validate !== 'function')
@@ -68,16 +69,22 @@ export function toolEntries<T extends object>(tools: Record<string, T>) {
 // A protocol adapter can expose the same definitions without loading the agent.
 // Every invocation parses arguments and uses the same action disclosure policy.
 export function bindTools<C extends object = object>(tools: Record<string, ToolOperation<C>>) {
-  return toolEntries(tools).map(({ operation }) => {
+  // Protocol clients supply input before defaults and transforms. Strict model catalogs keep their output schema.
+  return toolEntries(tools, 'input').map(({ operation }) => {
     if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
     const { name, description, parameters } = operation;
+    const kind =
+      'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
     return {
       name,
+      kind,
       description,
       parameters,
-      async execute(args: unknown, options: ToolContext<C>) {
-        const call = { name, args };
+      async execute(args: unknown, options: ToolContext<C> & { onInvalidArguments?: (fields: string[]) => void }) {
+        const call = dispatchCall({ name, args });
         const context = { experimental_context: options.context, abortSignal: options.abortSignal };
+        options.abortSignal?.throwIfAborted();
+        if (!(await operation.validate(call, options.onInvalidArguments))) return undefined;
         options.abortSignal?.throwIfAborted();
         if ('read' in operation) return operation.read(call, context);
         return modelOutput(operation, await operation.execute(call, context));

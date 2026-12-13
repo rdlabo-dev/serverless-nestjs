@@ -6,11 +6,19 @@ Add an assistant to a TypeScript app with `@agent-inside/core`. Give it a provid
 
 ```js
 import { createAgent } from '@agent-inside/core';
+import { createMcpServer } from '@agent-inside/mcp';
 
 const agent = createAgent({ provider, tools });
+const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
+
 const turn = await agent.run('How many red bottles are in stock?');
 console.log(turn.text, turn.usage.totalTokens);
 ```
+
+The [MCP adapter](packages/mcp/README.md) is optional. Both entry points share
+one tool definition. Your application can grant different tools to each caller
+on each request. Try the same stock lookup with `npm run example` and
+`npm run example:mcp` after installing the workspace.
 
 | What would you have to build?     | What Agent Inside does                                                                                         |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -193,7 +201,7 @@ See [why we built the loop](docs/architecture.md), the [production checklist](GU
 ## Repository
 
 - [Core](packages/core/) contains the TypeScript runtime, portable tools, provider adapters and contract tests.
-- [MCP](packages/mcp/) is reserved for the planned server adapter.
+- [MCP](packages/mcp/) serves portable tools over Streamable HTTP.
 - [Examples](examples/) run against the local workspace. [Guides](docs/) cover integration and deployment.
 - [Evaluation](eval/) compares behavior offline by default.
 

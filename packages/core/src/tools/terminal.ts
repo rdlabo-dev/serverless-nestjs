@@ -3,6 +3,10 @@ import { acceptArguments, parsedArguments } from './arguments.js';
 import { z } from 'zod';
 import type { ToolCall } from './arguments.js';
 
+// Strict model catalogs describe the parsed shape. External callers need
+// the wire shape before defaults and transforms are applied.
+export type SchemaView = 'input' | 'output';
+
 // A catalog tool defined from a zod schema. The definition is provider-neutral:
 // name, description, and parameters as JSON Schema; each protocol adapter
 // serializes it onto its own wire shape. Structurally assignable to TurnTool.
@@ -13,7 +17,7 @@ export interface ToolDefinition<Context, Reply> extends BoundOptions {
   strict: boolean;
   // Schema check run when the step's verdicts are fixed — a failing call is
   // recorded 'invalid' before any sibling executes.
-  validate: (call: ToolCall) => boolean | Promise<boolean>;
+  validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
   execute: (call: ToolCall, context: Context) => Promise<Reply | undefined>;
 }
 
@@ -59,6 +63,7 @@ export function defineTerminalTool<
   schema: S,
   execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
   strict?: boolean,
+  io?: SchemaView,
 ): ToolDefinition<Context, Reply> & { name: Name };
 export function defineTerminalTool<S extends z.ZodObject, Name extends string = string>(
   name: Name,
@@ -73,6 +78,7 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   schema?: S,
   execute?: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
   strict = true,
+  io: SchemaView = 'output',
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
   if (typeof input !== 'string') {
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
@@ -97,13 +103,19 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   }
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
-  const declaration = { name, description, parameters: z.toJSONSchema(schema), strict };
+  const declaration = { name, description, parameters: z.toJSONSchema(schema, { io }), strict };
   return execute
     ? {
         ...declaration,
-        validate(call: ToolCall) {
+        validate(call: ToolCall, invalid?: (fields: string[]) => void) {
           const parsed = schema.safeParse(call.args);
-          return parsed.success && acceptArguments(call, schema, parsed.data);
+          if (parsed.success) return acceptArguments(call, schema, parsed.data);
+          // Never forward argument values, custom messages or client-supplied keys.
+          if (invalid) {
+            const fields = parsed.error.issues.map(({ path }) => path[0]);
+            invalid(Object.keys(schema.shape).filter((key) => fields.includes(key)));
+          }
+          return false;
         },
         execute: async (call: ToolCall, context: Context) => {
           const parsed = parsedArguments<z.output<S>>(call, schema) ?? schema.safeParse(call.args);
@@ -138,8 +150,9 @@ export function defineRead<S extends z.ZodObject, Name extends string, Facts>(
   description: string,
   schema: S,
   lookup: (args: z.output<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
+  io: SchemaView = 'output',
 ): ReadTool & { name: Name } {
-  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup);
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, true, io);
   return { ...definition, read: (call, ctx) => execute(call, executionContext(ctx)) };
 }
 
@@ -181,25 +194,45 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Promise<boolean>;
     execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
   },
+  io: SchemaView = 'output',
 ) {
-  const tool = defineTerminalTool(name, description, schema, async (args, ctx: unknown) => {
-    const request = executionContext(ctx);
-    const approved = await options.approve(structuredClone(args), request);
-    request.abortSignal?.throwIfAborted();
-    if (approved !== true) return { status: 'confirmation_required' as const, proposal: { name, args } };
-    const result = await options.execute(args, request);
-    const outcome = { status: 'completed' as const, result };
-    const projectResult = options.toModelOutput;
-    if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
-    return outcome;
-  });
+  const tool = defineTerminalTool(
+    name,
+    description,
+    schema,
+    async (args, ctx: unknown) => {
+      const request = executionContext(ctx);
+      const approved = await options.approve(structuredClone(args), request);
+      request.abortSignal?.throwIfAborted();
+      if (approved !== true) return { status: 'confirmation_required' as const, proposal: { name, args } };
+      const result = await options.execute(args, request);
+      const outcome = { status: 'completed' as const, result };
+      const projectResult = options.toModelOutput;
+      if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
+      return outcome;
+    },
+    true,
+    io,
+  );
   return { ...tool, confirmation: true as const };
 }
 
-export function defineProposal<S extends z.ZodObject, Name extends string>(name: Name, description: string, schema: S) {
-  const tool = defineTerminalTool(name, description, schema, (args) => ({
-    status: 'proposed' as const,
-    proposal: { name, args },
-  }));
+export function defineProposal<S extends z.ZodObject, Name extends string>(
+  name: Name,
+  description: string,
+  schema: S,
+  io: SchemaView = 'output',
+) {
+  const tool = defineTerminalTool(
+    name,
+    description,
+    schema,
+    (args) => ({
+      status: 'proposed' as const,
+      proposal: { name, args },
+    }),
+    true,
+    io,
+  );
   return { ...tool, presentation: true as const };
 }

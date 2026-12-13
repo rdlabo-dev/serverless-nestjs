@@ -1,4 +1,4 @@
-import { tool, ToolKind } from '@agent-inside/core';
+import { tool, ToolKind } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 // Replace the fixture with a read scoped to the authenticated user.

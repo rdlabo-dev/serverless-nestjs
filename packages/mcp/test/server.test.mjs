@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { tool, ToolKind } from '@agent-inside/core/tools';
+import { createMcpServer } from '@agent-inside/mcp';
+import { z } from 'zod';
+
+const url = new URL('https://shop.example/mcp');
+const inputSchema = z.strictObject({ wine: z.string().min(1, 'private validation message') });
+const read = (execute) => tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
+const call = (client, name, args = { wine: 'red' }) => client.callTool({ name, arguments: args });
+
+async function connect(t, server, scope, mode = 'legacy') {
+  const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode } });
+  t.after(() => client.close());
+  await client.connect(
+    new StreamableHTTPClientTransport(url, {
+      fetch: (url, init) => server.handle(new Request(url, init), scope),
+    }),
+  );
+  return client;
+}
+
+for (const mode of ['legacy', { pin: '2026-07-28' }]) {
+  test('one portable catalog for ' + (mode.pin ?? mode), async (t) => {
+    let writes = 0;
+    const tools = {
+      stock: read(({ wine }, { context }) => ({ wine, count: context.count })),
+      reserve: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approve: (_, { context }) => context.approved,
+        execute: () => ({ secret: 'private id', count: ++writes }),
+        toModelOutput: ({ count }) => ({ count, status: 'wrong' }),
+      }),
+      propose: tool({ kind: ToolKind.Proposal, description: 'Propose', inputSchema }),
+    };
+    const server = createMcpServer({
+      name: 'shop',
+      version: '1',
+      tools,
+      annotations: { reserve: { destructiveHint: true, idempotentHint: false, openWorldHint: false } },
+    });
+    const scope = { context: { count: 4, approved: false }, allowedTools: Object.keys(tools) };
+    const client = await connect(t, server, scope, mode);
+    const { tools: list } = await client.listTools();
+    assert.deepEqual(
+      list.map((t) => t.name),
+      Object.keys(tools),
+    );
+    assert.deepEqual(
+      list.map((t) => t.annotations.readOnlyHint),
+      [true, false, true],
+    );
+    assert.deepEqual(list[1].annotations, {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
+    assert.deepEqual(list[0].inputSchema.required, ['wine']);
+    assert.deepEqual((await call(client, 'stock')).structuredContent, { wine: 'red', count: 4 });
+    assert.deepEqual((await call(client, 'propose')).structuredContent, { status: 'proposed' });
+    assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'confirmation_required' });
+    for (const args of [{}, { wine: '' }, { wine: 23 }]) {
+      const bad = await call(client, 'reserve', args);
+      assert.equal(bad.isError, true);
+      assert.match(bad.content[0].text, /Invalid arguments.*wine/);
+      assert.doesNotMatch(JSON.stringify(bad), /private/);
+    }
+    assert.equal(writes, 0);
+    scope.context = { approved: true };
+    const result = await call(client, 'reserve');
+    assert.deepEqual(result.structuredContent, { status: 'completed', count: 1 });
+    assert.doesNotMatch(JSON.stringify(result), /private|wrong|secret/);
+    scope.allowedTools = ['stock'];
+    assert.deepEqual(
+      (await client.listTools()).tools.map((t) => t.name),
+      ['stock'],
+    );
+    for (const name of ['reserve', 'missing', 'constructor']) {
+      await assert.rejects(call(client, name), (err) => err.code === -32602 && err.message.includes('Unknown tool'));
+    }
+    scope.allowedTools = [];
+    assert.deepEqual((await client.listTools()).tools, []);
+    assert.equal(writes, 1);
+  });
+}
+
+test('concurrent requests snapshot their own allowed tools and service context', async (t) => {
+  const tools = {
+    stock: read(async (_, { context }) => {
+      await Promise.resolve();
+      return context.tenant;
+    }),
+    other: read(() => false),
+  };
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const a = { context: { tenant: 'first' }, allowedTools: ['stock'] };
+  const b = { context: { tenant: 'second' }, allowedTools: ['other', 'stock'] };
+  const [first, second] = await Promise.all([connect(t, server, a), connect(t, server, b)]);
+  const [x, y, one, two] = await Promise.all([
+    call(first, 'stock'),
+    call(second, 'stock'),
+    first.listTools(),
+    second.listTools(),
+  ]);
+  assert.equal(x.content[0].text, 'first');
+  assert.equal(y.content[0].text, 'second');
+  assert.deepEqual(
+    one.tools.map((t) => t.name),
+    ['stock'],
+  );
+  assert.deepEqual(
+    two.tools.map((t) => t.name),
+    ['stock', 'other'],
+  );
+  assert.equal((await call(second, 'other')).content[0].text, 'false');
+});
+
+test('errors stay private and failed projections never replay a write', async (t) => {
+  let calls = 0;
+  const fail = () => {
+    throw Error('private error');
+  };
+  const tools = {
+    broken: read(fail),
+    empty: read(() => undefined),
+    reserve: tool({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema,
+      approve: () => true,
+      execute: () => ({ id: ++calls }),
+      toModelOutput: fail,
+    }),
+  };
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }), {
+    context: {},
+    allowedTools: Object.keys(tools),
+  });
+  for (const name of ['broken', 'empty']) {
+    const response = await call(client, name);
+    assert.equal(response.isError, true);
+    assert.doesNotMatch(JSON.stringify(response), /private|Invalid arguments/);
+  }
+  assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed' });
+  assert.equal(calls, 1);
+});
+
+test('rejects foreign origins and missing permission lists before dispatch', async () => {
+  const server = createMcpServer({ name: 'shop', version: '1', tools: {}, allowedOrigins: ['https://shop.example'] });
+  const request = (origin) => new Request(url, { headers: { origin } });
+  assert.equal(
+    (await server.handle(request('https://shop.example.evil'), { context: {}, allowedTools: [] })).status,
+    403,
+  );
+  assert.equal((await server.handle(request('https://shop.example'), { context: {} })).status, 403);
+  assert.equal((await server.handle(request('https://shop.example'), { context: {}, allowedTools: [] })).status, 405);
+});
+
+test('request cancellation reaches the operation before approval can commit', async () => {
+  let started,
+    writes = 0;
+  const ready = new Promise((resolve) => {
+    started = resolve;
+  });
+  const tools = {
+    reserve: tool({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema,
+      approve: (_, { abortSignal }) =>
+        new Promise((resolve) => {
+          abortSignal.addEventListener('abort', () => resolve(true), { once: true });
+          started(abortSignal);
+        }),
+      execute: () => ++writes,
+    }),
+  };
+  const controller = new AbortController();
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const pending = server.handle(
+    new Request(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'reserve', arguments: { wine: 'red' } },
+      }),
+    }),
+    { context: {}, allowedTools: ['reserve'] },
+  );
+  const signal = await ready;
+  controller.abort();
+  assert.equal(signal.aborted, true);
+  await pending;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(writes, 0);
+});
+
+test('list describes input before defaults and transforms, call parses it once', async (t) => {
+  let parses = 0;
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.strictObject({
+      wine: z.string().transform((value) => {
+        parses++;
+        return value.toUpperCase();
+      }),
+      quantity: z.number().default(1),
+    }),
+    execute: (args) => args,
+  });
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools: { stock } }), {
+    context: {},
+    allowedTools: ['stock'],
+  });
+  const {
+    tools: [entry],
+  } = await client.listTools();
+  assert.deepEqual(entry.inputSchema.required, ['wine']);
+  assert.equal(entry.inputSchema.properties.wine.type, 'string');
+  assert.deepEqual((await call(client, 'stock')).structuredContent, { wine: 'RED', quantity: 1 });
+  assert.equal(parses, 1);
+});

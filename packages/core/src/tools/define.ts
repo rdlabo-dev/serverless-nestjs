@@ -1,5 +1,12 @@
 import type { z } from 'zod';
-import { type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
+import {
+  type ActionProjection,
+  type SchemaView,
+  type ToolContext,
+  defineAction,
+  defineProposal,
+  defineRead,
+} from './terminal.js';
 
 export const ToolKind = Object.freeze({
   Read: 'read',
@@ -54,6 +61,7 @@ export function defineTool<S extends z.ZodObject, Name extends string, Result>(
 
 export function bindOperation<S extends z.ZodObject, Name extends string, Result>(
   options: Definition<S, Name> & Operation<S, Result>,
+  io: SchemaView = 'output',
 ) {
   const { name, description, inputSchema } = options;
   if (!name?.trim() || !description?.trim() || !inputSchema)
@@ -65,14 +73,14 @@ export function bindOperation<S extends z.ZodObject, Name extends string, Result
     throw new TypeError('Only actions accept toModelOutput');
   if (options.kind === ToolKind.Proposal) {
     if ('execute' in options || 'approve' in options) throw new TypeError('Proposals cannot run handlers');
-    return defineProposal(name, description, inputSchema);
+    return defineProposal(name, description, inputSchema, io);
   }
   if (typeof options.execute !== 'function') throw new TypeError('A tool needs an execute handler');
   if (options.kind === ToolKind.Action) {
     if (typeof options.approve !== 'function') throw new TypeError('Actions require approval');
-    return defineAction(name, description, inputSchema, options);
+    return defineAction(name, description, inputSchema, options, io);
   }
   if ((options.kind !== undefined && options.kind !== ToolKind.Read) || 'approve' in options)
     throw new TypeError('Use kind "action" for a tool that requires approval');
-  return defineRead(name, description, inputSchema, options.execute);
+  return defineRead(name, description, inputSchema, options.execute, io);
 }

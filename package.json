@@ -14,10 +14,13 @@
     "example": "node examples/example.mjs",
     "playground": "node examples/playground.mjs",
     "demo": "node examples/offline.mjs",
-    "eval": "npm run build --silent && node eval/compare.mjs"
+    "eval": "npm run build --silent && node eval/compare.mjs",
+    "prepare": "npm run build",
+    "example:mcp": "node examples/mcp.mjs"
   },
   "devDependencies": {
     "ai": "6.0.220",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@modelcontextprotocol/client": "2.5.0"
   }
 }

@@ -124,7 +124,6 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "prepare": "npm run build",
     "prepack": "npm run build",
     "verify": "npm run typecheck && npm test && vitest run src"
   }

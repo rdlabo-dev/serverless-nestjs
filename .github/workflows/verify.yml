@@ -19,4 +19,5 @@ jobs:
       - run: npm ci
       - run: npm run verify
       - run: npm run example
-      - run: npm pack --workspace @agent-inside/core --dry-run
+      - run: npm run example:mcp
+      - run: npm pack --workspaces --dry-run

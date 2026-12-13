@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 test('the browser history entry loads only context modules, without providers or schema dependencies', async () => {
@@ -75,7 +76,7 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
 });
 
 test('public request and assistant types work with exact optional properties', () => {
-  const program = ts.createProgram(['test/request-types.mts'], {
+  const program = ts.createProgram([fileURLToPath(new URL('./request-types.mts', import.meta.url))], {
     noEmit: true,
     strict: true,
     exactOptionalPropertyTypes: true,
@@ -125,7 +126,11 @@ test('the README first conversation type-checks as a strict Node ESM module', as
   const read = host.readFile;
   host.readFile = (path) =>
     path === file ? source : path === endpoint ? http : path === actions ? combined : read(path);
-  const program = ts.createProgram([file, endpoint, actions, 'test/assistant-types.mts'], options, host);
+  const program = ts.createProgram(
+    [file, endpoint, actions, fileURLToPath(new URL('./assistant-types.mts', import.meta.url))],
+    options,
+    host,
+  );
   assert.deepEqual(
     ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
     [],
@@ -197,7 +202,12 @@ test('a portable adapter validates and projects the same operations without an a
     }),
   });
   const options = { context: { red: 3, allowed: true } };
+  assert.equal(stock.kind, ToolKind.Read);
+  assert.equal(reserve.kind, ToolKind.Action);
   assert.equal(stock.parameters.type, 'object');
+  const invalid = [];
+  await stock.execute({ sku: 1, private: 3 }, { ...options, onInvalidArguments: (fields) => invalid.push(fields) });
+  assert.deepEqual(invalid, [['sku']]);
   assert.equal(await stock.execute({ sku: 'red' }, options), 3);
   assert.equal(await reserve.execute({ sku: 1 }, options), undefined);
   assert.deepEqual(await reserve.execute({ sku: 'red' }, { context: { allowed: false } }), {
@@ -205,4 +215,22 @@ test('a portable adapter validates and projects the same operations without an a
   });
   assert.deepEqual(await reserve.execute({ sku: 'red' }, options), { status: 'completed', count: 1 });
   assert.equal(writes, 1);
+});
+
+test('portable input defaults do not relax the strict model declaration', async () => {
+  const { defineTool, bindTools, tool, ToolKind } = await import('@agent-inside/core/tools');
+  const { z } = await import('zod');
+  const definition = {
+    description: 'Reserve',
+    kind: ToolKind.Action,
+    inputSchema: z.strictObject({ quantity: z.number().default(1) }),
+    approve: () => true,
+    execute: ({ quantity }) => quantity,
+    toModelOutput: (quantity) => ({ quantity }),
+  };
+  const model = defineTool({ name: 'reserve', ...definition });
+  assert.deepEqual(model.parameters.required, ['quantity']);
+  const [portable] = bindTools({ reserve: tool(definition) });
+  assert.deepEqual(portable.parameters.required ?? [], []);
+  assert.deepEqual(await portable.execute({}, { context: {} }), { status: 'completed', quantity: 1 });
 });

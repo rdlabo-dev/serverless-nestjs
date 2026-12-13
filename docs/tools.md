@@ -63,12 +63,16 @@ export const operations = bindTools(tools);
 ```
 
 Pass `tools` directly to `createAgent({ provider, tools })`. Adapter authors
-can instead use `operations` to access each operation's name, description,
+can instead use `operations` to access each operation's name, `kind`, description,
 JSON Schema in `parameters`, and `execute(args, { context, abortSignal })`.
-Invalid arguments return undefined without invoking the handler. Actions
+Invalid arguments return `undefined` without invoking the handler. Pass an optional
+`onInvalidArguments(fields)` in the execution options to distinguish this case from
+a handler returning `undefined`. The callback receives only declared top-level field
+names and can receive an empty array for an object-level error. Actions
 enforce approval and the [same output policy](conversations.md#actions-and-existing-tools).
 Adapters must authenticate callers and select authorized tools themselves.
-Binding tools does not provide model review, accounting or a protocol server.
+For Streamable HTTP, pass the same map to [createMcpServer](../packages/mcp/README.md).
+The MCP adapter leaves model execution and accounting to the external client.
 
 For existing AI SDK tools and screen helpers use `@agent-inside/core/ai-sdk`.
 An unmarked SDK tool retains its own output semantics. Declare writes with

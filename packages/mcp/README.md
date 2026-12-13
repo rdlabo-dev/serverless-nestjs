@@ -1,8 +1,69 @@
 # @agent-inside/mcp
 
-Reserved for the MCP server adapter. This package is not implemented or published yet.
+Serve the same tools your app uses over MCP Streamable HTTP. The adapter uses
+the [official TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+for the protocol and `@agent-inside/core/tools` for input validation, approval and result disclosure.
+It runs without an AI SDK, agent, provider or conversation store.
 
-The adapter will consume [portable tools](../../docs/tools.md) through
-`bindTools` from `@agent-inside/core/tools`. The host supplies the authorized
-context for each request. Input validation, action approval and result
-projection stay in core.
+## Connect a route
+
+Define tools once. The request supplies the inventory service for the authenticated tenant.
+
+```ts
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createMcpServer } from '@agent-inside/mcp';
+import { z } from 'zod';
+
+type Services = { inventory: { count(wine: string): Promise<number> } };
+const tools = {
+  inventory: tool({
+    kind: ToolKind.Read,
+    description: 'Count bottles by wine name.',
+    inputSchema: z.strictObject({ wine: z.string().trim().min(1) }),
+    execute: async ({ wine }, { context }: ToolContext<Services>) => ({
+      wine,
+      bottles: await context.inventory.count(wine),
+    }),
+  }),
+};
+
+const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
+```
+
+For example, in Hono, authenticate each request and derive the grant list and services
+from the verified identity. The names below refer to application middleware and services.
+
+```ts
+app.all('/mcp', requireMcpAuth, (c) => {
+  const principal = c.get('principal');
+  return mcp.handle(c.req.raw, {
+    context: { inventory: inventoryFor(principal) },
+    allowedTools: principal.canReadStock ? ['inventory'] : [],
+  });
+});
+```
+
+- Reuse the server. Each `handle` call captures its own context and snapshots the required
+  `allowedTools` list. An empty list exposes nothing. Both discovery and execution check
+  [current permissions](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
+  A hidden name and an unknown name produce the same protocol error.
+- Authenticate before handing over the unread request. Enforce trusted hosts in your web
+  server or reverse proxy. Browser requests with an Origin header require an exact
+  `allowedOrigins` match, e.g. `allowedOrigins: ['https://app.example.com']`.
+  Clients without that header still need authentication. Configure CORS in your app.
+- Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
+  content plus JSON text. Strings are plain text. Other JSON values become JSON text.
+- `ToolKind.Action` requires the same server-side `approve` as the agent.
+  Denial returns `confirmation_required`. Successful writes return `completed` and
+  only fields selected by `toModelOutput`. Handle confirmation and idempotency in the app.
+  `ToolKind.Proposal` returns `proposed` without executing a write.
+- The adapter sets `readOnlyHint` for reads and proposals and clears it for actions.
+  Supply other hints only when known, e.g.
+  `annotations: { inventory: { openWorldHint: false } }`.
+  Hints never grant permission.
+- Invalid input produces `isError: true` with the affected top-level field names where available.
+  Execution errors stay private. Pass the tool's `abortSignal` to cancellable work.
+  Cancellation cannot undo a completed write.
+
+Run [the offline example](../../examples/mcp.mjs) with `npm run example:mcp` from the repository root.
+The client is a development dependency used for examples and tests.
