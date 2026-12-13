@@ -301,13 +301,13 @@ const stock = tool({
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
-  execute: ({ sku }, { context }) => context.inventory.count(sku),
+  execute: async ({ sku }, { context }) => ({ sku, count: await context.inventory.count(sku) }),
 });
 const agent = createAgent({ provider, tools: { stock }, storage });
 ```
 
 **On each authenticated request**, pass the authorized inventory service,
-the owner of this chat and the current allowance. Validate the message first. The client sends only
+the owner of this chat and the current allowance. Serialize requests per chat before reading the session ID, including the first turn. Validate the message first. The client sends only
 `{ "message": "..." }`.
 
 ```js

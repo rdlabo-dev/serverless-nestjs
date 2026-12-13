@@ -1,3 +1,4 @@
+import type { ReservationLimits } from '../usage/invocation.js';
 import type { ThreadExecution, Runtime } from './conversation.js';
 
 import { checkNoRequest, type WithoutRequest } from './admission.js';
@@ -35,7 +36,7 @@ import { withSettlement } from '../usage/settlement.js';
 import type { Rates } from '../usage/accounting.js';
 
 /** A per-turn token admission check backed by a shared or reserved balance. */
-export interface TurnBudget {
+export interface TurnBudget extends ReservationLimits {
   /** Reservation size and stop threshold between calls. An in-flight call can exceed it. */
   maxTurnTokens: number;
   /** Atomically reserve tokens; resolve `reply` to reject the turn before inference. */
@@ -44,9 +45,7 @@ export interface TurnBudget {
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
 export interface ManagedOptions
-  extends
-    WithoutRequest,
-    Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall' | 'onUsage'> {
+  extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
   tools?: AssistantTools;
   sdkTools?: never;
   system?: never;
@@ -178,7 +177,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       {
         jev: (input) => options.jev(input),
         rates,
-        onUsage: options.onUsage,
         maxTurnTokens,
       },
       thread?.observation,
@@ -246,7 +244,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           routine: options.models.routine,
           maxOutputTokens: invocation?.maxOutputTokens,
           signal,
-          onUsage: options.onUsage,
         });
 
         const assistant = modelAssistant<Observation>(
@@ -276,7 +273,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               },
             },
             maxSteps,
-            onUsage: options.onUsage,
             retryRead: selection.retryRead,
             review: selection.review,
             exhausted: () => failure('exhausted'),

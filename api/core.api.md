@@ -297,6 +297,7 @@ export type HostAuthorized = {
 
 // agent/authorization.d.ts
 export interface AgentAuth<P, C extends object> {
+    isPermission?(value: string): boolean;
     session(principal: P): {
         scope: readonly string[];
         billingScope: readonly string[];
@@ -427,8 +428,10 @@ type Durability = {
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
     };
 };
-type Config<O, C extends object, N extends string> = O extends Connection ? NoTopLevelLimits & Omit<O, 'maxSteps' | 'maxTurnTokens' | 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
+type PublicSettings = Exclude<(typeof registrationKeys)[number], 'threads' | 'tools' | 'budget' | 'maxSteps' | 'maxTurnTokens' | 'limits' | 'execution' | 'onEvent' | 'auth'> | keyof import('./admission.js').WithoutRequest | 'prepare' | 'reply' | 'presentation';
+type Config<O, C extends object, N extends string> = O extends Connection ? NoTopLevelLimits & Pick<O, Extract<keyof O, PublicSettings>> & {
     limits?: InvocationLimits;
+    onUsage?: never;
     interrupts?: never;
     ephemeral?: never;
     output?: never;
@@ -448,6 +451,36 @@ type Config<O, C extends object, N extends string> = O extends Connection ? NoTo
     tools: Record<N, ToolOperation<C, false>>;
 }) : never;
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
+declare const registrationKeys: readonly [
+    "instructions",
+    "threads",
+    "storage",
+    "budget",
+    "rates",
+    "compaction",
+    "maxSteps",
+    "modelHistory",
+    "reasoningSignal",
+    "maxTurnTokens",
+    "modelInputBytes",
+    "maxToolOutputBytes",
+    "limits",
+    "execution",
+    "onEvent",
+    "auth",
+    "provider",
+    "models",
+    "tools",
+    "jev",
+    "system",
+    "contextBytes",
+    "recentCount",
+    "recall",
+    "sdkTools",
+    "model",
+    "routing",
+    "infer"
+];
 type ProtectedTools = Record<string, ToolOperation<never, true>>;
 export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<AgentOptions<never>> & {
     tools: T;
@@ -496,6 +529,7 @@ export declare function createAgent<C extends object, Name extends string = stri
 export declare function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(options: AuthenticatedAgentOptions<T, P> & {
     execution?: E;
 }): AuthenticatedAgent<P, E>;
+export declare function createAgent<C extends object = object, Name extends string = string>(options: AgentOptions<C, Name>): ScopedAgent<C, Name, ExecutionConfig>;
 
 // agent/direct.d.ts
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
@@ -546,6 +580,7 @@ export { createJevClassifier, readChoice } from '../routing/jev.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
 
 // agent/managed.d.ts
+import type { ReservationLimits } from '../usage/invocation.js';
 import { type WithoutRequest } from './admission.js';
 import { type ModelInputBytes } from '../context/live-history.js';
 import { type TokenAllowance, type TokenGrant } from '../usage/budget.js';
@@ -559,13 +594,13 @@ import { type CompactionOptions } from '../context/compaction.js';
 import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import type { Rates } from '../usage/accounting.js';
-export interface TurnBudget {
+export interface TurnBudget extends ReservationLimits {
     maxTurnTokens: number;
     reserve(tokens: number): Promise<{
         reply: Response;
     } | TokenGrant>;
 }
-export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall' | 'onUsage'> {
+export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
     tools?: AssistantTools;
     sdkTools?: never;
     system?: never;
@@ -898,6 +933,7 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
 }
 
 // agent/structured.d.ts
+import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import { type HostAuthorized, type WithoutRequest } from './admission.js';
 import { type ModelInputBytes } from '../context/live-history.js';
 import type { ThreadProgress } from '../conversation/events.js';
@@ -915,7 +951,7 @@ export interface StructuredStep {
     readonly abortSignal?: AbortSignal;
     compose<T>(this: void, input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined): Promise<T | undefined>;
 }
-interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized {
+interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
     models: Record<Tier, string>;
     jev: JevDecision;
     transport: StructuredTransport;
@@ -1727,8 +1763,9 @@ export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // conversation/thread.d.ts
 import type { TurnAccounting } from '../usage/budget.js';
+import { type NoRunLimits } from '../usage/invocation.js';
 import { type RunEvent } from './events.js';
-interface StructuredOptions {
+interface StructuredOptions extends NoRunLimits {
     auth?: never;
     principal?: never;
     permissions?: never;
@@ -2221,6 +2258,8 @@ export declare function routeModel<Model, Metadata>(policy: RoutingPolicy<Model,
 }>;
 
 // screen/assistant.d.ts
+import type { NoRunLimits } from '../usage/invocation.js';
+import { type Delivery as DeliveryOptions } from '../transport/delivery.js';
 import { type HostAuthorized } from '../agent/admission.js';
 import { type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
 import { type ScreenOptions } from './plan.js';
@@ -2253,16 +2292,19 @@ type ScreenInput = {
         };
     }[];
 };
-export interface ScreenTurn<Reply extends object, Context extends object = object, Scope = string> extends ScreenCatalog<Reply, Context>, HostAuthorized {
+export interface ScreenTurn<Reply extends object, Context extends object = object, Scope = string> extends ScreenCatalog<Reply, Context>, HostAuthorized, NoRunLimits {
     message: string;
-    budget?: TokenAllowance | ReservationOptions<Scope>;
+    budget?: TokenAllowance | (ReservationOptions<Scope> & {
+        maxOutputTokens?: never;
+        maxTurnTokens?: never;
+    });
 }
 export type ScreenPlan<Reply extends object, Context extends object> = RequestPlan<Reply> & {
     classification: {
         context: Context | undefined;
     };
 };
-export type ScreenConnection<Input extends object, Reply extends object> = HostAuthorized & {
+export type ScreenConnection<Input extends object, Reply extends object> = HostAuthorized & NoRunLimits & {
     onEvent?: import('../conversation/event-types.js').Observer;
 } & Pick<AssistantHandlerOptions<Input & ScreenInput, Reply>, 'schema' | 'allow'> & ({
     provider: StructuredPreset | undefined;
@@ -2276,11 +2318,12 @@ export type ScreenConnection<Input extends object, Reply extends object> = HostA
     modelInputBytes?: Readonly<Record<string, number>>;
 };
 export type ScreenHandlerOptions<Input extends object, Reply extends object, Context extends object = object, Scope = string> = ScreenConnection<Input, Reply> & {
+    budget?: never;
     tools(input: Input): Promise<ScreenTurn<Reply, Context, Scope> | Response> | ScreenTurn<Reply, Context, Scope> | Response;
 };
-type Delivery = HostAuthorized & {
+type Delivery = Omit<DeliveryOptions, 'signal'> & {
     onEvent?: never;
-} & Pick<AssistantHandlerOptions<unknown>, 'defer' | 'errorStatus' | 'stream'>;
+};
 export interface ScreenHandler<Input, Reply extends object, Context extends object = object> {
     handle(request: Request, delivery?: Delivery): Promise<Response>;
     plan(input: Input & ScreenInput): Promise<ScreenPlan<Reply, Context> | Response>;
@@ -2978,9 +3021,11 @@ export declare function defineProposal<S extends z.ZodObject, Name extends strin
 };
 
 // transport/delivery.d.ts
-import type { HostAuthorized } from '../agent/admission.js';
+import { type NoRunLimits } from '../usage/invocation.js';
+import { type HostAuthorized } from '../agent/admission.js';
 export type Progress = (stage: string, detail?: string) => Promise<void>;
-export interface Delivery extends HostAuthorized {
+export interface Delivery extends HostAuthorized, NoRunLimits {
+    budget?: never;
     signal?: AbortSignal;
     stream?: boolean;
     defer?(completion: Promise<void>): void;
@@ -3068,6 +3113,7 @@ export type Rates = Record<string, {
 }>;
 
 // usage/budget.d.ts
+import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage, TraceEntry } from './accounting.js';
 export interface MonthlyAccount {
@@ -3100,7 +3146,7 @@ export interface TurnAccounting {
     usage: TurnUsage;
     budget?: TokenBudget;
 }
-export interface ReservedBudget<Reply = Response> {
+export interface ReservedBudget<Reply = Response> extends ReservationLimits {
     maxOutputTokens: number;
     maxTurnTokens?: number;
     reserve(tokens: number): Promise<{
@@ -3116,7 +3162,7 @@ interface HoldOptions {
     holdTtlMs?: number;
     now?: () => Date;
 }
-interface AllowanceOptions extends HoldOptions {
+interface AllowanceOptions extends HoldOptions, NoBudgetLimits {
     usedTokens?: number;
     maxTurnTokens?: number;
     scope?: string;
@@ -3143,7 +3189,7 @@ export declare function tokenAllowance(options: TokenAllowance): {
         reply?: undefined;
     }>;
 };
-interface MonthlyOptions extends HoldOptions {
+interface MonthlyOptions extends HoldOptions, ReservationLimits {
     usedTokens?: number;
     monthlyTokens?: number;
     monthlyUSD?: number;
@@ -3166,7 +3212,7 @@ export declare function monthlyBudget(options: MonthlyOptions): {
         reply?: undefined;
     }>;
 };
-export type ReservationOptions<Scope> = {
+export type ReservationOptions<Scope> = ReservationLimits & {
     limitTokens: number;
     scope: Scope;
     period: (now: Date) => string;
@@ -3186,6 +3232,7 @@ export type ReservationOptions<Scope> = {
 };
 export declare function reservedTurnTokens<Scope>(options: ReservationOptions<Scope> & {
     maxTurnTokens: number;
+    maxOutputTokens?: never;
 }): {
     maxTurnTokens: number;
     reserve(tokens: number): Promise<{
@@ -3200,6 +3247,7 @@ export declare function reservedTurnTokens<Scope>(options: ReservationOptions<Sc
 };
 export declare function reservedResponseTokens<Scope>(options: ReservationOptions<Scope> & {
     maxOutputTokens?: number;
+    maxTurnTokens?: never;
 }): {
     maxOutputTokens: number;
     reserve(tokens: number): Promise<{
@@ -3232,4 +3280,8 @@ export type NoBudgetLimits = NoInvocationLimits & {
     limits?: never;
 };
 export type ReservationLimits = Omit<NoBudgetLimits, 'maxOutputTokens'>;
+export type NoRunLimits = NoTopLevelLimits & {
+    limits?: never;
+};
+export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
 ```

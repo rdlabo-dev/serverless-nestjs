@@ -80,9 +80,11 @@ export function enqueue<T>(store: ThreadStore, id: string, task: () => Promise<T
   return result;
 }
 
+export function validThreadId(id: unknown): id is string {
+  return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+}
 export function threadKey(id: string, scope?: readonly string[], allowedTools?: readonly string[]) {
-  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
-    throw new TypeError('Invalid thread id');
+  if (!validThreadId(id)) throw new TypeError('Invalid thread id');
   // A scoped key can never be parsed as a public UUID. Encode components
   // separately so delimiters in account IDs cannot alias another partition.
   // The nested list cannot collide with an ordinary string-only scope.

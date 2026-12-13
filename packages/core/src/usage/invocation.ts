@@ -25,14 +25,26 @@ export type NoTopLevelLimits = NoInvocationLimits & { maxTurnTokens?: never };
 export type NoBudgetLimits = NoInvocationLimits & { limits?: never };
 // Reservation adapters also use maxOutputTokens to size their grants.
 export type ReservationLimits = Omit<NoBudgetLimits, 'maxOutputTokens'>;
-export function checkLimitPlacement(options: object, location: 'budget' | 'options' = 'options') {
+export function checkLimitPlacement(options: object, location: 'budget' | 'reservation' | 'options' = 'options') {
   for (const key of keys) {
-    if (location === 'budget' && key === 'maxOutputTokens' && 'reserve' in options) continue;
+    if (key === 'maxOutputTokens' && (location === 'reservation' || (location === 'budget' && 'reserve' in options)))
+      continue;
     if (key in options) throw new TypeError('Use limits.' + key);
   }
-  if (location === 'budget') {
+  if (location !== 'options') {
     if ('limits' in options) throw new TypeError('Supply limits alongside budget');
   } else if ('maxTurnTokens' in options) throw new TypeError('Use limits.maxTokens');
+}
+
+export type NoRunLimits = NoTopLevelLimits & { limits?: never };
+export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
+export function checkPlanLimits(plan: object, structured = false) {
+  if ('limits' in plan) throw new TypeError('Invocation limits require createAgent');
+  for (const key of keys) {
+    if (structured && key === 'maxSteps') continue;
+    if (key in plan) throw new TypeError('Unsupported limit: ' + key);
+  }
+  if (!structured && 'maxTurnTokens' in plan) throw new TypeError('Unsupported limit: maxTurnTokens');
 }
 
 export function validateLimits(limits?: InvocationLimits): InvocationLimits | undefined {

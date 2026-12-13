@@ -1,3 +1,4 @@
+import { checkLimitPlacement } from './invocation.js';
 export const defaultMaxOutputTokens = 2400;
 
 function validCap(value: unknown, minimum = 0): value is number {
@@ -7,7 +8,9 @@ function validCap(value: unknown, minimum = 0): value is number {
 export function checkBudget(value: unknown, mode: 'turn' | 'response' = 'response') {
   if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
     throw new TypeError('Use budget: { limitTokens } for tokens or contextBytes for history size');
-  if (!value || !('reserve' in value)) return;
+  if (!value) return;
+  checkLimitPlacement(value, 'budget');
+  if (!('reserve' in value)) return;
   if (typeof value.reserve !== 'function') throw new TypeError('Expected budget.reserve to be a function');
   if (mode === 'turn') {
     if (!('maxTurnTokens' in value) || !validCap(value.maxTurnTokens))

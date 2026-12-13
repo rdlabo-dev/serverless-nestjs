@@ -1,3 +1,5 @@
+import { checkBudget } from '../usage/limits.js';
+import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, snapshotOptions } from './admission.js';
 import type { z } from 'zod';
 import {
@@ -63,6 +65,7 @@ export function createScreenAgent<
   Fields extends z.ZodRawShape = {},
 >(options: ScreenAgentOptions<I, C, R, Facts, Scope, T, Fields>): ScreenHandler<I, R, Facts> {
   checkHostAccess(options);
+  checkPlanLimits(options);
   const plan = snapshotOptions(options, [
     'onEvent',
     'provider',
@@ -76,15 +79,17 @@ export function createScreenAgent<
     'budget',
   ]);
   const { prepare, presentation } = options;
-  const { allow, instructions, budget } = plan;
+  const { allow, instructions, budget, ...connection } = plan;
+  checkBudget(budget);
   const bind = prepareScreenTools<C, R, T, Fields>(options);
   return createScreenHandler<I, R, Facts, Scope>({
-    ...plan,
+    ...connection,
     allow: typeof allow === 'function' ? allow.bind(options) : allow,
     async tools(input) {
       const request = await prepare.call(options, input);
       if (request instanceof Response) return request;
       checkHostAccess(request, 'permissions');
+      checkPlanLimits(request);
       const { context, facts, permissions, ...turn } = snapshotOptions(request, [
         'message',
         'context',
@@ -105,6 +110,7 @@ export function createScreenAgent<
         'descriptions',
         'readInstructions',
       ]);
+      checkBudget(turn.budget);
       if (budget !== undefined && turn.budget !== undefined) throw new TypeError('Supply one budget per turn');
       if (context !== null && (!context || typeof context !== 'object'))
         throw new TypeError('Expected an authorized tool context or null');

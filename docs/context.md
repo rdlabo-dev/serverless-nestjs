@@ -229,3 +229,9 @@ millisecond deadline. Keep that deadline stable alongside the ciphertext.
 The deadline binds the whole record. Missing or expired records return
 undefined. Corruption rejects the load. This fixed conversation adapter
 does not manage action claims. Never expire unresolved writes.
+
+## Measure persisted history
+
+Run `npm run eval:history` at the repository root. The offline fixture restarts the agent between samples and checks the oldest stock observation, message count and checkpoint. With a fixed 1,000-byte field per read, the encoded snapshot measured 46,162 bytes at 40 turns and 115,093 bytes at 100. At 100 turns, 95 bytes of serialized message content appeared again in the recent and pending arrays. This measures duplicate dialogue text only. Repeated tool results are separate observations. Decode timings depend on the machine.
+
+Compaction bounds model input. Storage still grows with retained observations. Set a retention policy on the store and preserve unresolved writes and approvals.

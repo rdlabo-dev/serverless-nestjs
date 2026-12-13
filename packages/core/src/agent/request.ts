@@ -172,7 +172,6 @@ export function requestScope(
       throw new TypeError('Expected a private request context');
     if (budget !== undefined && options.budget !== undefined) throw new TypeError('Supply one budget per turn');
     checkBudget(budget);
-    if (budget) checkLimitPlacement(budget, 'budget');
     if (budget && ('reserve' in budget || 'scope' in budget))
       throw new TypeError('Use a token allowance with accountId');
     const account = budget && accountStore(allowanceOptions(budget, JSON.stringify(scope ?? [])), options.storage);

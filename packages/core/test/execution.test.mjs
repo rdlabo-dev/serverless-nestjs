@@ -672,10 +672,18 @@ for (const kind of ['sdk', 'direct'])
     const agent = createAgent({
       provider: kind === 'sdk' ? localProvider : direct([]),
       tools: { stock },
+      budget: { limitTokens: 100000 },
       onEvent: (e) => events.push(e),
     });
     const run = agent.runStreamed('red');
-    assert.equal((await run.result).finishReason, 'cancelled');
+    const turn = await run.result;
+    assert.equal(turn.finishReason, 'cancelled');
+    assert.ok(turn.usage.totalTokens > 0);
+    assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
+    assert.deepEqual(
+      events.filter((e) => e.type === 'turn.completed').map((e) => e.totalTokens),
+      [turn.usage.totalTokens],
+    );
     assert.equal(aborted, true);
     assert.equal(events.filter((e) => e.type === 'tool.completed').length, 1);
   });

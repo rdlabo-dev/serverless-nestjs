@@ -1,4 +1,5 @@
-import type { InvocationLimits } from '../usage/invocation.js';
+import { checkPlanLimits } from '../usage/invocation.js';
+import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import type { OutputContract } from './output.js';
 import { Observation } from '../conversation/observation.js';
 import { withSettlement, rethrowCause } from '../usage/settlement.js';
@@ -47,7 +48,7 @@ export interface StructuredStep {
   ): Promise<T | undefined>;
 }
 
-interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized {
+interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
   /** Model id per tier. */
   models: Record<Tier, string>;
   /** The classification and review function — Jev. */
@@ -165,6 +166,7 @@ export function structuredRuntime<Reply, Context extends object>(
       }),
 ) {
   checkHostAccess(input);
+  if (!('provider' in input)) checkPlanLimits(input, true);
   const invocation = 'provider' in input ? input.invocationLimits : undefined;
   const output = 'provider' in input ? input.outputContract : undefined;
   checkNoRequest(input);

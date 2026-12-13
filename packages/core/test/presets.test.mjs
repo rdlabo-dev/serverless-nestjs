@@ -313,13 +313,16 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
       'typesafe/jev-1.14.0': { input: 0, output: 0 },
     };
     const observed = [];
-    const { usage } = await createAgent({ provider, rates, onUsage: (n) => observed.push(n) }).run('hello');
+    const { usage } = await createAgent({
+      provider,
+      rates,
+      onEvent(event) {
+        if (event.type === 'turn.completed') observed.push(event.totalTokens);
+      },
+    }).run('hello');
     assert.equal(usage.totalTokens, tokens + 4);
     assert.equal(usage.cost, cost);
-    assert.equal(
-      observed.reduce((sum, n) => sum + n, 0),
-      usage.totalTokens,
-    );
+    assert.deepEqual(observed, [usage.totalTokens]);
   }
 });
 

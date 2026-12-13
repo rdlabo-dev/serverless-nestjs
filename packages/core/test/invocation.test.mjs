@@ -12,7 +12,12 @@ function setup(kind, options = {}) {
   const answer = () => options.answers?.shift() ?? 'Done';
   function generate(cap) {
     requests.push(cap);
-    if (failures-- > 0) throw Object.assign(new Error('busy'), { status: 503, headers: { 'retry-after': '0' } });
+    if (failures-- > 0)
+      throw Object.assign(new Error('busy'), {
+        status: 503,
+        usage: { total_tokens: options.failedTokens ?? 0 },
+        headers: { 'retry-after': '0' },
+      });
   }
   function answers(questions) {
     return questions.difficulty ? { difficulty: choice('routine') } : { review: choice('accept') };
@@ -218,3 +223,38 @@ for (const kind of ['sdk', 'workers']) {
     assert.equal(requests.length, 0);
   });
 }
+
+test('a failed generation and retry settle once even after unsubscribe and observer failure', async () => {
+  const { provider } = setup('sdk', { failures: 1, failedTokens: 21 });
+  const totals = [];
+  assert.throws(() => createAgent({ provider, onUsage() {} }), /turn.usage/);
+  const agent = createAgent({
+    provider,
+    budget: { limitTokens: 100000 },
+    onEvent(event) {
+      if (event.type === 'turn.completed') totals.push(event.totalTokens);
+      throw Error('observer offline');
+    },
+  });
+  const { events, result } = agent.runStreamed('hi');
+  for await (const event of events) {
+    assert.equal(event.type, 'turn.started');
+    break;
+  }
+  const turn = await result;
+  assert.equal(turn.finishReason, 'completed');
+  assert.equal(turn.usage.totalTokens, 30);
+  assert.deepEqual(totals, [30]);
+  assert.equal(turn.budget.usedTokens, 30);
+});
+
+test('reservation factories retain supported caps and reject misplaced ceilings', async () => {
+  const { monthlyBudget, reservedTokens } = await import('@agent-inside/core');
+  const { reservedResponseTokens } = await import('@agent-inside/core/structured');
+  const options = { scope: 'shop', monthlyTokens: 100000, maxTurnTokens: 100 };
+  assert.equal(monthlyBudget({ ...options, maxOutputTokens: 11 }).maxOutputTokens, 11);
+  for (const factory of [monthlyBudget, reservedTokens, reservedResponseTokens]) {
+    for (const mistake of [{ maxTokens: 0 }, { limits: { maxTokens: 0 } }])
+      assert.throws(() => factory({ ...options, ...mistake }), /limit/i);
+  }
+});

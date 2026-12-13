@@ -10,7 +10,7 @@ import type { Observer } from '../conversation/event-types.js';
 import { prepareTurn, type Command } from './transition.js';
 import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
-import { memoryThreadStore, serialize, threadKey } from '../conversation/thread-store.js';
+import { memoryThreadStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
 
 import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
@@ -293,6 +293,8 @@ export function bindAgent(
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
   async function run(message: string, settings: RunOptions = {}, emit?: (event: TurnEvent) => void, control?: Control) {
     const { threadId } = settings;
+    if (threadId !== undefined && !validThreadId(threadId))
+      return finishTurn(crypto.randomUUID(), undefined, { errorCode: 'thread_not_found' });
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId === undefined, settings);
     if (typeof message !== 'string')
       return finishTurn(threadId ?? crypto.randomUUID(), undefined, { errorCode: 'invalid_request' });

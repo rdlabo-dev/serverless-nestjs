@@ -19,7 +19,7 @@ const stock = tool({
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
-  execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
+  execute: async ({ sku }, { context }: ToolContext<Services>) => ({ sku, count: await context.inventory.count(sku) }),
 });
 
 // Server startup
@@ -59,7 +59,7 @@ The request body accepts only `{ "message": "..." }`. Both `approve` and
 in tool results. Recheck access on every request and start a new scope when
 the user loses access to prior history. Keep one session entry per chat.
 
-The host enforces method, content type and body limits. Serialize updates to the same chat session, including the first request. See the [route example](../examples/server.mjs).
+The host enforces method, content type and body limits. Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../examples/server.mjs).
 Success includes `X-Thread-Id` and JSON with `text`, `threadId`, `finishReason`,
 `usage.totalTokens` and an optional `budget`. Keep traces and service context private.
 

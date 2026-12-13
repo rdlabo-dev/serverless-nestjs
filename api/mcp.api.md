@@ -35,6 +35,7 @@ export type McpServerOptions<T extends PortableTools> = ServerOptions<T> & {
     auth?: never;
 };
 export interface McpAuth<C extends object> {
+    isPermission?(value: string): boolean;
     authenticate(request: Request): Promise<{
         context: C;
         permissions: readonly string[];

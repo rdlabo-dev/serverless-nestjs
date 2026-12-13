@@ -92,6 +92,7 @@ export type AuthOptions<C extends object, P extends string = string> = Policy<C,
 } & TokenOptions));
 type PersonalTokens = Pick<ReturnType<typeof personalTokens>, 'issue' | 'list' | 'revoke'>;
 export interface Auth<C extends object> {
+    isPermission?(value: string): boolean;
     session(principal: Principal): ReturnType<typeof session<C>>;
 }
 export interface ResourceAuth<C extends object> extends Auth<C> {

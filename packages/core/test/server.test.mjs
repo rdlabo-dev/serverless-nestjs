@@ -243,3 +243,42 @@ test('the HTTP example enforces per-request limits and clears an invalid stored 
   await assert.rejects(handleAgent(agent, post(), { limits: [] }), /plain limits/);
   await assert.rejects(handleAgent(agent, post(), { limits: { misspelled: 1 } }), /Unknown invocation limit/);
 });
+
+test('the first concurrent turns of a session share one thread and a failed request releases the queue', async () => {
+  const agent = inventoryAgent(localProvider);
+  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, allowedTools: ['stock'] };
+  const chat = {};
+  const failed = handleInventory(agent, post(), { ...user, limits: [] }, chat);
+  const first = handleInventory(agent, post(), user, chat);
+  const second = handleInventory(agent, post({ message: 'blue' }), user, chat);
+  await assert.rejects(failed);
+  const responses = await Promise.all([first, second]);
+  assert.ok(chat.threadId);
+  for (const response of responses) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('X-Thread-Id'), chat.threadId);
+  }
+});
+test('malformed thread ids do not enter storage or inference', async () => {
+  const agent = server();
+  for (const turn of [
+    await agent.run('red', { threadId: 'bad' }),
+    await agent.runStreamed('red', { threadId: 'bad' }).result,
+  ]) {
+    assert.equal(turn.errorCode, 'thread_not_found');
+    assert.equal(turn.toResponse().status, 404);
+    assert.equal(turn.usage.totalTokens, 0);
+  }
+});
+
+test('queued turns capture the ceiling at admission', async () => {
+  const agent = inventoryAgent(localProvider);
+  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, allowedTools: ['stock'] };
+  const chat = {};
+  const first = handleInventory(agent, post(), user, chat);
+  const limits = { maxTokens: 0 };
+  const second = handleInventory(agent, post(), { ...user, limits }, chat);
+  limits.maxTokens = 100;
+  assert.equal((await first).status, 200);
+  assert.equal((await second).status, 429);
+});

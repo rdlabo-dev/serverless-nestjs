@@ -7,7 +7,7 @@ import { StructuredThreadError } from './thread-error.js';
 export { StructuredThreadError } from './thread-error.js';
 import type { TurnAccounting } from '../usage/budget.js';
 import { BudgetDenied, requestMessage, replyResponse } from '../transport/http.js';
-import type { ConversationStore } from './store.js';
+import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
 
 import {
   blocksNewRun,
@@ -20,7 +20,7 @@ import {
 } from './thread-store.js';
 import { streamTurn, type RunEvent } from './events.js';
 
-interface StructuredOptions {
+interface StructuredOptions extends NoRunLimits {
   auth?: never;
   principal?: never;
   permissions?: never;
@@ -31,6 +31,7 @@ interface StructuredOptions {
 }
 
 function checkOptions(options: StructuredOptions, run: boolean) {
+  checkPlanLimits(options);
   const unsupported = [
     'auth',
     'principal',
@@ -111,10 +112,10 @@ export function threadText(reply: object | string): string {
 
 type Execute<R> = (
   message: string,
-  store: ConversationStore,
+  state: Conversation | undefined,
   signal?: AbortSignal,
   observation?: Observation,
-) => Promise<{ reply: R | Response; errorCode?: AgentErrorCode } & TurnAccounting>;
+) => Promise<{ result: { reply: R | Response; errorCode?: AgentErrorCode } & TurnAccounting; next?: Conversation }>;
 export function threadMethods<R extends object | string>(
   repository: ThreadStore | undefined,
   fixed: boolean,
@@ -139,20 +140,10 @@ export function threadMethods<R extends object | string>(
       if (!fresh && !state) throw new StructuredThreadError(agentError('thread_not_found'));
       if ((fresh && state) || blocksNewRun(state)) throw new StructuredThreadError(agentError('thread_conflict'));
       emit?.({ type: 'turn.started', runId: observation.runId, threadId: id });
-      let next: Conversation | undefined;
-      const { reply, usage, budget, trace, errorCode } = await execute(
-        message,
-        {
-          async load() {
-            return structuredClone(state);
-          },
-          async save(value) {
-            next = value;
-          },
-        },
-        signal,
-        observation,
-      );
+      const {
+        result: { reply, usage, budget, trace, errorCode },
+        next,
+      } = await execute(message, structuredClone(state), signal, observation);
       signal?.throwIfAborted();
       if (reply instanceof Response) throw new StructuredThreadError(reply, usage);
       if (errorCode) throw new StructuredThreadError(agentError(errorCode), usage);

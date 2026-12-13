@@ -28,6 +28,8 @@ export function createMcpServer<T extends PortableTools>(
   const catalog = bindTools(options.tools).map(
     ({ name, description, kind, parameters, execute, permits, permissions }) => {
       if (auth && !permissions) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+      if (auth?.isPermission && permissions?.some((value) => !auth.isPermission!(value)))
+        throw new TypeError('Unknown permission on tool: ' + name);
       const hints = options.annotations?.[name as keyof T & string];
       const tool: Tool = {
         name,

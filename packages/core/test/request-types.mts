@@ -182,3 +182,10 @@ const invalidTurn = { message: 'red', tools: [], auth: {} };
 const invalidHandler = { provider: preset, schema: z.object({ message: z.string() }), tools: () => invalidTurn };
 // @ts-expect-error A raw handler receives an already authorized catalog.
 createScreenHandler(invalidHandler);
+
+const invalidCeiling = { scope: ['user'], limits: { maxTokens: 0 } };
+// @ts-expect-error Structured plans own invocation ceilings.
+assistant.thread(invalidCeiling);
+const misplacedBudget = { stream: true, budget: { limitTokens: 0 } };
+// @ts-expect-error Delivery cannot own the budget.
+assistant.handle(new Request('https://example.test'), misplacedBudget);

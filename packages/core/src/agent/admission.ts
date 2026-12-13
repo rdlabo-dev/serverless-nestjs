@@ -1,3 +1,4 @@
+import { checkPlanLimits } from '../usage/invocation.js';
 // Request admission must run after schema validation and before preparing a turn.
 export interface WithoutRequest {
   allow?: never;
@@ -36,6 +37,7 @@ export function checkHostAccess(options: object, allow?: 'permissions') {
 
 export function snapshotPlan<T extends object>(options: T) {
   checkHostAccess(options);
+  checkPlanLimits(options, true);
   return snapshotOptions(options, [
     'onEvent',
     'provider',

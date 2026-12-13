@@ -18,6 +18,7 @@
     "example": "node examples/example.mjs",
     "playground": "node examples/playground.mjs",
     "demo": "node examples/offline.mjs",
+    "eval:history": "npm run build --silent && node eval/history.mjs",
     "eval": "npm run build --silent && node eval/compare.mjs",
     "prepare": "npm run build",
     "example:shared": "node examples/shared.mjs",

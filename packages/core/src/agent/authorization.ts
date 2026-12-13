@@ -3,6 +3,7 @@ import type { ResolvedRequest } from './request.js';
 import { owner } from './request.js';
 
 export interface AgentAuth<P, C extends object> {
+  isPermission?(value: string): boolean;
   session(principal: P): {
     scope: readonly string[];
     billingScope: readonly string[];

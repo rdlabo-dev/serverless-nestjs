@@ -212,3 +212,18 @@ const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test')
 createAgent({ provider: preset, budget: reserved });
 // @ts-expect-error Nested limits are misplaced even with a custom reserve callback.
 createAgent({ provider: preset, budget: { ...adapter, limits: { maxSteps: 2 } } });
+
+export function forwarded(options: import('@agent-inside/core').AgentOptions) {
+  const agent = createAgent(options);
+  // @ts-expect-error An unknown execution configuration may require scoped storage.
+  agent.run('red');
+  return agent.run('red', { scope: ['shop'] });
+}
+
+import { monthlyBudget } from '@agent-inside/core';
+const staleSettings = { provider, onUsage: () => {} };
+// @ts-expect-error Subscribe to turn.completed for ledger totals.
+createAgent(staleSettings);
+const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens: 0 };
+// @ts-expect-error A monthly account cannot set invocation limits.
+monthlyBudget(misplacedMonthlyCap);

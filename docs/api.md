@@ -17,12 +17,16 @@ for local use. On a server, share the agent and bind the current caller on each 
 | `agent.resumeThread(id, { scope }?)`    | `Thread`        | Bind a saved ID and check ownership on the next run |
 | `thread.run(message, options?)`         | `Promise<Turn>` | Continue with the handle's owner and ID             |
 | `thread.runStreamed(message, options?)` | `StreamedTurn`  | Continue with progress events                       |
-| `thread.resume(decision, options?)` | `Promise<Turn>` | [Approve or decline a stored action](confirmation.md) |
-| `thread.recover(runId, options?)` | `Promise<Turn>` | [Recover a saved execution](execution.md) |
+| `thread.resume(decision, options?)` | `Promise<Turn>` | With interrupts enabled. [Approve or decline a stored action](confirmation.md) |
+| `thread.recover(runId, options?)` | `Promise<Turn>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
+| `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
+
+A factory forwarding a broad `AgentOptions` may enable checkpoints. Its callers must provide a scope and use text turns. Use `satisfies AgentOptions` to retain the exact capabilities of a concrete configuration.
 
 ## Authenticated agents
 
 When a tool declares permissions, configure the agent with [auth](../packages/auth/README.md).
+When `createAuth` receives a permission catalog, both Agent and MCP reject unknown tool permissions at registration. Each user can still receive a subset of the catalog.
 Pass a trusted principal on each agent run or bind it once with
 `agent.startThread({ principal })`. The policy supplies the current services,
 scope and grants on each turn. Callers cannot override them.

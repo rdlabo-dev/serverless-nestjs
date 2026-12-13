@@ -65,13 +65,13 @@ it('keeps the language default and app instructions without tools', async () => 
 
 it('blocks wrong arguments, promotes, and repairs an unsupported answer without repeating the read', async () => {
   const h = setup([[call('white')], [call('red', 'b')], '14', '12'], ['retry', 'accept', 'retry', 'accept']);
-  const onUsage = vi.fn();
+
   const rate = { input: 1, output: 2 };
   const assistant = managedFixture({
     models: h.models,
     jev: h.decide,
     tools: h.tools,
-    onUsage,
+
     rates: { small: rate, medium: rate, large: rate },
   });
   const result = await assistant.ask('red stock');
@@ -83,7 +83,7 @@ it('blocks wrong arguments, promotes, and repairs an unsupported answer without 
   expect(h.offered).toEqual([1, 1, 1, 0]);
   expect(result.usage.totalTokens).toBe(38);
   expect(result.usage.cost).toBeCloseTo(0.00504, 9);
-  expect(onUsage.mock.calls.flat().reduce((a, b) => a + b, 0)).toBe(38);
+
   expect(result.usage.calls.map((s) => s.stage)).toEqual([
     'classify',
     'generate',

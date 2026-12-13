@@ -235,3 +235,62 @@ test('screen factories reject misplaced policies before preparing any reads', as
     await assert.rejects(handler.plan(input), /Unsupported access/);
   }
 });
+
+test('structured plans and screen preparation reject unsupported ceilings before inference', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  const { createScreenHandler } = await import('@agent-inside/core/screen');
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  let calls = 0;
+  const provider = {
+    models: { routine: 'a', reasoning: 'b', advanced: 'c' },
+    jev() {
+      calls++;
+    },
+    transport() {
+      calls++;
+    },
+  };
+  const config = { provider, schema: z.object({ message: z.string() }) };
+  const input = { message: 'red' };
+  for (const ceiling of [
+    { limits: { maxTokens: 0 } },
+    { budget: { limitTokens: 100, maxTokens: 0 } },
+    { maxTokens: 0 },
+  ]) {
+    const plan = { provider, tools: [], ...ceiling };
+    assert.throws(() => createStructuredAgent(plan), /limit/i);
+    assert.throws(() => createScreenAgent({ ...config, ...ceiling }), /limit/i);
+    const screen = createScreenAgent({
+      ...config,
+      tools: {},
+      reply: (message) => ({ message }),
+      prepare: () => ({ ...input, context: {}, ...ceiling }),
+    });
+    await assert.rejects(screen.plan(input), /limit/i);
+    const handler = createScreenHandler({ ...config, tools: () => ({ ...input, tools: [], ...ceiling }) });
+    await assert.rejects(handler.plan(input), /limit/i);
+  }
+  assert.equal(calls, 0);
+});
+
+test('structured threads and HTTP delivery cannot silently drop ceilings', async () => {
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createScreenHandler } = await import('@agent-inside/core/screen');
+  const provider = {
+    models: { routine: 'a', reasoning: 'b', advanced: 'c' },
+    jev: assert.fail,
+    transport: assert.fail,
+  };
+  const agent = createStructuredAgent({ provider });
+  const screen = createScreenHandler({ provider, schema: z.object({}), tools: assert.fail });
+  const thread = agent.startThread();
+  for (const bad of [{ limits: { maxTokens: 0 } }, { maxTurnTokens: 0 }, { budget: { limitTokens: 0 } }]) {
+    assert.throws(() => createScreenHandler({ provider, ...bad }), /limit|budget/i);
+    assert.throws(() => agent.ask('red', bad), /AbortSignal/);
+    assert.throws(() => agent.thread({ scope: ['x'], ...bad }), /limit|budget/i);
+    assert.throws(() => thread.run('red', bad), /limit|budget/i);
+    assert.throws(() => thread.runStreamed('red', bad), /limit|budget/i);
+    for (const handler of [agent, screen])
+      assert.throws(() => handler.handle(new Request('https://example.test'), bad), /limit|budget/i);
+  }
+});

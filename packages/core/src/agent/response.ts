@@ -1,9 +1,10 @@
+import type { Conversation } from '../context/conversation.js';
 import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from './conversation.js';
-import { checkNoRequest, checkHostAccess, snapshotPlan } from './admission.js';
+import { checkNoRequest, snapshotPlan } from './admission.js';
 import { modelHistory } from '../routing/outcomes.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
@@ -12,14 +13,14 @@ import { checkBudget } from '../usage/limits.js';
 import { budgetExceeded, tokenAllowance, type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
 import { observations } from '../tools/reads.js';
 import type { Fact, Observer } from '../tools/reads.js';
-import { accountStore, type AssistantStorage, conversationQueue, loadDialogue } from '../conversation/store.js';
+import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue } from '../conversation/store.js';
 import type { ConversationStore } from '../conversation/store.js';
 import { compactionThresholds, type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
 import type { ReadTool } from '../tools/terminal.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
-import { acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
+import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
 import { requestMessage } from '../transport/http.js';
 import { structuredRuntime } from './structured.js';
 import type { Tier } from '../routing/route-model.js';
@@ -180,12 +181,25 @@ export function responseRunner<Reply extends object>(
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
 
+  type Execution = ThreadExecution & { progress?: Progress };
   async function run(
     question: string,
     signal?: AbortSignal,
-    request: ThreadExecution & { store?: ConversationStore; progress?: Progress } = {},
+    request: Execution = {},
   ): Promise<StructuredResult<Reply>> {
-    const { store: memory = store, observation, progress, context, allowance } = request;
+    const state = store && !signal?.aborted ? await store.load() : undefined;
+    const { result, next } = await runWithState(question, state, signal, request, !!store);
+    if (store && next && !signal?.aborted) await store.save(next);
+    return result;
+  }
+  async function runWithState(
+    question: string,
+    state: Conversation | undefined,
+    signal?: AbortSignal,
+    request: Execution = {},
+    useHistory = true,
+  ): Promise<{ result: StructuredResult<Reply>; next?: Conversation }> {
+    const { observation, progress, context, allowance } = request;
     const base = allowance
       ? { ...plan, budget: allowance, modelHistory: settings.modelHistory ?? settings.storage?.modelHistory }
       : plan;
@@ -208,9 +222,16 @@ export function responseRunner<Reply extends object>(
           },
         }
       : funded;
-    if (!memory || signal?.aborted)
-      return connect<Reply>(active, progress, undefined, context).ask(question, signal, undefined, observation);
-    const { save, ...history } = await loadDialogue(memory, question, compaction);
+    if (!useHistory || signal?.aborted)
+      return {
+        result: await connect<Reply>(active, progress, undefined, context).ask(
+          question,
+          signal,
+          undefined,
+          observation,
+        ),
+      };
+    const { next, ...history } = prepareDialogue(state, question, compaction);
     const facts: Fact[] = [];
     const result = await connect<Reply>({ ...active, ...history }, progress, facts, context).ask(
       question,
@@ -220,18 +241,18 @@ export function responseRunner<Reply extends object>(
     );
     const { reply, usage, checkpoint } = result;
     if (!(reply instanceof Response) && !signal?.aborted && usage.calls.length > 0 && !usage.budgetStopped) {
-      await save(threadText(reply), checkpoint, facts);
+      return { result, next: next(threadText(reply), checkpoint, facts) };
     }
-    return result;
+    return { result };
   }
-  return { plan, run };
+  return { plan, run, runWithState };
 }
 
 function bindPlan<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
 ): StructuredAgent<Reply> {
-  const { plan, run: execute } = responseRunner(settings, store);
+  const { plan, run: execute, runWithState } = responseRunner(settings, store);
   const run = (message: string, signal?: AbortSignal, request: Parameters<typeof execute>[2] = {}) =>
     observeRun(settings.onEvent, signal, (observation) => execute(message, signal, { ...request, observation })).catch(
       rethrowCause,
@@ -242,14 +263,16 @@ function bindPlan<Reply extends object>(
       plan.threads,
       !!(store || plan.memory || plan.dialogue || plan.visibleTurnIds),
       (message, memory, signal, observation) =>
-        execute(message, signal, { store: memory, observation }).catch(rethrowCause),
+        runWithState(message, memory, signal, { observation }).catch(rethrowCause),
       settings.onEvent,
     ),
     ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>> {
+      if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
+        throw new TypeError('Expected an AbortSignal');
       return enqueue(() => run(question, signal));
     },
     handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string } = {}) {
-      checkHostAccess(options);
+      checkDelivery(options);
       return enqueue(async (hold) => {
         const { message, ...delivery } = options;
         const question = await requestMessage(request, message);
@@ -291,7 +314,7 @@ export async function structuredResponse<Reply extends object>(
   plan: ResponsePlan<Reply>,
   delivery: Delivery = {},
 ): Promise<Response> {
-  checkHostAccess(delivery);
+  checkDelivery(delivery);
   plan = snapshotPlan(plan);
   checkNoRequest(plan);
   checkRequestBudget(plan);
@@ -335,7 +358,7 @@ export async function handleAssistant<Input, Reply extends object = object>(
   request: Request,
   options: AssistantHandlerOptions<Input, Reply>,
 ): Promise<Response> {
-  checkHostAccess(options);
+  checkDelivery(options);
   const { schema, provider, allow, errors, configure, ...delivery } = options;
   const unavailable = () => agentError('unavailable', errors?.unavailable);
   if (request.method !== 'POST') return agentError('method_not_allowed');

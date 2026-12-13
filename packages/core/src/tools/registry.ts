@@ -51,7 +51,11 @@ function permits(needed: readonly string[] | undefined, granted?: readonly strin
 }
 
 // Both agent providers use this same catalog before offering tools to the model.
-export function agentPermissions(tools: Record<string, object>, authenticated: boolean) {
+export function agentPermissions(
+  tools: Record<string, object>,
+  authenticated: boolean,
+  known?: (value: string) => boolean,
+) {
   if (!authenticated) {
     if (Object.values(tools).some((entry) => (entry as ToolOperation)?.[required] !== undefined))
       throw new TypeError('Tool permissions require auth');
@@ -60,6 +64,7 @@ export function agentPermissions(tools: Record<string, object>, authenticated: b
   const entries = Object.entries(tools).map(([name, entry]) => {
     const needed = (entry as ToolOperation)[required];
     if (!needed) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+    if (known && !needed.every((value) => known(value))) throw new TypeError('Unknown permission on tool: ' + name);
     return { name, needed };
   });
   return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);

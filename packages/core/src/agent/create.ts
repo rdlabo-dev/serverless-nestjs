@@ -37,10 +37,20 @@ type Durability =
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
       };
     };
+type PublicSettings =
+  | Exclude<
+      (typeof registrationKeys)[number],
+      'threads' | 'tools' | 'budget' | 'maxSteps' | 'maxTurnTokens' | 'limits' | 'execution' | 'onEvent' | 'auth'
+    >
+  | keyof import('./admission.js').WithoutRequest
+  | 'prepare'
+  | 'reply'
+  | 'presentation';
 type Config<O, C extends object, N extends string> = O extends Connection
   ? NoTopLevelLimits &
-      Omit<O, 'maxSteps' | 'maxTurnTokens' | 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
+      Pick<O, Extract<keyof O, PublicSettings>> & {
         limits?: InvocationLimits;
+        onUsage?: never;
         interrupts?: never;
         ephemeral?: never;
         output?: never;
@@ -77,7 +87,6 @@ const registrationKeys = [
   'contextBytes',
   'recentCount',
   'recall',
-  'onUsage',
   'sdkTools',
   'model',
   'routing',
@@ -126,6 +135,10 @@ export function createAgent<C extends object, Name extends string = string>(
 export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
   options: AuthenticatedAgentOptions<T, P> & { execution?: E },
 ): AuthenticatedAgent<P, E>;
+// A forwarded configuration may enable persistence. Require a scope until narrowed.
+export function createAgent<C extends object = object, Name extends string = string>(
+  options: AgentOptions<C, Name>,
+): ScopedAgent<C, Name, ExecutionConfig>;
 export function createAgent(
   options:
     | AgentOptions
@@ -133,6 +146,7 @@ export function createAgent(
     | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> }),
 ): unknown {
   checkPlacement(options, 'agent');
+  if ('onUsage' in options) throw new TypeError('Use turn.usage or the turn.completed event');
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
@@ -144,7 +158,7 @@ export function createAgent(
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
   const ceilings = validateLimits(limits);
-  const select = agentPermissions(config.tools ?? {}, !!auth);
+  const select = agentPermissions(config.tools ?? {}, !!auth, auth?.isPermission?.bind(auth));
   const { budget, storage } = config;
   if (budget && typeof budget === 'object') {
     checkLimitPlacement(budget, 'budget');

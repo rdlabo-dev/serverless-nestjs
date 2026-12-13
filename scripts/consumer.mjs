@@ -11,14 +11,15 @@ const pinned = (name) => name + '@' + JSON.parse(readFileSync('node_modules/' + 
 try {
   const packs = JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json', '--pack-destination', root]));
 
-  for (const name of ['mcp', 'agent']) {
+  for (const name of ['mcp', 'agent', 'shared']) {
     const cwd = join(root, name);
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
     const packages = packs
-      .filter((pkg) => name === 'mcp' || pkg.name !== '@agent-inside/mcp')
+      .filter((pkg) => name !== 'agent' || pkg.name !== '@agent-inside/mcp')
       .map(({ filename }) => join(root, filename));
     const peers = ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
+    if (name === 'shared') peers.push('ai');
     if (name === 'agent') peers.push('@openrouter/ai-sdk-provider', '@openrouter/sdk');
     npm(
       ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...packages, ...peers.map(pinned)],
@@ -42,6 +43,7 @@ try {
         ],
         { cwd, env: { ...process.env, OPENROUTER_API_KEY: 'offline' } },
       );
+      writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
       // Compile the invocation examples against the shipped API.
       copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
       const snippet = readFileSync('docs/providers.md', 'utf8')
@@ -50,6 +52,36 @@ try {
         .split('```')[0];
       assert.match(snippet, /createAgent/);
       writeFileSync(join(cwd, 'provider.mts'), snippet);
+    }
+    if (name === 'shared') {
+      for (const dir of ['examples', 'test', 'packages/core/test']) mkdirSync(join(cwd, dir), { recursive: true });
+      for (const file of [
+        'README.md',
+        'test/shared.test.mjs',
+        'packages/core/test/action-fixture.mjs',
+        ...['shared', 'inventory', 'local-auth', 'local-provider'].map((name) => 'examples/' + name + '.mjs'),
+      ])
+        copyFileSync(file, join(cwd, file));
+      execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });
+      copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
+      execFileSync(
+        process.execPath,
+        [
+          resolve('node_modules/typescript/bin/tsc'),
+          '--strict',
+          '--module',
+          'nodenext',
+          '--target',
+          'es2022',
+          '--exactOptionalPropertyTypes',
+          '--skipLibCheck',
+          '--declaration',
+          '--emitDeclarationOnly',
+          'shared.mts',
+        ],
+        { cwd, stdio: 'inherit' },
+      );
+      continue;
     }
     const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';
     for (const file of [example, 'inventory.mjs', ...(name === 'agent' ? ['local-provider.mjs', 'server.mjs'] : [])])
@@ -103,7 +135,7 @@ try {
           '--declaration',
           '--emitDeclarationOnly',
           'consumer.mts',
-          ...(name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts'] : []),
+          ...(name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'http.mts'] : []),
         ],
         { cwd, stdio: 'inherit' },
       );

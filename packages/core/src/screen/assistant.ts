@@ -1,3 +1,6 @@
+import type { NoRunLimits } from '../usage/invocation.js';
+import { checkDelivery, type Delivery as DeliveryOptions } from '../transport/delivery.js';
+import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
 import { handleAssistant, type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
 import { acknowledgementTool, screenPlan, conversationContext, type ScreenOptions } from './plan.js';
@@ -43,11 +46,11 @@ type ScreenInput = {
 
 /** One authorized turn: the catalog plus the user message and optional admission budget. */
 export interface ScreenTurn<Reply extends object, Context extends object = object, Scope = string>
-  extends ScreenCatalog<Reply, Context>, HostAuthorized {
+  extends ScreenCatalog<Reply, Context>, HostAuthorized, NoRunLimits {
   /** The user's message for this turn. */
   message: string;
   /** Per-turn admission: `{ limitTokens, usedTokens? }` or atomic reservation options. */
-  budget?: TokenAllowance | ReservationOptions<Scope>;
+  budget?: TokenAllowance | (ReservationOptions<Scope> & { maxOutputTokens?: never; maxTurnTokens?: never });
 }
 
 /** The resolved plan `assistant.plan(input)` returns for server-side inspection. */
@@ -57,9 +60,10 @@ export type ScreenPlan<Reply extends object, Context extends object> = RequestPl
 };
 
 /** Wire schema, admission gate and provider for a screen assistant. */
-export type ScreenConnection<Input extends object, Reply extends object> = HostAuthorized & {
-  onEvent?: import('../conversation/event-types.js').Observer;
-} & Pick<AssistantHandlerOptions<Input & ScreenInput, Reply>, 'schema' | 'allow'> &
+export type ScreenConnection<Input extends object, Reply extends object> = HostAuthorized &
+  NoRunLimits & {
+    onEvent?: import('../conversation/event-types.js').Observer;
+  } & Pick<AssistantHandlerOptions<Input & ScreenInput, Reply>, 'schema' | 'allow'> &
   (
     | { provider: StructuredPreset | undefined; models?: Partial<Record<Tier, string>> }
     | { provider: StructuredProvider; models: Record<Tier, string> }
@@ -76,6 +80,7 @@ export type ScreenHandlerOptions<
   Context extends object = object,
   Scope = string,
 > = ScreenConnection<Input, Reply> & {
+  budget?: never;
   /**
    * Build the authorized turn from validated input — never spread the request into it.
    * Return a ready `Response` for an immediate reply.
@@ -85,10 +90,7 @@ export type ScreenHandlerOptions<
   ): Promise<ScreenTurn<Reply, Context, Scope> | Response> | ScreenTurn<Reply, Context, Scope> | Response;
 };
 
-type Delivery = HostAuthorized & { onEvent?: never } & Pick<
-    AssistantHandlerOptions<unknown>,
-    'defer' | 'errorStatus' | 'stream'
-  >;
+type Delivery = Omit<DeliveryOptions, 'signal'> & { onEvent?: never };
 export interface ScreenHandler<Input, Reply extends object, Context extends object = object> {
   /** Serve a `POST` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
   handle(request: Request, delivery?: Delivery): Promise<Response>;
@@ -105,7 +107,7 @@ export function createScreenHandler<
   Context extends object = object,
   Scope = string,
 >(options: ScreenHandlerOptions<Input, Reply, Context, Scope>): ScreenHandler<Input, Reply, Context> {
-  checkHostAccess(options);
+  checkDelivery(options);
   const { provider, schema, rates } = options;
   const gate = options.allow;
   const allow = typeof gate === 'function' ? gate.bind(options) : gate;
@@ -114,6 +116,7 @@ export function createScreenHandler<
     const turn = await options.tools(input);
     if (turn instanceof Response) return turn;
     checkHostAccess(turn);
+    checkPlanLimits(turn);
     const {
       tools: sources,
       lookup: configured,
@@ -159,7 +162,7 @@ export function createScreenHandler<
   return {
     plan,
     handle(request, delivery = {}) {
-      checkHostAccess(delivery);
+      checkDelivery(delivery);
       if ('onEvent' in delivery) throw new TypeError('Register onEvent on the screen agent');
       return handleAssistant<Input & ScreenInput, Reply>(request, {
         ...delivery,

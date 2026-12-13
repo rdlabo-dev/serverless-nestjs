@@ -1,5 +1,5 @@
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
-import { snapshot, type Conversation } from '../context/conversation.js';
+import { snapshot } from '../context/conversation.js';
 
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
@@ -115,7 +115,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     operations,
   );
 
-  const { run } = responseRunner(settings);
+  const { runWithState } = responseRunner(settings);
   return {
     catalog,
     names,
@@ -123,21 +123,12 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     async run(question, state, signal, thread) {
       signal?.throwIfAborted();
 
-      let next = state;
-      const memory = {
-        async load() {
-          return state;
-        },
-        async save(value: Conversation) {
-          next = value;
-        },
-      };
-      const { reply, usage, trace, budget, maxStepsReached, denied } = await run(question, signal, {
-        ...thread,
-        store: memory,
-      });
+      const {
+        result: { reply, usage, trace, budget, maxStepsReached, denied },
+        next,
+      } = await runWithState(question, state, signal, thread);
       if (denied) throw new BudgetDenied(reply);
-      const accounting = { usage, trace, budget, state: next ?? snapshot({ messages: [] }, 6) };
+      const accounting = { usage, trace, budget, state: next ?? state ?? snapshot({ messages: [] }, 6) };
       if (reply instanceof Response) {
         const failure = responseFailure(reply);
         if (!failure) throw new TypeError('Unexpected provider response');

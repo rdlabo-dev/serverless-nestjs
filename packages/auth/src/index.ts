@@ -25,6 +25,7 @@ function endpoint(value: string) {
 
 type PersonalTokens = Pick<ReturnType<typeof personalTokens>, 'issue' | 'list' | 'revoke'>;
 export interface Auth<C extends object> {
+  isPermission?(value: string): boolean;
   session(principal: Principal): ReturnType<typeof session<C>>;
 }
 export interface ResourceAuth<C extends object> extends Auth<C> {
@@ -44,7 +45,10 @@ export function createAuth<C extends object, P extends string = string>(
 export function createAuth<C extends object, P extends string = string>(options: AuthOptions<C, P>): Auth<C>;
 export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> | ResourceAuth<C> {
   const { storage, oauth, resource } = options;
-  const identity: Auth<C> = { session: (principal) => session(options, principal) };
+  const identity: Auth<C> = {
+    ...(options.permissions && { isPermission: options.permissions.isPermission.bind(options.permissions) }),
+    session: (principal) => session(options, principal),
+  };
   if (options.activeScopes !== undefined && (!storage || !oauth))
     throw new TypeError('Delegation requires storage and OAuth');
   if (!storage && !oauth) {

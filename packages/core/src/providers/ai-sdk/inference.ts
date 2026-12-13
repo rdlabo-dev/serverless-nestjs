@@ -14,7 +14,6 @@ export function sdkInference(options: {
   routine: LanguageModel;
   maxOutputTokens?: number;
   signal?: AbortSignal;
-  onUsage?: (tokens: number) => void;
 }) {
   const { ledger, generation, live, limits, signal } = options;
   const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) =>
@@ -26,7 +25,6 @@ export function sdkInference(options: {
   ) {
     const usage = aiSdkUsage(model, result);
     ledger.add({ stage, ...usage }, signal?.aborted ? 'cancelled' : undefined);
-    if (stage === 'compact') options.onUsage?.(usage.tokens);
     return usage.tokens;
   }
 

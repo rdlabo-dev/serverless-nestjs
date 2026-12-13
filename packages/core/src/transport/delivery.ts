@@ -1,11 +1,18 @@
-import type { HostAuthorized } from '../agent/admission.js';
+import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
+import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
 import type { Checkpoint } from '../context/compaction.js';
 import type { TurnAccounting } from '../usage/budget.js';
 import { streamError } from './errors.js';
 import { replyResponse } from './http.js';
 
 export type Progress = (stage: string, detail?: string) => Promise<void>;
-export interface Delivery extends HostAuthorized {
+export function checkDelivery(options: object) {
+  checkHostAccess(options);
+  checkPlanLimits(options);
+  if ('budget' in options) throw new TypeError('Supply budget on the plan');
+}
+export interface Delivery extends HostAuthorized, NoRunLimits {
+  budget?: never;
   signal?: AbortSignal;
   stream?: boolean;
   defer?(completion: Promise<void>): void;

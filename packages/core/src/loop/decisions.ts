@@ -14,7 +14,7 @@ import type { Rates, Sample } from '../usage/accounting.js';
 
 export function decisions(
   question: string,
-  options: { jev: JevDecision; rates?: Rates; maxTurnTokens?: number; onUsage?(tokens: number): void },
+  options: { jev: JevDecision; rates?: Rates; maxTurnTokens?: number },
   observation?: Observation,
   turnSignal?: AbortSignal,
   output?: import('../agent/output.js').OutputContract,
@@ -34,7 +34,6 @@ export function decisions(
         }
         if (result instanceof FailedDecision) {
           ledger.add({ stage, model: result.model, ...result.usage }, turnSignal?.aborted ? 'cancelled' : 'failed');
-          if (stage === 'review') options.onUsage?.(result.tokens);
           return undefined;
         }
         if (result) {
@@ -43,7 +42,6 @@ export function decisions(
             { stage, tokens, inputTokens, outputTokens, cost, model, usageStatus },
             turnSignal?.aborted ? 'cancelled' : undefined,
           );
-          if (stage === 'review') options.onUsage?.(tokens);
         } else ledger.add({ stage, tokens: 0, usageStatus: 'unknown' }, 'failed');
         return result;
       });

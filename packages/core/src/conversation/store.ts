@@ -35,10 +35,10 @@ export function conversationQueue(bound?: ConversationStore) {
   };
 }
 
-export async function loadDialogue(store: ConversationStore, question: string, compaction?: CompactionOptions) {
+export function prepareDialogue(state: Conversation | undefined, question: string, compaction?: CompactionOptions) {
   const count = 6;
   const budget = 16384;
-  const { restored, memory } = prepareConversation(await store.load(), count, budget, compaction);
+  const { restored, memory } = prepareConversation(state, count, budget, compaction);
   const messages = restored?.messages ?? [];
   if (messages.length % 2) throw new TypeError('Expected complete conversation turns');
   const start = Math.max(0, messages.length - count);
@@ -75,10 +75,10 @@ export async function loadDialogue(store: ConversationStore, question: string, c
   return {
     dialogue,
     memory: batch ? { ...pending, batch } : pending,
-    save(message: string, checkpoint?: Checkpoint, tools: Fact[] = []) {
-      const observations = restored?.observations ?? [];
+    next(message: string, checkpoint?: Checkpoint, tools: Fact[] = []) {
+      const observations = [...(restored?.observations ?? [])];
       if (tools.length) observations.push({ role: 'assistant', turn: messages.length + 1, tools });
-      return store.save(snapshot({ observations, messages: [...messages, question, message] }, count, checkpoint));
+      return snapshot({ observations, messages: [...messages, question, message] }, count, checkpoint);
     },
   };
 }

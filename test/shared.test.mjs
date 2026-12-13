@@ -163,3 +163,18 @@ test('approval cannot rebuild the order from a changed selection', async (t) => 
   assert.deepEqual(writes, [['shop', 'red']]);
   assert.equal(log.length, calls);
 });
+
+test('a tool outside the configured vocabulary fails at registration on both paths', () => {
+  const auth = localAuth(definePermissions({ Read: 'inventory.read' }), async () => null);
+  const tools = {
+    stock: definePermissions({ Other: 'other' }).tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      permissions: ['other'],
+      inputSchema: z.object({}),
+      execute: () => 12,
+    }),
+  };
+  assert.throws(() => createAgent({ provider: actionSdk([]), tools, auth }), /Unknown permission/);
+  assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
+});
