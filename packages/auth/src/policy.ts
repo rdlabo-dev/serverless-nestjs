@@ -2,10 +2,12 @@
 export interface Principal {
   readonly userId: string;
   readonly tenantId: string;
-  readonly venueId: string | null;
+  readonly scopeId: string | null;
 }
 
 export interface Identity {
+  /** Captured at consent or issuance. */
+  credentialVersion: string;
   principal: Principal;
   scopes: readonly string[];
   clientId?: string;
@@ -19,6 +21,8 @@ export interface Access<C extends object> {
   permissions: readonly string[];
   /** Change on every membership or visibility change, including revoke/regrant. */
   accessVersion: string;
+  /** Stable across role changes, unique per membership. Defaults to accessVersion. */
+  credentialVersion?: string;
 }
 export interface Policy<C extends object> {
   authorize(principal: Principal): Promise<Access<C> | null>;
@@ -31,25 +35,31 @@ export function validScopes(scopes: unknown): scopes is readonly string[] {
   return Array.isArray(scopes) && Array.from(scopes).every(validId);
 }
 
-export function snapshot({ userId, tenantId, venueId }: Principal): Principal {
-  if (!validId(userId) || !validId(tenantId) || !(venueId === null || validId(venueId)))
-    throw new TypeError('Expected userId, tenantId and an explicit venueId or null');
-  return Object.freeze({ userId, tenantId, venueId });
+export function snapshot({ userId, tenantId, scopeId }: Principal): Principal {
+  if (!validId(userId) || !validId(tenantId) || !(scopeId === null || validId(scopeId)))
+    throw new TypeError('Expected userId, tenantId and an explicit scopeId or null');
+  return Object.freeze({ userId, tenantId, scopeId });
 }
 
 export function session<C extends object>(policy: Policy<C>, input: Principal) {
   const principal = snapshot(input);
-  const { tenantId, userId, venueId } = principal;
+  const { tenantId, userId, scopeId } = principal;
   return {
-    scope: ['principal', tenantId, userId, JSON.stringify(venueId)],
+    scope: ['principal', tenantId, userId, JSON.stringify(scopeId)],
     billingScope: ['principal', tenantId, userId],
     async authorize() {
       const access = await policy.authorize(principal);
       if (!access) return null;
-      const { context, permissions, accessVersion } = access;
-      if (!context || typeof context !== 'object' || !validScopes(permissions) || !validId(accessVersion))
+      const { context, permissions, accessVersion, credentialVersion = accessVersion } = access;
+      if (
+        !context ||
+        typeof context !== 'object' ||
+        !validScopes(permissions) ||
+        !validId(accessVersion) ||
+        !validId(credentialVersion)
+      )
         throw new TypeError('Invalid application access');
-      return { context, permissions: [...new Set(permissions)], accessVersion };
+      return { context, permissions: [...new Set(permissions)], accessVersion, credentialVersion };
     },
   };
 }
@@ -65,7 +75,8 @@ export async function grant<C extends object>(policy: Policy<C>, identity: Ident
   if (!required.every((scope) => scopes.has(scope))) return new Response('Forbidden', { status: 403 });
   try {
     const access = await session(policy, identity.principal).authorize();
-    if (!access) return new Response('Forbidden', { status: 403 });
+    if (!access || access.credentialVersion !== identity.credentialVersion)
+      return new Response('Forbidden', { status: 403 });
     return { context: access.context, permissions: access.permissions.filter((name) => scopes.has(name)) };
   } catch {
     return new Response('Authorization unavailable', { status: 503 });

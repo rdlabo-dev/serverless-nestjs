@@ -6,7 +6,7 @@ import {
   type ScreenConnection,
   type ScreenTurn,
 } from '../screen/assistant.js';
-import { prepareScreenTools, type ServerTool, type ScreenRegistry } from '../tools/policies.js';
+import { prepareScreenTools, type ServerTool, type ScreenTool, type ScreenRegistry } from '../tools/policies.js';
 
 type Awaitable<T> = T | Promise<T>;
 
@@ -17,6 +17,8 @@ export type AppScreen<C extends object, R extends object, Facts extends object =
 > & {
   /** Null disables scoped access. Only explicitly supplied presentation tools remain. */
   context: C | null;
+  /** Current server grants for permissioned portable reads. */
+  permissions?: readonly string[];
   /** Model-visible routing hints for this request; never private data. */
   facts?: Facts;
   /** Localized reply for a standalone thank-you, without generation. */
@@ -29,7 +31,7 @@ export type ScreenAgentOptions<
   R extends object,
   Facts extends object = object,
   Scope = string,
-  T extends Record<string, ServerTool<R>> = Record<string, ServerTool<R>>,
+  T extends Record<string, ScreenTool<C, R>> = Record<string, ScreenTool<C, R>>,
   Fields extends z.ZodRawShape = {},
 > = ScreenConnection<I, R> &
   ScreenRegistry<C, R, T, Fields> & {
@@ -57,7 +59,7 @@ export function createScreenAgent<
   R extends object,
   Facts extends object = object,
   Scope = string,
-  T extends Record<string, ServerTool<R>> = Record<string, ServerTool<R>>,
+  T extends Record<string, ScreenTool<C, R>> = Record<string, ScreenTool<C, R>>,
   Fields extends z.ZodRawShape = {},
 >(options: ScreenAgentOptions<I, C, R, Facts, Scope, T, Fields>): ScreenAssistant<I, R, Facts> {
   const plan = snapshotOptions(options, [
@@ -80,10 +82,11 @@ export function createScreenAgent<
     async tools(input) {
       const request = await prepare.call(options, input);
       if (request instanceof Response) return request;
-      const { context, facts, ...turn } = snapshotOptions(request, [
+      const { context, facts, permissions, ...turn } = snapshotOptions(request, [
         'message',
         'context',
         'facts',
+        'permissions',
         'history',
         'isolated',
         'selected',
@@ -105,7 +108,7 @@ export function createScreenAgent<
       const messages = turn.history?.length
         ? turn.history.map(({ role, content }) => ({ role, content }))
         : [{ role: 'user' as const, content: turn.message }];
-      const reads = context === null ? [] : await bind(context, messages);
+      const reads = context === null ? [] : await bind(context, messages, permissions);
       const cards = presentation?.call(options, input, context);
       if (cards) {
         for (const name of Object.keys(cards)) {

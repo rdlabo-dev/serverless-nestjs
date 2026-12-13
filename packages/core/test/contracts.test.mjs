@@ -460,7 +460,7 @@ test('HTTP configuration preserves non-enumerable budget and message before infe
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   test(name + ' requires all declared business permissions on every invocation', async () => {
     const { createAuth } = await import('@agent-inside/auth');
-    const principal = { userId: 'alice', tenantId: 'shop', venueId: 'A' };
+    const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
     let permissions = ['inventory.read'];
     const stock = tool({
@@ -469,7 +469,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       permissions: ['inventory.read', 'price.read'],
       inputSchema: z.strictObject({ sku: z.string() }),
       execute: ({ sku }, { context }) => {
-        calls.push(context.venueId);
+        calls.push(context.scopeId);
         return { sku, count: 3 };
       },
     });
@@ -483,3 +483,28 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     assert.deepEqual(calls, ['A']);
   });
 }
+
+test('screen plans filter portable reads on every request', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  const stock = tool({
+    kind: ToolKind.Read,
+    permissions: ['stock.read'],
+    description: 'Stock',
+    inputSchema: z.object({}),
+    execute: () => '12',
+  });
+  let permissions;
+  const screen = createScreenAgent({
+    provider: workers(),
+    schema: z.object({}),
+    tools: { stock },
+    policies: { stock: { read: true } },
+    reply: (message) => ({ message }),
+    prepare: () => ({ context: {}, message: 'stock', permissions }),
+  });
+  for (const grants of [undefined, ['stock.read'], []]) {
+    permissions = grants;
+    const plan = await screen.plan({});
+    assert.equal(plan.tools.some((entry) => entry.name === 'stock'), !!grants?.length);
+  }
+});

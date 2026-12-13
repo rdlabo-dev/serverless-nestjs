@@ -116,6 +116,13 @@ test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in w
     await assert.rejects(client.callTool({ name: 'reserve', arguments: {} }));
   }
   const kv = await mf.getKVNamespace('OAUTH_KV');
+  await kv.put('membership', '2');
+  for (const credential of [next.access_token, secret]) {
+    const stale = await fetch('/mcp', { headers: { authorization: 'Bearer ' + credential } });
+    assert.equal(stale.status, 403);
+  }
+  assert.equal((await issue(next.access_token, ['mcp.access', 'inventory.read'])).status, 403);
+  await kv.delete('membership');
   await kv.put('test-store-failure', 'true');
   const failure = await fetch('/mcp', { headers: { authorization: 'Bearer ' + secret } });
   assert.equal(failure.status, 503);

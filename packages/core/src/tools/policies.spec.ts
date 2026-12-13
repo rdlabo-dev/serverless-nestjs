@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { tool as portable } from './registry.js';
 import { tool } from 'ai';
 import { prepareScreenTools, toolContext } from './policies.js';
 
@@ -260,3 +261,45 @@ it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { c
     expect(() => prepareScreenTools({ tools: { stock }, reply })).toThrow('SDK read tool');
   },
 );
+
+it('filters portable reads before routing and retains the screen guard and input schema', async () => {
+  const execute = vi.fn(({ item }: { item: string }, options: { context: Shop }) => options.context.shop + '/' + item);
+  const stock = portable({ kind: 'read', permissions: ['stock', 'shop'], description: 'Stock', inputSchema, execute });
+  const bind = prepareScreenTools({
+    tools: { stock },
+    reply,
+    guard: {
+      fields,
+      check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Wrong shop'),
+    },
+  });
+  expect(await bind(context)).toEqual([]);
+  expect(await bind(context, [], ['stock'])).toEqual([]);
+  const [op] = await bind(context, [], ['stock', 'shop']);
+  expect(await op!.execute({ ...call, args: { ...call.args, shop: 'south' } }, {})).toEqual(reply('Wrong shop'));
+  expect(execute).not.toHaveBeenCalled();
+  expect(await op!.execute(call, {})).toEqual(reply('north/apple'));
+  expect(execute).toHaveBeenCalledOnce();
+});
+
+it('rejects portable actions even when passed from JavaScript', () => {
+  const stock = portable({
+    kind: 'action',
+    description: 'Stock',
+    inputSchema,
+    approve: () => true,
+    execute: () => 'ok',
+  });
+  // @ts-expect-error Actions are not screen reads.
+  expect(() => prepareScreenTools({ tools: { stock }, reply })).toThrow('Screen tools must be reads');
+});
+
+it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s', (mode) => {
+  const stock = { inputSchema, execute: () => 'private' };
+  if (mode === 'guard') Object.defineProperty(stock, 'permissions', { value: ['secret'] });
+  else Object.setPrototypeOf(stock, { permissions: ['secret'] });
+  const options = mode === 'guard'
+    ? { guard: { fields, check: () => undefined } }
+    : { policies: { stock: { progress: 'Reading' } } };
+  expect(() => prepareScreenTools({ tools: { stock }, reply, ...options })).toThrow('Declare permissions');
+});

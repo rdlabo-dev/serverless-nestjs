@@ -70,7 +70,7 @@ For the [shared authorization policy](../packages/auth/README.md), supply a veri
 permissions after acquiring the thread lock. It partitions stored history by
 principal, access version, permissions and available tools. Use a new access
 version after revoking and restoring membership. The lock key is stable across
-versions. A per-run budget defaults to the same tenant and user across venues.
+versions. A per-run budget defaults to the same tenant and user across scopes.
 
 The following examples use manual authorization.
 

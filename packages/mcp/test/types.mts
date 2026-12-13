@@ -65,4 +65,4 @@ const personal = createAuth({
   storage,
   authorize: async () => ({ context, permissions: ['inventory.read'], accessVersion: '1' }),
 });
-personal.tokens.list({ userId: 'alice', tenantId: 'org', venueId: 'shop' });
+personal.tokens.list({ userId: 'alice', tenantId: 'org', scopeId: 'shop' });

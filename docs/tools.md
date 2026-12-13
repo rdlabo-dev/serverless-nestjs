@@ -2,28 +2,30 @@
 
 [Developer guide](../GUIDE.md)
 
-For a normal conversation use `tools: { stock }` and the server's `context` as in the [HTTP example](http.md#pass-private-context-to-an-ai-sdk-tool). A screen can use the same SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+For a normal conversation use `tools: { stock }` and the server's `context` as in the [HTTP example](http.md#pass-private-context-to-an-ai-sdk-tool). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
-import { createScreenAgent, tool, toolContext } from '@agent-inside/core';
+import { createScreenAgent, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
 type Shop = { name: string; count(item: string): Promise<number> };
 const stock = tool({
+  kind: ToolKind.Read,
+  permissions: ['inventory.read'],
   description: 'Count an item at the selected shop.',
   inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
-  async execute({ item }, options) {
-    return String(await toolContext<Shop>(options).count(item));
+  async execute({ item }, { context }: ToolContext<Shop>) {
+    return String(await context.count(item));
   },
 });
 
-export function inventory(ai: WorkersProviderBinding, gateway: string, shop: Shop) {
+export function inventory(ai: WorkersProviderBinding, gateway: string, shop: Shop, permissions: readonly string[]) {
   return createScreenAgent({
     provider: workersProvider(ai, gateway),
     schema: z.object({ message: z.string().trim().min(1) }),
     tools: { stock },
-    prepare: ({ message }) => ({ message, context: shop }),
+    prepare: ({ message }) => ({ message, context: shop, permissions }),
     reply: (message) => ({ message, fields: [], action: null }),
     guard: {
       fields: { shop: z.string().nullable() },
@@ -34,6 +36,11 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, shop: Sho
   });
 }
 ```
+
+Return current server permissions from `prepare` for protected portable reads.
+Every declared permission is required before routing. Omitting permissions selects
+only unmarked portable reads. SDK tools still use their own `policies.enabled`.
+Portable actions and proposals cannot run on this read-only path.
 
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
 

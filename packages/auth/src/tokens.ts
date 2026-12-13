@@ -20,6 +20,7 @@ export interface TokenInput {
 }
 
 export interface PersonalToken extends TokenInput {
+  credentialVersion: string;
   /** SHA-256 digest. The bearer secret is returned only at issuance. */
   id: string;
   resource: string;
@@ -56,12 +57,12 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
     token.resource === resource &&
     token.principal.userId === owner.userId &&
     token.principal.tenantId === owner.tenantId &&
-    token.principal.venueId === owner.venueId;
+    token.principal.scopeId === owner.scopeId;
 
-  async function mint(input: TokenInput, parent?: Delegation) {
+  async function mint(input: TokenInput, credentialVersion: string, parent?: Delegation) {
     const secret = 'ai_pat_' + crypto.randomUUID() + crypto.randomUUID();
     const id = await digest(secret);
-    await storage.put({ ...input, id, resource, parent });
+    await storage.put({ ...input, credentialVersion, id, resource, parent });
     return { id, secret };
   }
 
@@ -80,7 +81,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const access = await session(policy, input.principal).authorize();
       if (!access || ![issuePermission, ...input.scopes].every((scope) => access.permissions.includes(scope)))
         throw new TypeError('Invalid token permissions');
-      return mint(input);
+      return mint(input, access.credentialVersion);
     },
     async list(principal: Principal) {
       const owner = snapshot(principal);
@@ -94,7 +95,14 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
     async verify(secret: string) {
       const id = await digest(secret);
       const token = await storage.get(id);
-      if (!token || token.id !== id || token.resource !== resource || !validRequest(token)) return;
+      if (
+        !token ||
+        !validId(token.credentialVersion) ||
+        token.id !== id ||
+        token.resource !== resource ||
+        !validRequest(token)
+      )
+        return;
       if (token.parent && (!owns(token, token.parent.principal) || !(await active(token.parent, token.scopes)))) return;
       return token;
     },
@@ -135,11 +143,15 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const access = await session(policy, principal).authorize();
       if (
         !access ||
+        access.credentialVersion !== identity.credentialVersion ||
         ![issuePermission, ...input.scopes].every((s) => access.permissions.includes(s)) ||
         !(await active(parent, input.scopes))
       )
         return denied();
-      return Response.json(await mint(input, parent), { status: 201, headers: { 'Cache-Control': 'no-store' } });
+      return Response.json(await mint(input, access.credentialVersion, parent), {
+        status: 201,
+        headers: { 'Cache-Control': 'no-store' },
+      });
     },
   };
 }

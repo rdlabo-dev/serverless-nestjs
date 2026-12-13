@@ -6,7 +6,7 @@ import { bindTools, defineTool, defineTerminalTool, defineAction } from '@agent-
 import { localProvider as provider } from '../../../examples/local-provider.mjs';
 import { z } from 'zod';
 
-const principal = { userId: 'alice', tenantId: 'org', venueId: 'A' };
+const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };
 const stock = tool({
   kind: ToolKind.Read,
   description: 'stock',
@@ -39,7 +39,7 @@ test('principal, membership version and effective grants isolate even previously
   const first = await agent.run('red', { principal });
   assert.match(first.text, /92/);
   const threadId = first.threadId;
-  for (const changed of [{ userId: 'bob' }, { tenantId: 'other' }, { venueId: 'B' }]) {
+  for (const changed of [{ userId: 'bob' }, { tenantId: 'other' }, { scopeId: 'B' }]) {
     const turn = await agent.run('red', { principal: { ...principal, ...changed }, threadId });
     assert.equal(turn.errorCode, 'thread_not_found');
     assert.equal(turn.usage.totalTokens, 0);
@@ -69,7 +69,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   const auth = createAuth({
     authorize: async (p) => {
       assert.ok(locked);
-      assert.equal(p.venueId, 'A');
+      assert.equal(p.scopeId, 'A');
       return { ...policy, context: { count: count++ } };
     },
   });
@@ -98,7 +98,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   });
   const owner = { ...principal };
   const thread = agent.startThread({ principal: owner });
-  owner.venueId = 'B';
+  owner.scopeId = 'B';
   const [first, second] = await Promise.all([thread.run('red'), thread.run('red')]);
   assert.match(first.text, /5 bottles/);
   assert.match(second.text, /6 bottles/);
@@ -112,8 +112,8 @@ test('changing venue or access version does not renew a budget', async () => {
     tools,
     auth: createAuth({ authorize: async () => ({ ...policy, accessVersion }) }),
   });
-  const run = (venueId, accountId) =>
-    agent.run('red', { principal: { ...principal, venueId }, budget: { accountId, limitTokens: 999 } });
+  const run = (scopeId, accountId) =>
+    agent.run('red', { principal: { ...principal, scopeId }, budget: { accountId, limitTokens: 999 } });
   const one = await run('A');
   accessVersion = '2';
   const two = await run('B');

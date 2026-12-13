@@ -258,7 +258,7 @@ connect({
 }).run(req);
 
 import { createAuth } from '@agent-inside/auth';
-const principal = { userId: 'user', tenantId: 'org', venueId: 'A' };
+const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
 const confidential = operation({
   kind: ToolKind.Read,
   description: 'Price',

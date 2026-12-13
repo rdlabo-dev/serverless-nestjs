@@ -8,6 +8,27 @@ import { bindOperation, ToolKind, type Operation } from './define.js';
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
 const bind = Symbol('bind operation');
+const readDefinition = Symbol('portable read');
+export interface PortableRead<C extends object, R> extends ToolOperation<C> {
+  readonly [readDefinition]: {
+    description: string;
+    inputSchema: z.ZodObject;
+    execute(input: unknown, options: ToolContext<C>): R | Promise<R>;
+  };
+}
+
+export function screenRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
+  if (!(bind in entry)) return;
+  const operation = bindTool(name, entry, 'model');
+  if (!operation || !('read' in operation) || !(readDefinition in entry))
+    throw new TypeError('Screen tools must be reads');
+  const read = entry as PortableRead<C, R>;
+  return {
+    ...read[readDefinition],
+    permits: (permissions?: readonly string[]) => permits(read[required], permissions),
+  };
+}
+
 const required = Symbol('required permissions');
 
 function requirements(value: readonly string[] | undefined) {
@@ -65,6 +86,9 @@ type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result,
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
 export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read },
+): PortableRead<C extends object ? C : object, Result>;
+export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
   options: Explicit<S, Result, C>,
 ): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
@@ -78,6 +102,7 @@ export function tool(options: object): unknown {
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
   const needed = requirements(permissions);
   return Object.freeze({
+    ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
     ...(needed && { [required]: needed }),
     [bind](name: string, io: SchemaView) {
       return bindOperation({ ...definition, name }, io);

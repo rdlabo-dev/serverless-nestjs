@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAuth } from '@agent-inside/auth';
 
-const principal = { userId: 'alice', tenantId: 'shop', venueId: 'paris' };
+const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'paris' };
 const resource = 'https://example.com/mcp';
 function fixture() {
   const rows = new Map();
@@ -34,9 +34,9 @@ test('personal tokens bind the owner, resource, expiration and original grants',
   const { auth, storage, rows, authorize } = fixture();
   const { secret, id } = await auth.tokens.issue(input);
   assert.equal(JSON.stringify([...rows.values()]).includes(secret), false);
-  assert.equal((await auth.tokens.list({ ...principal, venueId: 'london' })).length, 0);
+  assert.equal((await auth.tokens.list({ ...principal, scopeId: 'london' })).length, 0);
   assert.equal((await auth.tokens.list(principal))[0].id, id);
-  await auth.tokens.revoke({ ...principal, venueId: 'london' }, id);
+  await auth.tokens.revoke({ ...principal, scopeId: 'london' }, id);
   assert.deepEqual(await auth.authenticate(request(secret)), {
     context: principal,
     permissions: ['inventory.read'],
@@ -61,7 +61,7 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
       async verify(token, audience) {
         assert.equal(audience, resource);
         if (token === 'error') throw Error('private');
-        return token === 'ai_pat_opaque' ? { principal, scopes: ['inventory.read'] } : null;
+        return token === 'ai_pat_opaque' ? { principal, credentialVersion: '1', scopes: ['inventory.read'] } : null;
       },
     },
     authorize: async () => null,
@@ -84,6 +84,7 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
 test('delegation requires live consent and current access, and cannot escape the parent grant', async () => {
   const { storage, rows } = fixture();
   const all = ['tokens.issue', 'inventory.read', 'inventory.write'];
+  let accessVersion = '1';
   let permissions = all,
     scopes = all.slice(0, 2),
     active = scopes;
@@ -94,9 +95,11 @@ test('delegation requires live consent and current access, and cannot escape the
     oauth: {
       issuer: 'https://issuer.example',
       verify: async (bearer) =>
-        bearer === 'valid' ? { principal, expiresAt, clientId: 'client', grantId: 'grant', scopes } : null,
+        bearer === 'valid'
+          ? { principal, credentialVersion: '1', expiresAt, clientId: 'client', grantId: 'grant', scopes }
+          : null,
     },
-    authorize: async (owner) => ({ context: owner, permissions, accessVersion: '1' }),
+    authorize: async (owner) => ({ context: owner, permissions, accessVersion }),
     activeScopes: async (parent) => {
       assert.deepEqual(parent, { principal, clientId: 'client', grantId: 'grant' });
       return active;
@@ -111,7 +114,7 @@ test('delegation requires live consent and current access, and cannot escape the
       }),
     );
   assert.equal((await issue({}, 'invalid')).status, 401);
-  assert.equal((await issue({ principal: { ...principal, venueId: 'london' } })).status, 400);
+  assert.equal((await issue({ principal: { ...principal, scopeId: 'london' } })).status, 400);
   assert.equal((await issue({ expiresAt: expiresAt + 1 })).status, 403);
   assert.equal((await issue({ scopes: ['tokens.issue'] })).status, 403);
   assert.equal((await issue({ scopes: ['inventory.write'] })).status, 403);
@@ -128,9 +131,33 @@ test('delegation requires live consent and current access, and cannot escape the
   const { secret } = await result.json();
   assert.equal((await issue({}, secret)).status, 403);
   assert.deepEqual(await auth.authenticate(request(secret)), { context: principal, permissions: ['inventory.read'] });
+  accessVersion = '2';
+  assert.equal((await issue()).status, 403);
+  assert.equal((await auth.authenticate(request(secret))).status, 403);
+  assert.equal((await auth.authenticate(request('valid'))).status, 403);
+  accessVersion = '1';
   permissions = [];
   assert.deepEqual((await auth.authenticate(request(secret))).permissions, []);
   active = null;
   assert.equal((await auth.authenticate(request(secret))).status, 401);
   assert.equal((await issue()).status, 403);
+});
+
+test('personal tokens cannot cross membership lifetimes or omit their issuance version', async () => {
+  const { storage, rows, authorize } = fixture();
+  let member = await authorize(principal);
+  const auth = createAuth({ resource, storage, authorize: async () => member });
+  const old = await auth.tokens.issue(input);
+  member = null;
+  assert.equal((await auth.authenticate(request(old.secret))).status, 403);
+  member = { ...(await authorize(principal)), accessVersion: '2' };
+  assert.equal((await auth.authenticate(request(old.secret))).status, 403);
+  member.credentialVersion = 'membership-A';
+  const current = await auth.tokens.issue(input);
+  member.accessVersion = '3';
+  assert.deepEqual((await auth.authenticate(request(current.secret))).permissions, input.scopes);
+  member.credentialVersion = 'membership-B';
+  assert.equal((await auth.authenticate(request(current.secret))).status, 403);
+  delete rows.get(current.id).credentialVersion;
+  assert.equal((await auth.authenticate(request(current.secret))).status, 401);
 });

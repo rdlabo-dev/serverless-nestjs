@@ -2,14 +2,13 @@
 
 Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
-tenant and venue, and supplies a fresh set of services and permissions.
+tenant and scope, and supplies a fresh set of services and permissions.
 
-## One policy for Agent and MCP
+## Define your policy
 
 ```ts
-import { createAgent, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { createAuth, type Principal } from '@agent-inside/auth';
-import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';
 
@@ -31,12 +30,9 @@ async function authorize(principal: Principal) {
     context: { inventory: inventoryFor(member) },
     permissions: member.permissions,
     accessVersion: member.accessVersion,
+    credentialVersion: member.membershipId,
   };
 }
-
-const auth = createAuth({ resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
-const agent = createAgent({ provider, tools, auth });
-const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
 ```
 
 For in-app use alone, `createAuth({ authorize })` is sufficient. Every protected
@@ -48,15 +44,17 @@ ownership, current permissions at write time and Action approval.
 ### In-app conversations
 
 ```ts
-const principal = { userId: user.id, tenantId: tenant.id, venueId: venue.id };
+import { createAgent } from '@agent-inside/core';
+const agent = createAgent({ provider, tools, auth: createAuth({ authorize }) });
+const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
 const turn = await agent.run(message, { principal, threadId, budget: { limitTokens, accountId: tenant.id } });
 const thread = agent.resumeThread(turn.threadId, { principal });
 await thread.run('How many would remain after selling two?');
 ```
 
-Use a trusted server session to select the principal. Use `venueId: null` only
-for intentional tenant-wide access. Reject an unknown tenant, venue or membership.
-Never substitute a currently selected venue for the one in a grant.
+Use a trusted server session to select the principal. Use `scopeId: null` only
+for intentional tenant-wide access. Reject an unknown tenant, scope or membership.
+Never substitute a currently selected scope for the one in a grant.
 
 A thread binds the principal. Each turn resolves membership after obtaining the
 thread lock. History, including compacted summaries, is partitioned by principal,
@@ -66,17 +64,26 @@ re-grant between turns. A role name alone cannot distinguish these events.
 A changed partition returns `thread_not_found`. Start a fresh conversation.
 Old records remain subject to the host's retention policy.
 
-A per-run budget defaults to the tenant and user across venues and membership
+A per-run budget defaults to the tenant and user across scopes and membership
 versions. Set a stable `budget.accountId` for another billing unit. Use shared
 transactional storage for shared balances. A startup budget remains shared.
 
 ## Personal tokens and existing OAuth servers
 
 ```ts
+import { createMcpServer } from '@agent-inside/mcp';
+const auth = createAuth({ resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
+const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
 app.all('/mcp', c => mcp.handle(c.req.raw));
 app.get('/.well-known/oauth-protected-resource/mcp', () => auth.metadata());
 app.post('/mcp/tokens', c => auth.issueToken(c.req.raw));
 ```
+
+Use a durable, unique `credentialVersion` per membership. Rotate it on removal
+and re-enrollment. A separate version lets routine role changes preserve credentials.
+If omitted, it defaults to `accessVersion`. Never reuse an old version.
+Bind it at OAuth consent and preserve it through refresh. Never reconstruct it
+from current membership when verifying a bearer. Unversioned tokens are rejected.
 
 Each request intersects the credential scopes with current permissions.
 Use a durable `TokenStore` with get, put, delete and list for PATs. Ensure
@@ -89,7 +96,7 @@ whole record, including its parent grant. Only the secret digest is persisted.
   `tokens.issue` and every requested permission.
 - For an existing OAuth issuer, supply `oauth: { issuer, verify }`. Use its SDK
   in `verify(token, resource)` to verify issuer, signature, audience and lifetime.
-  Return `{ principal, scopes, clientId, grantId, expiresAt }` from verified
+  Return `{ principal, credentialVersion, scopes, clientId, grantId, expiresAt }` from verified
   claims or null. Use canonical IDs across login methods. Mount the public
   metadata route at `auth.metadataUrl`. The issuer manages consent and refresh.
 
@@ -151,6 +158,10 @@ export default createWorkersOAuthProvider({
 });
 ```
 
+List available scopes in `scopesSupported`. Only `requiredScopes` applies to
+every request. Leave `tokens.issue` optional when accepting PATs.
+The deprecated `resourceMetadata.scopes_supported` is rejected.
+
 In the host's authorization handler, use the provider's consent helpers, verify
 the session and selected membership, protect the form against CSRF and display
 the requested scopes. After explicit consent, complete the authorized request
@@ -160,7 +171,7 @@ by the user and application.
 ```ts
 const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
   request: approvedRequest,
-  ...workersGrant(principal),
+  ...workersGrant(principal, member.membershipId),
   scope: approvedScopes,
 });
 ```

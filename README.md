@@ -2,41 +2,39 @@
 
 **You write the tools. Agent Inside runs the agent.**
 
-Add an assistant to a TypeScript app with `@agent-inside/core`. Give it a provider and the operations the current user can perform.
+Define your tools and permissions once. Choose the entry point your app needs.
 
-```js
+## Add an in-app agent
+
+Use [Core](packages/core/README.md) when your app runs the model and answers the user.
+Try it offline with `npm run example` after installing the workspace.
+
+```ts
 import { createAgent } from '@agent-inside/core';
-import { createMcpServer } from '@agent-inside/mcp';
 
 const agent = createAgent({ provider, tools });
-const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
-
 const turn = await agent.run('How many red bottles are in stock?');
 console.log(turn.text, turn.usage.totalTokens);
 ```
 
-The [MCP adapter](packages/mcp/README.md) is optional. For a shared application,
-declare business permissions on each tool and use the same
-[authorization policy](packages/auth/README.md) for both entry points.
+## Serve tools to an external AI
+
+Use [MCP](packages/mcp/README.md) when the client runs the model. No agent or model
+provider is needed. Try `npm run example:mcp` for a local client and server.
 
 ```ts
-const agent = createAgent({ provider, tools, auth });
-const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
+import { createMcpServer } from '@agent-inside/mcp';
 
-await agent.run(message, { principal, threadId });
-await mcp.handle(request);
+const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
+app.all('/mcp', c => mcp.handle(c.req.raw));
 ```
 
-The agent checks current membership on each turn. OAuth and personal tokens
-can only narrow access. The [Workers integration](packages/auth/README.md#cloudflare-workers)
-also supports issuing a scoped personal token from an authorized OAuth grant.
+See [authorization](packages/auth/README.md) for tool permissions, personal tokens,
+OAuth and Cloudflare Workers. Either entry point can use the same protected tools.
+For unmarked tools, MCP requires a server-supplied `allowedTools` list on every
+manual request. An agent without auth allows all unmarked tools by default.
 
-For tools without permission declarations, use the manual `allowedTools` list.
-MCP requires it on every manual request. An agent with no auth allows all
-registered tools when the list is omitted. Pass `[]` to deny all application tools.
-
-Try the same stock lookup with `npm run example` and
-`npm run example:mcp` after installing the workspace.
+## What the in-app agent handles
 
 | What would you have to build?     | What Agent Inside does                                                                                         |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -49,7 +47,45 @@ Try the same stock lookup with `npm run example` and
 Your app enforces permissions and business rules. Review can make mistakes.
 [See the boundary in the restaurant app](docs/restaurant.md).
 
-[Try it offline](#try-it-offline) · [Connect a provider](#choose-a-provider) · [Use it in a server](#serve-a-request) · [API reference](docs/api.md) · [Developer guide](GUIDE.md)
+[Agent loop](#how-the-agent-loop-works) · [Try it offline](#try-it-offline) · [Connect a provider](#choose-a-provider) · [Use it in a server](#serve-a-request) · [API reference](docs/api.md) · [Developer guide](GUIDE.md)
+
+## How the agent loop works
+
+One `agent.run()` is a turn. A turn can take several model calls. Suppose the
+user asks for **red** bottles and the model proposes `stock({ sku: 'blue' })`.
+Both colors pass the schema. Jev checks the proposal against the conversation
+**before your inventory API runs**.
+
+```mermaid
+flowchart TD
+  A["Question + compact history + recent messages"] --> B["Jev estimates difficulty"]
+  B --> C["Selected model proposes a tool call or an answer"]
+  C --> D{"What did it propose?"}
+  D -->|Tool call| E{"Allowed tool, valid input and Jev approval?"}
+  E -->|Yes| F["Run the tool with app permissions and any required approval"]
+  F -->|Evidence| C
+  D -->|Answer| G{"Does Jev accept it given the evidence?"}
+  G -->|Yes| H["Return the reviewed answer, usage and trace"]
+  E -->|No| I{"Can we recover within limits?"}
+  G -->|No| I
+  I -->|Yes| J["Correct the request or change model tier"]
+  J --> C
+  I -->|No| K["Stop and report usage"]
+```
+
+- **Wrong argument?** Retry at the same tier. In the [offline demo](#watch-a-mistake-get-caught),
+  only the corrected red lookup reaches the app.
+- **Right data, wrong reasoning?** Reuse the evidence. The loop can move to a
+  stronger model without repeating a completed write.
+- **Missing information?** Ask the user and wait for the next turn. Repeated
+  rejected arguments without new evidence stop the loop.
+- **Out of budget?** Once the limit is reached, the next call is blocked.
+  An in-flight call can exceed the limit. [Usage](docs/usage.md) includes
+  rejected attempts and reviews.
+
+The [full decision flow](docs/architecture.md#the-turn-loop) covers repair and
+stopping rules. See the [production checklist](GUIDE.md#production-checklist)
+for the checks your app still owns.
 
 ## Try it offline
 
@@ -205,16 +241,6 @@ ID return HTTP 404 before inference. Start a fresh chat when access changes. By 
 in that scope. Use durable conversation and usage stores across workers.
 
 [Server example](examples/server.mjs) · [Typed request context](docs/http.md#share-one-agent) · [Storage and concurrency](docs/conversations.md#continue-a-thread)
-
-## What happens in a turn
-
-We built this for The restaurant app. When a guest corrects a booking from today to
-tomorrow, a lookup for today can still pass schema validation. Jev reviews
-the proposal against the conversation. A rejected date can be corrected
-without running the wrong lookup. Review can still make mistakes, so tools
-must enforce permissions and business rules.
-
-See [why we built the loop](docs/architecture.md), the [production checklist](GUIDE.md#production-checklist) and [advanced APIs](GUIDE.md#lower-level-apis).
 
 ## Repository
 

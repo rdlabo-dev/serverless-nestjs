@@ -234,7 +234,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
   const { createAuth } = await import('@agent-inside/auth');
   let record;
   let permissions = ['inventory.read', 'tokens.issue'];
-  const principal = { userId: 'alice', tenantId: 'shop', venueId: 'A' };
+  const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
   let calls = 0;
   const auth = createAuth({
     resource: url.href,
@@ -252,8 +252,8 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
         return record ? [record] : [];
       },
     },
-    authorize: async ({ tenantId, userId, venueId }) => ({
-      context: { subject: tenantId + '/' + userId, venueId },
+    authorize: async ({ tenantId, userId, scopeId }) => ({
+      context: { subject: tenantId + '/' + userId, scopeId },
       permissions,
       accessVersion: '1',
     }),
@@ -276,7 +276,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
         permissions: ['inventory.read'],
         execute: (_, { context }) => {
           calls++;
-          return { subject: context.subject, venueId: context.venueId };
+          return { subject: context.subject, scopeId: context.scopeId };
         },
       }),
       hidden: tool({

@@ -1,10 +1,12 @@
-import type { SdkOptions } from './contract.js';
+import { screenRead, type PortableRead } from './registry.js';
+import { checkNoPermissions, type SdkOptions } from './contract.js';
 import type { ModelMessage, Tool, ToolExecutionOptions } from 'ai';
 import type { z } from 'zod';
 import { fromAiSdkTool, toolProgress } from '../providers/ai-sdk/tool.js';
 import { bindReads, type ScopedRead, type ScreenOperation } from './scoped-reads.js';
 import type { Evidence } from './evidence.js';
 
+export type ScreenTool<C extends object, R> = ServerTool<R> | PortableRead<C, Result<R>>;
 type Result<R> = R | Evidence<R> | string | null | undefined;
 
 export type ToolPolicy<C extends object, R extends object> = Pick<
@@ -36,11 +38,11 @@ export type ToolPolicies<T, C extends object, R extends object> = {
 export type ScreenRegistry<
   C extends object,
   R extends object,
-  T extends Record<string, ServerTool<R>>,
+  T extends Record<string, ScreenTool<C, R>>,
   Fields extends z.ZodRawShape,
 > = {
-  /** SDK tool map; executions receive the request's authorized `context`. */
-  tools: T;
+  /** Portable reads or SDK tools; executions receive the request's authorized `context`. */
+  tools: T & Record<string, ScreenTool<C, R>>;
   /** Per-tool authorization and lookup configuration. */
   policies?: ToolPolicies<NoInfer<T>, C, R>;
   /** Check shared input fields against the authorized context before executing a scoped tool. */
@@ -58,13 +60,26 @@ export type ScreenRegistry<
 export function prepareScreenTools<
   C extends object,
   R extends object,
-  T extends Record<string, ServerTool<R>>,
+  T extends Record<string, ScreenTool<C, R>>,
   Fields extends z.ZodRawShape,
 >({ tools, policies, guard, reply, onToolError }: ScreenRegistry<C, R, T, Fields>) {
   for (const name of Object.keys(policies ?? {})) {
     if (!Object.hasOwn(tools, name)) throw new TypeError('Unknown tool policy: ' + name);
   }
-  const definitions = Object.entries(tools).map(([name, tool]) => {
+  const definitions = Object.entries(tools).map(([name, entry]) => {
+    checkNoPermissions(entry);
+    const readTool = screenRead<C, Result<R>>(name, entry);
+    const tool: ServerTool<R> = readTool
+      ? {
+          inputSchema: readTool.inputSchema,
+          description: readTool.description,
+          execute: async (input: unknown, sdk: ToolExecutionOptions) =>
+            readTool.execute(input, {
+              context: toolContext<C>(sdk),
+              abortSignal: sdk.abortSignal,
+            }),
+        }
+      : (entry as ServerTool<R>);
     const policy = policies && Object.hasOwn(policies, name) ? policies[name] : undefined;
     const { enabled, instructions, topic, lookup, presentation, read, progress, scoped } = policy ?? {};
     if (presentation && read) throw new TypeError('Presentation tools cannot be direct reads');
@@ -100,26 +115,32 @@ export function prepareScreenTools<
         },
       };
     }
-    return { name, definition, enabled, instructions, topic, lookup, presentation, read };
+    return { name, definition, permits: readTool?.permits, enabled, instructions, topic, lookup, presentation, read };
   });
 
-  return async (context: C, messages: ModelMessage[] = []): Promise<ScreenOperation<R>[]> => {
+  return async (
+    context: C,
+    messages: ModelMessage[] = [],
+    permissions?: readonly string[],
+  ): Promise<ScreenOperation<R>[]> => {
     const reads = await Promise.all(
-      definitions.map(async ({ name, definition, ...policy }): Promise<ScopedRead<C, R>> => {
-        const operation = await fromAiSdkTool<unknown, Result<R>>(name, definition);
-        return {
-          ...operation,
-          ...policy,
-          async execute(call, ctx, step) {
-            const result = await operation.execute(call, {
-              experimental_context: ctx,
-              ...step,
-              messages,
-            });
-            return typeof result === 'string' ? reply(result) : result;
-          },
-        };
-      }),
+      definitions
+        .filter((d) => !d.permits || d.permits(permissions))
+        .map(async ({ name, definition, permits: _permits, ...policy }): Promise<ScopedRead<C, R>> => {
+          const operation = await fromAiSdkTool<unknown, Result<R>>(name, definition);
+          return {
+            ...operation,
+            ...policy,
+            async execute(call, ctx, step) {
+              const result = await operation.execute(call, {
+                experimental_context: ctx,
+                ...step,
+                messages,
+              });
+              return typeof result === 'string' ? reply(result) : result;
+            },
+          };
+        }),
     );
     return bindReads(reads, { context, onError: onToolError && ((error, name) => onToolError(error, name, context)) });
   };

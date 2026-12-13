@@ -37,7 +37,7 @@ export default createWorkersOAuthProvider({
       const grant = await env.OAUTH_PROVIDER.parseAuthRequest(request);
       const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
         request: grant,
-        ...workersGrant({ userId: 'alice', tenantId: 'shop', venueId: 'paris' }),
+        ...workersGrant({ userId: 'alice', tenantId: 'shop', scopeId: 'paris' }, '1'),
         scope: ['mcp.access', 'inventory.read', 'tokens.issue'],
       });
       return Response.redirect(redirectTo);
@@ -52,12 +52,12 @@ export default createWorkersOAuthProvider({
     delete: (id) => env.OAUTH_KV.delete('pat:' + id),
     list: async () => [],
   }),
-  authorize: async ({ userId, tenantId, venueId }, env) => {
-    if (venueId !== 'paris') return null;
+  authorize: async ({ userId, tenantId, scopeId }, env) => {
+    if (scopeId !== 'paris') return null;
     if (await env.OAUTH_KV.get('test-policy-failure')) throw new Error('internal details');
     return {
       context: { subject: userId, tenant: tenantId },
-      accessVersion: '1',
+      accessVersion: (await env.OAUTH_KV.get('membership')) ?? '1',
       permissions: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
     };
   },

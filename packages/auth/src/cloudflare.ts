@@ -4,33 +4,39 @@ import OAuthProvider, {
   type OAuthProviderOptions,
   type OAuthResourceAuth,
 } from '@cloudflare/workers-oauth-provider';
-import { grant, snapshot, type Access, type Principal, type Identity } from './policy.js';
+import { grant, snapshot, validId, type Access, type Principal, type Identity } from './policy.js';
 import { personalTokens, type TokenStore } from './tokens.js';
 
 export type WorkersAuthOptions<Env, C extends object> = Omit<
   OAuthProviderOptions<Env>,
-  'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'
+  'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'
 > & {
+  resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
   mcp: { handle(request: Request, access: { context: C; permissions: readonly string[] }): Promise<Response> };
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>> | null>;
   storage?(env: Env): TokenStore;
 };
 
 // Store a random consent link in both the protected props and the grant listing.
-export function workersGrant(principal: Principal) {
-  const { userId, tenantId, venueId } = snapshot(principal);
+export function workersGrant(principal: Principal, credentialVersion: string) {
+  if (!validId(credentialVersion)) throw new TypeError('Expected credentialVersion');
+  const { userId, tenantId, scopeId } = snapshot(principal);
   const grantId = crypto.randomUUID();
   return {
     userId,
     metadata: { grantId },
-    props: { grantId, tenantId, venueId },
+    props: { credentialVersion, grantId, tenantId, scopeId },
   };
 }
 
 export function createWorkersOAuthProvider<Env, C extends object>(options: WorkersAuthOptions<Env, C>) {
   const { mcp, authorize, storage: configure, ...provider } = options;
   const resource = new URL(provider.resourceMetadata.resource);
-  const required = provider.requiredScopes ?? provider.resourceMetadata.scopes_supported ?? [];
+  if (provider.resourceMetadata.scopes_supported !== undefined)
+    throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
+  const required = provider.requiredScopes ?? [];
+  if (configure && required.includes('tokens.issue'))
+    throw new TypeError('Personal tokens cannot require tokens.issue');
   const policy = (env: Env) => ({ authorize: (p: Principal) => authorize(p, env) });
   const tokens = (env: Env) =>
     configure &&
@@ -84,11 +90,16 @@ export function createWorkersOAuthProvider<Env, C extends object>(options: Worke
           // carry the verified token record from resolveExternalToken.
           let identity: Identity;
           if (auth.userId) {
-            const { tenantId, venueId, grantId } = props as Pick<Principal, 'tenantId' | 'venueId'> & {
+            const { tenantId, scopeId, grantId, credentialVersion } = props as Pick<
+              Principal,
+              'tenantId' | 'scopeId'
+            > & {
               grantId?: string;
+              credentialVersion: string;
             };
             identity = {
-              principal: { userId: auth.userId, tenantId, venueId },
+              principal: { userId: auth.userId, tenantId, scopeId },
+              credentialVersion,
               scopes: auth.scope,
               clientId: auth.clientId,
               grantId,
