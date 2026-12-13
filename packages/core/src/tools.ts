@@ -1,3 +1,4 @@
+export type { Confirmation } from './tools/confirmation.js';
 export {
   tool,
   definePermissions,
@@ -9,6 +10,5 @@ export {
   type ToolServices,
   type ToolOperation,
 } from './tools/registry.js';
-export { defineTool, ToolKind } from './tools/define.js';
-export type { ToolContext, ActionProjection, ToolDeclaration, ToolDefinition, ReadTool } from './tools/terminal.js';
-export { defineTerminalTool, defineRead, defineAction, defineProposal } from './tools/terminal.js';
+export { ToolKind } from './tools/define.js';
+export type { ToolContext, ActionProjection } from './tools/terminal.js';

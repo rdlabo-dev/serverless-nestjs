@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
-import { createStructuredAssistant, estimateStructuredTokens } from '../structured.js';
+import { createStructuredAssistant, estimateStructuredTokens } from '../experimental-structured.js';
 import { planCompaction, resumeMemory } from '../context/index.js';
-import type { StructuredStep, StructuredTransport, JevDecision } from '../structured.js';
+import type { StructuredStep, StructuredTransport, JevDecision } from '../experimental-structured.js';
 
 async function draftTurn(maxTurnTokens?: number) {
   const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -41,9 +41,9 @@ it('regenerates prose against the same evidence without replaying the tool', asy
   const { result, execute, settle } = await draftTurn();
   expect(result.reply).toBe('3');
   expect(execute).toHaveBeenCalledOnce();
-  expect(result.usage.tokens).toBe(38);
+  expect(result.usage.totalTokens).toBe(38);
   expect(settle.mock.calls).toEqual([[result.usage]]);
-  expect(result.usage.samples.filter((s) => s.stage === 'generate').map((s) => s.model)).toEqual([
+  expect(result.usage.calls.filter((s) => s.stage === 'generate').map((s) => s.model)).toEqual([
     'small',
     'small',
     'medium',
@@ -53,7 +53,7 @@ it('regenerates prose against the same evidence without replaying the tool', asy
 it('stops after a nested draft crosses the limit and settles all its tokens', async () => {
   const { result, execute, settle } = await draftTurn(15);
   expect(result.reply).toBe('');
-  expect(result.usage).toMatchObject({ tokens: 24, budgetStopped: true });
+  expect(result.usage).toMatchObject({ totalTokens: 24, budgetStopped: true });
   expect(execute).toHaveBeenCalledOnce();
   expect(settle.mock.calls).toEqual([[result.usage]]);
 });

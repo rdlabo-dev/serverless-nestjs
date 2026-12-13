@@ -1,3 +1,4 @@
+import type { Confirmation } from './confirmation.js';
 import { checkNoPermissions } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { z } from 'zod';
@@ -16,7 +17,7 @@ export type Operation<S extends z.ZodObject, T, C = unknown> =
   | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; toModelOutput?: never }
   | {
       kind: typeof ToolKind.Action;
-      approve: Handle<S, boolean, C>;
+      approve: Handle<S, boolean | Confirmation, C>;
       execute: Handle<S, T, C>;
       toModelOutput?: ActionProjection<T>;
     };

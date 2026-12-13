@@ -220,14 +220,26 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
       (async (name: string) => {
         if (answers.has(name)) await progress('answer');
       }),
-    answerFor(compose: StructuredStep['compose'], outputBytes: number): AnswerStep['answer'] {
+    answerFor(
+      compose: StructuredStep['compose'],
+      outputBytes: number,
+      outputInstructions?: string,
+    ): AnswerStep['answer'] {
       return async (instructions, facts, options) => {
         // A draft requires all its facts. Let Evidence use its app-provided
         // fallback instead of asking the model to guess at omitted values.
         if (jsonBytes(facts) > outputBytes) return;
         await progress?.('answer');
         const history = options?.includeQuestion === false ? dialogue.slice(0, -1) : dialogue;
-        return compose([system([languageInstructions, instructions].join(' ')), ...history, data(facts)], draft, parse);
+        return compose(
+          [
+            system([languageInstructions, instructions, outputInstructions].filter(Boolean).join(' ')),
+            ...history,
+            data(facts),
+          ],
+          draft,
+          parse,
+        );
       };
     },
   };

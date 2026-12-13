@@ -45,3 +45,23 @@ createWorkersOAuthProvider({
   // @ts-expect-error A grant cannot widen the permission vocabulary.
   authorize: async () => ({ context: { tenant: 'shop' }, permissions: ['inventory.raed'], accessVersion: '1' }),
 });
+
+import { createAuth, type TokenStore, type OAuthVerifier } from '@agent-inside/auth';
+declare const storage: TokenStore, oauth: OAuthVerifier;
+// @ts-expect-error Personal tokens require a resource.
+createAuth({ authorize, storage });
+// @ts-expect-error OAuth requires a resource.
+createAuth({ authorize, oauth });
+// @ts-expect-error A resource alone cannot verify credentials.
+createAuth({ authorize, resource: 'https://example.test/mcp' });
+// @ts-expect-error Delegation requires a token store.
+createAuth({ authorize, resource: 'https://example.test/mcp', oauth, activeScopes: async () => [] });
+
+const bearer = createMcpServer({
+  name: 'shop',
+  version: '1',
+  tools: { stock },
+  auth: createAuth({ authorize, oauth, resource: 'https://shop.example/mcp' }),
+});
+// @ts-expect-error Only the Worker can authorize the request.
+createWorkersOAuthProvider({ ...config, mcp: bearer, authorize });

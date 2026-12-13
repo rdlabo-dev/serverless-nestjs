@@ -1,6 +1,8 @@
 # @agent-inside/core
 
-You write the tools. Agent Inside runs the agent.
+**Define tools once. Use them in your app and over MCP.**
+
+Built-in agent runtime, authorization, and conversation management.
 
 ```js
 import { createAgent } from '@agent-inside/core';

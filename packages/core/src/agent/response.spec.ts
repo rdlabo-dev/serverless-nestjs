@@ -1,6 +1,8 @@
+import { defineRead } from '../tools/terminal.js';
 import { expect, it, vi } from 'vitest';
-import { structuredResponse } from '../structured.js';
-import type { StructuredProvider, StructuredTransport, JevDecision } from '../structured.js';
+import { structuredResponse } from '../experimental-structured.js';
+import type { StructuredProvider } from '../structured.js';
+import type { StructuredTransport, JevDecision } from '../experimental-structured.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const jev: JevDecision = async ({ questions }) => {
@@ -37,7 +39,7 @@ it('serializes the reply and checkpoint without exposing the ledger', async () =
   const checkpoint = { through: 'a', summary: 'saved' };
   const response = await structuredResponse('stock?', { ...config, memory: { checkpoint } });
   expect(await response.json()).toEqual({ message: '7', checkpoint });
-  expect(settle.mock.calls).toEqual([[expect.objectContaining({ tokens: 9 })]]);
+  expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
 });
 it('streams progress and one final reply using standard Web APIs', async () => {
   const { config } = plan();
@@ -89,7 +91,7 @@ it('settles in-flight usage on stream cancellation without dispatching a tool', 
   await Promise.all(deferred);
   expect(deferred).toHaveLength(1);
   expect(execute).not.toHaveBeenCalled();
-  expect(settle.mock.calls).toEqual([[expect.objectContaining({ tokens: 8 })]]);
+  expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 8 })]]);
 });
 it.each([
   ['text/event-stream, application/json;q=0.9', true],
@@ -97,9 +99,9 @@ it.each([
   ['text/event-stream;q=0', false],
   ['*/*', false],
 ])('negotiates structured responses for %s', async (accept, stream) => {
-  const { createResponseAssistant } = await import('../structured.js');
+  const { createStructuredAgent } = await import('../structured.js');
   const { config } = plan();
-  const response = await createResponseAssistant(config).handle(
+  const response = await createStructuredAgent(config).handle(
     new Request('https://example.test', {
       method: 'POST',
       headers: { accept, 'content-type': 'application/json' },
@@ -140,9 +142,9 @@ it('keeps provider methods bound to the connection for both provider forms', asy
 });
 
 it('supports HTTP and ask with a direct transport', async () => {
-  const { createResponseAssistant } = await import('../structured.js');
+  const { createStructuredAgent } = await import('../structured.js');
   const { config, settle, execute } = plan();
-  const assistant = createResponseAssistant(config);
+  const assistant = createStructuredAgent(config);
   const request = () =>
     new Request('https://example.test', {
       method: 'POST',
@@ -150,7 +152,7 @@ it('supports HTTP and ask with a direct transport', async () => {
       body: JSON.stringify({ message: 'stock?' }),
     });
   const first = await assistant.ask('stock?');
-  expect(first.usage.tokens).toBe(9);
+  expect(first.usage.totalTokens).toBe(9);
   expect(first.reply).toEqual({ message: '7' });
   const result = await assistant.handle(request());
   expect(await result.json()).toEqual(first.reply);
@@ -164,7 +166,7 @@ it('supports HTTP and ask with a direct transport', async () => {
 });
 
 it('provides reviewed text replies and choices on the structured entry point', async () => {
-  const { createResponseAssistant, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const transport: StructuredTransport = async ({ tools, input }) => {
     expect(JSON.stringify(input)).toContain('Use the requested language');
     expect(tools.map((t) => t.name)).toEqual(['answer_question', 'explain_blocker', 'ask_user']);
@@ -174,14 +176,14 @@ it('provides reviewed text replies and choices on the structured entry point', a
       calls: [{ name: ReplyTool.Ask, args: { message: 'A or B?', options: ['A', 'B'] } }],
     };
   };
-  const assistant = createResponseAssistant({ provider: { jev, transport }, models });
+  const assistant = createStructuredAgent({ provider: { jev, transport }, models });
   const result = await assistant.ask('Which?');
   expect(result.reply).toEqual({ message: 'A or B?', replyOptions: ['A', 'B'], clarification: 'none' });
-  expect(result.usage.samples.map((s) => s.stage)).toEqual(['classify', 'generate', 'review']);
+  expect(result.usage.calls.map((s) => s.stage)).toEqual(['classify', 'generate', 'review']);
 });
 
 it.each([true, false])('applies language guidance only to actual built-in tools (built-in: %s)', async (builtin) => {
-  const { createResponseAssistant, replyTools } = await import('../structured.js');
+  const { createStructuredAgent, replyTools } = await import('../structured.js');
   const { ask } = replyTools();
   const transport = vi.fn<StructuredTransport>().mockResolvedValue({
     status: 'calls',
@@ -189,7 +191,7 @@ it.each([true, false])('applies language guidance only to actual built-in tools 
     calls: [{ name: ask.name, args: { message: 'Continuer ?', options: [], clarification: 'none' } }],
   });
   // A custom tool can share the name without opting into built-in behavior.
-  const assistant = createResponseAssistant({
+  const assistant = createStructuredAgent({
     provider: { jev, transport },
     models,
     instructions: 'Be brief.',
@@ -202,13 +204,13 @@ it.each([true, false])('applies language guidance only to actual built-in tools 
 });
 
 it('keeps explicit tool lists closed and rejects invented reply fields', async () => {
-  const { createResponseAssistant, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const transport: StructuredTransport = async () => ({
     status: 'calls',
     tokens: 1,
     calls: [{ name: ReplyTool.Answer, args: { message: 'ok', action: 1 } }],
   });
-  const assistant = createResponseAssistant({ provider: { jev, transport }, models });
+  const assistant = createStructuredAgent({ provider: { jev, transport }, models });
   const failure = (await assistant.ask('hi')).reply;
   expect(failure).toMatchObject({ status: 422 });
   if (!(failure instanceof Response)) throw new Error('Expected a failed turn');
@@ -223,7 +225,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
   );
   expect(await response.text()).toContain('event: error\ndata: ' + JSON.stringify({ status: 422, ...error }));
   const seen: string[][] = [];
-  const restricted = createResponseAssistant({
+  const restricted = createStructuredAgent({
     models,
     tools: [],
     provider: {
@@ -239,7 +241,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
 });
 
 it('turns a single read into a reviewed reply, never returns the evidence or repeats a completed lookup', async () => {
-  const { defineRead, createResponseAssistant, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const lookup = vi.fn(async () => ({ count: 12, source: 'ledger' }));
   const stock = defineRead('stock', 'Stock', z.strictObject({}), lookup);
@@ -262,19 +264,19 @@ it('turns a single read into a reviewed reply, never returns the evidence or rep
       calls: [{ name: ReplyTool.Answer, args: { message: model === 'small' ? '11' : '12' } }],
     };
   });
-  const assistant = createResponseAssistant({ provider: { jev: decide, transport }, models, tools: [stock] });
+  const assistant = createStructuredAgent({ provider: { jev: decide, transport }, models, tools: [stock] });
   const result = await assistant.ask('stock?');
   expect(result.reply).toEqual({ message: '12' });
-  expect(result.usage.tokens).toBe(10);
+  expect(result.usage.totalTokens).toBe(10);
   expect(lookup).toHaveBeenCalledOnce();
   expect(transport.mock.calls.map(([q]) => q.model)).toEqual(['small', 'small', 'medium']);
 });
 
 it('keeps conversation memory private, and serializes streamed follow-ups with automatic clarification', async () => {
-  const { defineRead, createResponseAssistant, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const lookup = vi.fn(() => 1);
-  let saved: import('../structured.js').Conversation | undefined = {
+  let saved: import('../context/conversation.js').Conversation | undefined = {
     history: { messages: ['earlier', 'answer'] },
     recent: [],
     checkpoint: { through: '1', summary: 'private summary' },
@@ -292,7 +294,7 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
       calls: [{ name: ReplyTool.Ask, args: { message: 'A or B?', options: ['A', 'B'] } }],
     };
   });
-  const assistant = createResponseAssistant({
+  const assistant = createStructuredAgent({
     models,
     provider: { jev, transport },
     memory: { load: async () => saved, save },
@@ -318,9 +320,9 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
 });
 
 it('advances reviewed memory separately from the six most recent messages and does not persist denials', async () => {
-  const { createResponseAssistant, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const messages = Array.from({ length: 18 }, (_, i) => 'message-' + i);
-  let state: import('../structured.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
+  let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
   const save = vi.fn(async (next: typeof state) => {
     state = next;
   });
@@ -336,13 +338,13 @@ it('advances reviewed memory separately from the six most recent messages and do
     return { status: 'calls', tokens: 2, calls: [{ name: ReplyTool.Answer, args: { message: 'answer' } }] };
   };
   const provider = { jev, transport };
-  const admitted = createResponseAssistant({ provider, models, memory });
+  const admitted = createStructuredAgent({ provider, models, memory });
   const result = await admitted.ask('next');
-  expect(result.usage.samples.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
+  expect(result.usage.calls.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
   expect(state.checkpoint).toEqual({ through: '11', summary: 'Earlier context' });
   expect(state.history.messages).toHaveLength(20);
   expect(state.recent).toEqual([...messages.slice(-4), 'next', 'answer']);
-  const denied = createResponseAssistant({
+  const denied = createStructuredAgent({
     provider,
     models,
     memory,
@@ -353,7 +355,7 @@ it('advances reviewed memory separately from the six most recent messages and do
 });
 
 it('validates and admits custom requests before resolving tools and never trusts client settings', async () => {
-  const { handleAssistant } = await import('../structured.js');
+  const { handleAssistant } = await import('../experimental-structured.js');
   const { z } = await import('zod');
   const { config, execute } = plan();
   const { provider, ...settings } = config;
@@ -391,7 +393,7 @@ it('offers only visible controls and validates field ids before dispatch', async
 });
 
 it('allows a previously rejected read after new evidence justifies it', async () => {
-  const { createResponseAssistant, defineRead } = await import('../structured.js');
+  const { createStructuredAgent } = await import('../structured.js');
   const { z } = await import('zod');
   const seen: string[] = [];
   const stock = defineRead('stock', 'Stock', z.object({ sku: z.string() }), ({ sku }) => {
@@ -412,16 +414,16 @@ it('allows a previously rejected read after new evidence justifies it', async ()
     .fn(jev)
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: { type: 'choice', choice: 'arguments', confidence: 1 } } });
-  const assistant = createResponseAssistant({ models, provider: { jev: decide, transport }, tools: [stock] });
+  const assistant = createStructuredAgent({ models, provider: { jev: decide, transport }, tools: [stock] });
   expect((await assistant.ask('compare both')).reply).toEqual({ message: 'both' });
   expect(seen).toEqual(['red', 'white']);
 });
 
 it('keeps the complete oversized turn until every summary fragment passes review', async () => {
-  const { createResponseAssistant } = await import('../structured.js');
+  const { createStructuredAgent } = await import('../structured.js');
   const long = '🍎長'.repeat(3100);
   const messages = [long, 'answer', 'q1', 'a1', 'q2', 'a2', 'q3', 'a3'];
-  let state: import('../structured.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
+  let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
   const memory = {
     load: async () => state,
     save: async (next: typeof state) => {
@@ -447,15 +449,15 @@ it('keeps the complete oversized turn until every summary fragment passes review
     expect(JSON.stringify(input)).not.toContain(long);
     return { status: 'calls', tokens: 1, calls: [{ name: 'answer_question', args: { message: 'ok' } }] };
   };
-  const assistant = createResponseAssistant({ models, memory, provider: { jev: decide, transport } });
+  const assistant = createStructuredAgent({ models, memory, provider: { jev: decide, transport } });
   const first = await assistant.ask('next');
-  expect(first.usage.samples.filter((row) => row.stage === 'compact')).toHaveLength(2);
+  expect(first.usage.calls.filter((row) => row.stage === 'compact')).toHaveLength(2);
   expect(state.checkpoint).toBeUndefined();
   expect(state.pending?.[0]).toBe(long);
   expect(sources.join('')).toEqual(JSON.stringify({ user: long, assistant: 'answer' }));
   sources.length = 0;
   const second = await assistant.ask('again');
-  expect(second.usage.tokens).toBe(7);
+  expect(second.usage.totalTokens).toBe(7);
   expect(state.checkpoint).toEqual({ through: '1', summary: 'part2' });
   expect(state.pending).not.toContain(long);
   expect(state.recent).toEqual(['q3', 'a3', 'next', 'ok', 'again', 'ok']);
@@ -464,24 +466,24 @@ it('keeps the complete oversized turn until every summary fragment passes review
 it.each([-5, NaN, Infinity, 0.5])(
   'stops on invalid classifier usage %s and releases the reservation',
   async (tokens) => {
-    const { createResponseAssistant } = await import('../structured.js');
+    const { createStructuredAgent } = await import('../structured.js');
     const transport = vi.fn<StructuredTransport>(async () => ({
       status: 'calls',
       tokens: 1,
       calls: [{ name: 'answer_question', args: { message: 'ok' } }],
     }));
     const decide = vi.fn(jev).mockResolvedValueOnce({ tokens, answers: {} });
-    const assistant = createResponseAssistant({
+    const assistant = createStructuredAgent({
       models,
       provider: { jev: decide, transport },
       budget: { limitTokens: 5 },
     });
     const failed = await assistant.ask('invalid');
     expect(failed.reply).toMatchObject({ status: 503 });
-    expect(failed.usage.tokens).toBe(0);
+    expect(failed.usage.totalTokens).toBe(0);
     expect(transport).not.toHaveBeenCalled();
     const next = await assistant.ask('retry');
-    expect(next.budget).toEqual({ limitTokens: 5, usedTokens: 3, remaining: 2 });
+    expect(next.budget).toEqual({ limitTokens: 5, usedTokens: 3, remainingTokens: 2 });
   },
 );
 
@@ -494,11 +496,11 @@ it('settles already metered calls when a later provider returns a negative count
   const response = await structuredResponse('stock?', config);
   expect(response.status).toBe(503);
   expect(execute).not.toHaveBeenCalled();
-  expect(settle.mock.calls).toEqual([[expect.objectContaining({ tokens: 1, cost: null })]]);
+  expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 1, cost: null })]]);
 });
 
 it('defers stored dialogue compaction when the configured threshold is higher than the default', async () => {
-  const { createResponseAssistant, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const messages = Array.from({ length: 18 }, (_, i) => String(i));
   const memory = { load: async () => ({ history: { messages }, recent: messages.slice(-6) }), save: vi.fn() };
   const transport: StructuredTransport = async () => ({
@@ -506,21 +508,21 @@ it('defers stored dialogue compaction when the configured threshold is higher th
     tokens: 1,
     calls: [{ name: ReplyTool.Answer, args: { message: 'done' } }],
   });
-  const assistant = createResponseAssistant({ provider: { jev, transport }, models, memory, compaction: { turns: 7 } });
+  const assistant = createStructuredAgent({ provider: { jev, transport }, models, memory, compaction: { turns: 7 } });
   const result = await assistant.ask('next');
-  expect(result.usage.samples.map((s) => s.stage)).toEqual(['classify', 'generate', 'review']);
+  expect(result.usage.calls.map((s) => s.stage)).toEqual(['classify', 'generate', 'review']);
   expect(memory.save).toHaveBeenCalledOnce();
 });
 
 it('rejects an invalid byte threshold when creating a response assistant', async () => {
-  const { createResponseAssistant } = await import('../structured.js');
-  expect(() =>
-    createResponseAssistant({ provider: { jev, transport: run }, models, compaction: { bytes: -1 } }),
-  ).toThrow('compaction.bytes');
+  const { createStructuredAgent } = await import('../structured.js');
+  expect(() => createStructuredAgent({ provider: { jev, transport: run }, models, compaction: { bytes: -1 } })).toThrow(
+    'compaction.bytes',
+  );
 });
 
 it('bounds live evidence for generation and review but saves the complete observation', async () => {
-  const { createResponseAssistant, defineRead, ReplyTool } = await import('../structured.js');
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const data = 'x'.repeat(256 * 1024);
   const lookup = vi.fn(() => ({ data }));
@@ -541,7 +543,7 @@ it('bounds live evidence for generation and review but saves the complete observ
       calls: [{ name: required!, args: required === ReplyTool.Answer ? { message: 'Narrow the search' } : {} }],
     };
   };
-  const assistant = createResponseAssistant({
+  const assistant = createStructuredAgent({
     provider: { jev: classify, transport },
     models,
     memory: { load: async () => undefined, save },

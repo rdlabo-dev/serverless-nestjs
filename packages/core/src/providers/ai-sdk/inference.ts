@@ -12,6 +12,7 @@ export function sdkInference(options: {
   live: ReturnType<typeof liveHistory>;
   limits: ReadonlyMap<string, number>;
   routine: LanguageModel;
+  maxOutputTokens?: number;
   signal?: AbortSignal;
   onUsage?: (tokens: number) => void;
 }) {
@@ -22,7 +23,7 @@ export function sdkInference(options: {
     result: Awaited<ReturnType<typeof generateText>>,
   ) {
     const usage = aiSdkUsage(model, result);
-    ledger.add({ stage, ...usage });
+    ledger.add({ stage, ...usage }, signal?.aborted ? 'cancelled' : undefined);
     if (stage === 'compact') options.onUsage?.(usage.tokens);
     return usage.tokens;
   }
@@ -46,10 +47,14 @@ export function sdkInference(options: {
         tools: advertised,
         ...(required && { toolChoice: 'required' as const }),
         abortSignal: signal,
+        maxOutputTokens: options.maxOutputTokens,
         maxRetries: 0,
       }).catch(requestFailed);
       if ('reason' in result) {
-        ledger.add({ stage: 'generate', failure: result.reason, tokens: 0, model: modelId });
+        ledger.add(
+          { stage: 'generate', failure: result.reason, tokens: 0, model: modelId },
+          signal?.aborted ? 'cancelled' : 'failed',
+        );
         return result;
       }
       const tokens = record('generate', model, result);
@@ -70,17 +75,20 @@ export function sdkInference(options: {
       model,
       system,
       prompt,
-      maxOutputTokens: 1200,
+      maxOutputTokens: Math.min(1200, options.maxOutputTokens ?? Infinity),
       maxRetries: 0,
       abortSignal: signal,
     }).catch(requestFailed);
     if ('reason' in result) {
-      ledger.add({
-        stage: 'compact',
-        model: typeof model === 'string' ? model : model.modelId,
-        tokens: 0,
-        failure: result.reason,
-      });
+      ledger.add(
+        {
+          stage: 'compact',
+          model: typeof model === 'string' ? model : model.modelId,
+          tokens: 0,
+          failure: result.reason,
+        },
+        signal?.aborted ? 'cancelled' : 'failed',
+      );
       return;
     }
     record('compact', model, result);

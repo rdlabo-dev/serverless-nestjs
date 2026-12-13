@@ -12,7 +12,10 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
   'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'
 > & {
   resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
-  mcp: { handle(request: Request, access: { context: C; permissions: readonly string[] }): Promise<Response> };
+  mcp: {
+    readonly authorization: 'manual';
+    handle: (request: Request, access: { context: C; permissions: readonly string[] }) => Promise<Response>;
+  };
   permissions?: Policy<C, P>['permissions'];
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
   storage?(env: Env): TokenStore;
@@ -34,6 +37,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   options: WorkersAuthOptions<Env, C, P>,
 ) {
   const { mcp, authorize, permissions, storage: configure, ...provider } = options;
+  if (mcp.authorization !== 'manual') throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');

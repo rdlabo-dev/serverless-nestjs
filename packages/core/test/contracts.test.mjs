@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, definePermissions, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { createAssistantClient } from '@agent-inside/core/client';
+import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/local-provider.mjs';
 import { tools } from '../../../examples/inventory.mjs';
 import { z } from 'zod';
@@ -133,7 +133,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
 test('browser client receives the public turn report', async () => {
   const agent = createAgent({ provider: localProvider, tools });
-  const chat = createAssistantClient({
+  const chat = createAgentClient({
     endpoint: 'https://local.test',
     fetch: async () => (await agent.run('red', { budget: { limitTokens: 50000 } })).toResponse(),
   });
@@ -143,35 +143,8 @@ test('browser client receives the public turn report', async () => {
   assert.equal(turn.budget.remainingTokens, 50000 - turn.usage.totalTokens);
 });
 
-import { MockLanguageModelV3 } from 'ai/test';
+import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { tool as portable } from '@agent-inside/core/tools';
-
-function actionSdk(log) {
-  let first = true;
-  const model = new MockLanguageModelV3({
-    modelId: 'stock',
-    async doGenerate({ prompt }) {
-      log.push(prompt);
-      const part = first
-        ? { type: 'tool-call', toolCallId: 'write', toolName: 'reserve', input: '{"sku":"red"}' }
-        : { type: 'text', text: 'Handled.' };
-      first = false;
-      return {
-        content: [part],
-        finishReason: { unified: part.type === 'text' ? 'stop' : 'tool-calls' },
-        usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
-        warnings: [],
-      };
-    },
-  });
-  return {
-    models: { routine: model, reasoning: model, advanced: model },
-    async jev(input) {
-      log.push(input);
-      return localProvider.jev(input);
-    },
-  };
-}
 
 function actionWorkers(log) {
   let first = true;
@@ -190,7 +163,12 @@ function actionWorkers(log) {
           };
         const call = first
           ? { name: 'reserve', arguments: '{"sku":"red"}' }
-          : { name: 'answer_question', arguments: '{"message":"Handled."}' };
+          : {
+              name: 'answer_question',
+              arguments: JSON.stringify({
+                message: JSON.stringify(body).includes('matching this schema') ? '{"ok":true}' : 'Handled.',
+              }),
+            };
         first = false;
         return { status: 'completed', output: [{ type: 'function_call', ...call }], usage: { total_tokens: 3 } };
       },
@@ -225,8 +203,12 @@ function testAgentContract(name, connect) {
               },
             }),
       });
+      const observed = [];
       const agent = createAgent({
         provider: connect(log),
+        onEvent(event) {
+          observed.push(event);
+        },
         tools: { reserve },
         storage: {
           conversations: {
@@ -243,6 +225,12 @@ function testAgentContract(name, connect) {
       const turn = await agent.run('Reserve one', options);
       assert.equal(turn.finishReason, 'completed');
       assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
+      assert.deepEqual(
+        observed.filter((e) => e.type === 'tool.completed' && e.name === 'reserve').map((e) => e.status),
+        [mode === 'denied' ? 'confirmation_required' : 'completed'],
+      );
+      assert.doesNotMatch(JSON.stringify(observed), /remainingStock|never-publish|public-operation|Reserve one/);
+      assert.equal(observed.at(-1).totalTokens, turn.usage.totalTokens);
       const wire = JSON.stringify(log);
       assert.match(wire, mode === 'denied' ? /confirmation_required/ : /completed/);
       assert.equal(wire.includes('remainingStock'), mode === 'projected');
@@ -296,7 +284,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
   });
 
   test(name + ' preserves settled work and history when routing statistics fail', async () => {
-    const { modelHistory } = await import('@agent-inside/core');
+    const { modelHistory } = await import('@agent-inside/core/experimental/agent');
     let attempts = 0;
     const agent = createAgent({
       provider: connect(),
@@ -383,11 +371,11 @@ test('screen admission runs before prepare for class and plain configurations', 
 });
 
 test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
-  const { createResponseAssistant } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
   const options = Object.assign(Object.create({ budget: { limitTokens: 0 } }), { provider: workers() });
-  assert.equal((await createResponseAssistant(options).ask('red')).reply.status, 429);
-  assert.throws(() => createResponseAssistant(Object.create({ ...options, allow: () => false })), TypeError);
-  const assistant = createResponseAssistant({ provider: workers() });
+  assert.equal((await createStructuredAgent(options).ask('red')).reply.status, 429);
+  assert.throws(() => createStructuredAgent(Object.create({ ...options, allow: () => false })), TypeError);
+  const assistant = createStructuredAgent({ provider: workers() });
   const thread = assistant.startThread();
   for (const option of [{ allowedTools: [] }, { budget: { limitTokens: 0 } }, { context: {} }]) {
     assert.throws(() => assistant.thread({ scope: ['a'], ...option }), TypeError);
@@ -398,8 +386,8 @@ test('structured entry points never drop inherited limits or accept misplaced gr
 
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   test(name + ' forwards a reservation denial verbatim and never commits a turn', async () => {
-    const { assistantError } = await import('@agent-inside/core/errors');
-    const denial = assistantError('forbidden', 'account paused');
+    const { agentError } = await import('@agent-inside/core/errors');
+    const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
     const create = (reply) =>
@@ -445,7 +433,7 @@ test('screen isolation survives a class-based turn and reads the gate only once'
 });
 
 test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
-  const { handleAssistant } = await import('@agent-inside/core/structured');
+  const { handleAssistant } = await import('@agent-inside/core/experimental/structured');
   const provider = workers();
   const plan = Object.create({ message: 'red', models: provider.models });
   Object.defineProperty(plan, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
@@ -505,6 +493,466 @@ test('screen plans filter portable reads on every request', async () => {
   for (const grants of [undefined, ['stock.read'], []]) {
     permissions = grants;
     const plan = await screen.plan({});
-    assert.equal(plan.tools.some((entry) => entry.name === 'stock'), !!grants?.length);
+    assert.equal(
+      plan.tools.some((entry) => entry.name === 'stock'),
+      !!grants?.length,
+    );
   }
 });
+
+for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
+  for (const route of ['run', 'runStreamed', 'startThread', 'resumeThread']) {
+    test(transport + ' ' + route + ' checks live access before history, tools or billing', async () => {
+      const { createAuth } = await import('@agent-inside/auth');
+      const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
+      const effects = [];
+      const auth = createAuth({
+        authorize: async () => {
+          effects.push('authorize');
+          return null;
+        },
+      });
+      const stock = definePermissions({ Read: 'read' }).tool({
+        description: 'Stock',
+        kind: ToolKind.Read,
+        permissions: ['read'],
+        inputSchema: z.object({}),
+        execute: () => effects.push('tool'),
+      });
+      const storage = {
+        conversations: {
+          load: async () => effects.push('load'),
+          save: async () => effects.push('save'),
+        },
+        usage: { update: () => effects.push('reserve') },
+      };
+      const observed = [];
+      const agent = createAgent({
+        provider: connect(),
+        tools: { stock },
+        auth,
+        storage,
+        onEvent: (e) => observed.push(e),
+      });
+      const budget = { limitTokens: 50000 };
+      const invoke = {
+        run: () => agent.run('red', { principal, budget }),
+        runStreamed: () => agent.runStreamed('red', { principal, budget }).result,
+        startThread: () => agent.startThread({ principal }).run('red', { budget }),
+        resumeThread: () =>
+          agent.resumeThread(crypto.randomUUID(), { principal }).runStreamed('red', { budget }).result,
+      };
+      const turn = await invoke[route]();
+      assert.deepEqual(
+        observed.map((e) => e.type),
+        ['turn.started', 'turn.completed'],
+      );
+      assert.equal(observed.at(-1).errorCode, 'forbidden');
+      assert.equal(observed.at(-1).totalTokens, 0);
+      assert.deepEqual(effects, ['authorize']);
+      assert.equal(turn.errorCode, 'forbidden');
+      assert.deepEqual(turn.usage.calls, []);
+      assert.equal(turn.usage.totalTokens, 0);
+      assert.equal(turn.toResponse().status, 403);
+    });
+  }
+}
+
+for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
+  test(name + ' observation cannot alter dispatch, billing, persistence or the result', async () => {
+    async function execute(observe) {
+      const events = [],
+        effects = [];
+      const stock = tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.object({ sku: z.string() }),
+        execute({ sku }) {
+          effects.push(sku);
+          return { count: 9, private: 'sensitive-data' };
+        },
+      });
+      const agent = createAgent({
+        provider: connect(),
+        tools: { stock },
+        storage: {
+          conversations: {
+            async load() {
+              effects.push('load');
+            },
+            async save() {
+              effects.push('save');
+            },
+          },
+        },
+        onEvent: observe
+          ? (e) => {
+              events.push(e);
+              if (e.type === 'turn.completed') effects.push('end');
+              if (e.type === 'tool.started') return Promise.reject(new Error('logger'));
+              throw new Error('logger');
+            }
+          : undefined,
+      });
+      const stream = agent.runStreamed('red', { scope: ['sensitive-scope'], budget: { limitTokens: 1000 } });
+      const turn = await stream.result;
+      const received = await Array.fromAsync(stream.events);
+      if (observe) {
+        assert.equal(turn.finishReason, 'completed');
+        assert.deepEqual(effects, ['load', 'red', 'save', 'end']);
+        assert.equal(new Set(events.map((e) => e.runId)).size, 1);
+        assert.ok(events.every((e) => Object.isFrozen(e) && e.runId === received[0].runId));
+        assert.deepEqual(events.slice(1, -1), received.slice(1, -1));
+        assert.equal(events.at(-1).status, turn.finishReason);
+        assert.equal(events.at(-1).totalTokens, turn.usage.totalTokens);
+        assert.doesNotMatch(JSON.stringify(events), /sensitive|"red"|threadId|"args"|"turn"|"text"/);
+        assert.ok(turn.trace.every((e) => e.runId === events[0].runId && e.durationMs >= 0));
+        assert.equal(new Set(turn.trace.map((e) => e.stepId)).size, turn.trace.length);
+        const reviews = events.filter((e) => e.type === 'review.completed');
+        assert.ok(reviews.length);
+        for (const e of reviews) {
+          const target = turn.trace.find((row) => row.stepId === e.targetStepId);
+          assert.equal(target.stage, 'generate');
+          assert.equal(target.verdict, e.verdict);
+          assert.equal(turn.trace.find((row) => row.stepId === e.stepId).targetStepId, e.targetStepId);
+        }
+        for (const e of events.filter((e) => e.type === 'tool.started' || e.type === 'stage.started')) {
+          const ends = events.filter(
+            (other) => other.stepId === e.stepId && other.type === e.type.replace('started', 'completed'),
+          );
+          assert.equal(ends.length, 1);
+          assert.ok(ends[0].durationMs >= 0);
+        }
+      }
+      return { text: turn.text, usage: turn.usage, budget: turn.budget, effects: effects.filter((x) => x !== 'end') };
+    }
+    assert.deepEqual(await execute(true), await execute(false));
+  });
+  test(name + ' failed persistence, budget denial and cancellation close distinct runs once', async () => {
+    const events = [];
+    const agent = createAgent({
+      provider: connect(),
+      tools,
+      onEvent: (e) => events.push(e),
+      storage: {
+        conversations: {
+          async load() {},
+          async save() {
+            throw new Error('private');
+          },
+        },
+      },
+    });
+    const turns = [
+      await agent.run('red'),
+      await agent.run('red', { budget: { limitTokens: 0 } }),
+      await agent.run('red', { signal: AbortSignal.abort() }),
+    ];
+    const ends = events.filter((e) => e.type === 'turn.completed');
+    assert.deepEqual(
+      ends.map((e) => e.status),
+      ['error', 'budget_exceeded', 'cancelled'],
+    );
+    assert.equal(new Set(ends.map((e) => e.runId)).size, 3);
+    assert.deepEqual(
+      ends.map((e) => e.totalTokens),
+      turns.map((t) => t.usage.totalTokens),
+    );
+    assert.ok(ends[0].totalTokens > 0);
+    assert.doesNotMatch(JSON.stringify(events), /private/);
+  });
+}
+test('screen observes execution only after HTTP admission', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  const events = [];
+  const screen = createScreenAgent({
+    provider: workers(),
+    schema: z.object({}),
+    tools: {},
+    reply: (message) => ({ message }),
+    prepare: () => ({ message: 'private', context: {} }),
+    onEvent: (e) => events.push(e),
+  });
+  assert.throws(() => screen.handle(new Request('https://app.test/'), { onEvent() {} }), /onEvent/);
+  await screen.handle(new Request('https://app.test/'));
+  assert.equal(events.length, 0);
+  const response = await screen.handle(new Request('https://app.test/', { method: 'POST', body: '{}' }));
+  assert.equal(response.status, 200);
+  assert.equal(events[0].type, 'turn.started');
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
+for (const failure of ['classify', 'review', 'abort', 'invalid usage']) {
+  test('a ' + failure + ' interruption leaves matching stage events and trace rows', async () => {
+    const events = [];
+    const controller = new AbortController();
+    const agent = createAgent({
+      provider: {
+        ...localProvider,
+        async jev(input) {
+          if ((input.questions.difficulty ? 'classify' : 'review') === failure) throw Error('sensitive');
+          if (input.questions.review && failure === 'invalid usage') return { tokens: -1, answers: {} };
+          return localProvider.jev(input);
+        },
+      },
+      tools,
+      onEvent: (e) => {
+        events.push(e);
+        if (e.type === 'stage.started' && failure === 'abort') controller.abort();
+      },
+    });
+    const turn = await agent.run('red', { signal: controller.signal });
+    const end = events.findLast((e) => e.type === 'stage.completed');
+    assert.equal(end.status, failure === 'abort' ? 'cancelled' : 'failed');
+    assert.equal(turn.trace.find((e) => e.stepId === end.stepId).status, end.status);
+    assert.equal(events.at(-1).status, turn.finishReason);
+    assert.doesNotMatch(JSON.stringify(events), /sensitive/);
+    if (failure === 'review' || failure === 'invalid usage') {
+      const review = events.find((e) => e.type === 'review.completed');
+      assert.equal(review.verdict, 'unavailable');
+      assert.equal(review.targetStepId, turn.trace.find((e) => e.stage === 'generate').stepId);
+      assert.equal(review.stepId, end.stepId);
+      assert.equal(turn.trace.find((e) => e.stepId === end.stepId).targetStepId, review.targetStepId);
+    }
+  });
+}
+
+for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actionSdk })) {
+  test(name + ' binds the action schema once even with resume enabled', () => {
+    let defaults = 0;
+    const reserve = portable({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema: z.object({ sku: z.string().default(() => String(++defaults)) }),
+      approve: () => false,
+      execute: () => {},
+    });
+    createAgent({
+      provider: connect([]),
+      tools: { reserve },
+      interrupts: { version: '1' },
+      storage: { conversations: lockedStore() },
+    });
+    assert.equal(defaults, 1);
+  });
+
+  function interruptFixture() {
+    const log = [],
+      writes = [],
+      events = [],
+      conversations = lockedStore();
+    let current = 'v1';
+    const reserve = portable({
+      kind: ToolKind.Action,
+      description: 'reserve',
+      inputSchema: z.object({ sku: z.string() }),
+      approve: ({ sku }) => ({ summary: 'Reserve ' + sku, version: current }),
+      execute: (args, ctx) => {
+        writes.push({ args, key: ctx.idempotencyKey, version: ctx.expectedVersion });
+        return { secret: 1 };
+      },
+    });
+    const create = () =>
+      createAgent({
+        provider: connect(log),
+        tools: { reserve },
+        onEvent: (e) => events.push(e),
+        storage: { conversations },
+        interrupts: { version: '1' },
+      });
+    const scope = ['tenant', 'owner'];
+    const thread = create().startThread({ scope });
+    return {
+      thread,
+      log,
+      writes,
+      events,
+      conversations,
+      change() {
+        current = 'v2';
+      },
+      reopen: (owner = scope) => create().resumeThread(thread.id, { scope: owner }),
+    };
+  }
+  test(name + ' pauses a reviewed action and resumes once without model reselection', async () => {
+    const { thread, log, writes, events, reopen } = interruptFixture();
+    const result = await thread.runStreamed('reserve red').result;
+    assert.equal(result.finishReason, 'interrupted');
+    assert.equal(result.interrupt.summary, 'Reserve red');
+    assert.equal(events.at(-1).status, 'interrupted');
+    assert.equal(events.at(-1).totalTokens, result.usage.totalTokens);
+    assert.ok(result.usage.totalTokens > 0);
+    assert.equal(writes.length, 0);
+    const wire = await result.toResponse().json();
+    assert.deepEqual(wire.interrupt, result.interrupt);
+    assert.doesNotMatch(JSON.stringify(events), /Reserve red|interruptId/);
+    for (const sse of [false, true]) {
+      const client = createAgentClient({
+        endpoint: 'https://app.test',
+        fetch: async () =>
+          sse
+            ? new Response('event: reply\ndata: ' + JSON.stringify(wire) + '\n\n', {
+                headers: { 'content-type': 'text/event-stream' },
+              })
+            : result.toResponse(),
+      });
+      assert.deepEqual((await client.send('reserve')).interrupt, result.interrupt);
+    }
+    const before = log.length;
+    assert.equal((await thread.run('reserve')).errorCode, 'thread_conflict');
+    const decision = { interruptId: result.interrupt.interruptId, approved: true };
+    assert.throws(() => thread.resume({ ...decision, args: { sku: 'blue' } }));
+    assert.equal((await reopen(['other']).resume(decision)).errorCode, 'thread_not_found');
+    const confirmed = await Promise.all([reopen().resume(decision), thread.resume(decision)]);
+    for (const turn of confirmed) {
+      assert.equal(turn.finishReason, 'completed');
+      assert.equal(turn.usage.totalTokens, 0);
+      assert.doesNotMatch(JSON.stringify(turn), /secret/);
+    }
+    assert.equal(log.length, before);
+    assert.deepEqual(writes, [{ args: { sku: 'red' }, key: decision.interruptId, version: 'v1' }]);
+  });
+  for (const phase of ['pending', 'claimed']) {
+    test(name + ' protects ' + phase + ' commands from another API sharing the same store', async () => {
+      const { createStructuredAgent } = await import('@agent-inside/core/structured');
+      const { thread, conversations } = interruptFixture();
+      await thread.run('reserve');
+      const command = conversations.rows.values().next().value.interrupt;
+      command.state = phase;
+      const other = createStructuredAgent({ provider: workers(), threads: conversations }).thread({
+        scope: ['tenant', 'owner'],
+        id: thread.id,
+      });
+      await assert.rejects(other.run('overwrite'), (asyncError) => asyncError.response.status === 409);
+      assert.deepEqual(conversations.rows.values().next().value.interrupt, command);
+    });
+  }
+  test(name + ' retains charges if interrupt persistence fails', async () => {
+    const { thread, events, conversations, writes } = interruptFixture();
+    conversations.save = async () => {
+      throw Error('offline');
+    };
+    const turn = await thread.run('reserve', { budget: { limitTokens: 10000 } });
+    assert.equal(turn.finishReason, 'error');
+    assert.ok(turn.usage.totalTokens > 0);
+    assert.equal(events.at(-1).totalTokens, turn.usage.totalTokens);
+    assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
+    assert.ok(turn.trace.length);
+    assert.equal(writes.length, 0);
+  });
+  test(name + ' cancels safely before entering the claimed action', async () => {
+    const { thread, writes, conversations } = interruptFixture();
+    const { interrupt } = await thread.run('reserve');
+    const controller = new AbortController();
+    const save = conversations.save;
+    conversations.save = async (key, value) => {
+      await save(key, value);
+      if (value.interrupt.state === 'claimed') controller.abort();
+    };
+    const turn = await thread.resume(
+      { interruptId: interrupt.interruptId, approved: true },
+      { signal: controller.signal },
+    );
+    assert.equal(turn.finishReason, 'cancelled');
+    assert.equal(turn.trace.find((e) => e.stage === 'tool')?.status, 'cancelled');
+    assert.equal(conversations.rows.values().next().value.interrupt.state, 'invalidated');
+    assert.equal(writes.length, 0);
+  });
+  test(name + ' passes output instructions through post-write drafts', async () => {
+    const log = [];
+    let writes = 0;
+    const reserve = portable({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema: z.object({ sku: z.string() }),
+      approve: () => true,
+      execute: () => ++writes,
+    });
+    const agent = createAgent({ provider: connect(log), tools: { reserve } });
+    const turn = await agent.run('reserve', { output: z.object({ ok: z.boolean() }) });
+    assert.equal(writes, 1);
+    assert.deepEqual(turn.output, { ok: true });
+  });
+  for (const mode of ['decline', 'stale', 'expired', 'lost receipt']) {
+    test(name + ' stops replay after ' + mode, async () => {
+      const { thread, writes, conversations, change } = interruptFixture();
+      const { interrupt } = await thread.run('reserve');
+      const decision = { interruptId: interrupt.interruptId, approved: mode !== 'decline' };
+      if (mode === 'stale') change();
+      if (mode === 'expired') conversations.rows.values().next().value.interrupt.expiresAt = 0;
+      if (mode === 'lost receipt') {
+        const save = conversations.save;
+        conversations.save = async (key, value) => {
+          if (value.interrupt.state === 'completed') throw Error('offline');
+          await save(key, value);
+        };
+      }
+      const first = await thread.resume(decision);
+      assert.equal(first.finishReason, mode === 'decline' ? 'completed' : 'error');
+      assert.equal((await thread.resume({ ...decision, approved: true })).finishReason, 'error');
+      if (mode === 'lost receipt') assert.equal((await thread.run('reserve')).errorCode, 'thread_conflict');
+      assert.equal(writes.length, mode === 'lost receipt' ? 1 : 0);
+    });
+  }
+}
+
+for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWorkers })) {
+  test(
+    name + ' confirmation requires live membership and binds the original owner and permission version',
+    async () => {
+      const { createAuth } = await import('@agent-inside/auth');
+      const conversations = lockedStore();
+      const principal = { tenantId: 'shop', userId: 'alice', scopeId: 'A' };
+      const permissions = definePermissions({ Write: 'stock.write' });
+      let writes = 0,
+        active = true,
+        credentialVersion = 'v1',
+        accessVersion = '1';
+      const auth = createAuth({
+        authorize: async (owner) =>
+          active ? { context: { owner }, permissions: ['stock.write'], credentialVersion, accessVersion } : null,
+      });
+      const reserve = permissions.tool({
+        kind: ToolKind.Action,
+        permissions: ['stock.write'],
+        description: 'Reserve',
+        inputSchema: z.object({ sku: z.string().transform((value) => value + '!') }),
+        approve: (args) => ({ summary: args.sku, version: 'stock1' }),
+        execute: (args, { context }) => {
+          assert.equal(args.sku, 'red!');
+          assert.equal(context.owner.userId, 'alice');
+          writes++;
+        },
+      });
+      const agent = createAgent({
+        tools: { reserve },
+        provider: connect([]),
+        storage: { conversations },
+        interrupts: { version: 'v1' },
+        auth,
+      });
+      const thread = agent.startThread({ principal });
+      const first = await thread.run('reserve');
+      assert.equal(first.finishReason, 'interrupted');
+      const input = { interruptId: first.interrupt.interruptId, approved: true };
+      active = false;
+      assert.equal((await thread.resume(input)).errorCode, 'forbidden');
+      active = true;
+      credentialVersion = 'v2';
+      assert.equal((await thread.resume(input)).errorCode, 'thread_not_found');
+      credentialVersion = 'v1';
+      accessVersion = '2';
+      assert.equal((await thread.resume(input)).errorCode, 'thread_not_found');
+      accessVersion = '1';
+      assert.equal(
+        (await agent.resumeThread(thread.id, { principal: { ...principal, userId: 'bob' } }).resume(input)).errorCode,
+        'thread_not_found',
+      );
+      assert.equal(writes, 0);
+      const result = await agent.resumeThread(thread.id, { principal }).resume(input);
+      assert.equal(result.finishReason, 'completed');
+      assert.equal(writes, 1);
+    },
+  );
+}

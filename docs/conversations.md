@@ -109,14 +109,10 @@ const reserve = tool({
 const agent = createAgent({ provider, tools: { stock, reserve } });
 ```
 
-The example assumes a server-side receipt store and an idempotent reservation API.
-For an interactive confirmation flow, the store can work as follows.
-
-1. On the first call, save the validated arguments under the signed-in user's account, venue and thread. If there is no confirmed receipt, return `false`.
-2. Show the pending arguments from the store in the app. After an explicit user confirmation, mark the matching receipt approved on the server.
-3. Call `thread.run` again with the confirmed request. Consume the matching receipt atomically in `approve`. If any argument changes or the receipt expires, ask again. Use the receipt ID as the write's idempotency key. A message saying “yes” cannot authorize the change by itself.
-
-Only an explicit `true` runs the write. Otherwise the tool returns
+The example consumes a receipt managed by the host. For a built-in approval
+flow, [pause and resume the exact reviewed command](confirmation.md). Configure
+`interrupts` with a locking store and return a summary and version from
+`approve`. An ordinary boolean refusal reports
 `confirmation_required` and skips the handler and projector.
 For every `createAgent` provider, an approved action exposes only
 `{ status: 'completed' }` by default. The example additionally publishes
@@ -146,13 +142,12 @@ share the same turn. These events describe execution, not token deltas.
 const { events, result } = thread.runStreamed('Check again');
 for await (const event of events) console.log(event.type);
 const turn = await result;
-if (turn.finishReason === 'completed') console.log(turn.output);
+if (turn.finishReason === 'completed') console.log(turn.text);
 else console.error(turn.errorCode, turn.text);
 ```
 
-`text` is the answer or an English error message. A completed text turn
-has `output === text`. For `max_steps`, `budget_exceeded`, `cancelled`
-and `error`, output is undefined and the turn does not advance history.
+`text` is the answer or an English error message. Only a completed turn advances history.
+Check `finishReason` before displaying the answer.
 Invalid configuration can throw. Inspect `usage.totalTokens`, `usage.cost`
 and `usage.calls` for this run, `budget` for the account balance and
 `trace` for model choices, reviews and tool calls. Use `toResponse()`

@@ -169,7 +169,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : reply;
     }
-    result = { ...result, calls: result.calls.map(dispatchCall) };
+    result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent')) };
     // 'single' counts every proposed call — provider-executed calls are the
     // exception: they were never proposed for local dispatch.
     const singleViolation =

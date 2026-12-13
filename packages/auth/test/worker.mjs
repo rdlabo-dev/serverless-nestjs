@@ -24,6 +24,21 @@ const mcp = createMcpServer({
   tools: { stock: read('inventory.read'), reserve: read('inventory.write') },
 });
 
+// The adapter must reject a second verifier before setting up the Worker.
+const bearer = createMcpServer({
+  name: 'shop',
+  version: '1',
+  tools: { stock: read('inventory.read') },
+  auth: { authenticate: async () => new Response(null, { status: 401 }) },
+});
+let rejected = false;
+try {
+  createWorkersOAuthProvider({ mcp: bearer });
+} catch (error) {
+  rejected = error instanceof TypeError && error.message.includes('without auth');
+}
+if (!rejected) throw new Error('Workers OAuth must own the grant');
+
 export default createWorkersOAuthProvider({
   permissions,
   resourceMetadata: { resource: 'https://shop.example/mcp' },

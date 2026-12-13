@@ -1,9 +1,12 @@
+import { validateLimits, type InvocationLimits } from '../usage/invocation.js';
+import type { InterruptOptions } from '../tools/confirmation.js';
+import { interruptsFor } from './interrupt.js';
 import { snapshotOptions } from './admission.js';
 import { agentPermissions, type PortableTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, sharedSettings, type DirectAssistantOptions } from './direct.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import type { AgentAuth } from './authorization.js';
-import { bindAgent, type Agent, type AuthenticatedAgent } from './conversation.js';
+import { bindAgent, type ScopedAgent, type Agent, type AuthenticatedAgent } from './conversation.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
 
@@ -14,14 +17,26 @@ export type Provider =
 type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
   provider: Provider;
   models?: never;
-  tools?: Record<string, ToolOperation>;
+  tools?: Record<string, ToolOperation<object, false>>;
   budget?: TokenAllowance;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
+type InterruptConfig =
+  | { interrupts?: never }
+  | {
+      interrupts: InterruptOptions;
+      storage: import('../conversation/store.js').AssistantStorage & {
+        conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
+      };
+    };
 type Config<O, C extends object, N extends string> = O extends Connection
   ? Omit<O, 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
+      limits?: InvocationLimits;
+      output?: never;
+      onEvent?: import('../conversation/event-types.js').Observer;
       auth?: never;
       principal?: never;
+      permissions?: never;
       scope?: never;
       signal?: never;
       threadId?: never;
@@ -30,7 +45,8 @@ type Config<O, C extends object, N extends string> = O extends Connection
       context?: never;
       threads?: never;
       budget?: BudgetOptions | Exclude<O['budget'], TokenAllowance>;
-    } & (object extends C ? Pick<O, 'tools'> : { tools: Record<N, ToolOperation<C>> })
+    } & InterruptConfig &
+      (object extends C ? Pick<O, 'tools'> : { tools: Record<N, ToolOperation<C, false>> })
   : never;
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
 
@@ -38,6 +54,9 @@ export type AgentOptions<C extends object = object, Name extends string = string
 // accessors for supported settings and preserve unknown own fields for validation.
 const registrationKeys = [
   ...sharedSettings,
+  'limits',
+  'interrupts',
+  'onEvent',
   'auth',
   'provider',
   'models',
@@ -53,25 +72,37 @@ const registrationKeys = [
   'routing',
   'infer',
 ] as const;
-type ProtectedOptions<T extends PortableTools, P> = OmitAuth<AgentOptions<never>> & {
+type ProtectedTools = Record<string, ToolOperation<never, true>>;
+export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<AgentOptions<never>> & {
   tools: T;
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
-type OmitAuth<T> = T extends unknown ? Omit<T, 'auth'> : never;
+type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
 export function createAgent<Name extends string>(
-  options: AgentOptions & { tools: Record<Name, unknown> },
+  options: AgentOptions & { interrupts?: never; tools: Record<Name, unknown> },
 ): Agent<object, Name>;
-export function createAgent<T extends PortableTools>(
+export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
+  options: AgentOptions<never> & { tools: T; interrupts: InterruptOptions },
+): ScopedAgent<ToolServices<T>, keyof T & string>;
+export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
   options: AgentOptions<never> & { tools: T },
 ): Agent<ToolServices<T>, keyof T & string>;
 export function createAgent(options: AgentOptions): Agent;
 export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C>> },
+  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>>; interrupts: InterruptOptions },
+): ScopedAgent<C, Name>;
+export function createAgent<C extends object, Name extends string = string>(
+  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>> },
 ): Agent<C, Name>;
-export function createAgent<T extends PortableTools, P>(options: ProtectedOptions<T, P>): AuthenticatedAgent<P>;
+export function createAgent<T extends ProtectedTools, P>(
+  options: AuthenticatedAgentOptions<T, P>,
+): AuthenticatedAgent<P>;
 export function createAgent(
-  options: AgentOptions | AgentOptions<never> | (OmitAuth<AgentOptions<never>> & { auth: AgentAuth<unknown, object> }),
+  options:
+    | AgentOptions
+    | AgentOptions<never>
+    | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> }),
 ): unknown {
   checkPlacement(options, 'agent');
   if (options.memory !== undefined || options.threads !== undefined)
@@ -79,7 +110,7 @@ export function createAgent(
   if (options.prepare !== undefined || options.reply !== undefined || options.presentation !== undefined)
     throw new TypeError('Use createScreenAgent for screen policies and a request schema');
   const snapshot = snapshotOptions(options, registrationKeys);
-  const { auth, ...config } = snapshot;
+  const { auth, onEvent, limits, interrupts, ...config } = snapshot;
   if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
@@ -88,9 +119,13 @@ export function createAgent(
   if (budget && typeof budget === 'object' && 'scope' in budget) throw new TypeError('Use budget.accountId');
   const connection = config as AssistantOptions | DirectAssistantOptions;
   if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
-  return bindAgent(isDirect(connection) ? directAssistant(connection) : managedRuntime(connection), {
+  const runtime = isDirect(connection) ? directAssistant(connection) : managedRuntime(connection);
+  return bindAgent(runtime, {
     storage,
     budget,
+    onEvent,
+    limits: validateLimits(limits),
+    interrupts: interruptsFor(interrupts, runtime.catalog, storage?.conversations),
     auth,
     select,
   });

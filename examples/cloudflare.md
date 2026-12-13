@@ -31,7 +31,7 @@ correcting that draft cannot repeat the write. If the draft is unavailable,
 the runtime uses a short status message.
 
 To skip the AI SDK dependency entirely, use the [direct Worker handler](worker.mjs)
-with `createResponseAssistant` and Zod 4. The restaurant app uses a [custom request
+with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
 schema and scoped SDK tools](../docs/tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 

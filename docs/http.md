@@ -48,7 +48,7 @@ export async function handle(
     context,
     budget: { limitTokens, usedTokens },
   });
-  if (turn.finishReason === 'completed') session.threadId = turn.threadId;
+  if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
   if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
   return turn.toResponse();
 }
@@ -106,7 +106,8 @@ replay a possible write automatically. Keep the same billing account.
 ## Pass private context to an AI SDK tool
 
 ```ts
-import { tool, toolContext } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
+import { toolContext } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 
 type Services = { inventory: { count(sku: string): Promise<number> } };
@@ -129,37 +130,51 @@ See [thread storage](conversations.md#continue-a-thread) for concurrency and iso
 ## Browser client
 
 ```ts
-import { createAssistantClient } from '@agent-inside/core/client';
+import { createAgentClient } from '@agent-inside/core/client';
 
-const chat = createAssistantClient({ endpoint: '/assistant' });
+const chat = createAgentClient({ endpoint: '/assistant' });
 const { text, usage, budget } = await chat.send('How many bottles?');
 console.log(text, usage.totalTokens, budget?.remainingTokens);
 ```
 
-The default response type is `TurnResponse`. For an endpoint that sends
-structured replies, pass `StructuredClientReply<YourReply>` as the type
-argument. That protocol uses `usage.tokens` and `budget.remaining`.
+The default client validates a `TurnResponse`. For custom JSON or SSE replies,
+pass a synchronous schema that returns a plain object with the application fields.
+Reserve `usage`, `budget` and `checkpoint` for the transport. The client validates
+`usage`, `budget` and `checkpoint` separately before advancing history.
+Invalid replies throw `AgentClientError` with status 502.
+
+```ts
+import { z } from 'zod';
+
+const screen = createAgentClient({
+  endpoint: '/screen',
+  replySchema: z.object({ message: z.string() }),
+});
+const result = await screen.send('Stock?');
+console.log(result.message, result.usage?.totalTokens);
+```
+
 Only SSE endpoints send progress to the browser. [Agent progress](api.md#streaming)
 is available to the caller on the server.
 
 The client handles JSON, streaming UTF-8 events, cancellation via `signal`
-and server error codes on `AssistantClientError`. For an encrypted timeline,
+and server error codes on `AgentClientError`. For an encrypted timeline,
 `history.prepare(message, context)` can return `{ body, transcript }`. The client
 advances the transcript only after a complete reply. For transports that
 already provide authentication, use `createReplyDecoder` with the existing HTTP client.
 
 ## Return an HTTP response
 
-For a typed terminal tool, use the same `createResponseAssistant`, `ask` and
+For a typed terminal tool, use the same `createStructuredAgent`, `ask` and
 `handle` API. Import from `@agent-inside/core/structured` to omit the AI SDK
 entirely. Use
 `provider: { jev, transport }` or [workersProvider](../examples/cloudflare.md#direct-binding)
 for structured replies.
 
 ```ts
-import { createResponseAssistant } from '@agent-inside/core/structured';
+import { createStructuredAgent } from '@agent-inside/core/structured';
 
-const assistant = createResponseAssistant<{ message: string }>({ provider, models, tools, instructions });
+const assistant = createStructuredAgent<{ message: string }>({ provider, models, tools, instructions });
 return assistant.handle(request, {
   stream: true,
   defer: (work) => ctx.waitUntil(work),
@@ -189,7 +204,7 @@ review is `unavailable`. A rejected proposal that exhausts its attempts
 is `exhausted`.
 
 Default errors provide a stable `code` and an English `message`. Import
-`AssistantErrorCode` from `@agent-inside/core/errors` in the client to
+`AgentErrorCode` from `@agent-inside/core/errors` in the client to
 translate them. For example, HTTP 429 can mean `BudgetBusy` (pending
 reservations), `BudgetExceeded` (no allowance), or `RateLimited` (request
 frequency). The application knows when its allowance resets.

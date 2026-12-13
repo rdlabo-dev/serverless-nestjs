@@ -2,7 +2,23 @@
 
 [Developer guide](../GUIDE.md)
 
-Import `createResponseAssistant` and `defineTerminalTool` from `@agent-inside/core/structured` for typed replies and guarded handlers.
+Import `createStructuredAgent` and `defineTerminalTool` from `@agent-inside/core/structured` for typed replies and guarded handlers.
+
+Authorize tools in your host before building the plan. The structured and
+screen entry points reject agent-level `auth` settings. With `createScreenAgent`,
+return the current grants from `prepare` for permissioned reads.
+
+Use `agent.thread({ scope })` to start a scoped conversation and
+`agent.thread({ scope, id })` to resume one. Derive the scope on the server.
+Reserve `startThread()` and `resumeThread(id)` for a store already isolated
+by the host. These shortcuts reject additional arguments.
+
+The returned handle is a `StructuredThread`. Its
+`run()` returns a `StructuredTurn` with a typed `reply` and display `text`.
+`runStreamed()` emits `StructuredTurnEvent` values. Handle rejected runs
+with `StructuredThreadError`. Both text and structured turns report
+`usage.totalTokens`, `usage.calls` and optional `budget.remainingTokens`.
+Each individual call records its own `tokens`.
 
 For requests with a fixed explanation, pass
 `constraints: { waitlist: { description: 'Live waitlist position', reply: { message: 'Please contact the host.' } } }`.
@@ -22,7 +38,8 @@ For a lookup that requires verified data, group its tools once. Here
 `stock` and `price` are authorized, side-effect-free structured tools.
 
 ```js
-import { groundedTools, replyTools } from '@agent-inside/core/structured';
+import { groundedTools } from '@agent-inside/core/experimental/structured';
+import { replyTools } from '@agent-inside/core/structured';
 
 const routing = groundedTools({
   tools: [...replyTools().tools, stock, price],
@@ -45,9 +62,9 @@ classifies the request, chooses a model, validates the reply and asks
 Jev to review it before returning it.
 
 ```ts
-import { createResponseAssistant } from '@agent-inside/core/structured';
+import { createStructuredAgent } from '@agent-inside/core/structured';
 
-const assistant = createResponseAssistant({ provider, models, instructions });
+const assistant = createStructuredAgent({ provider, models, instructions });
 return assistant.handle(request);
 ```
 
@@ -83,18 +100,22 @@ approval for an action.
 
 ### Connect reads and custom replies
 
-Pass a list of `defineRead` tools to keep all three built-in replies.
+Pass a list of `defineTool` tools to keep all three built-in replies.
 For an SDK-free inventory lookup, declare the read in this entry point.
 The runtime turns the lookup result into a reviewed message. It never
 serializes the raw result as the HTTP reply.
 
 ```ts
-import { createResponseAssistant, defineRead } from '@agent-inside/core/structured';
+import { createStructuredAgent, defineTool } from '@agent-inside/core/structured';
 import { z } from 'zod';
 
-const stock = defineRead('stock', 'Read stock', z.strictObject({ sku: z.string() }), ({ sku }) => inventory.count(sku));
+const stock = defineTool({
+  name: 'stock', description: 'Read stock',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: ({ sku }) => inventory.count(sku),
+});
 
-const assistant = createResponseAssistant({ provider, models, tools: [stock], memory: conversation });
+const assistant = createStructuredAgent({ provider, models, tools: [stock], memory: conversation });
 return assistant.handle(request);
 ```
 
@@ -107,16 +128,16 @@ owned by your client, supply the projected dialogue and memory instead.
 
 For custom terminal results, `defineTerminalTool` handlers return your application's
 response. This list stays closed, including an explicit empty list. Avoid
-mixing these handlers with `defineRead` in a structured plan. Add built-in
+mixing these handlers with `defineTool` in a structured plan. Add built-in
 replies to a terminal list explicitly when allowed.
 
 ```ts
-import { createResponseAssistant, replyTools, ReplyTool } from '@agent-inside/core/structured';
+import { createStructuredAgent, replyTools, ReplyTool } from '@agent-inside/core/structured';
 
 const replies = replyTools({
   descriptions: { [ReplyTool.Answer]: 'Answer using verified inventory data.' },
 });
-const assistant = createResponseAssistant({
+const assistant = createStructuredAgent({
   provider,
   models,
   tools: [...replies.tools, lookupStock],

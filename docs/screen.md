@@ -25,7 +25,7 @@ Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `
 
 ### Lower-level request plans
 
-For an SDK-free screen endpoint use `createScreenAssistant` from `@agent-inside/core/screen`. For apps with their own request schema, `handleAssistant` validates the
+For an SDK-free screen endpoint use `createScreenHandler` from `@agent-inside/core/screen`. For apps with their own request schema, `handleAssistant` validates the
 body, checks provider availability and applies an optional `allow` callback
 before resolving the plan. Keep authentication and body limits on the route.
 For a separate configuration function, annotate its return as
@@ -35,7 +35,8 @@ Use `TextRequestPlan` for plain text with optional evidence reads.
 
 ```ts
 import { screenPlan } from '@agent-inside/core/screen';
-import { defineTerminalTool, handleAssistant } from '@agent-inside/core/structured';
+import { defineTerminalTool } from '@agent-inside/core/structured';
+import { handleAssistant } from '@agent-inside/core/experimental/structured';
 import { z } from 'zod';
 
 return handleAssistant(request, {
@@ -74,7 +75,7 @@ answer, clarification and blocker tools, plus `ScreenTool.Choose` and
 `ScreenTool.Fill` when applicable. The model can propose a single action
 or edits to distinct inputs. The UI confirms proposals and enforces
 authorization on submission. The `screenStep()` schema from
-`@agent-inside/core/context/schema` describes the reply shape.
+`@agent-inside/core/experimental/context-schema` describes the reply shape.
 
 `configure` may return an early HTTP Response. Pass only server-selected
 options and authorized tools into the plan. The handler accepts the same

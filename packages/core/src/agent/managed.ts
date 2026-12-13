@@ -46,10 +46,11 @@ export interface TurnBudget {
 export interface ManagedOptions
   extends
     WithoutRequest,
-    Pick<AiAssistantOptions<Observation>, 'system' | 'maxSteps' | 'maxToolOutputBytes' | 'recall' | 'onUsage'> {
+    Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall' | 'onUsage'> {
   tools?: AssistantTools;
   sdkTools?: never;
-  /** System guidance prepended to every turn, in place of `system`. */
+  system?: never;
+  /** Guidance prepended to every turn. */
   instructions?: string;
   /* Screen policies belong to createScreenAgent. */
   prepare?: never;
@@ -111,9 +112,8 @@ type Connection =
   | { provider: AssistantProvider; models: Record<Tier, string> };
 
 export type ConnectedOptions = Connection &
-  Omit<ManagedOptions, 'provider' | 'models' | 'jev' | 'system'> & {
+  Omit<ManagedOptions, 'provider' | 'models' | 'jev'> & {
     jev?: never;
-    system?: never;
   };
 
 function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>): Runtime {
@@ -131,7 +131,9 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   const defaultQuestion = lookupQuestion(catalog.filter(isRead));
   const hasSdkTools = Object.keys(sdkTools).length > 0;
   const hasTools = catalog.length > 0 || hasSdkTools;
-  const guidance = [languageInstructions, hasTools && evidenceInstructions, options.system].filter(Boolean).join(' ');
+  const guidance = [languageInstructions, hasTools && evidenceInstructions, options.instructions]
+    .filter(Boolean)
+    .join(' ');
 
   const compaction = compactionThresholds(options.compaction);
   const limits = inputLimits(options.modelInputBytes);
@@ -145,7 +147,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   if (!Number.isSafeInteger(contextBytes) || contextBytes < 1)
     throw new RangeError('Expected a positive contextBytes limit');
   const defaultLimit = turnTokenLimit(options.maxTurnTokens, defaultAllowance?.maxTurnTokens);
-  const { steps: maxSteps, generations } = turnLimits('managed', options.maxSteps);
+  const defaults = turnLimits('managed', options.maxSteps);
   const recall = options.recall ?? {
     activeBudget: Math.floor(contextBytes / 2),
     searchable: (entry: Entry<Observation>) =>
@@ -159,11 +161,17 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     thread?: ThreadExecution,
   ): Promise<ConversationResult> {
     signal?.throwIfAborted();
-    const emit = thread?.emit;
+
     const allowance = thread?.allowance ?? defaultAllowance;
-    const maxTurnTokens = thread?.allowance
+    const invocation = thread?.limits;
+    const { steps: maxSteps, generations } =
+      invocation?.maxSteps === undefined
+        ? defaults
+        : turnLimits('managed', Math.min(options.maxSteps ?? Infinity, invocation.maxSteps));
+    const accountLimit = thread?.allowance
       ? turnTokenLimit(options.maxTurnTokens, allowance?.maxTurnTokens)
       : defaultLimit;
+    const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, accountLimit);
     const rates = prices ? Object.assign(Object.create(null) as Rates, options.rates) : options.rates;
     const {
       ledger,
@@ -179,8 +187,9 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         onUsage: options.onUsage,
         maxTurnTokens,
       },
-      (stage) => emit?.({ type: 'stage.started', stage }),
+      thread?.observation,
       signal,
+      thread?.output,
     );
     const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
@@ -227,28 +236,32 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             ? 'The assistant is unavailable.'
             : 'The assistant could not complete the request.';
         }
-        const generation = turnGeneration({ steps: generations, ledger, live, limits, signal, emit });
+        const generation = turnGeneration({
+          steps: generations,
+          maxRetries: invocation?.maxRetries,
+          ledger,
+          live,
+          limits,
+          signal,
+        });
         const inference = sdkInference({
           generation,
           ledger,
           live,
           limits,
           routine: options.models.routine,
+          maxOutputTokens: invocation?.maxOutputTokens,
           signal,
           onUsage: options.onUsage,
         });
 
         const assistant = modelAssistant<Observation>(
           {
-            onTool: (name) => {
-              selection.onTool(name);
-              ledger.tool(name);
-              emit?.({ type: 'tool.started', name });
-            },
+            onTool: selection.onTool,
             tools: selection.tools,
             sdkTools: activeSdk,
             context: thread?.context,
-            system: guidance,
+            system: thread?.output ? guidance + '\n' + thread.output.instructions : guidance,
             contextBytes,
             maxToolOutputBytes: outputBytes,
             pack: {
@@ -286,6 +299,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             },
           },
           progress,
+          ledger.observation,
         );
         const session = assistant.open(restored);
         checkpoint = await advance(memory, signal, inference.summarize);
@@ -317,7 +331,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (balance) result.budget = balance;
     return result;
   }
-  return { names, run };
+  return { catalog, names, run };
 }
 
 // Both connection styles use the same managed runtime.
@@ -326,15 +340,16 @@ export type AssistantOptions = ConnectedOptions | ManagedOptions;
 
 export function managedRuntime(options: AssistantOptions): Runtime {
   if ('model' in options || 'routing' in options || 'infer' in options)
-    throw new TypeError("For custom sessions import createModelAssistant from '@agent-inside/core/agent'.");
+    throw new TypeError(
+      "For custom sessions import createModelAssistant from '@agent-inside/core/experimental/agent'.",
+    );
   if (options.provider === undefined) {
     if (!options.models || typeof options.jev !== 'function')
       throw new TypeError(
-        "Supply a provider or models and jev. For single-model sessions import createModelAssistant from '@agent-inside/core/agent'.",
+        "Supply a provider or models and jev. For single-model sessions import createModelAssistant from '@agent-inside/core/experimental/agent'.",
       );
-    if (options.instructions !== undefined && options.system !== undefined)
-      throw new TypeError('Supply only instructions or system');
-    return managedAssistant({ ...options, system: options.instructions ?? options.system });
+    if (options.system !== undefined) throw new TypeError('Use instructions for system guidance.');
+    return managedAssistant(options);
   }
   if (
     !options.provider ||
@@ -353,7 +368,7 @@ export function managedRuntime(options: AssistantOptions): Runtime {
     if (overrides !== undefined) throw new TypeError('Set models only inside the AI SDK provider');
     return managedAssistant({
       ...rest,
-      system: instructions,
+      instructions,
       jev: provider.jev.bind(provider),
       models: provider.models,
     });
@@ -367,7 +382,7 @@ export function managedRuntime(options: AssistantOptions): Runtime {
   return managedAssistant(
     {
       ...rest,
-      system: instructions,
+      instructions,
       jev: (input) => provider.jev(input),
       models: {
         routine: select('routine'),

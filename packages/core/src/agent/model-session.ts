@@ -1,3 +1,4 @@
+import { type Observation as RunObservation } from '../conversation/observation.js';
 import type { SdkOptions, BoundOptions } from '../tools/contract.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { generateText } from 'ai';
@@ -144,7 +145,11 @@ export function createModelAssistant<T extends object>(options: AiAssistantOptio
   return modelAssistant(options);
 }
 
-export function modelAssistant<T extends object>(options: AiAssistantOptions<T>, progress?: { generation(): number }) {
+export function modelAssistant<T extends object>(
+  options: AiAssistantOptions<T>,
+  progress?: { generation(): number },
+  observation?: RunObservation,
+) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');
   let normalized:
@@ -238,9 +243,10 @@ export function modelAssistant<T extends object>(options: AiAssistantOptions<T>,
         state: () => session.state(),
         pack: (budget) => session.pack(budget),
         async send(text, sendOptions) {
-          const { sdkTools, turnTools, projections: resolved } = await catalog();
+          const { sdkTools, turnTools: rawTools, projections: resolved } = await catalog();
           projections = resolved;
           const signal = sendOptions?.signal ?? options.signal;
+          const turnTools = observation ? rawTools.map((tool) => observation.instrument(tool, signal)) : rawTools;
           // Per-send state is initialized inside the serialized turn, after
           // earlier queued replies have been recorded.
           let history: ModelMessage[] | undefined;

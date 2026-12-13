@@ -39,7 +39,8 @@ test('Node: AI SDK tool feedback, usage and restored state without Workers bindi
 });
 
 test('public ask API checks actions and replies, then returns a metered conversation', async () => {
-  const { createAgent, openRouterJev } = await import('@agent-inside/core');
+  const { createAgent } = await import('@agent-inside/core');
+  const { openRouterJev } = await import('@agent-inside/core/openrouter');
   const { tools } = await import('../../../examples/inventory.mjs');
   const checks = [];
   const jev = openRouterJev({
@@ -153,7 +154,7 @@ test('the documented offline demo exercises the real loop without network access
   );
   const { readFile } = await import('node:fs/promises');
   const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
-  const firstTurn = readme.split('```text\n')[1].split('```')[0].trim();
+  const firstTurn = readme.split('### Watch a mistake get caught')[1].split('```text\n')[1].split('```')[0].trim();
   assert.ok(output.includes(firstTurn));
   assert.match(output, /Inventory reads: red/);
   assert.match(output, /Writes before confirmation: 0/);

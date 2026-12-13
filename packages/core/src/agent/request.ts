@@ -1,3 +1,6 @@
+import { mergeLimits, type InvocationLimits } from '../usage/invocation.js';
+import { outputContract, type OutputContract } from './output.js';
+import type { z } from 'zod';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import { memoryBudgetStore, tokenAllowance, type TokenAllowance } from '../usage/budget.js';
@@ -31,30 +34,42 @@ interface OwnerOptions {
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
 export interface ThreadOptions extends OwnerOptions, WithoutRequest {
+  auth?: never;
+  permissions?: never;
   principal?: never;
   threadId?: never;
+  limits?: never;
+  output?: never;
+  interrupts?: never;
+  onEvent?: never;
   budget?: never;
   signal?: never;
   context?: never;
   allowedTools?: never;
 }
 const runOnly = ['allowedTools', 'context', 'signal', 'threadId'];
-const agentForbidden = [...runOnly, 'scope', 'principal', 'permissions'];
-const threadForbidden = [...runOnly, 'budget', 'permissions'];
+const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
+const threadForbidden = ['interrupts', 'onEvent', 'limits', 'output', 'auth', ...runOnly, 'budget', 'permissions'];
 export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
   checkNoRequest(options);
   const keys = target === 'agent' ? agentForbidden : threadForbidden;
   for (const key of keys) {
-    if (key in options)
-      throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
+    if (!(key in options)) continue;
+    if (key === 'auth' || key === 'permissions') throw new TypeError('Use createAgent with auth for permissions');
+    throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
   }
 }
 export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest & {
+  auth?: never;
   principal?: never;
   permissions?: never;
   /** An empty list denies every application tool. Omit only for a trusted catalog. */
   allowedTools?: readonly Name[];
+  onEvent?: never;
+  interrupts?: never;
   budget?: BudgetOptions | undefined;
+  limits?: InvocationLimits;
+  output?: z.ZodType;
   signal?: AbortSignal;
 } & (object extends C ? { context?: C } : { context: C });
 export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
@@ -67,6 +82,8 @@ export type RunOptions<C extends object = object, Name extends string = string> 
     threadId?: string | undefined;
   };
 export interface ResolvedRequest {
+  limits?: InvocationLimits;
+  output?: OutputContract;
   context?: object;
   allowedTools?: readonly string[];
   allowance?: ReturnType<typeof tokenAllowance>;
@@ -83,7 +100,10 @@ export function owner(options: OwnerOptions) {
   return scope;
 }
 
-export function requestScope(options: { storage?: AssistantStorage; budget?: unknown }, registered: readonly string[]) {
+export function requestScope(
+  options: { limits?: InvocationLimits; storage?: AssistantStorage; budget?: unknown },
+  registered: readonly string[],
+) {
   const accounts = memoryBudgetStore();
   function permissions(value: unknown) {
     if (!Array.isArray(value)) throw new TypeError('Expected an allowedTools array');
@@ -96,6 +116,9 @@ export function requestScope(options: { storage?: AssistantStorage; budget?: unk
   }
   return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
     checkNoRequest(session);
+    if ('onEvent' in session || 'interrupts' in session)
+      throw new TypeError('Configure interrupts and onEvent on createAgent');
+    if ('auth' in session) throw new TypeError('Configure auth on createAgent');
     if ('state' in session || 'save' in session)
       throw new TypeError('Use storage.conversations to persist a conversation');
     const { context, budget, signal } = session;
@@ -113,6 +136,16 @@ export function requestScope(options: { storage?: AssistantStorage; budget?: unk
         store: account.store ?? accounts,
       });
     const allowedTools = 'allowedTools' in session ? permissions(session.allowedTools) : undefined;
-    return { context, signal, allowedTools, allowance };
+    const limits = mergeLimits(options.limits, session.limits);
+    const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
+    const output = session.output;
+    return {
+      context,
+      signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
+      allowedTools,
+      allowance,
+      limits,
+      output: output === undefined ? undefined : outputContract(output),
+    };
   };
 }

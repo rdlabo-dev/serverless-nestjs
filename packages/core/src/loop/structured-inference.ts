@@ -17,7 +17,7 @@ export interface StructuredQuery {
 }
 
 export type StructuredTransport = (
-  query: StructuredQuery & { model: string },
+  query: StructuredQuery & { model: string; maxOutputTokens?: number },
   selected?: (name: string) => Promise<void>,
 ) => Promise<Inference & { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; cost?: number }>;
 
@@ -29,25 +29,30 @@ export function structuredInference(
   ledger: ReturnType<typeof usageLedger>,
   limits: ReadonlyMap<string, number>,
   signal?: AbortSignal,
+  maxOutputTokens?: number,
 ) {
   async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
     let result: Awaited<ReturnType<StructuredTransport>>;
     try {
-      result = await transport(...args);
+      const [query, selected] = args;
+      result = await transport(maxOutputTokens === undefined ? query : { ...query, maxOutputTokens }, selected);
     } catch (error) {
       result = requestFailed(error);
     }
     const { tokens, inputTokens, cachedInputTokens, outputTokens, cost } = result;
-    ledger.add({
-      stage,
-      ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
-      model: args[0].model,
-      tokens,
-      inputTokens,
-      cachedInputTokens,
-      outputTokens,
-      cost,
-    });
+    ledger.add(
+      {
+        stage,
+        ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
+        model: args[0].model,
+        tokens,
+        inputTokens,
+        cachedInputTokens,
+        outputTokens,
+        cost,
+      },
+      signal?.aborted ? 'cancelled' : result.status === 'unavailable' ? 'failed' : undefined,
+    );
     return result;
   }
   async function summarize(system: string, prompt: string) {

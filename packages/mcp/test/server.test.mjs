@@ -313,7 +313,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
 });
 
 test('screen evidence cannot become an empty successful MCP result or leak private facts', async (t) => {
-  const { fromEvidence } = await import('@agent-inside/core');
+  const { fromEvidence } = await import('@agent-inside/core/structured');
   const evidence = fromEvidence({ privateStock: 12 }, { instructions: 'private prompt' });
   const tools = {
     draft: read(() => evidence),
@@ -329,4 +329,35 @@ test('screen evidence cannot become an empty successful MCP result or leak priva
     assert.deepEqual(response.content, [{ type: 'text', text: 'Tool execution failed.' }]);
   }
   assert.deepEqual((await call(client, 'stock')).structuredContent, { stock: 12 });
+});
+
+test('manual grants never cross between protected and unmarked operations', async (t) => {
+  const calls = [];
+  const server = createMcpServer({
+    name: 'store',
+    version: '1',
+    tools: {
+      stock: read(() => calls.push('stock')),
+      price: definePermissions({ Price: 'price.read' }).tool({
+        kind: ToolKind.Read,
+        description: 'Price',
+        inputSchema,
+        permissions: ['price.read'],
+        execute: () => calls.push('price'),
+      }),
+    },
+  });
+  for (const [grant, visible, hidden] of [
+    [{ allowedTools: ['stock', 'price'] }, 'stock', 'price'],
+    [{ permissions: ['price.read'] }, 'price', 'stock'],
+  ]) {
+    const client = await connect(t, server, { context: {}, ...grant });
+    assert.deepEqual(
+      (await client.listTools()).tools.map((tool) => tool.name),
+      [visible],
+    );
+    await assert.rejects(call(client, hidden), (err) => err.code === -32602);
+    await call(client, visible);
+  }
+  assert.deepEqual(calls, ['stock', 'price']);
 });

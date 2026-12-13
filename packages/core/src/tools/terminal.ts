@@ -1,3 +1,5 @@
+import { confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { agentInput, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
@@ -127,6 +129,9 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
 export interface ToolContext<C> {
   /** Private server services. Never included in a model prompt. */
   readonly context: C;
+  /** On confirmed writes, pass this key to the business API for idempotency. */
+  readonly idempotencyKey?: string;
+  readonly expectedVersion?: string;
   readonly abortSignal?: AbortSignal;
 }
 
@@ -184,6 +189,16 @@ export async function modelOutput(tool: object, outcome: unknown) {
 
 // The model may propose arguments. Only the host can approve a mutation.
 // Authorization, confirmation receipts and idempotency keys belong to the host.
+// Keep the operation outcome even if a later projection or draft fails.
+function tracked<T extends { status: 'completed' | 'proposed' | 'confirmation_required' }>(
+  execute: (call: ToolCall, ctx: unknown) => Promise<T | undefined>,
+) {
+  return async (call: ToolCall, ctx: unknown) => {
+    const value = await execute(call, ctx);
+    if (value) toolOutcomes.get(call)?.(value.status);
+    return value;
+  };
+}
 export function defineAction<S extends z.ZodObject, Name extends string, Result>(
   name: Name,
   description: string,
@@ -191,12 +206,13 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
   options: {
     permissions?: never;
     toModelOutput?: ActionProjection<Result>;
-    approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Promise<boolean>;
+    approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
     execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
   },
   io: SchemaView = 'model',
 ) {
   checkNoPermissions(options);
+  const waiting = new WeakMap<object, Confirmation>();
   const tool = defineTerminalTool(
     name,
     description,
@@ -205,7 +221,11 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
       const request = executionContext(ctx);
       const approved = await options.approve(structuredClone(args), request);
       request.abortSignal?.throwIfAborted();
-      if (approved !== true) return { status: 'confirmation_required' as const, proposal: { name, args } };
+      if (approved !== true) {
+        const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
+        if (approved && typeof approved === 'object') waiting.set(outcome, confirm(approved));
+        return outcome;
+      }
       const result = await options.execute(args, request);
       const outcome = { status: 'completed' as const, result };
       const projectResult = options.toModelOutput;
@@ -215,7 +235,40 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     undefined,
     io,
   );
-  return { ...tool, confirmation: true as const };
+  const execute = tracked(tool.execute);
+  const action = {
+    ...tool,
+    confirmation: true as const,
+    async execute(call: ToolCall, ctx: unknown) {
+      const input = agentInput(call);
+      const result = await execute(call, ctx);
+      const confirmation = result && waiting.get(result);
+      if (input !== undefined && confirmation) throw new Pause(name, encode(input), encode(call.args), confirmation);
+      return result;
+    },
+  };
+  resumable.set(action, async (command, request, claim) => {
+    const parsed = schema.safeParse(JSON.parse(command.input));
+    if (!parsed.success || encode(parsed.data) !== command.args) return false;
+    const approved = await options.approve(structuredClone(parsed.data), request);
+    if (
+      !approved ||
+      typeof approved !== 'object' ||
+      approved.version !== command.resourceVersion ||
+      approved.summary !== command.summary
+    )
+      return false;
+    request.abortSignal?.throwIfAborted();
+    await claim();
+    if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
+    await options.execute(parsed.data, {
+      ...request,
+      idempotencyKey: command.interruptId,
+      expectedVersion: command.resourceVersion,
+    });
+    return true;
+  });
+  return action;
 }
 
 export function defineProposal<S extends z.ZodObject, Name extends string>(
@@ -235,5 +288,5 @@ export function defineProposal<S extends z.ZodObject, Name extends string>(
     undefined,
     io,
   );
-  return { ...tool, presentation: true as const };
+  return { ...tool, presentation: true as const, execute: tracked(tool.execute) };
 }

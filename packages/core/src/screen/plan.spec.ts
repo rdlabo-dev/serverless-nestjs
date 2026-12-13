@@ -1,17 +1,13 @@
-import { bindReads, screenPlan, createScreenAssistant } from './index.js';
-import { tool, toolContext, createScreenAgent as appAssistant } from '../index.js';
+import { bindReads, screenPlan, createScreenHandler } from './index.js';
+import { tool, createScreenAgent as appAssistant } from '../index.js';
+import { toolContext } from '../ai-sdk.js';
 import { preparePlan } from '../agent/structured-plan.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import {
-  createResponseAssistant,
-  defineTerminalTool,
-  defineProposal,
-  handleAssistant,
-  memoryBudgetStore,
-  ReplyTool,
-} from '../structured.js';
-import type { JevDecision, StructuredTransport } from '../structured.js';
+import { createStructuredAgent, defineTerminalTool, memoryBudgetStore, ReplyTool } from '../structured.js';
+import { defineProposal } from '../tools/terminal.js';
+import { handleAssistant } from '../experimental-structured.js';
+import type { JevDecision, StructuredTransport } from '../experimental-structured.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
@@ -48,7 +44,7 @@ it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing
     id,
     kind: name === 'choose_control' ? ('press' as const) : ('input' as const),
   }));
-  const assistant = createResponseAssistant({ models, provider: { jev, transport }, ...screenPlan({ controls }) });
+  const assistant = createStructuredAgent({ models, provider: { jev, transport }, ...screenPlan({ controls }) });
   const result = await assistant.ask('En français');
   expect(result.reply).toMatchObject({ message: 'Proposition' });
   expect(transport.mock.calls[1]![0].tools.map((tool) => tool.name)).toEqual([name]);
@@ -60,7 +56,7 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   const jev = vi.fn(decide);
   const transport = vi.fn(generate);
   const privateControl = { id: 4, kind: 'input' as const, label: 'Search', filled: true, value: 'private' };
-  const assistant = createResponseAssistant({
+  const assistant = createStructuredAgent({
     models,
     provider: { jev, transport },
     ...screenPlan({ controls: [privateControl], reads: [stock] }),
@@ -68,7 +64,7 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   });
   const first = await assistant.ask('Stock?');
   expect(first.reply).toMatchObject({ message: '7' });
-  expect(first.usage.tokens).toBe(9);
+  expect(first.usage.totalTokens).toBe(9);
   expect(jev.mock.calls[0]?.[0].questions.read?.criteria).toMatchObject({ stock: 'Current quantity' });
   expect(transport.mock.calls[0]?.[0]).toMatchObject({ model: 'small', required: 'stock', tools: [{ name: 'stock' }] });
   const prompt = JSON.stringify(transport.mock.calls[0]?.[0].input);
@@ -76,7 +72,7 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   expect(prompt).toContain('A past result is a snapshot');
   expect(prompt).toContain('A proposal is not proof of execution');
   expect(prompt).not.toContain('private');
-  expect((await assistant.ask('again')).usage).toMatchObject({ budgetStopped: true, tokens: 1 });
+  expect((await assistant.ask('again')).usage).toMatchObject({ budgetStopped: true, totalTokens: 1 });
   expect((await assistant.ask('again')).reply).toMatchObject({ status: 429 });
   expect(transport).toHaveBeenCalledOnce();
 });
@@ -137,8 +133,8 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
   expect((await post('two')).status).toBe(200);
   expect(transport).toHaveBeenCalledTimes(2);
   expect(await (await post('fresh', false, 0)).json()).toMatchObject({
-    usage: { tokens: 9 },
-    budget: { limitTokens: 10, usedTokens: 9, remaining: 1 },
+    usage: { totalTokens: 9 },
+    budget: { limitTokens: 10, usedTokens: 9, remainingTokens: 1 },
   });
   expect((await post('fresh', false, 10)).status).toBe(429);
   expect(transport).toHaveBeenCalledTimes(3);
@@ -160,7 +156,7 @@ it('derives reads, screen actions, models and accounting from a validated reques
     tools: [{ ...stock, read: true }],
     budget: { limitTokens: 100, usedTokens: 4 },
   }));
-  const assistant = createScreenAssistant({
+  const assistant = createScreenHandler({
     provider: { models, jev: decide, transport },
     models: { routine: 'override' },
     schema: z.object({ message: z.string().min(1) }),
@@ -178,8 +174,8 @@ it('derives reads, screen actions, models and accounting from a validated reques
   });
   expect(await response.json()).toMatchObject({
     message: '7',
-    usage: { tokens: 9 },
-    budget: { usedTokens: 13, remaining: 87 },
+    usage: { totalTokens: 9 },
+    budget: { usedTokens: 13, remainingTokens: 87 },
   });
   expect(transport.mock.calls[0]?.[0]).toMatchObject({ model: 'override', required: 'stock' });
   expect(tools).toHaveBeenCalledWith({ message: 'Stock?' });
@@ -190,7 +186,7 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
     message: z.string(),
     controls: z.array(z.object({ id: z.number(), kind: z.literal('press') })),
   });
-  const assistant = createScreenAssistant({
+  const assistant = createScreenHandler({
     provider: { models, jev: decide, transport: generate },
     schema,
     tools: ({ message }) => ({
@@ -228,7 +224,7 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
 
 it('stops before collecting domain tools when access is denied', async () => {
   const tools = vi.fn(() => ({ message: 'blocked', tools: [] }));
-  const assistant = createScreenAssistant({
+  const assistant = createScreenHandler({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
     tools,
@@ -264,7 +260,7 @@ it('keeps scoped services private, forwards progress and preserves errors and ca
 });
 
 it('rejects a lookup with no supporting record instead of offering unrelated tools', async () => {
-  const assistant = createScreenAssistant({
+  const assistant = createScreenHandler({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({ message: z.string() }),
     tools: ({ message }) => ({ message, lookup: { key: 'stock' }, tools: [{ ...stock, topic: 'typo' }] }),
@@ -342,7 +338,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
 });
 
 it('rejects competing primary lookups before inference', async () => {
-  const assistant = createScreenAssistant({
+  const assistant = createScreenHandler({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
     tools: () => ({
@@ -420,7 +416,7 @@ it('keeps a partial classification and a rejected read within the safe fallback'
 });
 
 it('asks a single question for independent lookups and keeps evidence and helpers separate', async () => {
-  const assistant = createScreenAssistant({
+  const assistant = createScreenHandler({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
     tools: () => ({

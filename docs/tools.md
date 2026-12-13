@@ -68,7 +68,7 @@ Only register read-only server tools with validated inputs here. Provider tools 
 
 Use `@agent-inside/core/tools` for shared business operations. It loads Zod
 without the AI SDK, providers or agent loop. Use `tool` for a named map.
-`defineTool` takes a name inside the declaration for lower-level lists.
+For a structured list, import `defineTool` from `@agent-inside/core/structured` and supply the name in the declaration.
 Both use the same schema and confirmation checks.
 
 ```ts

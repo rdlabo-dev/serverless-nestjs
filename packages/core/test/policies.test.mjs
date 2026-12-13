@@ -2,9 +2,11 @@ import { fromAiSdkTool } from '@agent-inside/core/ai-sdk';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, tool, defineTool } from '@agent-inside/core';
-import { createModelAssistant, runTurn } from '@agent-inside/core/agent';
-import { createResponseAssistant, handleAssistant } from '@agent-inside/core/structured';
+import { createAgent, tool } from '@agent-inside/core';
+import { defineTool } from '@agent-inside/core/structured';
+import { createModelAssistant, runTurn } from '@agent-inside/core/experimental/agent';
+import { createStructuredAgent } from '@agent-inside/core/structured';
+import { handleAssistant } from '@agent-inside/core/experimental/structured';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const unexpected = async () => assert.fail('Unexpected model call');
@@ -33,12 +35,12 @@ test('model sessions reject unbound action policies in every catalog shape', () 
 test('request admission cannot silently disappear on a non-screen assistant', () => {
   for (const policy of [{ guard: {} }, { policies: {} }, { onToolError: unexpected }]) {
     assert.throws(() => createAgent({ provider, ...policy }), /schema/);
-    assert.throws(() => createResponseAssistant({ provider: structured, ...policy }), /schema/);
+    assert.throws(() => createStructuredAgent({ provider: structured, ...policy }), /schema/);
     assert.throws(() => createModelAssistant({ infer: unexpected, ...policy }), /schema/);
   }
   const allow = async () => false;
   assert.throws(() => createAgent({ provider, allow }), /schema/);
-  assert.throws(() => createResponseAssistant({ provider: structured, allow }), /schema/);
+  assert.throws(() => createStructuredAgent({ provider: structured, allow }), /schema/);
   assert.throws(() => createModelAssistant({ infer: unexpected, allow }), /schema/);
 });
 
@@ -47,7 +49,7 @@ test('reservation adapters need the cap used by their entry point', () => {
   for (const budget of [{ reserve }, { reserve, maxOutputTokens: 512 }, { maxTurnTokens: 100, reserve: true }])
     assert.throws(() => createAgent({ provider, budget, maxTurnTokens: 10 }), /reserve|maxTurnTokens/);
   assert.throws(
-    () => createResponseAssistant({ provider: structured, budget: { reserve, maxTurnTokens: 100 } }),
+    () => createStructuredAgent({ provider: structured, budget: { reserve, maxTurnTokens: 100 } }),
     /maxOutputTokens/,
   );
   assert.throws(
@@ -61,7 +63,7 @@ test('invalid grants fail before routing, valid denials preserve the response', 
     const reserve = async () => result;
     await assert.rejects(createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } }).run('hi'), /settle/);
     await assert.rejects(
-      createResponseAssistant({ provider: structured, budget: { reserve, maxOutputTokens: 100 } }).ask('hi'),
+      createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } }).ask('hi'),
       /settle/,
     );
   }
@@ -124,13 +126,13 @@ test('managed and structured grants settle once even if the cap is invalid', asy
     const reserve = async () => ({
       grantedTokens: -1,
       settle: async (usage) => {
-        assert.equal(usage.tokens, 0);
+        assert.equal(usage.totalTokens, 0);
         settlements++;
       },
     });
     const agent = managed
       ? createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } })
-      : createResponseAssistant({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });
+      : createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });
     await assert.rejects(
       managed ? agent.run('hi') : agent.ask('hi'),
       (error) => (managed ? error.cause : error)?.message === 'Invalid turn grant',

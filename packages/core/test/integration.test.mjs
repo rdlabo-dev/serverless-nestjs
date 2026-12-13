@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import {
-  createResponseAssistant,
+  createStructuredAgent,
   defineTerminalTool,
   memoryBudgetStore,
   reservedResponseTokens,
   ReplyTool,
 } from '@agent-inside/core/structured';
-import { createAssistantClient, createReplyDecoder, AssistantClientError } from '@agent-inside/core/client';
-import { singleCallResult } from '@agent-inside/core/responses';
+import { createAgentClient, createReplyDecoder, AgentClientError } from '@agent-inside/core/client';
+import { singleCallResult } from '@agent-inside/core/experimental/responses';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const choice = (choice, confidence = 1) => ({ type: 'choice', choice, confidence });
@@ -35,14 +35,14 @@ test('one classification can return a static constraint, but ambiguous matches p
     ['__proto__', 1, false],
     ['other', 1, false],
   ]) {
-    const agent = createResponseAssistant({
+    const agent = createStructuredAgent({
       provider: provider(choice(label, confidence)),
       models,
       constraints: { offline: { description: 'Restore an interrupted operation', reply: { message: 'Check first' } } },
     });
     const result = await agent.ask('status');
     assert.equal(result.reply.message, blocked ? 'Check first' : 'ok');
-    assert.equal(result.usage.tokens, blocked ? 1 : 7);
+    assert.equal(result.usage.totalTokens, blocked ? 1 : 7);
     assert.equal(
       result.trace.some((row) => row.stage === 'constraint'),
       blocked,
@@ -89,7 +89,7 @@ test('shared storage restores threads and learned prices separately from server-
     usage,
   };
   const make = () =>
-    createResponseAssistant({ storage, provider: provider(), models, budget: { scope: 'a', limitTokens: 500 } });
+    createStructuredAgent({ storage, provider: provider(), models, budget: { scope: 'a', limitTokens: 500 } });
   const thread = make().startThread();
   const first = await thread.run('secret');
   assert.deepEqual(
@@ -137,7 +137,7 @@ test('an atomic reservation supplies cost per accepted generation and receives o
       },
     },
   });
-  const turn = await createResponseAssistant({ budget, provider: provider(), models }).ask('hi');
+  const turn = await createStructuredAgent({ budget, provider: provider(), models }).ask('hi');
   assert.equal(turn.trace[1].selected, 'reasoning');
   assert.equal(turn.trace[2].model, 'medium');
   assert.equal(turn.budget.usedTokens, 10);
@@ -168,9 +168,10 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
 test('the fetch client handles UTF-8 fragments, progress, budget and server JSON errors', async () => {
   const events = [];
   const data = new TextEncoder().encode(
-    'event: progress\ndata: interpret\n\nevent: reply\ndata: {"message":"完了","budget":{"remaining":4}}\n\n',
+    'event: progress\ndata: interpret\n\nevent: reply\ndata: {"message":"完了","usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}\n\n',
   );
-  const client = createAssistantClient({
+  const client = createAgentClient({
+    replySchema: z.object({ message: z.string() }),
     endpoint: 'https://example.test',
     fetch: async (_, init) => {
       assert.equal(JSON.parse(init.body).message, 'hello');
@@ -188,9 +189,9 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
   });
   const reply = await client.send('hello', { onProgress: (stage) => events.push(stage) });
   assert.equal(reply.message, '完了');
-  assert.equal(reply.budget.remaining, 4);
+  assert.equal(reply.budget.remainingTokens, 4);
   assert.deepEqual(events, ['interpret']);
-  const unavailable = createAssistantClient({
+  const unavailable = createAgentClient({
     endpoint: '/',
     fetch: async () => Response.json({ code: 'budget_busy', message: 'busy' }, { status: 429 }),
   });
@@ -213,24 +214,25 @@ test('the client only advances history after a whole reply and rejects duplicate
     },
   };
   const endpoint = '/';
-  const client = createAssistantClient({
+  const client = createAgentClient({
+    replySchema: z.object({ message: z.string() }),
     endpoint,
     history,
     fetch: async () => Response.json({ message: 'ok', checkpoint: { summary: 's', through: '1' } }),
   });
   assert.equal((await client.send('hello')).checkpoint.through, '1');
-  const broken = createAssistantClient({
+  const broken = createAgentClient({
     endpoint,
     history,
     fetch: async () => new Response('event: reply\ndata: {}', { headers: { 'content-type': 'text/event-stream' } }),
   });
-  await assert.rejects(broken.send('hello'), AssistantClientError);
+  await assert.rejects(broken.send('hello'), AgentClientError);
   assert.equal(advanced, 1);
   const decoder = createReplyDecoder();
   const frame = 'event: reply\ndata: {}\n\n';
   decoder.cumulative(frame);
   decoder.cumulative(frame);
-  assert.throws(() => decoder.feed(frame), AssistantClientError);
+  assert.throws(() => decoder.feed(frame), AgentClientError);
 });
 
 test('cached input affects the estimate while reported charges take precedence', async () => {
@@ -240,12 +242,12 @@ test('cached input affects the estimate while reported charges take precedence',
   assert.equal(sample.cachedInputTokens, 3);
   for (const cost of [undefined, 0, 0.4]) {
     const p = provider();
-    const turn = await createResponseAssistant({
+    const turn = await createStructuredAgent({
       provider: { ...p, transport: async () => ({ ...sample, ...(await p.transport()), cost }) },
       models,
       rates: { small: { input: 10, cachedInput: 1, output: 20 } },
     }).ask('example');
-    assert.equal(turn.usage.samples.find((s) => s.stage === 'generate').cost, cost ?? 33 / 1_000_000);
+    assert.equal(turn.usage.calls.find((s) => s.stage === 'generate').cost, cost ?? 33 / 1_000_000);
   }
 });
 
@@ -276,6 +278,69 @@ test('cancellation during a guard stops subsequent guards and execution', async 
 
 test('a numeric budget, including zero, cannot silently disable structured accounting', () => {
   for (const budget of [0, 50000]) {
-    assert.throws(() => createResponseAssistant({ provider: provider(), models, budget }), /limitTokens/);
+    assert.throws(() => createStructuredAgent({ provider: provider(), models, budget }), /limitTokens/);
   }
 });
+
+for (const mode of ['json', 'sse']) {
+  test(mode + ' validates the reply and metering before advancing the transcript', async () => {
+    let advanced = 0;
+    const turn = { text: 'done', threadId: crypto.randomUUID(), finishReason: 'completed', usage: { totalTokens: 3 } };
+    let payload = turn;
+    const options = {
+      endpoint: '/',
+      history: {
+        prepare: () => ({
+          body: {},
+          transcript: {
+            advance() {
+              advanced++;
+            },
+          },
+        }),
+      },
+      fetch: async () =>
+        mode === 'json'
+          ? Response.json(payload)
+          : new Response('event: reply\ndata: ' + JSON.stringify(payload) + '\n\n', {
+              headers: { 'content-type': 'text/event-stream' },
+            }),
+    };
+    const client = createAgentClient(options);
+    for (const invalid of [
+      {},
+      { ...turn, text: 12 },
+      { ...turn, usage: { tokens: 3 } },
+      { ...turn, usage: { totalTokens: -1 } },
+      { ...turn, budget: { remaining: 3 } },
+      { ...turn, checkpoint: { through: 'last' } },
+    ]) {
+      payload = invalid;
+      await assert.rejects(client.send('test'), { status: 502 });
+    }
+    const custom = createAgentClient({ ...options, replySchema: z.object({ message: z.string() }) });
+    payload = { message: false, checkpoint: { through: 'last', summary: 'secret' } };
+    await assert.rejects(custom.send('test'), { status: 502 });
+    const controller = new AbortController();
+    for (const parse of [() => new Date(), () => Promise.reject(new Error('private')), () => ({ budget: {} })]) {
+      const invalid = createAgentClient({ ...options, replySchema: { parse } });
+      await assert.rejects(invalid.send('test'), { status: 502 });
+    }
+    const cancelling = createAgentClient({
+      ...options,
+      replySchema: {
+        parse() {
+          controller.abort();
+          return { message: 'late' };
+        },
+      },
+    });
+    await assert.rejects(cancelling.send('test', { signal: controller.signal }), { name: 'AbortError' });
+    assert.equal(advanced, 0);
+    payload = turn;
+    assert.equal((await client.send('test')).text, 'done');
+    payload = { message: 'ok', usage: { totalTokens: 1 } };
+    assert.equal((await custom.send('test')).usage.totalTokens, 1);
+    assert.equal(advanced, 2);
+  });
+}

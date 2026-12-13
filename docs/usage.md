@@ -2,7 +2,7 @@
 
 [Developer guide](../GUIDE.md)
 
-Both managed `createAgent` and structured `createResponseAssistant` accept
+Both managed `createAgent` and structured `createStructuredAgent` accept
 `budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to
 12,000 tokens or the remaining balance, whichever is smaller.
 Set `maxTurnTokens` inside the budget to change this ceiling. Each new call
@@ -60,7 +60,8 @@ options use separate store keys. Use `monthlyBudget` for full-size
 reservations or a dollar limit.
 
 ```js
-import { monthlyBudget, modelHistory } from '@agent-inside/core';
+import { monthlyBudget } from '@agent-inside/core';
+import { modelHistory } from '@agent-inside/core/experimental/agent';
 
 const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
 const history = modelHistory();
@@ -120,7 +121,7 @@ Every returned classifier, generation, compaction and review sample contributes 
 | Reasoning generation | Draft “12 bottles”                         |     90 |           480 |
 | Answer review        | Accept                                     |     40 |       **520** |
 
-`usage.samples` lists stage, model, tokens and available cost details.
+`usage.calls` lists stage, model, tokens and available cost details.
 Each call uses the reported USD cost first, including zero. The AI SDK path reads
 gateway and provider metadata and raw usage. Workers AI can also look up a
 charge using the log ID on that response. When the amount is unavailable,

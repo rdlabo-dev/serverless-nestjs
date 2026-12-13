@@ -1,32 +1,31 @@
 import type { TurnResponse } from './agent/turn.js';
 export type { TurnResponse } from './agent/turn.js';
 import { createParser } from 'eventsource-parser';
-import type { TokenReport } from './usage/budget.js';
+import { parseReply, type StructuredClientReply, type ReplySchema } from './transport/reply.js';
+export type { StructuredClientReply } from './transport/reply.js';
 import type { Checkpoint } from './context/compaction.js';
 import type { Transcript } from './context/transcript.js';
 
-export const assistantAccept = 'text/event-stream, application/json;q=0.9';
+export const agentAccept = 'text/event-stream, application/json;q=0.9';
 export type ClientReply<Reply extends object = TurnResponse> = Reply & { checkpoint?: Checkpoint };
-/** The structured and screen endpoints publish a separate metering format. */
-export type StructuredClientReply<Reply extends object> = ClientReply<Reply> & Partial<TokenReport>;
 type Progress = (stage: string, detail?: string) => void;
 
-export class AssistantClientError extends Error {
+export class AgentClientError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
   ) {
     super(message);
-    this.name = 'AssistantClientError';
+    this.name = 'AgentClientError';
   }
 }
 function failure(status: number, data: unknown) {
   const value = data && typeof data === 'object' ? data : {};
-  return new AssistantClientError(
+  return new AgentClientError(
     status,
     'code' in value && typeof value.code === 'string' ? value.code : 'unknown',
-    'message' in value && typeof value.message === 'string' ? value.message : 'Assistant request failed.',
+    'message' in value && typeof value.message === 'string' ? value.message : 'Agent request failed.',
   );
 }
 function parse(text: string) {
@@ -39,11 +38,11 @@ function parse(text: string) {
 
 // Incremental decoding for fetch, XHR and other transports. Never publish a
 // partial reply after a truncated stream or a second terminal event.
-export function createReplyDecoder<Reply extends object>(progress?: Progress) {
-  let reply: ClientReply<Reply> | undefined;
+export function createReplyDecoder(progress?: Progress) {
+  let reply: object | undefined;
   function accept(value: unknown) {
     if (reply || !value || typeof value !== 'object' || Array.isArray(value)) throw failure(502, undefined);
-    reply = value as ClientReply<Reply>;
+    reply = value;
   }
   const parser = createParser({
     onEvent({ event, data }) {
@@ -81,7 +80,7 @@ export function createReplyDecoder<Reply extends object>(progress?: Progress) {
   };
 }
 
-export function createAssistantClient<Reply extends object = TurnResponse>(options: {
+interface ClientOptions {
   /** The assistant endpoint accepting `POST` JSON bodies. */
   endpoint: string | URL;
   /** Fetch implementation for non-browser transports. */
@@ -96,14 +95,23 @@ export function createAssistantClient<Reply extends object = TurnResponse>(optio
       context: object,
     ): { body: object; transcript?: Transcript } | Promise<{ body: object; transcript?: Transcript }>;
   };
-}) {
+}
+type SendOptions = { context?: object; onProgress?: Progress; signal?: AbortSignal };
+export interface AgentClient<R = ClientReply> {
+  send(message: string, options?: SendOptions): Promise<R>;
+}
+export function createAgentClient(options: ClientOptions & { replySchema?: never }): AgentClient<ClientReply>;
+export function createAgentClient<R extends object>(
+  options: ClientOptions & { replySchema: ReplySchema<R> },
+): AgentClient<StructuredClientReply<R>>;
+export function createAgentClient(options: ClientOptions & { replySchema?: { parse(value: unknown): object } }) {
   return {
     async send(
       message: string,
-      { context = {}, onProgress, signal }: { context?: object; onProgress?: Progress; signal?: AbortSignal } = {},
-    ): Promise<ClientReply<Reply>> {
+      { context = {}, onProgress, signal }: SendOptions = {},
+    ): Promise<ClientReply | StructuredClientReply<object>> {
       const headers = new Headers(options.headers);
-      headers.set('Accept', assistantAccept);
+      headers.set('Accept', agentAccept);
       headers.set('Content-Type', 'application/json');
       const { body, transcript } = options.history
         ? await options.history.prepare(message, context)
@@ -115,8 +123,8 @@ export function createAssistantClient<Reply extends object = TurnResponse>(optio
         signal,
       });
       if (!response.ok) throw failure(response.status, await response.json().catch(() => undefined));
-      const decoder = createReplyDecoder<Reply>(onProgress);
-      let result: ClientReply<Reply>;
+      const decoder = createReplyDecoder(onProgress);
+      let raw: object;
       if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream') {
         if (!response.body) throw failure(502, undefined);
         const reader = response.body.getReader();
@@ -128,14 +136,21 @@ export function createAssistantClient<Reply extends object = TurnResponse>(optio
             decoder.feed(text.decode(part.value, { stream: true }));
           }
           decoder.feed(text.decode());
-          result = decoder.finish();
+          raw = decoder.finish();
         } catch (error) {
           await reader.cancel().catch(() => {});
           throw error;
         } finally {
           reader.releaseLock();
         }
-      } else result = decoder.finish(await response.text());
+      } else raw = decoder.finish(await response.text());
+      signal?.throwIfAborted();
+      let result;
+      try {
+        result = parseReply(raw, options.replySchema);
+      } catch {
+        throw failure(502, undefined);
+      }
       signal?.throwIfAborted();
       if (transcript) result.checkpoint = transcript.advance(result.checkpoint);
       return result;

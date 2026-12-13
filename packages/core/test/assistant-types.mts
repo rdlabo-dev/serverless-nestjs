@@ -2,7 +2,8 @@ import { z } from 'zod';
 import type { StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
-import { createAgent as connect, defineTool as tool, type Agent, type AgentOptions } from '@agent-inside/core';
+import { createAgent as connect, type Agent, type AgentOptions } from '@agent-inside/core';
+import { defineTool as tool } from '@agent-inside/core/structured';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { openRouter } from '@agent-inside/core/openrouter';
 const base = { name: 'reserve', description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
@@ -72,8 +73,8 @@ operation({ kind: ToolKind.Action, description: 'Reserve', inputSchema: base.inp
 // @ts-expect-error The SDK overload must not swallow an approval callback.
 operation({ description: 'Reserve', inputSchema: base.inputSchema, approve: () => false, execute: () => 0 });
 
-import { createModelAssistant } from '@agent-inside/core/agent';
-import { createResponseAssistant } from '@agent-inside/core/structured';
+import { createModelAssistant } from '@agent-inside/core/experimental/agent';
+import { createStructuredAgent } from '@agent-inside/core/structured';
 const gatedAction = { ...base, kind: 'action' as const, approve: () => false, execute: () => 1 };
 const sessionOptions = { model: 'example', tools: { reserve: gatedAction } };
 // @ts-expect-error The SDK tool map cannot enforce a raw action's approval callback.
@@ -85,7 +86,7 @@ const admission = { provider: preset, allow: async () => false };
 connect(admission);
 const responseAdmission = { provider, models, allow: async () => false };
 // @ts-expect-error Plain response plans cannot apply request admission.
-createResponseAssistant(responseAdmission);
+createStructuredAgent(responseAdmission);
 
 const direct = workersProvider(workers, 'gw');
 const providers: import('@agent-inside/core').Provider[] = [direct, preset, connection, vercelGateway('test')];
@@ -189,23 +190,32 @@ resumed.run(req, { context: scopeOptions.context, threadId: 'other' });
 resumed.run(req, scopeOptions);
 const completed = await streamed;
 if (completed.finishReason === FinishReason.Completed) {
-  const output: string = completed.output;
+  const text: string = completed.text;
+  // @ts-expect-error Text turns expose a single result field.
+  completed.output;
+} else if (completed.finishReason === FinishReason.Interrupted) {
+  completed.interrupt.interruptId.toUpperCase();
 } else {
-  const noOutput: undefined = completed.output;
+  const failure: string = completed.errorCode;
 }
 // @ts-expect-error A budget account is distinct from a conversation scope.
 shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
 
-import { createAssistantClient, type StructuredClientReply } from '@agent-inside/core/client';
-const browser = await createAssistantClient({ endpoint: '/chat' }).send('red');
+import { createAgentClient, type StructuredClientReply } from '@agent-inside/core/client';
+const browser = await createAgentClient({ endpoint: '/chat' }).send('red');
 const spent: number = browser.usage.totalTokens;
 const remaining: number | undefined = browser.budget?.remainingTokens;
 // @ts-expect-error Old structured field names are invalid on a text turn.
 browser.usage.tokens;
-const screenReply = await createAssistantClient<StructuredClientReply<{ message: string }>>({
+// @ts-expect-error A type argument cannot validate an unknown network payload.
+createAgentClient<{ message: string }>({ endpoint: '/screen' });
+const screenReply: StructuredClientReply<{ message: string }> = await createAgentClient({
   endpoint: '/screen',
+  replySchema: z.object({ message: z.string() }),
 }).send('red');
-const screenTokens: number | undefined = screenReply.usage?.tokens;
+// @ts-expect-error A client reply must be a synchronous object.
+createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
+const screenTokens: number | undefined = screenReply.usage?.totalTokens;
 
 import { tool as portable } from '@agent-inside/core/tools';
 const publish = portable({
@@ -270,7 +280,23 @@ const confidential = definePermissions({ Price: 'price.read' }).tool({
 const auth = createAuth({
   authorize: async () => ({ permissions: ['price.read'], accessVersion: '1', context: { prices: { red: 2 } } }),
 });
-const secured = connect({ provider: selectedProvider, tools: { confidential }, auth });
+import type { AuthenticatedAgentOptions, AuthenticatedRunOptions } from '@agent-inside/core';
+import type { Principal } from '@agent-inside/auth';
+const securedTools = { confidential };
+const protectedOptions = { provider: selectedProvider, tools: securedTools, auth } satisfies AuthenticatedAgentOptions<
+  typeof securedTools,
+  Principal
+>;
+const secured = connect(protectedOptions);
+const authorizedRun = { principal, threadId: 'id' } satisfies AuthenticatedRunOptions<Principal>;
+secured.run(req, authorizedRun);
+// @ts-expect-error Protected reads require a policy.
+connect({ provider: selectedProvider, tools: securedTools });
+const stockAuth = createAuth({
+  authorize: async () => ({ context: { inventory: { count: () => 1 } }, permissions: [], accessVersion: '1' }),
+});
+// @ts-expect-error An unmarked portable read cannot run under authenticated access.
+connect({ provider: selectedProvider, tools: { scopedStock }, auth: stockAuth });
 secured.run('red', { principal });
 secured.startThread({ principal }).run('red');
 secured.resumeThread('id', { principal }).runStreamed('red');
@@ -293,3 +319,19 @@ const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read
 operation(restricted);
 // @ts-expect-error Only the catalog builder can bind permissions.
 tool(restricted);
+
+const misplacedAuth = { auth, scope: ['shop'] };
+// @ts-expect-error Authorization is bound at construction.
+agent.startThread(misplacedAuth);
+// @ts-expect-error A per-run policy would be ignored.
+agent.run(req, misplacedAuth);
+import { createScreenAgent, type ScreenAgentOptions } from '@agent-inside/core';
+declare const screenOptions: ScreenAgentOptions<{ message: string }, object, { message: string }>;
+createScreenAgent(screenOptions);
+const invalidScreenOptions = { ...screenOptions, auth };
+// @ts-expect-error Screen authorization belongs to prepare.
+createScreenAgent(invalidScreenOptions);
+
+const prepared = { message: 'red', context: {}, allowedTools: [] };
+// @ts-expect-error Only permissions are supported by prepare.
+createScreenAgent({ ...screenOptions, prepare: () => prepared });

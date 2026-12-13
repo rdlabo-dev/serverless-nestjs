@@ -2,16 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import {
-  createResponseAssistant,
-  defineRead,
-  defineAction,
-  defineProposal,
+  createStructuredAgent,
   monthlyBudget,
   memoryBudgetStore,
-  modelHistory,
   encryptedConversation,
   ReplyTool,
 } from '@agent-inside/core/structured';
+import { defineRead, defineAction, defineProposal } from '../dist/tools/terminal.js';
+import { modelHistory } from '@agent-inside/core/experimental/agent';
 
 const choice = (choice) => ({ choice, type: 'choice', confidence: 1 });
 const models = { routine: 'small', reasoning: 'middle', advanced: 'large' };
@@ -49,7 +47,7 @@ test('composes multiple read results, keeps evidence private and recalls it on t
       state = next;
     },
   };
-  const assistant = createResponseAssistant({
+  const assistant = createStructuredAgent({
     provider,
     models,
     memory,
@@ -83,7 +81,7 @@ test('a bad argument stays on the same read, a missing detail asks without execu
     'stock',
   );
   const unexpected = () => assert.fail('no read before acceptance');
-  const assistant = createResponseAssistant({
+  const assistant = createStructuredAgent({
     provider,
     models,
     tools: [defineRead('stock', 'Stock', schema, unexpected), defineRead('sales', 'Sales', schema, unexpected)],
@@ -140,12 +138,12 @@ test('budget holds are scoped, settled once and charged to their original UTC mo
   assert.equal(denied.reply.status, 429);
   assert.equal((await create('venue2').snapshot()).tokens, 0);
   date = new Date('2027-01-01T00:00:00Z');
-  await Promise.all([first.settle({ tokens: 13, cost: 0.15 }), first.settle({ tokens: 13, cost: 0.15 })]);
+  await Promise.all([first.settle({ totalTokens: 13, cost: 0.15 }), first.settle({ totalTokens: 13, cost: 0.15 })]);
   assert.equal((await a.snapshot()).tokens, 0);
   date = new Date('2026-12-31T23:59:59Z');
   assert.deepEqual(await a.snapshot(), { tokens: 13, usd: 0.15, unpriced: 0, holds: {} });
   const second = await a.reserve(80);
-  await second.settle({ tokens: 1, cost: null });
+  await second.settle({ totalTokens: 1, cost: null });
   assert.equal((await a.reserve(1)).reply.status, 429);
 });
 
@@ -155,7 +153,7 @@ test('metering includes retries and learns only after enough reviewed observatio
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
   for (let i = 0; i < 3; i++) {
     const { provider, queries } = fixture([answer('bad'), answer('ok')], ['unsupported', 'accept']);
-    const assistant = createResponseAssistant({ provider, models, modelHistory: history, rates: prices, budget });
+    const assistant = createStructuredAgent({ provider, models, modelHistory: history, rates: prices, budget });
     await assistant.ask('hello');
     assert.equal(queries[0].model, i === 2 ? 'middle' : 'small');
   }
@@ -168,7 +166,7 @@ test('metering includes retries and learns only after enough reviewed observatio
 test('an exception releases a reservation after charging completed steps', async () => {
   const { provider } = fixture([]);
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
-  await assert.rejects(createResponseAssistant({ models, provider, budget }).ask('fail'));
+  await assert.rejects(createStructuredAgent({ models, provider, budget }).ask('fail'));
   assert.deepEqual(await budget.snapshot(), { tokens: 1, usd: 0.001, unpriced: 0, holds: {} });
 });
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {
@@ -185,7 +183,7 @@ test('encrypted memory binds ciphertext to its scope and serializes separate ass
     });
   const memory = store('one');
   const ask = (text, reply) =>
-    createResponseAssistant({ models, memory, provider: fixture([answer(reply)]).provider }).ask(text);
+    createStructuredAgent({ models, memory, provider: fixture([answer(reply)]).provider }).ask(text);
   await Promise.all([ask('first', 'a'), ask('second', 'b')]);
   assert.deepEqual((await memory.load()).recent, ['first', 'a', 'second', 'b']);
   assert.ok(!new TextDecoder().decode(bytes).includes('first'));
@@ -201,7 +199,7 @@ test('a missing fact can trigger a second read without offering actions or repea
     'stock',
   );
   let stockReads = 0;
-  const result = await createResponseAssistant({
+  const result = await createStructuredAgent({
     models,
     provider,
     tools: [
@@ -310,7 +308,7 @@ test('external token holds settle only once under the original scope and billing
   });
   const hold = await budget.reserve(20);
   period = 'next';
-  await Promise.all([hold.settle({ tokens: 18 }), hold.settle({ tokens: 99 })]);
+  await Promise.all([hold.settle({ totalTokens: 18 }), hold.settle({ totalTokens: 99 })]);
   assert.deepEqual(calls, [
     ['team', 'last', 20, 200],
     ['team', 'last', 'a', 18],
@@ -425,13 +423,13 @@ test('expired reservations release tokens and USD, late usage settles once in th
   assert.equal(replacement.grantedTokens, 100);
   assert.equal(Object.keys((await a.snapshot()).holds).length, 1);
   time += 60000;
-  await Promise.all([old.settle({ tokens: 19, cost: 0.2 }), old.settle({ tokens: 90, cost: 1 })]);
+  await Promise.all([old.settle({ totalTokens: 19, cost: 0.2 }), old.settle({ totalTokens: 90, cost: 1 })]);
   assert.equal((await a.snapshot()).tokens, 0);
   time -= 60000;
   assert.equal((await a.snapshot()).tokens, 19);
   assert.equal((await a.snapshot()).usd, 0.2);
   assert.equal(Object.keys((await a.snapshot()).holds).length, 1);
-  await replacement.settle({ tokens: 90, cost: 0.4 });
+  await replacement.settle({ totalTokens: 90, cost: 0.4 });
   assert.equal((await a.snapshot()).tokens, 109);
   assert.equal((await a.reserve(1)).reply.status, 429);
 });

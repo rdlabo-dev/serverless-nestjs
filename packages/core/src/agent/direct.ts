@@ -1,5 +1,6 @@
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot, type Conversation } from '../context/conversation.js';
+import { InvalidAdmission } from '../usage/limits.js';
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { threadText } from '../conversation/thread.js';
@@ -14,7 +15,7 @@ import { responseRunner, textPlan, resolveModels, type ResponsePlan, type TextPl
 import type { StructuredPreset } from './structured.js';
 import type { TextReply } from '../tools/replies.js';
 
-type Operation = ToolOperation | ReturnType<typeof bindOperation>;
+type Operation = ToolOperation<object, false> | ReturnType<typeof bindOperation>;
 
 export const sharedSettings = [
   'instructions',
@@ -116,9 +117,12 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
 
   const { run } = responseRunner(settings);
   return {
+    catalog,
     names,
     async run(question, state, signal, thread) {
       signal?.throwIfAborted();
+      if (thread?.limits?.maxOutputTokens !== undefined && provider.supportsMaxOutputTokens !== true)
+        throw new InvalidAdmission('This provider does not support maxOutputTokens');
       let next = state;
       const memory = {
         async load() {

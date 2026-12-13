@@ -1,9 +1,12 @@
+import { observeRun } from '../conversation/run.js';
+import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from './conversation.js';
-import { checkNoRequest, snapshotPlan } from './admission.js';
+import { checkNoRequest, checkHostAccess, snapshotPlan } from './admission.js';
 import { modelHistory } from '../routing/outcomes.js';
-import { assistantError, streamError } from '../transport/errors.js';
-import { threadText, threadMethods, type ThreadAccess, type ThreadStore } from '../conversation/thread.js';
+import { agentError } from '../transport/errors.js';
+import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
+import type { ThreadStore } from '../conversation/thread-store.js';
 import { checkBudget } from '../usage/limits.js';
 import { budgetExceeded, tokenAllowance, type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
 import { observations } from '../tools/reads.js';
@@ -15,12 +18,12 @@ import type { ReadTool } from '../tools/terminal.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
-import { requestMessage, replyResponse } from '../transport/http.js';
+import { acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
+import { requestMessage } from '../transport/http.js';
 import { structuredRuntime } from './structured.js';
 import type { Tier } from '../routing/route-model.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
-type Progress = (stage: string, detail?: string) => Promise<void>;
 type Context = Observer & { progress?: Progress; experimental_context?: object };
 
 type BoundPlan<Reply extends object> = Omit<
@@ -32,8 +35,9 @@ type BoundPlan<Reply extends object> = Omit<
   unavailable?(): Reply | Response;
 };
 
-/** A full turn plan: connection, tools, memory, routing and replies for `createResponseAssistant`. */
+/** A full turn plan: connection, tools, memory, routing and replies for `createStructuredAgent`. */
 export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'> & {
+  onEvent?: EventObserver;
   /** Shared persistence supplying `conversations`, `usage` and `modelHistory` in one place. */
   storage?: AssistantStorage;
   /** Applies to stored conversations and threads. Prepacked memory is planned by its owner. */
@@ -77,33 +81,6 @@ export type TextPlan = Omit<
   answerTools?: never;
 };
 
-interface Delivery {
-  signal?: AbortSignal;
-  stream?: boolean;
-  defer?(completion: Promise<void>): void;
-  errorStatus?(error: unknown): number;
-}
-
-// Streams require an explicit Accept entry. Wildcards alone keep JSON.
-function acceptsEvents(request: Request) {
-  const entries = (request.headers.get('accept') ?? '')
-    .toLowerCase()
-    .split(',')
-    .map((part, index) => {
-      const [type, ...params] = part.split(';').map((value) => value.trim());
-      const weight = params.find((value) => value.startsWith('q='));
-      const q = weight === undefined ? 1 : Number(weight.slice(2));
-      return { type, index, q: q >= 0 && q <= 1 ? q : 0 };
-    });
-  const events = entries.find((entry) => entry.type === 'text/event-stream');
-  if (!events?.q) return false;
-  const json =
-    entries.find((entry) => entry.type === 'application/json') ??
-    entries.find((entry) => entry.type === 'application/*') ??
-    entries.find((entry) => entry.type === '*/*');
-  return !json || events.q > json.q || (events.q === json.q && events.index < json.index);
-}
-
 export interface StructuredResult<Reply extends object> extends TurnAccounting {
   denied?: boolean;
   maxStepsReached?: boolean;
@@ -113,7 +90,7 @@ export interface StructuredResult<Reply extends object> extends TurnAccounting {
   checkpoint: Checkpoint | undefined;
 }
 
-export interface StructuredAssistant<Reply extends object> extends ThreadAccess<Reply> {
+export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
   /** Run one turn and return the typed reply with usage and balance. */
   ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
   /** Serve a `POST {message}` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
@@ -142,11 +119,11 @@ export function resolveModels(
   return { routine, reasoning, advanced };
 }
 
-export function createResponseAssistant(plan: TextPlan | PresetPlan<TextPlan>): StructuredAssistant<TextReply>;
-export function createResponseAssistant<Reply extends object>(
+export function createStructuredAgent(plan: TextPlan | PresetPlan<TextPlan>): StructuredAgent<TextReply>;
+export function createStructuredAgent<Reply extends object>(
   plan: ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>,
-): StructuredAssistant<Reply>;
-export function createResponseAssistant<Reply extends object>(
+): StructuredAgent<Reply>;
+export function createStructuredAgent<Reply extends object>(
   options: TextPlan | PresetPlan<TextPlan> | ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>,
 ) {
   const plan = snapshotPlan(options);
@@ -204,10 +181,18 @@ export function responseRunner<Reply extends object>(settings: ResponsePlan<Repl
     signal?: AbortSignal,
     request: ThreadExecution & { store?: ConversationStore; progress?: Progress } = {},
   ): Promise<StructuredResult<Reply>> {
-    const { store: memory = store, emit, progress, context, allowance } = request;
-    const funded = allowance
+    const { store: memory = store, observation, progress, context, allowance } = request;
+    const base = allowance
       ? { ...plan, budget: allowance, modelHistory: settings.modelHistory ?? settings.storage?.modelHistory }
       : plan;
+    const funded = {
+      ...base,
+      invocationLimits: request.limits,
+      outputContract: request.output,
+      instructions: request.output
+        ? [base.instructions, request.output.instructions].filter(Boolean).join('\n')
+        : base.instructions,
+    };
     const allowed = request.allowedTools;
     const active = allowed
       ? {
@@ -219,16 +204,17 @@ export function responseRunner<Reply extends object>(settings: ResponsePlan<Repl
         }
       : funded;
     if (!memory || signal?.aborted)
-      return connect<Reply>(active, progress, undefined, context).ask(question, signal, emit);
+      return connect<Reply>(active, progress, undefined, context).ask(question, signal, undefined, observation);
     const { save, ...history } = await loadDialogue(memory, question, compaction);
     const facts: Fact[] = [];
     const result = await connect<Reply>({ ...active, ...history }, progress, facts, context).ask(
       question,
       signal,
-      emit,
+      undefined,
+      observation,
     );
     const { reply, usage, checkpoint } = result;
-    if (!(reply instanceof Response) && !signal?.aborted && usage.samples.length > 0 && !usage.budgetStopped) {
+    if (!(reply instanceof Response) && !signal?.aborted && usage.calls.length > 0 && !usage.budgetStopped) {
       await save(threadText(reply), checkpoint, facts);
     }
     return result;
@@ -239,20 +225,26 @@ export function responseRunner<Reply extends object>(settings: ResponsePlan<Repl
 function bindPlan<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
-): StructuredAssistant<Reply> {
+): StructuredAgent<Reply> {
   const { plan, run: execute } = responseRunner(settings, store);
-  const run = (...args: Parameters<typeof execute>) => execute(...args).catch(rethrowCause);
+  const run = (message: string, signal?: AbortSignal, request: Parameters<typeof execute>[2] = {}) =>
+    observeRun(settings.onEvent, signal, (observation) => execute(message, signal, { ...request, observation })).catch(
+      rethrowCause,
+    );
   const enqueue = conversationQueue(store);
   return {
     ...threadMethods<Reply>(
       plan.threads,
       !!(store || plan.memory || plan.dialogue || plan.visibleTurnIds),
-      (message, memory, signal, emit) => run(message, signal, { store: memory, emit }),
+      (message, memory, signal, observation) =>
+        execute(message, signal, { store: memory, observation }).catch(rethrowCause),
+      settings.onEvent,
     ),
     ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>> {
       return enqueue(() => run(question, signal));
     },
     handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string } = {}) {
+      checkHostAccess(options);
       return enqueue(async (hold) => {
         const { message, ...delivery } = options;
         const question = await requestMessage(request, message);
@@ -280,9 +272,9 @@ function connect<Reply extends object>(plan: BoundPlan<Reply>, progress?: Progre
     ...plan,
     context: { progress, [observations]: facts, experimental_context: context },
     onProgress: progress,
-    aborted: () => assistantError('cancelled'),
-    exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : assistantError('exhausted'))),
-    unavailable: plan.unavailable ?? (() => assistantError('unavailable')),
+    aborted: () => agentError('cancelled'),
+    exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),
+    unavailable: plan.unavailable ?? (() => agentError('unavailable')),
   });
 }
 
@@ -294,86 +286,19 @@ export async function structuredResponse<Reply extends object>(
   plan: ResponsePlan<Reply>,
   delivery: Delivery = {},
 ): Promise<Response> {
+  checkHostAccess(delivery);
   plan = snapshotPlan(plan);
   checkNoRequest(plan);
   checkRequestBudget(plan);
   const bound = bindBudget(plan);
   return deliver(
-    (signal, progress) => connect(bound, progress).ask(question, signal).catch(rethrowCause),
+    (signal, progress) =>
+      observeRun(plan.onEvent, signal, (obs) => connect(bound, progress).ask(question, signal, undefined, obs)).catch(
+        rethrowCause,
+      ),
     delivery,
     false,
   );
-}
-
-async function deliver(
-  run: (
-    signal?: AbortSignal,
-    progress?: Progress,
-  ) => Promise<{ reply: object; checkpoint?: Checkpoint } & TurnAccounting>,
-  delivery: Delivery,
-  privateMemory: boolean,
-) {
-  async function complete(signal?: AbortSignal, progress?: Progress) {
-    const result = await run(signal, progress);
-    const { reply, checkpoint } = result;
-    if (reply instanceof Response) return reply;
-    if (privateMemory) return replyResponse(reply, result);
-    const body =
-      reply && typeof reply === 'object' && !Array.isArray(reply) ? { ...reply, checkpoint } : { reply, checkpoint };
-    return replyResponse(body, result);
-  }
-  if (!delivery.stream) return complete(delivery.signal);
-  const abort = new AbortController();
-  const signal = delivery.signal ? AbortSignal.any([delivery.signal, abort.signal]) : abort.signal;
-  const encoder = new TextEncoder();
-  let output: ReadableStreamDefaultController<Uint8Array> | undefined;
-  let open!: (response: Response) => void;
-  const started = new Promise<Response>((resolve) => {
-    open = resolve;
-  });
-  function event(name: string, value: string) {
-    if (abort.signal.aborted) return;
-    const lines = value.replace(/\r\n|\r|\n/g, '\ndata: ');
-    output?.enqueue(encoder.encode('event: ' + name + '\ndata: ' + lines + '\n\n'));
-  }
-  const work = complete(signal, async (stage, detail) => {
-    if (!output) {
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          output = controller;
-        },
-        cancel() {
-          abort.abort();
-        },
-      });
-      open(
-        new Response(body, {
-          headers: {
-            'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-store, no-transform',
-            'Content-Encoding': 'identity',
-          },
-        }),
-      );
-    }
-    event('progress', detail === undefined ? stage : JSON.stringify({ stage, detail }));
-  });
-  const response = await Promise.race([started, work]);
-  if (output) {
-    const sending = work
-      .then(async (result) => {
-        if (result.ok) event('reply', await result.text());
-        else event('error', streamError(result.status, result));
-      })
-      .catch((error) => {
-        if (!abort.signal.aborted) event('error', streamError(delivery.errorStatus?.(error) ?? 500));
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) output?.close();
-      });
-    delivery.defer?.(sending);
-  }
-  return response;
 }
 
 // The host owns the authenticated turn. handleAssistant supplies the provider.
@@ -399,26 +324,27 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
 }
 
 // Bind an application's wire schema and authenticated configuration to the
-// same delivery path as createResponseAssistant. Never spread a request into a plan.
+// same delivery path as createStructuredAgent. Never spread a request into a plan.
 /** Serve a `POST` request against `AssistantHandlerOptions` — validates the body, applies `allow`, then runs the configured plan. */
 export async function handleAssistant<Input, Reply extends object = object>(
   request: Request,
   options: AssistantHandlerOptions<Input, Reply>,
 ): Promise<Response> {
+  checkHostAccess(options);
   const { schema, provider, allow, errors, configure, ...delivery } = options;
-  const unavailable = () => assistantError('unavailable', errors?.unavailable);
-  if (request.method !== 'POST') return assistantError('method_not_allowed');
+  const unavailable = () => agentError('unavailable', errors?.unavailable);
+  if (request.method !== 'POST') return agentError('method_not_allowed');
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return assistantError('invalid_request', errors?.invalid);
+    return agentError('invalid_request', errors?.invalid);
   }
   const result = schema.safeParse(body);
-  if (!result.success) return assistantError('invalid_request', errors?.invalid);
+  if (!result.success) return agentError('invalid_request', errors?.invalid);
   if (!provider) return unavailable();
   if (allow !== undefined && (typeof allow !== 'function' || (await allow.call(options)) !== true))
-    return assistantError('rate_limited', errors?.limited);
+    return agentError('rate_limited', errors?.limited);
   const config = await configure.call(options, result.data);
   if (config instanceof Response) return config;
   const { message, ...plan } = snapshotPlan(config);

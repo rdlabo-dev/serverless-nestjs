@@ -39,7 +39,7 @@ For custom credentials, deadlines or a different endpoint, build the
 connection with your own clients.
 
 ```js
-import { openRouterProvider } from '@agent-inside/core';
+import { openRouterProvider } from '@agent-inside/core/openrouter';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { OpenRouter } from '@openrouter/sdk';
 

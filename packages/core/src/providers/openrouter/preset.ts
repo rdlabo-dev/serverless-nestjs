@@ -50,3 +50,5 @@ export function openRouter(apiKey: string, options: { pricing?: 'catalog' | fals
     ...(options.pricing !== false && { prices: catalogRates(client.models) }),
   };
 }
+
+export { openRouterProvider, openRouterJev } from './decisions.js';

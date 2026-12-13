@@ -24,14 +24,14 @@ export function restrictInference(result: Inference, allowed: readonly string[])
 // evidence drafts. Adapters retain their protocol and usage extraction.
 export function turnGeneration(options: {
   steps: number;
+  maxRetries?: number;
   ledger: ReturnType<typeof usageLedger>;
   live: ReturnType<typeof liveHistory>;
   limits: ReadonlyMap<string, number>;
   signal?: AbortSignal;
-  emit?: (event: { type: 'stage.started'; stage: 'generate' }) => void;
 }) {
-  const { steps, ledger, live, limits, signal, emit } = options;
-  const gate = generationGate(steps, ledger.canStart, signal);
+  const { steps, ledger, live, limits, signal } = options;
+  const gate = generationGate(steps, ledger.canStart, signal, options.maxRetries);
   return {
     get remaining() {
       return gate.remaining;
@@ -44,9 +44,9 @@ export function turnGeneration(options: {
       return gate.run(
         async () => {
           if (!live.fit(messages, limits.get(model), system)) return { status: 'unavailable', tokens: 0 };
-          emit?.({ type: 'stage.started', stage: 'generate' });
-          if (signal?.aborted) return { status: 'unavailable', tokens: 0 };
-          return infer();
+          return ledger.observation.stage<Inference>('generate', signal, async () =>
+            signal?.aborted ? { status: 'unavailable', tokens: 0 } : infer(),
+          );
         },
         () => live.shrink(messages),
         replaySafe,
@@ -68,10 +68,9 @@ function wait(ms: number, signal?: AbortSignal) {
   });
 }
 
-// Per turn, allow one recovery at the inference boundary. Never wrap a tool,
+// Per turn, default to one recovery at the inference boundary. Never wrap a tool,
 // a reviewer, or the whole turn in a retry. Both attempts consume work.
-export function generationGate(steps: number, canStart: () => boolean, signal?: AbortSignal) {
-  let recovered = false;
+export function generationGate(steps: number, canStart: () => boolean, signal?: AbortSignal, retries = 1) {
   function admitted() {
     return steps > 0 && !signal?.aborted && canStart();
   }
@@ -82,26 +81,28 @@ export function generationGate(steps: number, canStart: () => boolean, signal?: 
     async run(infer: () => Promise<Inference>, shrink: () => boolean, replaySafe = true): Promise<Inference> {
       if (!admitted()) return { status: 'unavailable', tokens: 0 };
       steps--;
-      const result = await infer();
-      if (result.status !== 'unavailable' || !result.reason || !replaySafe || recovered || !admitted()) return result;
-      switch (result.reason) {
-        case 'context_length_exceeded':
-          if (!shrink()) return result;
-          break;
-        case 'rate_limit':
-        case 'transient': {
-          const delay = result.retryAfterMs ?? (result.reason === 'transient' ? 100 : undefined);
-          if (delay === undefined || !Number.isSafeInteger(delay) || delay < 0 || delay > 1000) return result;
-          if (delay) await wait(delay, signal);
-          break;
+      let result = await infer();
+      while (result.status === 'unavailable' && result.reason && replaySafe && retries > 0 && admitted()) {
+        switch (result.reason) {
+          case 'context_length_exceeded':
+            if (!shrink()) return result;
+            break;
+          case 'rate_limit':
+          case 'transient': {
+            const delay = result.retryAfterMs ?? (result.reason === 'transient' ? 100 : undefined);
+            if (delay === undefined || !Number.isSafeInteger(delay) || delay < 0 || delay > 1000) return result;
+            if (delay) await wait(delay, signal);
+            break;
+          }
+          default:
+            return result;
         }
-        default:
-          return result;
+        if (!admitted()) return result;
+        retries--;
+        steps--;
+        result = await infer();
       }
-      if (!admitted()) return result;
-      recovered = true;
-      steps--;
-      return infer();
+      return result;
     },
   };
 }

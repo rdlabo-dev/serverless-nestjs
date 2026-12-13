@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { definePermissions, bindTools, defineTool, defineTerminalTool, defineAction } from '@agent-inside/core/tools';
+import { definePermissions, bindTools } from '@agent-inside/core/tools';
+import { defineTool, defineTerminalTool } from '@agent-inside/core/structured';
+import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider } from '../../../examples/local-provider.mjs';
 import { z } from 'zod';
 
@@ -179,4 +181,57 @@ test('permission catalogs check registration and preserve the runtime grant inte
   const [operation] = bindTools({ stock });
   assert.equal(operation.permits(['inventory.read']), false);
   assert.equal(operation.permits(['cost.read', 'inventory.read']), true);
+});
+
+test('only createAgent accepts an auth policy, including inherited configuration', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  const { createScreenHandler } = await import('@agent-inside/core/screen');
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const auth = createAuth({ authorize: async () => null });
+  for (const create of [createStructuredAgent, createScreenAgent, createScreenHandler]) {
+    for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
+      const config = { provider, ...access };
+      assert.throws(() => create(config), /Unsupported access/);
+      assert.throws(() => create(Object.create(config)), /Unsupported access/);
+    }
+  }
+  const agent = createAgent({ provider });
+  const misplaced = { scope: ['tenant'], auth };
+  assert.throws(() => agent.startThread(misplaced), /auth/);
+  await assert.rejects(agent.run('red', misplaced), /auth/);
+  await assert.rejects(agent.startThread().runStreamed('red', { auth }).result, /auth/);
+});
+
+test('delivery options cannot silently supply access to structured or screen requests', async () => {
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createScreenHandler } = await import('@agent-inside/core/screen');
+  const { structuredResponse } = await import('@agent-inside/core/experimental/structured');
+  const request = new Request('https://example.test', { method: 'POST', body: '{}' });
+  const screen = createScreenHandler({ schema: z.object({}), tools: () => assert.fail('unexpected preparation') });
+  const structured = createStructuredAgent({ provider: { models: { routine: 's', reasoning: 'm', advanced: 'l' } } });
+  const access = { message: 'red', auth: {}, allowedTools: [] };
+  for (const delivery of [access, Object.create(access), Object.defineProperty({}, 'auth', { value: {} })]) {
+    assert.throws(() => structured.handle(request, delivery), /Unsupported access/);
+    assert.throws(() => screen.handle(request, delivery), /Unsupported access/);
+    await assert.rejects(structuredResponse('red', {}, delivery), /Unsupported access/);
+  }
+});
+
+test('screen factories reject misplaced policies before preparing any reads', async () => {
+  const { createScreenAgent } = await import('@agent-inside/core');
+  const { createScreenHandler } = await import('@agent-inside/core/screen');
+  const input = { message: 'red' };
+  const config = { provider: {}, schema: z.object({ message: z.string() }) };
+  for (const access of [{ auth: {} }, { allowedTools: [] }, { principal }, { scope: ['tenant'] }]) {
+    const screen = createScreenAgent({
+      ...config,
+      tools: {},
+      reply: (message) => ({ message }),
+      prepare: () => Object.assign(Object.create(access), input, { context: {} }),
+      presentation: () => assert.fail('unexpected tool registration'),
+    });
+    await assert.rejects(screen.plan(input), /Unsupported access/);
+    const handler = createScreenHandler({ ...config, tools: () => ({ ...input, ...access, tools: [] }) });
+    await assert.rejects(handler.plan(input), /Unsupported access/);
+  }
 });

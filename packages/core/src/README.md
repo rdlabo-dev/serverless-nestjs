@@ -2,7 +2,7 @@
 
 Start at [createAgent](agent/create.ts). The [conversation interface](agent/conversation.ts) binds run and runStreamed to shared thread storage for both text transports. AI SDK connections use the [managed assistant](agent/managed.ts). A [direct preset](agent/direct.ts) binds the same operations to the [response plan](agent/response.ts). A request with screen state goes through the [screen assistant](screen/assistant.ts) to the [structured assistant](agent/structured.ts). Direct transports can start at [the structured entry](structured.ts) without loading the AI SDK or screen planning. [The screen entry](screen/index.ts) adds control proposals for clients with a UI.
 
-[Request scope](agent/request.ts) takes the authenticated service context, snapshots the allowed tool names and binds the token account before loading a thread. [Thread storage](conversation/thread.ts) separates histories by owner and permissions. The billing key stays independent of permission changes.
+[Request scope](agent/request.ts) takes the authenticated service context, snapshots the allowed tool names and binds the token account before loading a thread. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Progress delivery](conversation/events.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.
 
 ## Follow one turn
 

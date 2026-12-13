@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { createStructuredAssistant, defineTerminalTool, replyTools } from '../structured.js';
-import type { AnswerStep, JevDecision, StructuredTransport } from '../structured.js';
+import { createStructuredAssistant } from '../experimental-structured.js';
+import { defineTerminalTool, replyTools } from '../structured.js';
+import type { AnswerStep, JevDecision, StructuredTransport } from '../experimental-structured.js';
 import { renderDialogue } from '../context/index.js';
 import { z } from 'zod';
 
@@ -61,7 +62,7 @@ it('selects instructions, data and tools together and repairs only the rejected 
   });
   const result = await assistant.ask('stock?');
   expect(result.reply).toBe('7');
-  expect(result.usage.tokens).toBe(10);
+  expect(result.usage.totalTokens).toBe(10);
   expect(events).toEqual(['reserve', 'interpret', 'answer', 'settle']);
   expect(settle.mock.calls).toEqual([[result.usage]]);
   expect(read).toHaveBeenCalledOnce();
@@ -134,7 +135,7 @@ it('declines before classification, progress or inference', async () => {
     onProgress: progress,
     budget: { maxOutputTokens: 20, reserve: async () => ({ reply: 'denied' }) },
   }).ask('stock?');
-  expect(result).toMatchObject({ reply: 'denied', usage: { tokens: 0 } });
+  expect(result).toMatchObject({ reply: 'denied', usage: { totalTokens: 0 } });
   for (const fn of [decision, transport, progress]) expect(fn).not.toHaveBeenCalled();
 });
 it.each(['abort', 'throw'])('settles one hold on %s', async (mode) => {
@@ -153,7 +154,7 @@ it.each(['abort', 'throw'])('settles one hold on %s', async (mode) => {
   if (mode === 'throw') await expect(reply).rejects.toThrow('offline');
   else expect((await reply).reply).toBe('exhausted');
   expect(settle).toHaveBeenCalledOnce();
-  expect(settle.mock.calls[0][0].tokens).toBe(mode === 'throw' ? 1 : 3);
+  expect(settle.mock.calls[0][0].totalTokens).toBe(mode === 'throw' ? 1 : 3);
 });
 it('preserves observation indices across omitted events and only serializes projected facts', () => {
   const history = renderDialogue<{ count: number; private: string }>(
@@ -228,7 +229,7 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
   });
   const result = await assistant.ask('sales?');
   expect(result.reply).toBe('right');
-  expect(result.usage.tokens).toBe(7);
+  expect(result.usage.totalTokens).toBe(7);
   expect(decide.mock.calls[0]?.[0].questions.read?.criteria).toEqual({
     stock: 'Inventory',
     sales: 'Revenue',
@@ -360,7 +361,7 @@ it('charges action and draft against the same explicit step limit', async () => 
     maxSteps: 2,
   }).ask('stock?');
   expect(result.reply).toBe('exhausted');
-  expect(result.usage.tokens).toBe(7);
+  expect(result.usage.totalTokens).toBe(7);
   expect(read).toHaveBeenCalledOnce();
   expect(transport).toHaveBeenCalledTimes(2);
 });
@@ -475,7 +476,7 @@ it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the ex
     transport: async () => call(tool.name, { message: 'approved' }),
   }).ask('stock?');
   expect(result.reply).toMatchObject({ message: 'approved' });
-  expect(result.usage.tokens).toBe(4);
+  expect(result.usage.totalTokens).toBe(4);
   expect(result.usage.budgetStopped).toBeUndefined();
 });
 
@@ -582,7 +583,7 @@ it('rebuilds only pending context after overflow and reviews the exact retry inp
   expect(prompts[1]).toContain('current');
   expect(JSON.stringify(decide.mock.calls.at(-1)![0].state.messages)).toBe(prompts[1]);
   expect(memory.pending[0]?.text).toBe(older);
-  expect(result.usage.tokens).toBe(7);
+  expect(result.usage.totalTokens).toBe(7);
 });
 it('settles a charged transient failure without retrying beyond the grant', async () => {
   const transport = vi.fn<StructuredTransport>(async () => ({
@@ -597,10 +598,10 @@ it('settles a charged transient failure without retrying beyond the grant', asyn
     transport,
     budget: { maxOutputTokens: 10, reserve: async () => ({ grantedTokens: 4, settle }) },
   }).ask('current');
-  expect(result.usage).toMatchObject({ budgetStopped: true, tokens: 4 });
+  expect(result.usage).toMatchObject({ budgetStopped: true, totalTokens: 4 });
   expect(transport).toHaveBeenCalledOnce();
   expect(settle).toHaveBeenCalledOnce();
-  expect(settle.mock.calls[0]?.[0].tokens).toBe(4);
+  expect(settle.mock.calls[0]?.[0].totalTokens).toBe(4);
 });
 
 it('refits pending turns when a repair selects a smaller model window', async () => {
@@ -656,5 +657,5 @@ it('recovers only the failing draft and settles both attempts without re-running
   expect(transport).toHaveBeenCalledTimes(3);
   expect(execute).toHaveBeenCalledOnce();
   expect(settle).toHaveBeenCalledOnce();
-  expect(settle.mock.calls[0]?.[0].tokens).toBe(9);
+  expect(settle.mock.calls[0]?.[0].totalTokens).toBe(9);
 });

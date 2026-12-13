@@ -1,5 +1,5 @@
 /** Stable machine-readable codes for assistant failures; clients translate these, not messages. */
-export const AssistantErrorCode = Object.freeze({
+export const AgentErrorCode = Object.freeze({
   InvalidRequest: 'invalid_request',
   Forbidden: 'forbidden',
   MethodNotAllowed: 'method_not_allowed',
@@ -15,7 +15,7 @@ export const AssistantErrorCode = Object.freeze({
   Internal: 'internal_error',
 } as const);
 
-export type AssistantErrorCode = (typeof AssistantErrorCode)[keyof typeof AssistantErrorCode];
+export type AgentErrorCode = (typeof AgentErrorCode)[keyof typeof AgentErrorCode];
 
 const errors = {
   invalid_request: [400, 'Invalid request.'],
@@ -31,17 +31,17 @@ const errors = {
   unavailable: [503, 'Assistant unavailable.'],
   cancelled: [499, 'Request cancelled.'],
   internal_error: [500, 'Assistant request failed.'],
-} satisfies Record<AssistantErrorCode, [number, string]>;
+} satisfies Record<AgentErrorCode, [number, string]>;
 
 // Only runtime errors may cross the stream boundary. Never relay arbitrary
 // response bodies, exception messages or upstream diagnostics.
-const codes = new WeakMap<Response, AssistantErrorCode>();
+const codes = new WeakMap<Response, AgentErrorCode>();
 
-export function errorMessage(code: AssistantErrorCode) {
+export function errorMessage(code: AgentErrorCode) {
   return errors[code][1];
 }
 
-export function assistantError(code: AssistantErrorCode, message?: string) {
+export function agentError(code: AgentErrorCode, message?: string) {
   const [status, fallback] = errors[code];
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   if (status === 405) headers.set('Allow', 'POST');

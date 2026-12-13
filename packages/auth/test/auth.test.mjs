@@ -186,3 +186,11 @@ test('catalog membership narrows live grants, OAuth scopes and personal token is
   assert.deepEqual((await auth.authenticate(request(secret))).permissions, []);
   assert.deepEqual((await auth.authenticate(request('oauth'))).permissions, []);
 });
+
+test('application sessions cannot masquerade as Bearer verifiers', () => {
+  const { authorize, storage } = fixture();
+  const oauth = { issuer: resource, verify: async () => null };
+  assert.equal('authenticate' in createAuth({ authorize }), false);
+  for (const options of [{ oauth }, { storage }, { resource }, { resource, oauth, activeScopes: async () => [] }])
+    assert.throws(() => createAuth({ authorize, ...options }), TypeError);
+});

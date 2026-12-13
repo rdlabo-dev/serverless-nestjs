@@ -25,9 +25,16 @@ const propose = tool({ kind: ToolKind.Proposal, description: 'Propose', inputSch
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools: { inventory, propose } });
 declare const request: Request;
 declare const context: Services;
-const result: Promise<Response> = mcp.handle(request, { context, allowedTools: ['inventory'] });
+const result: Promise<Response> = mcp.handle(request, { context, allowedTools: ['propose'] });
+mcp.handle(request, { context, permissions: [Permission.InventoryRead] });
+// @ts-expect-error A tool name cannot substitute for its permission.
+mcp.handle(request, { context, allowedTools: ['inventory'] });
+const inventoryOnly = createMcpServer({ name: 'inventory', version: '1', tools: { inventory } });
+// @ts-expect-error A protected catalog requires grants even when no operations are granted.
+inventoryOnly.handle(request, { context, allowedTools: [] });
+inventoryOnly.handle(request, { context, permissions: [] });
 // @ts-expect-error Inventory services are required.
-mcp.handle(request, { context: {}, allowedTools: ['inventory'] });
+mcp.handle(request, { context: {}, allowedTools: ['propose'] });
 // @ts-expect-error Only registered names can be granted.
 mcp.handle(request, { context, allowedTools: ['delete'] });
 // @ts-expect-error An explicit grant list is mandatory.
@@ -66,11 +73,25 @@ const auth = createAuth({
   oauth: { issuer: 'https://issuer.example', verify: async () => null },
   authorize: async () => ({ context, permissions: [Permission.InventoryRead], accessVersion: '1' }),
 });
-const protectedServer = createMcpServer({ name: 'shop', version: '1', tools: { inventory }, auth });
+import type { AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
+const protectedTools = { inventory };
+const configured = { name: 'shop', version: '1', tools: protectedTools, auth } satisfies AuthenticatedMcpServerOptions<
+  typeof protectedTools
+>;
+const protectedServer = createMcpServer(configured);
+const local = createAuth({ authorize: async () => ({ context, permissions: [], accessVersion: '1' }) });
+// @ts-expect-error Only credential-verifying auth may handle external requests.
+createMcpServer({ ...configured, auth: local });
+// @ts-expect-error All tools must declare requirements for authenticated MCP.
+createMcpServer({ ...configured, tools: { propose } });
 protectedServer.handle(request);
 // @ts-expect-error The authenticator owns the service context and grants.
 protectedServer.handle(request, { context, allowedTools: ['inventory'] });
-const missing = createAuth({ authorize: async () => ({ context: {}, permissions: [], accessVersion: '1' }) });
+const missing = createAuth({
+  resource: 'https://app.example/mcp',
+  oauth: { issuer: 'https://issuer.example', verify: async () => null },
+  authorize: async () => ({ context: {}, permissions: [], accessVersion: '1' }),
+});
 // @ts-expect-error Required services cannot be omitted.
 createMcpServer({ name: 'shop', version: '1', tools: { inventory }, auth: missing });
 

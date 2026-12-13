@@ -9,10 +9,12 @@ export interface OAuthVerifier {
   verify(token: string, resource: string): Promise<Identity | null>;
 }
 export type AuthOptions<C extends object, P extends string = string> = Policy<C, P> &
-  Partial<TokenOptions> & {
-    resource?: string;
-    oauth?: OAuthVerifier;
-  };
+  (
+    | { resource?: never; storage?: never; oauth?: never; activeScopes?: never }
+    | { resource: string; storage: TokenOptions['storage']; oauth?: never; activeScopes?: never }
+    | { resource: string; oauth: OAuthVerifier; storage?: never; activeScopes?: never }
+    | ({ resource: string; oauth: OAuthVerifier } & TokenOptions)
+  );
 
 function endpoint(value: string) {
   const url = new URL(value);
@@ -24,6 +26,8 @@ function endpoint(value: string) {
 type PersonalTokens = Pick<ReturnType<typeof personalTokens>, 'issue' | 'list' | 'revoke'>;
 export interface Auth<C extends object> {
   session(principal: Principal): ReturnType<typeof session<C>>;
+}
+export interface ResourceAuth<C extends object> extends Auth<C> {
   tokens: PersonalTokens | undefined;
   metadataUrl: string | undefined;
   metadata(): Response;
@@ -33,27 +37,34 @@ export interface Auth<C extends object> {
 
 export function createAuth<C extends object, P extends string = string>(
   options: AuthOptions<C, P> & TokenOptions,
-): Auth<C> & { tokens: PersonalTokens };
+): ResourceAuth<C> & { tokens: PersonalTokens };
+export function createAuth<C extends object, P extends string = string>(
+  options: AuthOptions<C, P> & { resource: string },
+): ResourceAuth<C>;
 export function createAuth<C extends object, P extends string = string>(options: AuthOptions<C, P>): Auth<C>;
-export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> {
+export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> | ResourceAuth<C> {
   const { storage, oauth, resource } = options;
-  if ((storage || oauth) && !resource) throw new TypeError('Supply an MCP resource URL');
-  const url = resource && endpoint(resource);
+  const identity: Auth<C> = { session: (principal) => session(options, principal) };
+  if (options.activeScopes !== undefined && (!storage || !oauth))
+    throw new TypeError('Delegation requires storage and OAuth');
+  if (!storage && !oauth) {
+    if (resource !== undefined) throw new TypeError('An MCP resource requires storage or OAuth');
+    return identity;
+  }
+  if (!resource) throw new TypeError('Supply an MCP resource URL');
+  const url = endpoint(resource);
   if (oauth) endpoint(oauth.issuer);
-  const metadata =
-    url && oauth
-      ? new URL('/.well-known/oauth-protected-resource' + (url.pathname === '/' ? '' : url.pathname), url)
-      : undefined;
-  const tokens =
-    storage && resource
-      ? personalTokens({ storage, activeScopes: options.activeScopes?.bind(options) }, resource, options)
-      : undefined;
+  const metadata = oauth
+    ? new URL('/.well-known/oauth-protected-resource' + (url.pathname === '/' ? '' : url.pathname), url)
+    : undefined;
+  const tokens = storage
+    ? personalTokens({ storage, activeScopes: options.activeScopes?.bind(options) }, resource, options)
+    : undefined;
   const challenge = metadata ? 'Bearer resource_metadata="' + metadata.href + '"' : 'Bearer';
   const unauthorized = () => new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
   async function handle(request: Request, issue: true): Promise<Response>;
-  async function handle(request: Request, issue: false): ReturnType<Auth<C>['authenticate']>;
+  async function handle(request: Request, issue: false): ReturnType<ResourceAuth<C>['authenticate']>;
   async function handle(request: Request, issue: boolean) {
-    if (!url || !resource) return unauthorized();
     const target = new URL(request.url);
     const path = issue ? url.pathname.replace(/\/$/, '') + '/tokens' : url.pathname;
     if (target.origin !== url.origin || target.pathname !== path) return unauthorized();
@@ -71,7 +82,7 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> {
     }
   }
   return {
-    session: (principal) => session(options, principal),
+    ...identity,
     tokens: tokens && { issue: tokens.issue, list: tokens.list, revoke: tokens.revoke },
     metadataUrl: metadata?.href,
     metadata() {

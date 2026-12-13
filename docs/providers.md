@@ -28,7 +28,7 @@ Use [typed replies](structured.md) for application-specific results.
 
 |                       | AI SDK models, OpenRouter, Vercel            | Direct Workers binding                                                                                                 |
 | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Existing AI SDK tools | Accepted with SDK semantics                  | Declare the operation with `ToolKind` or `defineTool`                                                                  |
+| Existing AI SDK tools | Accepted with SDK semantics                  | Declare the operation with `ToolKind`                                                                  |
 | Action                | Status and fields allowed by `toModelOutput` | Same [action output](conversations.md#actions-and-existing-tools). A rejected draft can fall back to a status message. |
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
@@ -42,11 +42,12 @@ Use a [screen plan](screen.md) for UI proposals and per-screen presentation.
 Pass `provider: { models, jev }` with three instantiated AI SDK models. Keep the same `tools` and `instructions` when switching providers. A provider supplies its own Jev connection. Combining `provider` with top-level `jev` or `system` fails at setup.
 
 ```ts
-import { createAgent, type LanguageModel, type JevDecision, type AgentTools } from '@agent-inside/core';
+import { createAgent, type ModelProvider, type AgentTools } from '@agent-inside/core';
+import type { LanguageModel } from 'ai';
 
 export function connect(
   models: Record<'routine' | 'reasoning' | 'advanced', LanguageModel>,
-  jev: JevDecision,
+  jev: ModelProvider['jev'],
   tools: AgentTools,
 ) {
   return createAgent({ provider: { models, jev }, tools });

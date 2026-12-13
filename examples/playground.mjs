@@ -1,3 +1,4 @@
+import { printEvent } from './trace.mjs';
 import { createInterface } from 'node:readline';
 import { createAgent } from '@agent-inside/core';
 import { tools } from './inventory.mjs';
@@ -23,7 +24,7 @@ async function connect(mode) {
 
 const mode = process.argv[2];
 const provider = await connect(mode);
-const agent = createAgent({ provider, tools, instructions: 'Use stock for inventory questions.' });
+const agent = createAgent({ provider, tools, onEvent: printEvent, instructions: 'Use stock for inventory questions.' });
 let thread = agent.startThread();
 console.log(
   mode
@@ -44,12 +45,6 @@ for await (const line of lines) {
       const turn = await thread.run(message);
       if (turn.finishReason === 'completed') console.log(turn.text);
       else console.error(turn.errorCode, turn.text);
-      console.log(
-        turn.trace.map((entry) => (entry.stage === 'tool' ? entry.name : entry.stage)).join(' → '),
-        '·',
-        turn.usage.totalTokens,
-        'tokens',
-      );
     } catch {
       console.error('Turn failed. Check provider credentials and limits.');
       process.exitCode = 1;

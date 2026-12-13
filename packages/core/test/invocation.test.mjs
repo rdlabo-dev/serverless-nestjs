@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { z } from 'zod';
+import { MockLanguageModelV3 } from 'ai/test';
+import { createAgent } from '@agent-inside/core';
+import { workersProvider } from '@agent-inside/core/cloudflare';
+
+const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+function setup(kind, options = {}) {
+  const requests = [];
+  let failures = options.failures ?? 0;
+  const answer = () => options.answers?.shift() ?? 'Done';
+  function generate(cap) {
+    requests.push(cap);
+    if (failures-- > 0) throw Object.assign(new Error('busy'), { status: 503, headers: { 'retry-after': '0' } });
+  }
+  function answers(questions) {
+    return questions.difficulty ? { difficulty: choice('routine') } : { review: choice('accept') };
+  }
+  if (kind === 'workers') {
+    return {
+      requests,
+      provider: workersProvider(
+        {
+          async run(model, body) {
+            if (body.questions)
+              return { result: { answers: answers(body.questions), usage: { input_tokens: 1, output_tokens: 1 } } };
+            generate(body.max_output_tokens);
+            return {
+              status: 'completed',
+              output: [
+                { type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: answer() }) },
+              ],
+              usage: { total_tokens: 5 },
+            };
+          },
+        },
+        'gateway',
+        { maxOutputTokens: 200 },
+      ),
+    };
+  }
+  const model = new MockLanguageModelV3({
+    modelId: 'local',
+    async doGenerate({ maxOutputTokens }) {
+      generate(maxOutputTokens);
+      return {
+        content: [{ type: 'text', text: answer() }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: { inputTokens: { total: 3 }, outputTokens: { total: 2 } },
+        warnings: [],
+      };
+    },
+  });
+  return {
+    requests,
+    provider: {
+      models: { routine: model, reasoning: model, advanced: model },
+      async jev({ questions }) {
+        return { answers: answers(questions), tokens: 2 };
+      },
+    },
+  };
+}
+
+for (const kind of ['workers', 'sdk']) {
+  test(kind + ' applies independent generation ceilings without mutating shared settings', async () => {
+    const { provider, requests } = setup(kind);
+    const limits = { maxOutputTokens: 88 };
+    const agent = createAgent({ provider, limits });
+    limits.maxOutputTokens = 123;
+    const thread = agent.startThread();
+    for (const cap of [41, 200, undefined]) {
+      const turn = await thread.run('hi', { limits: { maxOutputTokens: cap } });
+      assert.equal(turn.finishReason, 'completed');
+    }
+    assert.deepEqual(requests, [41, 88, 88]);
+  });
+
+  test(kind + ' charges actual usage across admission limits and never widens maxTokens', async () => {
+    const { provider, requests } = setup(kind);
+    const agent = createAgent({ provider, limits: { maxTokens: 3 }, budget: { limitTokens: 100000 } });
+    for (const [maxTokens, used] of [
+      [0, 0],
+      [1, 2],
+      [100, 7],
+    ]) {
+      const turn = await agent.run('hi', { limits: { maxTokens } });
+      assert.equal(turn.finishReason, 'budget_exceeded');
+      assert.equal(turn.usage.totalTokens, used);
+    }
+    assert.equal(requests.length, 1);
+  });
+
+  test(kind + ' reserves the narrower limit and never widens it to a larger grant', async () => {
+    const { provider } = setup(kind);
+    const reservations = [],
+      charges = [];
+    const budget = {
+      maxTurnTokens: 400,
+      maxOutputTokens: 300,
+      async reserve(amount) {
+        reservations.push(amount);
+        return {
+          grantedTokens: 500,
+          async settle(usage) {
+            charges.push(usage.totalTokens);
+          },
+        };
+      },
+    };
+    const agent = createAgent({ provider, maxTurnTokens: 12, budget });
+    for (const maxTokens of [200, 3, 0]) await agent.run('hi', { limits: { maxTokens } });
+    assert.deepEqual(reservations, [12, 3]);
+    assert.deepEqual(charges, [9, 7]);
+  });
+
+  test(kind + ' charges generation recoveries to both retry and step ceilings', async () => {
+    for (const [maxRetries, maxSteps, calls] of [
+      [0, 4, 1],
+      [2, 1, 1],
+      [2, 2, 2],
+      [2, 3, 3],
+    ]) {
+      const { provider, requests } = setup(kind, { failures: 2 });
+      const turn = await createAgent({ provider, limits: { maxSteps, maxRetries } }).run('hi', {
+        limits: { maxRetries: 4, maxSteps: 6 },
+      });
+      assert.equal(requests.length, calls);
+      assert.equal(turn.finishReason === 'completed', calls === 3);
+    }
+  });
+}
+test('Workers cannot widen the provider ceiling through an invocation', async () => {
+  const { provider, requests } = setup('workers');
+  await createAgent({ provider }).run('hi', { limits: { maxOutputTokens: 250 } });
+  assert.deepEqual(requests, [100]);
+});
+test('a custom direct provider must opt in before accepting an output cap', async () => {
+  let calls = 0;
+  const provider = {
+    models: { routine: 'small', reasoning: 'medium', advanced: 'big' },
+    async jev() {
+      calls++;
+    },
+    async transport() {
+      calls++;
+    },
+  };
+  const agent = createAgent({ provider });
+  await assert.rejects(agent.run('hi', { limits: { maxOutputTokens: 50 } }), /maxOutputTokens/);
+  assert.equal(calls, 0);
+});
+
+for (const kind of ['sdk', 'workers']) {
+  test(kind + ' validates and repairs output before accepting and saving exactly one reviewed turn', async () => {
+    const { provider, requests } = setup(kind, { answers: ['{"count":"invalid"}', '{"count":12}'] });
+    const events = [];
+    const thread = createAgent({ provider, onEvent: (e) => events.push(e) }).startThread();
+    let parsed = 0;
+    const output = z.object({ count: z.number() }).transform(({ count }) => {
+      parsed++;
+      return { remaining: count };
+    });
+    const stream = thread.runStreamed('quantity', { output, limits: { maxSteps: 3 } });
+    const result = await stream.result;
+    assert.equal(result.finishReason, 'completed');
+    assert.deepEqual(result.output, { remaining: 12 });
+    assert.equal(parsed, 1);
+    assert.equal(requests.length, 2);
+    assert.equal(result.usage.totalTokens, 14);
+    assert.equal(events.filter((e) => e.type === 'review.completed').length, 1);
+    const wire = await result.toResponse().json();
+    assert.ok(!('output' in wire));
+    assert.equal(wire.text, '');
+    const next = await thread.run('regular');
+    assert.equal(next.text, 'Done');
+    assert.ok(!('output' in next));
+  });
+  test(kind + ' malformed output stops within limits and never saves a partial answer', async () => {
+    const { provider, requests } = setup(kind);
+    let saves = 0;
+    const agent = createAgent({
+      provider,
+      storage: {
+        conversations: {
+          async load() {},
+          async save() {
+            saves++;
+          },
+        },
+      },
+    });
+    const turn = await agent.run('quantity', { output: z.object({ count: z.number() }), limits: { maxSteps: 1 } });
+    assert.notEqual(turn.finishReason, 'completed');
+    assert.equal(requests.length, 1);
+    assert.equal(saves, 0);
+    assert.ok(!('output' in turn));
+  });
+  test(kind + ' timeout includes admission and prevents late work', async () => {
+    const { provider, requests } = setup(kind);
+    const agent = createAgent({
+      provider,
+      limits: { timeoutMs: 5 },
+      storage: {
+        conversations: {
+          async load() {
+            await new Promise((r) => setTimeout(r, 25));
+          },
+          async save() {
+            throw Error();
+          },
+        },
+      },
+    });
+    const turn = await agent.run('quantity', { limits: { timeoutMs: 1000 } });
+    assert.equal(turn.finishReason, 'cancelled');
+    assert.equal(requests.length, 0);
+  });
+}

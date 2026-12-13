@@ -1,4 +1,4 @@
-import { assistantError } from '../transport/errors.js';
+import { agentError } from '../transport/errors.js';
 import { defaultMaxOutputTokens } from './limits.js';
 import { mergeOutcomes, turnOutcomes, type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage, TraceEntry } from './accounting.js';
@@ -36,18 +36,18 @@ export function memoryBudgetStore(): BudgetStore {
 }
 
 export function budgetExceeded() {
-  return assistantError('budget_exceeded');
+  return agentError('budget_exceeded');
 }
 
 /** The public balance: limit, settled spend and what remains. */
 export interface TokenBudget {
   limitTokens: number;
   usedTokens: number;
-  remaining: number;
+  remainingTokens: number;
 }
 
 export interface TokenReport {
-  usage: Pick<TurnUsage, 'tokens'>;
+  usage: Pick<TurnUsage, 'totalTokens'>;
   budget: TokenBudget;
 }
 
@@ -81,7 +81,7 @@ export interface TokenGrant {
 
 function balance(limitTokens: number, usedTokens: number): TokenBudget {
   if (!Number.isSafeInteger(usedTokens) || usedTokens < 0) throw new RangeError('Invalid usedTokens');
-  return { limitTokens, usedTokens, remaining: Math.max(0, limitTokens - usedTokens) };
+  return { limitTokens, usedTokens, remainingTokens: Math.max(0, limitTokens - usedTokens) };
 }
 
 interface HoldOptions {
@@ -225,14 +225,14 @@ function createBudget(
       async function commit(usage: TurnUsage) {
         return store.update(key, (row) => {
           if (
-            !Number.isSafeInteger(usage.tokens) ||
-            usage.tokens < 0 ||
+            !Number.isSafeInteger(usage.totalTokens) ||
+            usage.totalTokens < 0 ||
             (usage.cost !== null && (!Number.isFinite(usage.cost) || usage.cost < 0))
           )
             throw new RangeError('Invalid usage');
           const delta = turnOutcomes(usage);
           if (Object.keys(delta).length) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
-          row.tokens += usage.tokens;
+          row.tokens += usage.totalTokens;
           if (usage.cost === null) row.unpriced++;
           else row.usd += usage.cost;
           delete row.holds[id];
@@ -302,13 +302,13 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
         const custom = options.denied?.[hold.status];
         const reply = custom
           ? Response.json(custom, { status: 429, headers: { 'Cache-Control': 'no-store' } })
-          : assistantError(hold.status === 'busy' ? 'budget_busy' : 'budget_exceeded');
+          : agentError(hold.status === 'busy' ? 'budget_busy' : 'budget_exceeded');
         return { reply };
       }
       const commit = async (usage: TurnUsage) => {
         const result = hold.outcomes
-          ? await store.settle(scope, period, hold.id, usage.tokens, turnOutcomes(usage))
-          : await store.settle(scope, period, hold.id, usage.tokens);
+          ? await store.settle(scope, period, hold.id, usage.totalTokens, turnOutcomes(usage))
+          : await store.settle(scope, period, hold.id, usage.totalTokens);
         if (result) return balance(limitTokens, result.usedTokens);
       };
       let pending: ReturnType<typeof commit> | undefined;

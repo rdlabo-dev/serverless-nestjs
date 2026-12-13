@@ -23,7 +23,7 @@ export function modelHistory(initial: Outcomes = {}, minimum = 10) {
   }
   return {
     record(usage: TurnUsage) {
-      for (const sample of usage.samples) {
+      for (const sample of usage.calls) {
         if (sample.stage !== 'generate' || !sample.model || !sample.difficulty) continue;
         const id = key(sample.difficulty, sample.model);
         const row = stats.get(id) ?? { accepted: 0, attempts: 0, tokens: 0, cost: 0 };
@@ -91,7 +91,7 @@ export function mergeOutcomes(current: Outcomes, delta: Outcomes): Outcomes {
   return Object.fromEntries(merged);
 }
 export function turnOutcomes(usage: TurnUsage) {
-  if (!usage.samples?.length) return {};
+  if (!usage.calls?.length) return {};
   const history = modelHistory();
   history.record(usage);
   return history.snapshot();

@@ -1,9 +1,11 @@
-import { assistantError, errorMessage, type AssistantErrorCode } from '../transport/errors.js';
-import type { Sample, TraceEntry } from '../usage/accounting.js';
-import type { TurnAccounting } from '../usage/budget.js';
+import type { Interrupt } from '../tools/confirmation.js';
+import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
+import type { TurnUsage, TraceEntry } from '../usage/accounting.js';
+import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
 
 export const FinishReason = Object.freeze({
   Completed: 'completed',
+  Interrupted: 'interrupted',
   MaxSteps: 'max_steps',
   BudgetExceeded: 'budget_exceeded',
   Cancelled: 'cancelled',
@@ -11,29 +13,18 @@ export const FinishReason = Object.freeze({
 } as const);
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
-export interface Usage {
-  /** Total across classification, generation, review, retries and compaction. */
-  totalTokens: number;
-  /** USD when every charged call is priced, otherwise null. */
-  cost: number | null;
-  calls: readonly Sample[];
-}
-export interface Budget {
-  limitTokens: number;
-  usedTokens: number;
-  remainingTokens: number;
-}
+export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'>;
+export type Budget = TokenBudget;
 export type Trace = readonly TraceEntry[];
 
-export interface TurnResponse {
+export type TurnResponse = {
   text: string;
   threadId: string;
-  finishReason: 'completed';
   usage: Pick<Usage, 'totalTokens'>;
   budget?: Budget;
-}
+} & ({ finishReason: 'completed' } | { finishReason: 'interrupted'; interrupt: Interrupt });
 
-interface TurnDetails {
+export interface TurnDetails {
   text: string;
   threadId: string;
   usage: Usage;
@@ -42,58 +33,81 @@ interface TurnDetails {
   /** Safe JSON for the client. Detailed calls, private state and trace stay on the server. */
   toResponse(): Response;
 }
-export type Turn<TOutput = string> = TurnDetails &
+export type Turn<T = never> = TurnDetails &
   (
-    | { finishReason: 'completed'; output: TOutput; errorCode?: never }
-    | { finishReason: Exclude<FinishReason, 'completed'>; output: undefined; errorCode: AssistantErrorCode }
+    | ({ finishReason: 'completed'; errorCode?: never } & ([T] extends [never] ? {} : { output: T }))
+    | { finishReason: 'interrupted'; interrupt: Interrupt; errorCode?: never }
+    | { finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>; errorCode: AgentErrorCode }
   );
+
+export function failureReason(code: AgentErrorCode, maxStepsReached = false) {
+  if (code === 'cancelled') return FinishReason.Cancelled;
+  if (code === 'budget_exceeded') return FinishReason.BudgetExceeded;
+  return maxStepsReached ? FinishReason.MaxSteps : FinishReason.Error;
+}
 
 export function finishTurn(
   threadId: string,
   accounting: TurnAccounting | undefined,
-  outcome: { text: string } | { errorCode: AssistantErrorCode; maxStepsReached?: boolean; denial?: Response },
+  outcome:
+    | { interrupt: Interrupt }
+    | { text: string; structured?: { data: unknown } }
+    | { errorCode: AgentErrorCode; maxStepsReached?: boolean; denial?: Response },
 ): Turn {
   const { usage, trace = [], budget } = accounting ?? {};
   const balance = budget && {
     limitTokens: budget.limitTokens,
     usedTokens: budget.usedTokens,
-    remainingTokens: budget.remaining,
+    remainingTokens: budget.remainingTokens,
   };
   const details = {
     threadId,
     trace,
-    usage: { totalTokens: usage?.tokens ?? 0, cost: usage ? usage.cost : 0, calls: usage?.samples ?? [] },
+    usage: { totalTokens: usage?.totalTokens ?? 0, cost: usage ? usage.cost : 0, calls: usage?.calls ?? [] },
     ...(balance && { budget: balance }),
   };
   if ('errorCode' in outcome) {
     const { errorCode, denial } = outcome;
-    const finishReason =
-      errorCode === 'cancelled'
-        ? FinishReason.Cancelled
-        : errorCode === 'budget_exceeded'
-          ? FinishReason.BudgetExceeded
-          : outcome.maxStepsReached
-            ? FinishReason.MaxSteps
-            : FinishReason.Error;
+    const finishReason = failureReason(errorCode, outcome.maxStepsReached);
     return {
       ...details,
       finishReason,
       errorCode,
-      output: undefined,
       text: errorMessage(errorCode),
-      toResponse: () => (denial ? denial.clone() : assistantError(errorCode)),
+      toResponse: () => (denial ? denial.clone() : agentError(errorCode)),
     };
   }
-  const { text } = outcome;
+  if ('interrupt' in outcome) {
+    const interrupt = Object.freeze(outcome.interrupt);
+    return {
+      ...details,
+      finishReason: 'interrupted',
+      text: interrupt.summary,
+      interrupt,
+      toResponse: () =>
+        Response.json(
+          {
+            text: interrupt.summary,
+            threadId,
+            finishReason: 'interrupted',
+            interrupt,
+            usage: { totalTokens: details.usage.totalTokens },
+            ...(balance && { budget: balance }),
+          } satisfies TurnResponse,
+          { headers: { 'Cache-Control': 'no-store', 'X-Thread-Id': threadId } },
+        ),
+    };
+  }
+  const { text, structured } = outcome;
   return {
     ...details,
     text,
-    output: text,
+    ...(structured && { output: structured.data }),
     finishReason: FinishReason.Completed,
     toResponse: () =>
       Response.json(
         {
-          text,
+          text: structured ? '' : text,
           threadId,
           finishReason: FinishReason.Completed,
           usage: { totalTokens: details.usage.totalTokens },

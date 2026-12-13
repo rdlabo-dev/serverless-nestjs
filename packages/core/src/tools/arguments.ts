@@ -1,3 +1,7 @@
+export const toolOutcomes = new WeakMap<
+  ToolCall,
+  (status: 'completed' | 'confirmation_required' | 'proposed') => void
+>();
 // The call a tool may execute: name and validated arguments, with the
 // provider call id when one was issued.
 export interface ToolCall {
@@ -19,22 +23,25 @@ export interface ToolCall {
 
 // Only a dispatch-local copy can carry parsed arguments between validation,
 // review and execution. Direct execute() callers must still pass validation.
-const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown }>();
+const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown; agentInput?: unknown }>();
 
-export function dispatchCall(source: ToolCall): ToolCall {
+export function dispatchCall(source: ToolCall, origin: 'agent' | 'standalone' = 'standalone'): ToolCall {
   const call = { ...source };
-  prepared.set(call, {});
+  prepared.set(call, origin === 'agent' ? { agentInput: call.args } : {});
   return call;
 }
 
 export function acceptArguments(call: ToolCall, parser: object, value: unknown) {
   if (prepared.has(call)) {
     call.args = value;
-    prepared.set(call, { parser, value });
+    Object.assign(prepared.get(call)!, { parser, value });
   }
   return true;
 }
 
+export function agentInput(call: ToolCall) {
+  return prepared.get(call)?.agentInput;
+}
 export function parsedArguments<T>(call: ToolCall, parser: object) {
   const entry = prepared.get(call);
   if (entry?.parser === parser) return { success: true as const, data: entry.value as T };

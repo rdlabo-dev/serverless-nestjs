@@ -1,7 +1,8 @@
 import { handleAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, defineTool, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
+import { defineTool } from '@agent-inside/core/structured';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { MockLanguageModelV3 } from 'ai/test';

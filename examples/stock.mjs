@@ -1,4 +1,4 @@
-import { createModelAssistant } from '@agent-inside/core/agent';
+import { createModelAssistant } from '@agent-inside/core/experimental/agent';
 import { tool } from 'ai';
 import { z } from 'zod';
 

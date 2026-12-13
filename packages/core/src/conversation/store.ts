@@ -1,6 +1,6 @@
 import type { BudgetStore, TokenAllowance } from '../usage/budget.js';
 import type { ModelHistory } from '../routing/outcomes.js';
-import type { ThreadStore } from './thread.js';
+import type { ThreadStore } from './thread-store.js';
 import { recallTurns } from '../context/recall.js';
 import type { Fact } from '../tools/reads.js';
 import { prepareConversation, snapshot } from '../context/conversation.js';

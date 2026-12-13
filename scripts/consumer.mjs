@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+// The consumer must resolve only the installed tarballs and their declared dependencies.
+const root = mkdtempSync(join(tmpdir(), 'agent-inside-'));
+const npm = (args, cwd) => execFileSync('npm', args, { cwd, encoding: 'utf8' });
+const pinned = (name) => name + '@' + JSON.parse(readFileSync('node_modules/' + name + '/package.json')).version;
+try {
+  const packs = JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json', '--pack-destination', root]));
+
+  for (const name of ['mcp', 'agent']) {
+    const cwd = join(root, name);
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
+    const packages = packs
+      .filter((pkg) => name === 'mcp' || pkg.name !== '@agent-inside/mcp')
+      .map(({ filename }) => join(root, filename));
+    const peers = ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
+    npm(
+      ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...packages, ...peers.map(pinned)],
+      cwd,
+    );
+    if (name === 'agent') {
+      // Compile the invocation examples against the shipped API.
+      copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
+      const snippet = readFileSync('docs/providers.md', 'utf8')
+        .split('## AI SDK')[1]
+        .split('```ts\n')[1]
+        .split('```')[0];
+      assert.match(snippet, /createAgent/);
+      writeFileSync(join(cwd, 'provider.mts'), snippet);
+    }
+    const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';
+    for (const file of [example, 'inventory.mjs', ...(name === 'agent' ? ['local-provider.mjs'] : [])])
+      copyFileSync('examples/' + file, join(cwd, file));
+    if (name === 'mcp') {
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import assert from 'node:assert/strict'; assert.throws(() => import.meta.resolve('ai'), { code: 'ERR_MODULE_NOT_FOUND' });",
+        ],
+        { cwd },
+      );
+    }
+    const answer = execFileSync(process.execPath, [example], { cwd, encoding: 'utf8' });
+    assert.match(answer, /\b12\b/);
+    copyFileSync('test/' + name + '.mts', join(cwd, 'consumer.mts'));
+    // AI SDK 6 fails its own declaration checks with exact optional properties.
+    // Check all declarations in strict mode, then the consumer in exact mode as well.
+    const modes =
+      name === 'agent' ? [[], ['--exactOptionalPropertyTypes', '--skipLibCheck']] : [['--exactOptionalPropertyTypes']];
+    for (const flags of modes)
+      execFileSync(
+        process.execPath,
+        [
+          resolve('node_modules/typescript/bin/tsc'),
+          '--strict',
+          ...flags,
+          '--module',
+          'nodenext',
+          '--target',
+          'es2022',
+          '--declaration',
+          '--emitDeclarationOnly',
+          'consumer.mts',
+          ...(name === 'agent' ? ['provider.mts', 'invocation.mts'] : []),
+        ],
+        { cwd, stdio: 'inherit' },
+      );
+    console.log(name + ' installed, executed and emitted declarations');
+  }
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

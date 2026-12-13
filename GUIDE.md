@@ -17,6 +17,9 @@ to the agent. [See both execution styles and streaming](docs/conversations.md).
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Try it without credentials | [Offline walkthrough](README.md#try-it-offline)                                                                                                |
 | Connect my provider        | [OpenRouter](examples/openrouter.md), [Vercel](examples/vercel.md), [Workers AI](examples/cloudflare.md) or [AI SDK](docs/providers.md#ai-sdk) |
+| Confirm a specific write | [Pause and resume a reviewed action](docs/confirmation.md) |
+| Get typed data | [Validate the answer with Zod](docs/invocation.md#get-a-typed-result) |
+| Bound one request | [Steps, retries, tokens and cancellation](docs/invocation.md) |
 | Add a lookup or a write    | [Declare tools and confirm actions](docs/conversations.md#actions-and-existing-tools)                                                          |
 | Serve multiple users       | [Server example](examples/server.mjs) and [thread ownership](docs/conversations.md#continue-a-thread)                                          |
 | Remember corrections       | [History, recent messages and compaction](docs/context.md)                                                                                     |
@@ -52,7 +55,7 @@ is never executed locally by the model session.
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](docs/providers.md) |
 | `createScreenAgent`       | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
-| `createResponseAssistant` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
+| `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
 
 SDK adapters reject raw
@@ -70,7 +73,7 @@ when a callback is provided. Plain conversation factories reject `allow`.
 | Typed replies, terminal tools and custom step queries | `createSessionAssistant` or `runTurn`                      |
 | Zod tool definitions and AI SDK adapters              | `@agent-inside/core/tools` and `@agent-inside/core/ai-sdk` |
 
-Import `createModelAssistant`, `createSessionAssistant` and `runTurn` from `@agent-inside/core/agent`. The `open` API serializes sends on the same session. Its
+Import `createModelAssistant`, `createSessionAssistant` and `runTurn` from `@agent-inside/core/experimental/agent`. The `open` API serializes sends on the same session. Its
 `state()` returns the full packed envelope. It runs Jev review only if
 the host wires a review policy. The low-level `dispatch: 'each'` runs
 the valid subset of a batch and can cause partial execution.
@@ -88,3 +91,22 @@ With `exactOptionalPropertyTypes` also enabled, AI SDK 6.0.220 reports generic t
 The [source map](packages/core/src/README.md) links the public APIs to routing, execution, context and provider modules.
 
 To try the local build in a separate application, [pack the core workspace](CONTRIBUTING.md#try-the-package-in-another-project).
+
+## Public API boundary
+
+Use the root package for agents, threads and turns. Use `/tools` for shared
+operations, `/client` and `/errors` in the browser, `/context` for transcripts,
+`/structured` for typed replies and `/screen` for UI plans. Connection adapters
+live under `/cloudflare`, `/openrouter`, `/vercel` and `/ai-sdk`.
+
+Paths under `@agent-inside/core/experimental/` are outside the compatibility
+commitment and may change in any release. These cover custom loops (`agent`),
+raw transport (`responses`), memory schemas (`context-schema`) and custom
+request planning (`structured`). Internal files have no import contract.
+
+Before changing an exported type, run `npm run api:update` and review the
+[declaration reports](api/). `npm run verify` checks for drift and installs
+tarballs in isolated Agent and MCP applications. Both compile with strict
+TypeScript and emit declarations. AI SDK 6 has declaration errors under
+`exactOptionalPropertyTypes`, so the Agent fixture checks this additional
+flag on application code separately. The MCP fixture checks it throughout.

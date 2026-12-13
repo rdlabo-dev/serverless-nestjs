@@ -9,7 +9,10 @@ import { bindOperation, ToolKind, type Operation } from './define.js';
 // consumer must never see a raw action handler without its approval check.
 const bind = Symbol('bind operation');
 const readDefinition = Symbol('portable read');
-export interface PortableRead<C extends object, R> extends ToolOperation<C> {
+export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<
+  C,
+  Protected
+> {
   readonly [readDefinition]: {
     description: string;
     inputSchema: z.ZodObject;
@@ -62,8 +65,8 @@ export function agentPermissions(tools: Record<string, object>, authenticated: b
   return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);
 }
 declare const requiresContext: unique symbol;
-export interface ToolOperation<C extends object = object> {
-  readonly [required]?: readonly string[];
+export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> {
+  readonly [required]: Protected extends true ? readonly string[] : undefined;
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
@@ -85,10 +88,10 @@ type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result,
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
 export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
   options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; permissions?: never },
-): PortableRead<C extends object ? C : object, Result>;
+): PortableRead<C extends object ? C : object, Result, false>;
 export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
   options: Explicit<S, Result, C> & { permissions?: never },
-): ToolOperation<C extends object ? C : object>;
+): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);
   if (!('kind' in options)) {
@@ -104,7 +107,7 @@ function register(options: Explicit<z.ZodObject, unknown>, needed?: readonly str
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
   return Object.freeze({
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
-    ...(needed && { [required]: needed }),
+    [required]: needed,
     [bind](name: string, io: SchemaView) {
       return bindOperation({ ...definition, name }, io);
     },
@@ -118,10 +121,10 @@ type Protected<S extends z.ZodObject, Result, C, P extends string> = Explicit<S,
 export interface PermissionedTool<P extends string> {
   <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
     options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read },
-  ): PortableRead<C extends object ? C : object, Result>;
+  ): PortableRead<C extends object ? C : object, Result, true>;
   <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
     options: Protected<S, Result, C, P>,
-  ): ToolOperation<C extends object ? C : object>;
+  ): ToolOperation<C extends object ? C : object, true>;
 }
 
 export interface PermissionCatalog<P extends string> {

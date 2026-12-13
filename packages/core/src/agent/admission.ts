@@ -24,8 +24,20 @@ export function snapshotOptions<T extends object>(options: T, keys: readonly str
   return snapshot;
 }
 
+// These entry points consume host-authorized operations. A misplaced policy
+// must fail before a getter, tool factory or model sees the request.
+const accessKeys = ['auth', 'principal', 'permissions', 'allowedTools', 'scope'] as const;
+export type HostAuthorized = { [K in (typeof accessKeys)[number]]?: never };
+export function checkHostAccess(options: object, allow?: 'permissions') {
+  for (const key of accessKeys)
+    if (key !== allow && key in options)
+      throw new TypeError('Unsupported access option: ' + key + '. Authorize operations in the host.');
+}
+
 export function snapshotPlan<T extends object>(options: T) {
+  checkHostAccess(options);
   return snapshotOptions(options, [
+    'onEvent',
     'provider',
     'models',
     'tools',

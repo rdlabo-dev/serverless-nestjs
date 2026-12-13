@@ -69,8 +69,9 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
   const screen = import.meta.resolve('@agent-inside/core/screen');
   await visit(screen);
   await visit(screen.replace(/\.js$/, '.d.ts'));
-  const { createStructuredAssistant, estimateStructuredTokens, defineTool } =
-    await import('@agent-inside/core/structured');
+  const { createStructuredAssistant, estimateStructuredTokens } =
+    await import('@agent-inside/core/experimental/structured');
+  const { defineTool } = await import('@agent-inside/core/structured');
   for (const fn of [createStructuredAssistant, estimateStructuredTokens, defineTool])
     assert.equal(typeof fn, 'function');
 });
@@ -154,11 +155,12 @@ export const draft = forScreen(stock, { instructions: 'Count' });`,
   );
 });
 
-test('an action has the same confirmation policy at every public entry', async () => {
+test('only structured operations expose named builders and enforce confirmation', async () => {
   const { z } = await import('zod');
   const root = await import('@agent-inside/core');
-  const entries = [root, await import('@agent-inside/core/tools'), await import('@agent-inside/core/structured')];
-  for (const entry of entries) {
+  for (const entry of [root, await import('@agent-inside/core/tools')]) assert.ok(!('defineTool' in entry));
+  {
+    const entry = await import('@agent-inside/core/structured');
     assert.equal(entry.ToolKind, root.ToolKind);
     assert.deepEqual(entry.ToolKind, { Read: 'read', Action: 'action', Proposal: 'proposal' });
     let approvals = 0;
@@ -179,7 +181,6 @@ test('an action has the same confirmation policy at every public entry', async (
     assert.equal(result.status, 'confirmation_required');
     assert.equal(approvals, 1);
     assert.equal(executions, 0);
-    assert.equal(entry.defineTool, root.defineTool);
     if (entry.defineTerminalTool) {
       for (const guard of [{ kind: 'action' }, { approve: options.approve }, { needsApproval: true }])
         assert.throws(
@@ -235,7 +236,8 @@ test('a portable adapter validates and projects the same operations without an a
 });
 
 test('portable input defaults do not relax the strict model declaration', async () => {
-  const { defineTool, bindTools, tool, ToolKind } = await import('@agent-inside/core/tools');
+  const { defineTool } = await import('@agent-inside/core/structured');
+  const { bindTools, tool, ToolKind } = await import('@agent-inside/core/tools');
   const { z } = await import('zod');
   const definition = {
     description: 'Reserve',
@@ -253,7 +255,7 @@ test('portable input defaults do not relax the strict model declaration', async 
 });
 
 test('all model operation kinds distinguish optional input from explicit defaults', async () => {
-  const { defineTool, ToolKind } = await import('@agent-inside/core/tools');
+  const { defineTool, ToolKind } = await import('@agent-inside/core/structured');
   const { z } = await import('zod');
   for (const options of [
     { kind: ToolKind.Read, execute: () => 1 },

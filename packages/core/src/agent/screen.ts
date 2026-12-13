@@ -1,8 +1,8 @@
-import { snapshotOptions } from './admission.js';
+import { checkHostAccess, snapshotOptions } from './admission.js';
 import type { z } from 'zod';
 import {
-  createScreenAssistant,
-  type ScreenAssistant,
+  createScreenHandler,
+  type ScreenHandler,
   type ScreenConnection,
   type ScreenTurn,
 } from '../screen/assistant.js';
@@ -13,7 +13,7 @@ type Awaitable<T> = T | Promise<T>;
 // There is no implicit path from private tool services to public model input.
 export type AppScreen<C extends object, R extends object, Facts extends object = object> = Omit<
   ScreenTurn<R, Facts>,
-  'tools' | 'message' | 'budget' | 'context' | 'acknowledgement'
+  'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'
 > & {
   /** Null disables scoped access. Only explicitly supplied presentation tools remain. */
   context: C | null;
@@ -61,8 +61,10 @@ export function createScreenAgent<
   Scope = string,
   T extends Record<string, ScreenTool<C, R>> = Record<string, ScreenTool<C, R>>,
   Fields extends z.ZodRawShape = {},
->(options: ScreenAgentOptions<I, C, R, Facts, Scope, T, Fields>): ScreenAssistant<I, R, Facts> {
+>(options: ScreenAgentOptions<I, C, R, Facts, Scope, T, Fields>): ScreenHandler<I, R, Facts> {
+  checkHostAccess(options);
   const plan = snapshotOptions(options, [
+    'onEvent',
     'provider',
     'models',
     'schema',
@@ -76,12 +78,13 @@ export function createScreenAgent<
   const { prepare, presentation } = options;
   const { allow, instructions, budget } = plan;
   const bind = prepareScreenTools<C, R, T, Fields>(options);
-  return createScreenAssistant<I, R, Facts, Scope>({
+  return createScreenHandler<I, R, Facts, Scope>({
     ...plan,
     allow: typeof allow === 'function' ? allow.bind(options) : allow,
     async tools(input) {
       const request = await prepare.call(options, input);
       if (request instanceof Response) return request;
+      checkHostAccess(request, 'permissions');
       const { context, facts, permissions, ...turn } = snapshotOptions(request, [
         'message',
         'context',

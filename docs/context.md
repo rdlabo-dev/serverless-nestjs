@@ -17,7 +17,7 @@ page may only mention delivery.
 [Compaction](../packages/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of
 serialized older text, whichever comes first. To change either threshold,
-set `compaction` on `createAgent` or on `createResponseAssistant` for
+set `compaction` on `createAgent` or on `createStructuredAgent` for
 stored conversations and threads.
 
 ```ts
@@ -50,8 +50,8 @@ readable, but previously discarded text requires the original transcript.
 For a server that already persists conversation state, configure `storage.conversations` on the agent.
 When the client owns the encrypted transcript, import `openTranscript` from
 `@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
-Install AI SDK 6 for the root entry, `/agent`, `/ai-sdk` and `/vercel`.
-Install Zod 4 for the root entry, `/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/screen`, `/context/schema`, `/tools` and `/responses`.
+Install AI SDK 6 for the root entry, `/experimental/agent`, `/ai-sdk`, `/openrouter` and `/vercel`.
+Install Zod 4 for the root entry, `/experimental/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/experimental/structured`, `/screen`, `/experimental/context-schema`, `/tools` and `/experimental/responses`.
 Both are optional peers so context-only consumers can omit them.
 Pass authorized rows in chronological order. A row has an `id` and a `speaker`
 (`user` or `assistant`). Replies may include `replyTo` and a saved `checkpoint`.
@@ -86,7 +86,7 @@ Save the returned checkpoint with the reply. For a follow-up UI step, send
 `transcript.memory` again. A rejected or missing checkpoint restores the
 uncompressed turns. Only a matching checkpoint advances the batch.
 For Zod validation at an HTTP boundary, `memorySchemas({ maxIdLength, maxTextLength })`
-from `@agent-inside/core/context/schema` returns the checkpoint and memory schemas.
+from `@agent-inside/core/experimental/context-schema` returns the checkpoint and memory schemas.
 If batch IDs are provided, they must match the number of turns and end at `through`.
 
 Use `packWithMemory` from `@agent-inside/core/context` to prepare a JSON request.
@@ -182,7 +182,7 @@ requires a smaller prompt with the optional backlog removed. A transient
 failure uses a short delay. Rate limits require an explicit retry delay.
 Delays over one second, authentication errors, invalid requests and unknown
 failures stop recovery. Cancellation interrupts the wait. Reported usage
-from failed attempts stays in `usage.samples`, with the normalized reason
+from failed attempts stays in `usage.calls`, with the normalized reason
 in `failure`. An unreported charge remains unknown.
 
 Both managed and structured assistants accept an optional `maxTurnTokens`.

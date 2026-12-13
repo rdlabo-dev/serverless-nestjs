@@ -1,10 +1,19 @@
+import type { InvocationLimits } from '../usage/invocation.js';
+import type { OutputContract } from './output.js';
+import { Observation } from '../conversation/observation.js';
 import { withSettlement, rethrowCause } from '../usage/settlement.js';
-import { checkNoRequest, snapshotPlan, type WithoutRequest } from './admission.js';
+import {
+  checkNoRequest,
+  checkHostAccess,
+  snapshotPlan,
+  type HostAuthorized,
+  type WithoutRequest,
+} from './admission.js';
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { turnGeneration, turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/outputs.js';
-import type { ThreadProgress } from '../conversation/thread.js';
+import type { ThreadProgress } from '../conversation/events.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
 import { modelHistory, recordRoutingOutcome, type ModelHistory } from '../routing/outcomes.js';
@@ -38,7 +47,7 @@ export interface StructuredStep {
   ): Promise<T | undefined>;
 }
 
-interface Options<Reply, Context extends object> extends WithoutRequest {
+interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized {
   /** Model id per tier. */
   models: Record<Tier, string>;
   /** The classification and review function — Jev. */
@@ -117,7 +126,11 @@ type Connection = { jev: JevDecision; transport: StructuredTransport };
 /** Builds the `{jev, transport}` connection once per model-id set. */
 export type StructuredFactory = (models: Record<Tier, string>) => Connection;
 /** A direct `{jev, transport}` connection or a factory that builds one per model set. */
-export type StructuredProvider = (Connection | StructuredFactory) & { models?: Record<Tier, string> };
+export type StructuredProvider = (Connection | StructuredFactory) & {
+  models?: Record<Tier, string>;
+  /** The transport enforces query.maxOutputTokens for every generation, including summaries. */
+  supportsMaxOutputTokens?: true;
+};
 /** A provider that also ships default model ids per tier. */
 export type StructuredPreset = StructuredProvider & { models: Record<Tier, string> };
 
@@ -135,12 +148,25 @@ export function createStructuredAssistant<Reply, Context extends object = Record
   input: Options<Reply, Context> | Declarative<Reply, Context> | ConnectedPlan<Reply, Context>,
 ) {
   const { ask } = structuredRuntime<Reply, Context>(input);
-  return { ask: (...args: Parameters<typeof ask>) => ask(...args).catch(rethrowCause) };
+  return {
+    ask: (message: string, signal?: AbortSignal, emit?: (event: ThreadProgress) => void) =>
+      ask(message, signal, emit).catch(rethrowCause),
+  };
 }
 
 export function structuredRuntime<Reply, Context extends object>(
-  input: Options<Reply, Context> | Declarative<Reply, Context> | ConnectedPlan<Reply, Context>,
+  input:
+    | Options<Reply, Context>
+    | Declarative<Reply, Context>
+    | (PlanBase<Reply, Context> & {
+        provider: StructuredProvider;
+        invocationLimits?: InvocationLimits;
+        outputContract?: OutputContract;
+      }),
 ) {
+  checkHostAccess(input);
+  const invocation = 'provider' in input ? input.invocationLimits : undefined;
+  const output = 'provider' in input ? input.outputContract : undefined;
   checkNoRequest(input);
   let config: Options<Reply, Context> | Declarative<Reply, Context>;
   if ('provider' in input) {
@@ -156,24 +182,30 @@ export function structuredRuntime<Reply, Context extends object>(
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
   const history = config.modelHistory ?? modelHistory();
   const constraint = constraintQuestion(config.constraints);
-  const { steps: maxSteps, generations } = turnLimits('structured', config.maxSteps);
+  const { steps: maxSteps, generations } = turnLimits(
+    'structured',
+    invocation?.maxSteps === undefined ? config.maxSteps : Math.min(config.maxSteps ?? Infinity, invocation.maxSteps),
+  );
   const limits = inputLimits(config.modelInputBytes);
   const outputBytes = outputLimit(config.maxToolOutputBytes);
   return {
-    async ask(question: string, signal?: AbortSignal, emit?: (event: ThreadProgress) => void) {
-      const maxTurnTokens = turnTokenLimit(config.maxTurnTokens, config.budget?.maxTurnTokens);
+    async ask(
+      question: string,
+      signal?: AbortSignal,
+      emit?: (event: ThreadProgress) => void,
+      observation = new Observation(undefined, emit),
+    ) {
+      const maxTurnTokens = turnTokenLimit(
+        invocation?.maxTokens,
+        turnTokenLimit(config.maxTurnTokens, config.budget?.maxTurnTokens),
+      );
       const {
         ledger,
         classify,
         progress,
         review,
         checkpoint: advance,
-      } = decisions(
-        question,
-        { ...config, maxTurnTokens },
-        (stage) => emit?.({ type: 'stage.started', stage }),
-        signal,
-      );
+      } = decisions(question, { ...config, maxTurnTokens }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const classification = turnQuestions(config.classification, plan, constraint, config.dialogue);
       const options = config.prepare ? config : { ...config, ...plan! };
@@ -188,12 +220,12 @@ export function structuredRuntime<Reply, Context extends object>(
           ...plan.estimates().map((query) =>
             estimateStructuredTokens(query, {
               memory: config.memory,
-              maxOutputTokens: budget.maxOutputTokens,
+              maxOutputTokens: Math.min(budget.maxOutputTokens, invocation?.maxOutputTokens ?? Infinity),
               maxSteps,
             }),
           ),
         );
-        const admission = checkAdmission(await budget.reserve(estimate));
+        const admission = checkAdmission(await budget.reserve(Math.min(estimate, maxTurnTokens ?? Infinity)));
         if ('reply' in admission)
           return {
             denied: true,
@@ -207,16 +239,30 @@ export function structuredRuntime<Reply, Context extends object>(
         if (!config.modelHistory) priorOutcomes = admission.outcomes;
       }
       let checkpoint = options.memory?.checkpoint;
-      const inference = structuredInference(options.transport, options.models.routine, ledger, limits, signal);
-      let maxStepsReached = false;
+      const inference = structuredInference(
+        options.transport,
+        options.models.routine,
+        ledger,
+        limits,
+        signal,
+        invocation?.maxOutputTokens,
+      );
+      const unavailable = () => {
+        observation.failure = 'unavailable';
+        return options.unavailable();
+      };
       async function run() {
-        const exhausted = () =>
-          ledger.total().budgetStopped
-            ? options.exhausted('budget')
-            : progress.stopped === 'unavailable'
-              ? options.unavailable()
-              : options.exhausted();
-        const aborted = options.aborted ?? exhausted;
+        const exhausted = () => {
+          if (signal?.aborted) observation.failure = 'cancelled';
+          else if (ledger.total().budgetStopped) observation.failure = 'budget_exceeded';
+          else if (progress.stopped === 'unavailable') return unavailable();
+          else observation.failure = 'exhausted';
+          return options.exhausted(ledger.total().budgetStopped ? 'budget' : undefined);
+        };
+        const aborted = () => {
+          observation.failure = 'cancelled';
+          return options.aborted ? options.aborted() : exhausted();
+        };
         if (signal?.aborted) return aborted();
         if (!ledger.canStart()) return exhausted();
         await options.progress?.();
@@ -254,11 +300,11 @@ export function structuredRuntime<Reply, Context extends object>(
         // Default: two proposals plus one draft. Explicit limits include retries.
         const generation = turnGeneration({
           steps: generations,
+          maxRetries: invocation?.maxRetries,
           ledger,
           live,
           limits,
           signal,
-          emit,
         });
         const generate = inference.generator(route.modelForAttempt, generation);
         const restored = resumeMemory(options.memory, checkpoint, options.visibleTurnIds);
@@ -277,6 +323,7 @@ export function structuredRuntime<Reply, Context extends object>(
         }
         const draft = draftComposer({ generation, generate, progress, review, withMemory, signal });
         const selection = structuredTools<Context, Reply>({
+          observation,
           registered: config.prepare ? undefined : config.tools,
           prepare: (step, metadata) => options.prepare(step, metadata),
           metadata: route.metadata,
@@ -289,10 +336,7 @@ export function structuredRuntime<Reply, Context extends object>(
         });
         return runTurn<Context & AnswerStep, Reply, ReturnType<typeof selection.query>>({
           maxSteps,
-          onTool: (name) => {
-            ledger.tool(name);
-            emit?.({ type: 'tool.started', name });
-          },
+
           signal,
           query: (step) => (draft.started ? { tools: [], input: [], required: undefined } : selection.query(step)),
           async infer(query, step) {
@@ -316,13 +360,13 @@ export function structuredRuntime<Reply, Context extends object>(
               ...options.context,
               abortSignal: signal,
               compose,
-              ...(plan && { answer: plan.answerFor(compose, outputBytes) }),
+              ...(plan && { answer: plan.answerFor(compose, outputBytes, output?.instructions) }),
             } as Context & AnswerStep;
           },
           unavailable: () =>
-            draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : options.unavailable(),
+            draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable(),
           exhausted: () => {
-            maxStepsReached = generation.remaining === 0;
+            observation.maxStepsReached = generation.remaining === 0;
             return exhausted();
           },
           aborted,
@@ -337,7 +381,7 @@ export function structuredRuntime<Reply, Context extends object>(
           if (grant !== undefined) ledger.limit(grant);
           return run();
         },
-        () => options.unavailable(),
+        unavailable,
       );
       await recordRoutingOutcome(routingHistory, ledger.total());
       return {
@@ -345,7 +389,7 @@ export function structuredRuntime<Reply, Context extends object>(
         checkpoint,
         usage: ledger.total(),
         trace: ledger.trace(),
-        ...(maxStepsReached ? { maxStepsReached: true } : {}),
+        ...(observation.maxStepsReached ? { maxStepsReached: true } : {}),
         ...(budget && { budget }),
       };
     },

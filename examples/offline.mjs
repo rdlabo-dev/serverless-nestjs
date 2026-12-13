@@ -1,3 +1,4 @@
+import { printEvent } from './trace.mjs';
 // Real assistant, tools, history, routing and accounting. Only the model and
 // Jev responses are scripted. The assertions keep the walkthrough honest.
 import assert from 'node:assert/strict';
@@ -30,18 +31,17 @@ const tools = {
 };
 
 console.log('Offline demo • scripted model and reviewer • no API calls');
-const thread = createAgent({ provider, tools }).startThread();
+const thread = createAgent({ provider, tools, onEvent: printEvent }).startThread();
 async function ask(question) {
   const turn = await thread.run(question);
-  const trace = turn.trace.flatMap((event) => {
-    if (event.stage === 'generate') {
-      const verdict = event.verdict === 'arguments' ? 'rejected arguments' : event.verdict;
-      return [event.model + ' (' + verdict + ')'];
-    }
-    if (event.stage === 'tool') return ['called ' + event.name];
-    return [];
+  const steps = turn.trace.flatMap((entry) => {
+    if (entry.stage === 'tool') return ['called ' + entry.name];
+    if (entry.stage !== 'generate') return [];
+    const verdict = entry.verdict === 'arguments' ? 'rejected arguments' : entry.verdict;
+    return [entry.model + ' (' + verdict + ')'];
   });
-  console.log('\n' + question + '\n' + trace.join(' → '));
+  console.log(question);
+  console.log(steps.join(' → '));
   console.log(turn.text, '·', turn.usage.totalTokens, 'tokens');
   return turn;
 }

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { defineTool } from '@agent-inside/core';
+import { defineTool } from '@agent-inside/core/structured';
 import { z } from 'zod';
 
 // Never send QA expectations, annotations or the fixture ledger to the model.

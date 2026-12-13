@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  createResponseAssistant,
-  createStructuredAssistant,
-  defineAction,
-  defineProposal,
-  defineRead,
-  ReplyTool,
-  ThreadError,
-} from '@agent-inside/core/structured';
+import { createStructuredAgent, ReplyTool, StructuredThreadError } from '@agent-inside/core/structured';
+import { createStructuredAssistant } from '@agent-inside/core/experimental/structured';
+import { defineAction, defineProposal, defineRead } from '../dist/tools/terminal.js';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
 
@@ -57,7 +51,7 @@ function setup(options = {}, generate = (_, index) => message('reply-' + index))
       return generate(query, seen.length);
     },
   };
-  return { agent: createResponseAssistant({ provider, models, ...options }), seen };
+  return { agent: createStructuredAgent({ provider, models, ...options }), seen };
 }
 
 test('independent threads isolate raw dialogue and resume only after a successful turn', async () => {
@@ -66,9 +60,9 @@ test('independent threads isolate raw dialogue and resume only after a successfu
     b = agent.startThread();
   assert.notEqual(a.id, b.id);
   const first = await a.run('red');
-  assert.equal(first.finalResponse, 'reply-1');
+  assert.equal(first.text, 'reply-1');
   assert.equal(first.threadId, a.id);
-  assert.equal(first.usage.tokens, 4);
+  assert.equal(first.usage.totalTokens, 4);
   await b.run('blue');
   await agent.resumeThread(a.id).run('again');
   assert.doesNotMatch(JSON.stringify(seen[1].input), /red|reply-1/);
@@ -85,7 +79,7 @@ test('a new assistant can resume from an authorized store without access to anot
   assert.match(JSON.stringify(next.seen), /stored/);
   const foreign = setup({ threads: repository() });
   const handle = foreign.agent.resumeThread(original.id);
-  await assert.rejects(handle.run('no'), (e) => e instanceof ThreadError && e.response.status === 404);
+  await assert.rejects(handle.run('no'), (e) => e instanceof StructuredThreadError && e.response.status === 404);
   assert.equal((await handle.handle(request({ message: 'no' }))).status, 404);
   assert.equal(foreign.seen.length, 0);
   assert.throws(() => foreign.agent.resumeThread('../unknown'), TypeError);
@@ -102,7 +96,20 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
   const observed = await collect(events);
   assert.deepEqual(
     observed.map((e) => (e.type === 'stage.started' ? e.stage : e.type)),
-    ['turn.started', 'classify', 'generate', 'review', 'tool.started', 'turn.completed'],
+    [
+      'turn.started',
+      'classify',
+      'stage.completed',
+      'route.selected',
+      'generate',
+      'stage.completed',
+      'review',
+      'stage.completed',
+      'review.completed',
+      'tool.started',
+      'tool.completed',
+      'turn.completed',
+    ],
   );
   assert.deepEqual(observed.at(-1).turn, await result);
   await third;
@@ -147,7 +154,7 @@ test('cancellation during generation settles the turn but never advances the tim
   const handle = agent.startThread();
   await assert.rejects(handle.run('cancel', { signal: controller.signal }), { name: 'AbortError' });
   assert.equal(threads.rows.size, 0);
-  assert.equal(settled.tokens, 3);
+  assert.equal(settled.totalTokens, 3);
 });
 
 test('a failed save rejects the stream and releases the queue', async () => {
@@ -169,8 +176,11 @@ test('the same account covers all threads and no partial turn is saved', async (
   const threads = repository();
   const { agent, seen } = setup({ threads, budget: { limitTokens: 5 } });
   const first = agent.startThread();
-  assert.deepEqual((await first.run('ok')).budget, { limitTokens: 5, usedTokens: 4, remaining: 1 });
-  await assert.rejects(agent.startThread().run('stopped'), (e) => e.response.status === 429 && e.usage.tokens === 1);
+  assert.deepEqual((await first.run('ok')).budget, { limitTokens: 5, usedTokens: 4, remainingTokens: 1 });
+  await assert.rejects(
+    agent.startThread().run('stopped'),
+    (e) => e.response.status === 429 && e.usage.totalTokens === 1,
+  );
   assert.equal((await first.handle(request({ message: 'denied' }))).status, 429);
   assert.equal(threads.rows.size, 1);
   assert.equal(seen.length, 1);
@@ -260,11 +270,11 @@ for (const status of ['completed', 'confirmation_required', 'proposed']) {
     assert.equal(writes, status === 'completed' ? 1 : 0);
     if (writes) assert.equal(turn.reply.result.token, 'private-result');
     else assert.equal(turn.reply.proposal.args.code, 'private-argument');
-    assert.ok(turn.finalResponse.length);
+    assert.ok(turn.text.length);
     assert.doesNotMatch(JSON.stringify(threads.rows.get(thread.id)), /private-/);
     const next = setup({ threads });
     await next.agent.resumeThread(thread.id).run('continue');
-    assert.ok(JSON.stringify(next.seen).includes(turn.finalResponse));
+    assert.ok(JSON.stringify(next.seen).includes(turn.text));
     assert.equal(writes, status === 'completed' ? 1 : 0);
   });
 }
@@ -335,4 +345,65 @@ test('scoped storage keys isolate tenants, users, delimiters and legacy handles'
   const resume = () => agent.thread({ scope: ['a/b', 'c'], id });
   await Promise.all([resume().run('second'), resume().run('third')]);
   assert.match(JSON.stringify(seen[2].input), /private.*second.*third/);
+});
+
+test('unscoped structured methods never discard an owner supplied by a JavaScript caller', () => {
+  const { agent, seen } = setup();
+  const scope = ['tenant', 'staff'];
+  const { id } = agent.thread({ scope });
+  assert.throws(() => agent.startThread({ scope }), /scope/);
+  assert.throws(() => agent.resumeThread(id, { scope }), /scope/);
+  assert.equal(agent.thread({ scope, id }).id, id);
+  assert.deepEqual(seen, []);
+});
+
+test('structured SSE headers do not close the run while generation is pending', async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const events = [];
+  const { agent } = setup({ onEvent: (e) => events.push(e) }, async () => {
+    await gate;
+    return message('private');
+  });
+  const response = await agent.handle(request({ message: 'private' }), { stream: true });
+  assert.match(response.headers.get('content-type'), /event-stream/);
+  assert.equal(events[0].type, 'turn.started');
+  assert.ok(!events.some((e) => e.type === 'turn.completed'));
+  release();
+  const body = await response.text();
+  assert.doesNotMatch(body, /runId|stepId/);
+  assert.equal(events.filter((e) => e.type === 'turn.completed').length, 1);
+  assert.equal(events.at(-1).totalTokens, 4);
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
+test('custom presentation cannot turn a provider failure into an observed success', async () => {
+  const events = [];
+  const { agent } = setup({ onEvent: (e) => events.push(e), unavailable: () => ({ message: 'custom' }) }, () => ({
+    status: 'unavailable',
+    tokens: 5,
+  }));
+  const result = await agent.ask('question');
+  assert.equal(result.reply.message, 'custom');
+  assert.equal(events.at(-1).status, 'error');
+  assert.equal(events.at(-1).errorCode, 'unavailable');
+  assert.equal(events.at(-1).totalTokens, 6);
+});
+test('thread HTTP observes lock release failures after a successful write', async () => {
+  const events = [];
+  const threads = {
+    ...repository(),
+    async withLock(key, work) {
+      await work();
+      throw Error('release');
+    },
+  };
+  const { agent } = setup({ threads, onEvent: (e) => events.push(e) });
+  await assert.rejects(agent.startThread().handle(request({ message: 'question' })), /release/);
+  assert.deepEqual(
+    events.filter((e) => e.type === 'turn.completed').map((e) => [e.status, e.totalTokens]),
+    [['error', 4]],
+  );
 });

@@ -4,6 +4,19 @@ Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
 tenant and scope, and supplies a fresh set of services and permissions.
 
+## Choose an authentication boundary
+
+| Use case | Required options in addition to `authorize` | Result |
+| --- | --- | --- |
+| In-app session | None | `Auth` |
+| Personal tokens | `resource`, `storage` | `ResourceAuth` with `tokens` |
+| OAuth | `resource`, `oauth` | `ResourceAuth` |
+| Both | `resource`, `storage`, `oauth` | `ResourceAuth` with `tokens` |
+
+Use the exact HTTPS MCP endpoint for `resource`. Only the last configuration
+accepts `activeScopes` for delegation. TypeScript checks the combinations,
+and the same constraints apply to JavaScript callers at setup.
+
 ## Define your policy
 
 ```ts
@@ -22,7 +35,9 @@ const tools = {
     permissions: [Permission.InventoryRead],
     description: 'Get the current stock for a SKU',
     inputSchema: z.object({ sku: z.string() }),
-    execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
+    async execute({ sku }, { context }: ToolContext<Services>) {
+      return { sku, count: await context.inventory.count(sku) };
+    },
   }),
 };
 
@@ -55,6 +70,22 @@ tool declares at least one permission. All listed permissions are required.
 Multiple tools may require the same permission. The names of the tools are
 independent of the scopes. Keep business checks in the service, including row
 ownership, current permissions at write time and Action approval.
+
+### Share one policy across chat and MCP
+
+For both entry points, use the same resource-enabled auth object. Here
+`storage` is a [personal token store](#personal-tokens-and-existing-oauth-servers).
+The [offline example](../../examples/shared.mjs) includes a local implementation.
+
+```ts
+import { createAgent } from '@agent-inside/core';
+import { createMcpServer } from '@agent-inside/mcp';
+
+const resource = 'https://shop.example/mcp';
+const auth = createAuth({ permissions, authorize, resource, storage });
+const agent = createAgent({ provider, tools, auth });
+const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
+```
 
 ### In-app conversations
 
@@ -177,6 +208,10 @@ export default createWorkersOAuthProvider({
   authorize,
 });
 ```
+
+Workers OAuth owns authentication on this path. Pass a server created without
+`auth` so the Worker can supply the verified permissions. The adapter rejects
+a server with its own bearer verifier at setup.
 
 List available scopes in `scopesSupported`. Only `requiredScopes` applies to
 every request. Leave `tokens.issue` optional when accepting PATs.

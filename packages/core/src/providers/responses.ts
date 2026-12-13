@@ -45,10 +45,10 @@ const output = z.object({
 });
 
 // Only announce a function name. Its arguments and answer are usable after completion and validation.
-export async function readResponsesStream(
+async function readResponsesStream(
   stream: ReadableStream<Uint8Array<ArrayBuffer>>,
   selected: (name: string) => Promise<void>,
-) {
+): Promise<unknown> {
   const events = stream.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream());
   for await (const { data } of events) {
     if (data === '[DONE]') {
@@ -119,17 +119,19 @@ export function responsesTransport(
       parallel_tool_calls: false;
       tool_choice: 'required' | { type: 'function'; name: string };
       stream?: true;
+      max_output_tokens?: number;
       store: false;
     },
   ) => Promise<unknown>,
 ): StructuredTransport {
-  return async ({ model, input, tools, required }, selected) => {
+  return async ({ model, input, tools, required, maxOutputTokens }, selected) => {
     try {
       const body = await request(model, {
         input,
         tools: tools.map(toResponsesTool),
         tool_choice: required ? { type: 'function', name: required } : 'required',
         parallel_tool_calls: false,
+        ...(maxOutputTokens !== undefined && { max_output_tokens: maxOutputTokens }),
         ...(selected && { stream: true as const }),
         store: false,
       }).then((body) => (selected && isStream(body) ? readResponsesStream(body, selected) : body));

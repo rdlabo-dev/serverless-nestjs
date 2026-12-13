@@ -1,0 +1,155 @@
+import { restore, snapshot, type Conversation } from '../context/conversation.js';
+import type { ThreadStore, ThreadState, Receipt } from '../conversation/thread-store.js';
+import type { Observation } from '../conversation/observation.js';
+import { resumable, type Pause, type InterruptOptions, type InterruptDecision } from '../tools/confirmation.js';
+import type { Runtime } from './conversation.js';
+import type { TurnAccounting } from '../usage/budget.js';
+import { finishTurn } from './turn.js';
+
+export function decision(input: InterruptDecision): InterruptDecision {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    Reflect.ownKeys(input).length !== 2 ||
+    !Object.hasOwn(input, 'approved') ||
+    !Object.hasOwn(input, 'interruptId')
+  )
+    throw new TypeError('Expected only interruptId and approved');
+  const { interruptId, approved } = input;
+  if (typeof interruptId !== 'string' || !interruptId.trim() || typeof approved !== 'boolean')
+    throw new TypeError('Invalid interrupt decision');
+  return { interruptId, approved };
+}
+
+function append(state: Conversation | undefined, message: string, reply: string) {
+  const history = restore(state) ?? { messages: [], observations: [] };
+  const messages = [...history.messages, message, reply];
+  return snapshot({ ...history, messages }, 6, state?.checkpoint);
+}
+
+export type Interrupts = NonNullable<ReturnType<typeof interruptsFor>>;
+export function interruptsFor(
+  settings: InterruptOptions | undefined,
+  catalog: Runtime['catalog'],
+  store?: ThreadStore,
+) {
+  if (settings === undefined) return;
+  if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
+    throw new TypeError('Interrupts require a durable conversation store with withLock');
+  const { version, ttlMs = 300000 } = settings;
+  if (
+    typeof version !== 'string' ||
+    !version.trim() ||
+    !Number.isSafeInteger(ttlMs) ||
+    ttlMs < 1 ||
+    !Number.isSafeInteger(Date.now() + ttlMs)
+  )
+    throw new TypeError('Expected interrupts.version and a positive ttlMs');
+  const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
+  for (const operation of catalog) {
+    const handler = resumable.get(operation);
+    if (handler) handlers.set(operation.name, handler);
+  }
+  if (!handlers.size) throw new TypeError('Interrupts require a portable action');
+  return {
+    async pause(
+      id: string,
+      key: string,
+      state: ThreadState | undefined,
+      message: string,
+      pause: Pause,
+      accounting: TurnAccounting,
+    ) {
+      const { nameOfTool: name, input, args, confirmation } = pause;
+      if (!handlers.has(name)) throw new TypeError('Unknown interrupt action');
+      const interrupt = {
+        interruptId: crypto.randomUUID(),
+        summary: confirmation.summary,
+        expiresAt: Date.now() + ttlMs,
+      };
+      const next: ThreadState = {
+        ...append(state, message, 'Awaiting confirmation. No action taken.'),
+        interrupt: {
+          ...interrupt,
+          state: 'pending',
+          version,
+          resourceVersion: confirmation.version,
+          name,
+          input,
+          args,
+        },
+      };
+      await store.save(key, next);
+      return finishTurn(id, accounting, { interrupt });
+    },
+    async resume(
+      id: string,
+      key: string,
+      state: ThreadState,
+      answer: InterruptDecision,
+      allowed: readonly string[] | undefined,
+      context: object | undefined,
+      signal: AbortSignal | undefined,
+      observation: Observation,
+    ) {
+      const command = state.interrupt;
+      const { interruptId, approved } = answer;
+      const fail = (errorCode: 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled') =>
+        finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.entries }, { errorCode });
+      if (!command || command.interruptId !== interruptId) return fail('invalid_request');
+      const done = (text: string) =>
+        finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.entries }, { text });
+      const completed = 'Action completed.',
+        declined = 'Action declined. No action taken.';
+      if (command.state === 'completed' && approved) return done(completed);
+      if (command.state === 'declined' && !approved) return done(declined);
+      if (command.state !== 'pending') return fail('thread_conflict');
+      const save = async (status: Receipt['state'], text?: string) => {
+        const next: ThreadState = {
+          ...(text ? append(state, approved ? 'Confirmed.' : 'Declined.', text) : state),
+          interrupt: { interruptId, state: status },
+        };
+        await store.save(key, next);
+      };
+      if (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now()) {
+        await save('expired');
+        return fail('thread_conflict');
+      }
+      if (!approved) {
+        await save('declined', declined);
+        return done(declined);
+      }
+      const handler = handlers.get(command.name);
+      if (!handler || version !== command.version || (allowed && !allowed.includes(command.name))) {
+        await save('invalidated');
+        return fail('forbidden');
+      }
+      // Persist the claim before crossing the external write boundary. Never replay
+      // an indeterminate result, even if the worker dies before saving the receipt.
+      try {
+        const executed = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
+          const accepted = await handler(command, { context, abortSignal: signal }, async () => {
+            if (Date.now() >= command.expiresAt) throw new Expired();
+            await save('claimed');
+            if (Date.now() >= command.expiresAt) throw new Expired();
+          });
+          return accepted ? true : undefined;
+        });
+        if (!executed) {
+          await save('invalidated');
+          return fail(signal?.aborted ? 'cancelled' : 'forbidden');
+        }
+        await save('completed', completed);
+        return done(completed);
+      } catch (error) {
+        if (error instanceof Expired) {
+          await save('expired');
+          return fail('thread_conflict');
+        }
+        return fail(signal?.aborted ? 'cancelled' : 'internal_error');
+      }
+    },
+  };
+}
+class Expired extends Error {}

@@ -12,9 +12,9 @@ packWithMemory(body, { maxBytes: 128, trimTail: 'point' });
 // @ts-expect-error A variadic tuple can still require its first element.
 packWithMemory(body, { maxBytes: 128, trimTail: 'required' });
 
-import { createResponseAssistant, ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/core/structured';
+import { createStructuredAgent, ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
-const assistant = createResponseAssistant({
+const assistant = createStructuredAgent({
   provider,
   compaction,
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
@@ -36,13 +36,14 @@ const formatted = replyTools({
 const result = await formatted.answer.execute({ name: ReplyTool.Answer, args: { message: 'hi' } }, {});
 result?.text.toUpperCase();
 
-import { defineRead } from '@agent-inside/core/structured';
 import { z } from 'zod';
-const lookup = defineRead('stock', 'Read stock', z.strictObject({ sku: z.string() }), ({ sku }) => ({
-  sku,
-  count: 12,
-}));
-const shop = createResponseAssistant({
+const lookup = defineTool({
+  name: 'stock',
+  description: 'Read stock',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: ({ sku }) => ({ sku, count: 12 }),
+});
+const shop = createStructuredAgent({
   provider,
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
   tools: [lookup],
@@ -54,28 +55,29 @@ if (!(stock instanceof Response)) {
   stock.count;
 }
 
-import { createScreenAssistant, screenPlan } from '@agent-inside/core/screen';
-import { defineTool, defineTerminalTool, handleAssistant } from '@agent-inside/core/structured';
+import { createScreenHandler, screenPlan } from '@agent-inside/core/screen';
+import { defineTool, defineTerminalTool } from '@agent-inside/core/structured';
+import { handleAssistant } from '@agent-inside/core/experimental/structured';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
 const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), () => ({
   message: '7',
   action: null,
   fields: [],
 }));
-createResponseAssistant({ provider, models, ...screenPlan({}) });
-const metered = createResponseAssistant({
+createStructuredAgent({ provider, models, ...screenPlan({}) });
+const metered = createStructuredAgent({
   provider,
   models,
   ...screenPlan({ reads: [count] }),
   budget: { limitTokens: 500_000, usedTokens: 120_000 },
 });
 const meteredTurn = await metered.startThread().run('Stock?');
-meteredTurn.budget?.remaining.toFixed();
+meteredTurn.budget?.remainingTokens.toFixed();
 meteredTurn.budget?.usedTokens.toFixed();
 meteredTurn.budget?.limitTokens.toFixed();
 // @ts-expect-error Choose a single reset policy.
-createResponseAssistant({ provider, models, budget: { limitTokens: 500_000, monthlyTokens: 100 } });
-createResponseAssistant({ provider, models, ...screenPlan({ lookup: { tools: [count] } }) });
+createStructuredAgent({ provider, models, budget: { limitTokens: 500_000, monthlyTokens: 100 } });
+createStructuredAgent({ provider, models, ...screenPlan({ lookup: { tools: [count] } }) });
 declare const request: Request;
 handleAssistant(request, {
   provider,
@@ -85,23 +87,19 @@ handleAssistant(request, {
   },
 });
 
-import type { Thread, ThreadEvent, ThreadTurn, TextReply } from '@agent-inside/core/structured';
-const thread: Thread<TextReply> = shop.startThread();
+import type { StructuredThread, StructuredTurnEvent, StructuredTurn, TextReply } from '@agent-inside/core/structured';
+const thread: StructuredThread<TextReply> = shop.startThread();
 const resumed = shop.resumeThread(thread.id);
 const streamed = resumed.runStreamed('Stock?');
-const events: AsyncIterable<ThreadEvent<TextReply>> = streamed.events;
-const turn: ThreadTurn<TextReply> = await streamed.result;
-turn.finalResponse.toUpperCase();
+const events: AsyncIterable<StructuredTurnEvent<TextReply>> = streamed.events;
+const turn: StructuredTurn<TextReply> = await streamed.result;
+turn.text.toUpperCase();
 turn.reply.message.toUpperCase();
-// @ts-expect-error Thread replies do not expose the server-side conversation.
+// @ts-expect-error StructuredThread replies do not expose the server-side conversation.
 turn.state;
 
-import type {
-  RequestPlan,
-  AssistantHandlerOptions,
-  StructuredAssistant,
-  StructuredResult,
-} from '@agent-inside/core/structured';
+import type { RequestPlan, StructuredAgent, StructuredResult } from '@agent-inside/core/structured';
+import type { AssistantHandlerOptions } from '@agent-inside/core/experimental/structured';
 
 type ScreenReply = { message: string; fields: { id: number; value: string }[]; action: number | null };
 const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
@@ -113,7 +111,7 @@ const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
   },
 };
 const delivered: Response = await handleAssistant(request, handler);
-const screen: StructuredAssistant<ScreenReply> = createResponseAssistant<ScreenReply>({
+const screen: StructuredAgent<ScreenReply> = createStructuredAgent<ScreenReply>({
   provider,
   models,
   ...screenPlan({ reads: [count] }),
@@ -126,11 +124,11 @@ const invalidPlan: RequestPlan<ScreenReply> = { message: 'stock?', models, provi
 import { workersProvider, type JevBinding, type ResponsesBinding } from '@agent-inside/core/cloudflare';
 declare const binding: JevBinding & ResponsesBinding;
 const preset = workersProvider(binding, 'gw');
-createResponseAssistant({ provider: preset, tools: [count] }).startThread();
-createResponseAssistant({ provider: preset, models: { advanced: 'other' } }).ask('hello');
+createStructuredAgent({ provider: preset, tools: [count] }).startThread();
+createStructuredAgent({ provider: preset, models: { advanced: 'other' } }).ask('hello');
 // @ts-expect-error A bare connection does not know its tier names.
-createResponseAssistant({ provider, tools: [count] });
-const endpoint = createScreenAssistant({
+createStructuredAgent({ provider, tools: [count] });
+const endpoint = createScreenHandler({
   provider: preset,
   schema: z.object({ message: z.string() }),
   tools({ message }) {
@@ -143,7 +141,7 @@ const deliveredScreen: Response = await endpoint.handle(request);
 // @ts-expect-error Preview input follows the validated schema.
 endpoint.plan({ message: 3 });
 
-const customBody = createScreenAssistant({
+const customBody = createScreenHandler({
   provider: preset,
   schema: z.object({ question: z.string() }),
   tools: ({ question }) => ({ message: question, tools: [count] }),
@@ -163,3 +161,24 @@ const actionOptions = {
 defineTool(actionOptions);
 // @ts-expect-error A terminal tool cannot silently discard an approval policy supplied via a variable.
 defineTerminalTool(actionOptions);
+
+const withAuth = { provider: preset, auth: {}, schema: z.object({ message: z.string() }), tools: () => new Response() };
+// @ts-expect-error Auth belongs to createAgent, even when supplied via a variable.
+createScreenHandler(withAuth);
+const structuredAccess = { provider: preset, auth: {} };
+// @ts-expect-error A structured agent cannot enforce an agent session policy.
+createStructuredAgent(structuredAccess);
+const structuredGrants = { provider: preset, allowedTools: [] };
+// @ts-expect-error Supply already authorized operations.
+createStructuredAgent(structuredGrants);
+
+const misplacedDelivery = { message: 'red', stream: false, auth: {}, allowedTools: [] };
+// @ts-expect-error Delivery cannot change the authorized tools.
+assistant.handle(request, misplacedDelivery);
+// @ts-expect-error A screen request is authorized by its host.
+endpoint.handle(request, misplacedDelivery);
+
+const invalidTurn = { message: 'red', tools: [], auth: {} };
+const invalidHandler = { provider: preset, schema: z.object({ message: z.string() }), tools: () => invalidTurn };
+// @ts-expect-error A raw handler receives an already authorized catalog.
+createScreenHandler(invalidHandler);

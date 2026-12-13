@@ -10,6 +10,7 @@ import type { StructuredQuery } from '../loop/structured-inference.js';
 // The active selection, evidence and repair requests belong to one turn.
 // Only registered lookups can supply facts for a subsequent step.
 export function structuredTools<Context extends object, Reply>(options: {
+  observation: import('../conversation/observation.js').Observation;
   registered?: StructuredPlan<Context, Reply>['tools'];
   prepare(
     attempt: number,
@@ -72,31 +73,36 @@ export function structuredTools<Context extends object, Reply>(options: {
     const messages = withMemory(input);
     if (tools.some(isBuiltinReply)) messages.unshift({ role: 'system', content: languageInstructions });
     return {
-      tools: tools.map((tool) => ({
-        ...tool,
-        terminal: !(lookup in tool),
-        reviewKind: replyKind(tool),
-        async validate(call: Parameters<typeof tool.execute>[0]) {
-          if ((await tool.validate?.(call)) === false) return false;
-          return !progress.completed(call);
-        },
-        async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & AnswerStep) {
-          if (lookup in tool) {
-            const result = await tool.execute(call, ctx);
-            if (result === undefined) return undefined;
-            const fact = { name: call.name, args: call.args, result };
-            evidence.push(fact);
-            (ctx as Observer)[observations]?.push(fact);
-            progress.observed(call);
-            return result;
-          }
-          const value = await tool.execute(call, ctx);
-          if (!(value instanceof Evidence)) return value;
-          if (!plan) throw new TypeError('Evidence requires a declarative plan');
-          if (signal?.aborted) return undefined;
-          return value.resolve(ctx.answer);
-        },
-      })),
+      tools: tools.map((tool) =>
+        options.observation.instrument(
+          {
+            ...tool,
+            terminal: !(lookup in tool),
+            reviewKind: replyKind(tool),
+            async validate(call: Parameters<typeof tool.execute>[0]) {
+              if ((await tool.validate?.(call)) === false) return false;
+              return !progress.completed(call);
+            },
+            async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & AnswerStep) {
+              if (lookup in tool) {
+                const result = await tool.execute(call, ctx);
+                if (result === undefined) return undefined;
+                const fact = { name: call.name, args: call.args, result };
+                evidence.push(fact);
+                (ctx as Observer)[observations]?.push(fact);
+                progress.observed(call);
+                return result;
+              }
+              const value = await tool.execute(call, ctx);
+              if (!(value instanceof Evidence)) return value;
+              if (!plan) throw new TypeError('Evidence requires a declarative plan');
+              if (signal?.aborted) return undefined;
+              return value.resolve(ctx.answer);
+            },
+          },
+          signal,
+        ),
+      ),
       input: messages,
       required,
     };

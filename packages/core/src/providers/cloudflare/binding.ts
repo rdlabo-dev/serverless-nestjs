@@ -91,9 +91,14 @@ function responsesRequest(ai: ResponsesBinding, gatewayId: string, options: Work
     const requestTimeoutMs = Math.min(options.timeoutMs ?? 30_000, (options.deadline ?? Infinity) - Date.now());
     if (requestTimeoutMs < 1000) return null;
     const { effort, maxOutputTokens } = options.settings(model);
+    const cap =
+      'max_output_tokens' in body && typeof body.max_output_tokens === 'number'
+        ? Math.min(body.max_output_tokens, maxOutputTokens)
+        : maxOutputTokens;
+    if (!Number.isSafeInteger(cap) || cap < 1) throw new RangeError('Invalid output limit');
     const raw = await ai.run(
       `openai/${model}`,
-      { ...body, reasoning: { effort }, max_output_tokens: maxOutputTokens },
+      { ...body, reasoning: { effort }, max_output_tokens: cap },
       { ...usage.options, gateway: { id: gatewayId, requestTimeoutMs, skipCache: true, collectLog: false } },
     );
     return usage.read(raw, 'stream' in body && body.stream === true);
@@ -107,7 +112,7 @@ export function workersProvider(
   ai: WorkersProviderBinding,
   gatewayId: string,
   options: WorkersProviderOptions = {},
-): StructuredFactory & { models: Record<Tier, string> } {
+): StructuredFactory & { models: Record<Tier, string>; supportsMaxOutputTokens: true } {
   const connect: StructuredFactory = (models) => {
     const max = options.maxOutputTokens ?? defaultMaxOutputTokens;
     if (!Number.isSafeInteger(max) || max < 1) throw new RangeError('Invalid output limit');
@@ -134,6 +139,7 @@ export function workersProvider(
     };
   };
   return Object.assign(connect, {
+    supportsMaxOutputTokens: true as const,
     models: { routine: 'gpt-6-luna', reasoning: 'gpt-6.1-terra', advanced: 'gpt-6.2-astra' },
   });
 }

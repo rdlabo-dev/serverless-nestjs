@@ -1,3 +1,4 @@
+import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
 import { handleAssistant, type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
 import { acknowledgementTool, screenPlan, conversationContext, type ScreenOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
@@ -9,7 +10,7 @@ import type { ScreenLookup, ScreenOperation } from '../tools/scoped-reads.js';
 import { checkBudget } from '../usage/limits.js';
 import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
 import type { Rates } from '../usage/accounting.js';
-import { assistantError } from '../transport/errors.js';
+import { agentError } from '../transport/errors.js';
 import type { Memory } from '../context/compaction.js';
 
 export interface ScreenCatalog<Reply extends object, Context extends object = object> extends Pick<
@@ -41,11 +42,8 @@ type ScreenInput = {
 };
 
 /** One authorized turn: the catalog plus the user message and optional admission budget. */
-export interface ScreenTurn<
-  Reply extends object,
-  Context extends object = object,
-  Scope = string,
-> extends ScreenCatalog<Reply, Context> {
+export interface ScreenTurn<Reply extends object, Context extends object = object, Scope = string>
+  extends ScreenCatalog<Reply, Context>, HostAuthorized {
   /** The user's message for this turn. */
   message: string;
   /** Per-turn admission: `{ limitTokens, usedTokens? }` or atomic reservation options. */
@@ -59,10 +57,9 @@ export type ScreenPlan<Reply extends object, Context extends object> = RequestPl
 };
 
 /** Wire schema, admission gate and provider for a screen assistant. */
-export type ScreenConnection<Input extends object, Reply extends object> = Pick<
-  AssistantHandlerOptions<Input & ScreenInput, Reply>,
-  'schema' | 'allow'
-> &
+export type ScreenConnection<Input extends object, Reply extends object> = HostAuthorized & {
+  onEvent?: import('../conversation/event-types.js').Observer;
+} & Pick<AssistantHandlerOptions<Input & ScreenInput, Reply>, 'schema' | 'allow'> &
   (
     | { provider: StructuredPreset | undefined; models?: Partial<Record<Tier, string>> }
     | { provider: StructuredProvider; models: Record<Tier, string> }
@@ -73,7 +70,7 @@ export type ScreenConnection<Input extends object, Reply extends object> = Pick<
     modelInputBytes?: Readonly<Record<string, number>>;
   };
 
-export type ScreenAssistantOptions<
+export type ScreenHandlerOptions<
   Input extends object,
   Reply extends object,
   Context extends object = object,
@@ -88,8 +85,11 @@ export type ScreenAssistantOptions<
   ): Promise<ScreenTurn<Reply, Context, Scope> | Response> | ScreenTurn<Reply, Context, Scope> | Response;
 };
 
-type Delivery = Pick<AssistantHandlerOptions<unknown>, 'defer' | 'errorStatus' | 'stream'>;
-export interface ScreenAssistant<Input, Reply extends object, Context extends object = object> {
+type Delivery = HostAuthorized & { onEvent?: never } & Pick<
+    AssistantHandlerOptions<unknown>,
+    'defer' | 'errorStatus' | 'stream'
+  >;
+export interface ScreenHandler<Input, Reply extends object, Context extends object = object> {
   /** Serve a `POST` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
   handle(request: Request, delivery?: Delivery): Promise<Response>;
   /**
@@ -99,19 +99,21 @@ export interface ScreenAssistant<Input, Reply extends object, Context extends ob
   plan(input: Input & ScreenInput): Promise<ScreenPlan<Reply, Context> | Response>;
 }
 
-export function createScreenAssistant<
+export function createScreenHandler<
   Input extends object,
   Reply extends object,
   Context extends object = object,
   Scope = string,
->(options: ScreenAssistantOptions<Input, Reply, Context, Scope>): ScreenAssistant<Input, Reply, Context> {
+>(options: ScreenHandlerOptions<Input, Reply, Context, Scope>): ScreenHandler<Input, Reply, Context> {
+  checkHostAccess(options);
   const { provider, schema, rates } = options;
   const gate = options.allow;
   const allow = typeof gate === 'function' ? gate.bind(options) : gate;
   async function plan(input: Input & ScreenInput): Promise<ScreenPlan<Reply, Context> | Response> {
-    if (!provider) return assistantError('unavailable');
+    if (!provider) return agentError('unavailable');
     const turn = await options.tools(input);
     if (turn instanceof Response) return turn;
+    checkHostAccess(turn);
     const {
       tools: sources,
       lookup: configured,
@@ -130,6 +132,7 @@ export function createScreenAssistant<
       throw new TypeError('Duplicate acknowledgement constraint');
     return {
       message,
+      onEvent: options.onEvent,
       models: resolveModels(provider, options.models),
       maxToolOutputBytes: options.maxToolOutputBytes,
       modelInputBytes: options.modelInputBytes,
@@ -155,7 +158,16 @@ export function createScreenAssistant<
   }
   return {
     plan,
-    handle: (request, delivery) =>
-      handleAssistant<Input & ScreenInput, Reply>(request, { ...delivery, provider, schema, allow, configure: plan }),
+    handle(request, delivery = {}) {
+      checkHostAccess(delivery);
+      if ('onEvent' in delivery) throw new TypeError('Register onEvent on the screen agent');
+      return handleAssistant<Input & ScreenInput, Reply>(request, {
+        ...delivery,
+        provider,
+        schema,
+        allow,
+        configure: plan,
+      });
+    },
   };
 }

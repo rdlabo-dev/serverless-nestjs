@@ -44,6 +44,10 @@ With `createMcpServer({ name, version, tools, auth })`, pass only the raw Reques
 to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
 Every permission declared by a tool must be present. A trusted adapter can also
 supply `{ context, permissions }` directly to a server configured without auth.
+Use `McpServerOptions<typeof tools>` for manual grants or
+`AuthenticatedMcpServerOptions<typeof tools>` for bearer authentication.
+In a mixed catalog, `allowedTools` selects only unmarked names and
+`permissions` selects only protected tools. A request uses one grant mode.
 
 For the manual example above with no permission declarations, authenticate each request and derive the grant list and services
 from the verified identity. The names below refer to application middleware and services.

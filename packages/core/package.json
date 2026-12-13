@@ -27,10 +27,10 @@
       "default": "./dist/client.js"
     },
     "./errors": {
-      "types": "./dist/transport/errors.d.ts",
-      "default": "./dist/transport/errors.js"
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
     },
-    "./context/schema": {
+    "./experimental/context-schema": {
       "types": "./dist/context/schema.d.ts",
       "default": "./dist/context/schema.js"
     },
@@ -38,13 +38,17 @@
       "types": "./dist/context/index.d.ts",
       "default": "./dist/context/index.js"
     },
-    "./responses": {
+    "./experimental/responses": {
       "types": "./dist/providers/responses.d.ts",
       "default": "./dist/providers/responses.js"
     },
     "./cloudflare": {
       "types": "./dist/providers/cloudflare/binding.d.ts",
       "default": "./dist/providers/cloudflare/binding.js"
+    },
+    "./experimental/structured": {
+      "types": "./dist/experimental-structured.d.ts",
+      "default": "./dist/experimental-structured.js"
     },
     "./structured": {
       "types": "./dist/structured.d.ts",
@@ -58,7 +62,7 @@
       "types": "./dist/ai-sdk.d.ts",
       "default": "./dist/ai-sdk.js"
     },
-    "./agent": {
+    "./experimental/agent": {
       "types": "./dist/agent/index.d.ts",
       "default": "./dist/agent/index.js"
     },

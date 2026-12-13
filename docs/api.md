@@ -17,8 +17,38 @@ for local use. On a server, share the agent and bind the current caller on each 
 | `agent.resumeThread(id, { scope }?)`    | `Thread`        | Bind a saved ID and check ownership on the next run |
 | `thread.run(message, options?)`         | `Promise<Turn>` | Continue with the handle's owner and ID             |
 | `thread.runStreamed(message, options?)` | `StreamedTurn`  | Continue with progress events                       |
+| `thread.resume(decision, options?)` | `Promise<Turn>` | [Approve or decline a stored action](confirmation.md) |
+
+## Authenticated agents
+
+When a tool declares permissions, configure the agent with [auth](../packages/auth/README.md).
+Pass a trusted principal on each agent run or bind it once with
+`agent.startThread({ principal })`. The policy supplies the current services,
+scope and grants on each turn. Callers cannot override them.
+
+For dependency injection, validate extracted settings with `satisfies`.
+Keep the inferred tool keys and service types.
+
+```ts
+import { createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
+import type { Principal } from '@agent-inside/auth';
+
+const options = { provider, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+const agent = createAgent(options);
+const request = { principal, threadId } satisfies AuthenticatedRunOptions<Principal>;
+const turn = await agent.run(message, request);
+```
+
+A separate MCP service can use `AuthenticatedMcpServerOptions<typeof tools>`
+from `@agent-inside/mcp`. Its auth must verify bearer credentials. An in-app
+session policy alone cannot do that.
 
 ## Run options
+
+The following options describe an agent without an auth policy. For an
+authenticated agent, pass `principal` plus optional `threadId`, `budget`,
+`limits`, `output` and `signal`. A bound authenticated thread already owns its identity.
+Resume accepts only `signal` and `limits` on an authenticated thread.
 
 Send one nonempty string. The runtime restores history. TypeScript infers
 the tool names and required service context from the registered tools.
@@ -33,6 +63,8 @@ on the thread handle throws before any model or tool is called.
 | `context`      | No services                                | Private object passed to tool handlers. Required for tools typed with a required context.                        |
 | `allowedTools` | All tools                                  | Explicit list of registered names. Pass `[]` to deny every app tool. Explicit `undefined` is invalid.            |
 | `budget`       | Startup budget, otherwise no account limit | Supply a token allowance at startup or per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
+| `limits` | Startup ceilings | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
+| `output` | Text | Supply a Zod schema for a [typed result](invocation.md#get-a-typed-result). |
 | `signal`       | No cancellation                            | Pass an `AbortSignal` from the request or an abort controller.                                                   |
 
 The [budget](usage.md) can also specify `maxTurnTokens`, a transactional
@@ -45,14 +77,13 @@ and enforce access inside each tool. See [permission changes](http.md#per-user-t
 
 ## Turn
 
-Use `turn.finishReason` to narrow `Turn<TOutput = string>`.
-The text agent returns a string on success. For application-specific terminal
+Use `turn.finishReason` to narrow `Turn`.
+On success, read the answer from `turn.text`. For application-specific terminal
 objects see [structured replies](structured.md).
 
 | Field          | Contract                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------- |
 | `text`         | Accepted answer or English failure message                                                              |
-| `output`       | Same as text on success, undefined on failure                                                           |
 | `threadId`     | ID attempted by this run. A failed first turn creates no saved conversation.                            |
 | `usage`        | This run's `totalTokens`, `cost` in USD or null if unknown, and per-inference `calls`                   |
 | `budget`       | Optional post-settlement `limitTokens`, `usedTokens` and `remainingTokens`                              |
@@ -65,12 +96,13 @@ objects see [structured replies](structured.md).
 | FinishReason   | Value             | What to do                                                                    |
 | -------------- | ----------------- | ----------------------------------------------------------------------------- |
 | Completed      | `completed`       | Display the answer and retain the ID                                          |
+| Interrupted    | `interrupted` | Show `turn.interrupt.summary`, retain the thread ID and collect an explicit decision. |
 | MaxSteps       | `max_steps`       | Ask for clarification or review the step limit                                |
 | BudgetExceeded | `budget_exceeded` | Check remaining funds before another attempt                                  |
 | Cancelled      | `cancelled`       | Stop displaying progress and account for work already done                    |
 | Error          | `error`           | Check `errorCode`, e.g. `thread_not_found`, `unavailable` or `internal_error` |
 
-Only a completed run reports a successful history save. A tool may already
+Completed and interrupted runs persist their state. A tool may already
 have written to your service before cancellation, a failed save or an error.
 Check its receipt before retrying. Use idempotency keys for writes.
 A rejected reservation may have no balance. A settlement failure retains
@@ -100,3 +132,39 @@ the iterator and result both report the failure. Pass a signal to cancel.
 These are progress events, without token deltas. The example returns JSON
 after completion. For HTTP SSE use the [structured endpoint](http.md#return-an-http-response).
 Never forward the full final event to the browser because it includes server diagnostics.
+
+## Observing a run
+
+Pass `onEvent(event)` to `createAgent`, `createStructuredAgent` or
+`createScreenAgent`. Import the readonly discriminated union `AgentEvent`
+from the same entry point. Each accepted run has a random `runId`. Concurrent
+runs on a shared agent can interleave. Use the pair `(runId, stepId)` to
+correlate progress with `turn.trace`. IDs are diagnostic, never credentials.
+
+| Event | Meaning |
+| --- | --- |
+| `turn.started` | The run entered execution. HTTP parsing and configuration checks are outside the run. |
+| `route.selected` | Minimum difficulty and selected model tier. |
+| `stage.started` / `stage.completed` | One classification, generation, review or compaction attempt. Completion includes status, reported tokens and the model when known. |
+| `review.completed` | The review step links its verdict to a generation or summary via `targetStepId`. A rejected generation still costs tokens. |
+| `tool.started` / `tool.completed` | Local dispatch after validation and review. Includes built-in reply tools. Completion distinguishes completed, proposed, confirmation_required, rejected, failed and cancelled. |
+| `turn.completed` | One final status after settlement and any history write, including failures and cancellation. Includes totalTokens and a stable errorCode when available. |
+
+`startedAt` is Unix time in milliseconds. `durationMs` measures elapsed time.
+Nested work can reference an enclosing tool with `parentStepId`. A write
+can succeed even if the final answer or save fails. Never replay a write
+based on the turn status. A confirmation request performs no write.
+See [confirmation and resume](confirmation.md).
+
+The observer receives metadata only. Keep model and tool names free of
+personal information. Arguments, prompt text, outputs, thread IDs, scope
+and exception details stay out of observer events. The progress events
+match `runStreamed()`. The trusted stream additionally carries a thread ID
+on start and a Turn on success or a resolved failure. HTTP SSE keeps its
+own wire format. Receiving headers does not imply completion.
+
+Callbacks run synchronously in event order. Returned promises are not awaited.
+Failures are isolated. Use a fast callback and arrange durable audit logging
+inside the business transaction if required. Authorization stays in the
+policy and tool. Use `turn.usage` for accounting. A failed stage without
+reported usage can have zero observed tokens.

@@ -1,7 +1,8 @@
 import { handleAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, tool, ToolKind, defineTool } from '@agent-inside/core';
+import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { defineTool } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
@@ -259,7 +260,7 @@ test('revises the public answer after an action without replaying it or leaking 
   const assistant = createAgent({ provider, tools: { reserve } });
   const result = await assistant.startThread({ scope: ['venue', 'alice'] }).run('reserve');
   assert.equal(result.text, 'Reserved.');
-  assert.equal(result.output, result.text);
+  assert.equal('output' in result, false);
   assert.equal(writes, 1);
   assert.equal(result.usage.totalTokens, 17);
   assert.doesNotMatch(JSON.stringify([requests, result]), /secret-value/);
@@ -277,7 +278,7 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
   const assistant = createAgent({ provider });
   const first = await assistant.run('First question');
   assert.equal(first.text, '12 bottles');
-  assert.equal(first.output, first.text);
+  assert.equal('output' in first, false);
   const next = await assistant.run('Again?', { threadId: first.threadId });
   assert.equal(next.text, '12 bottles');
   assert.match(JSON.stringify(requests.at(-2).body.input), /First question/);
@@ -381,6 +382,6 @@ test('direct agents report a step limit on an unfinished read', async () => {
   const tools = { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) };
   const turn = await createAgent({ provider, tools, maxSteps: 1 }).run('red');
   assert.equal(turn.finishReason, 'max_steps');
-  assert.equal(turn.output, undefined);
+  assert.equal('output' in turn, false);
   assert.ok(turn.usage.totalTokens > 0);
 });

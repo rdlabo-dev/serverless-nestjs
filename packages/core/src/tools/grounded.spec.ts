@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { groundedTools, ReplyTool, replyTools } from '../structured.js';
+import { groundedTools } from '../experimental-structured.js';
+import { ReplyTool, replyTools } from '../structured.js';
 
 const stock = { name: 'stock', description: 'Count items' };
 const price = { name: 'price', description: 'Price of an item' };

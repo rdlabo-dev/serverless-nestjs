@@ -1,0 +1,74 @@
+# Run options
+
+[API reference](api.md) · [Type-checked example](invocation.mts) · [Confirmation](confirmation.md)
+
+## Set ceilings once, narrow them for a request
+
+```ts
+const agent = createAgent({
+  provider,
+  tools,
+  limits: { maxSteps: 5, maxTokens: 10000, maxRetries: 1, timeoutMs: 30000 },
+});
+
+const turn = await agent.run(message, {
+  limits: { maxSteps: 3, maxOutputTokens: 800 },
+  budget: { accountId, limitTokens, usedTokens },
+  signal: request.signal,
+});
+```
+
+`limits` applies to one invocation. Each field uses the tighter configured
+value. `budget` owns a cumulative account, reservations and settlement.
+`signal` allows external cancellation. Never copy untrusted JSON into
+these options. Derive the account and ceilings on the server.
+
+| Limit | What it counts |
+| --- | --- |
+| `maxSteps` | Generation attempts including drafts, corrections and transport retries. |
+| `maxTokens` | Admission across classification, generation, review and compaction. Zero disables model work. The last in-flight response may cross the threshold and is billed in full. |
+| `maxOutputTokens` | Per-generation provider cap, including summary generation. Custom direct transports must declare and implement support. |
+| `maxRetries` | Recovery attempts across retryable generation failures, default one. Zero disables transport recovery. Review corrections still count against steps. |
+| `timeoutMs` | Cooperative deadline starting before queueing. The first deadline or caller cancellation wins. |
+
+Steps, output caps and timeouts are positive safe integers. Timeouts must
+fit a signed 32-bit timer. Other limits allow zero. Existing startup
+`maxSteps` and `maxTurnTokens` also constrain requests. A limit never
+increases a smaller reservation. Cancellation cannot roll back a write.
+The runtime waits for outstanding work and settlement, even when a handler
+ignores the signal. Pass the signal to downstream operations. Unrelated
+model requests inside application tools are outside the runtime meter.
+
+## Get a typed result
+
+```ts
+const output = z.object({
+  wines: z.array(z.object({ name: z.string(), remaining: z.number() })),
+});
+
+const turn = await agent.run('Which wines are low?', { output });
+if (turn.finishReason === 'completed') {
+  for (const wine of turn.output.wines) console.log(wine.name, wine.remaining);
+}
+```
+
+The same schema works with `thread.run` and both `runStreamed` methods.
+Use a trusted Zod schema with JSON-representable input. The runtime supplies
+the schema to the model, validates the JSON before review and only returns
+the accepted parsed value. Invalid candidates consume generation attempts.
+There is no partial output on failure. Zod transforms run before review,
+so keep them free of side effects. Semantic review checks the model's
+candidate against the evidence. Your application owns any transformation.
+
+A typed Turn retains the original JSON text on the server. Its default
+HTTP response omits `output` and sends empty text. Project only approved
+fields into your own response. Ordinary text calls keep `text` alone.
+For application-defined terminal operations use [structured replies](structured.md).
+A paused action ends the run. Resuming it returns a deterministic text receipt.
+
+## Observe one lifecycle
+
+`stage.completed` reports each model attempt. `tool.completed.status`
+distinguishes failure and confirmation. A pause ends with one
+`turn.completed` event whose status is `interrupted`. Only the trusted
+Turn and its HTTP projection contain the interrupt. See [events](api.md#observing-a-run).

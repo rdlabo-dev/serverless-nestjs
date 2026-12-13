@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { createStructuredAssistant, defineTerminalTool } from '@agent-inside/core/structured';
-import type { AnswerStep, JevDecision, StructuredTransport } from '@agent-inside/core/structured';
+import { createStructuredAssistant } from '@agent-inside/core/experimental/structured';
+import { defineTerminalTool } from '@agent-inside/core/structured';
+import type { AnswerStep, JevDecision, StructuredTransport } from '@agent-inside/core/experimental/structured';
 
 export function stockAssistant(
   models: Record<'routine' | 'reasoning' | 'advanced', string>,

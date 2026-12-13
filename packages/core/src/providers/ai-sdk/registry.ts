@@ -9,7 +9,7 @@ export const tool = portable as typeof portable &
   (<Input, Output>(options: Tool<Input, Output> & SdkOptions) => Tool<Input, Output>);
 
 type SdkEntry = (Tool & SdkOptions) | AssistantToolSpec;
-export type AssistantTools = Record<string, ToolOperation | AssistantTool | SdkEntry>;
+export type AssistantTools = Record<string, ToolOperation<object, false> | AssistantTool | SdkEntry>;
 
 /** Resolve a single public registry once, before classification or billing. */
 export function registerTools(tools: AssistantTools = {}) {

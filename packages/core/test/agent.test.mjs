@@ -42,7 +42,7 @@ test('all four execution paths serialize through the same scoped history', async
   for (const turn of [first, next, third, last]) {
     assert.equal(turn.threadId, threadId);
     assert.equal(turn.finishReason, FinishReason.Completed);
-    assert.equal(turn.output, turn.text);
+    assert.equal('output' in turn, false);
     assert.ok(turn.usage.calls.length > 0 && turn.usage.totalTokens > 0);
     assert.ok(turn.trace.length > 0);
   }
@@ -101,7 +101,7 @@ test('cancellation during a read preserves billed work and never saves', async (
   const agent = createAgent({ provider, tools: { stock } });
   const turn = await consume(agent.runStreamed('red', { signal: controller.signal }));
   assert.equal(turn.finishReason, FinishReason.Cancelled);
-  assert.equal(turn.output, undefined);
+  assert.equal('output' in turn, false);
   assert.ok(turn.usage.totalTokens > 0);
   assert.equal((await agent.resumeThread(turn.threadId).run('red')).errorCode, 'thread_not_found');
 });
