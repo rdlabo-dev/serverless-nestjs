@@ -10,7 +10,7 @@ export function compressible<T extends object>(message: T, next: () => T | undef
   return message;
 }
 
-export function reduceEvidence(messages: unknown[], fits?: () => boolean) {
+export function reduceEvidence(messages: unknown[], fits?: () => boolean, allowOmission = true) {
   let changed = false;
   for (const [index, row] of messages.entries()) {
     let current = row;
@@ -24,7 +24,7 @@ export function reduceEvidence(messages: unknown[], fits?: () => boolean) {
       if (fits?.()) return true;
     }
   }
-  if (fits)
+  if (fits && allowOmission)
     for (const [index, row] of messages.entries()) {
       if (!row || typeof row !== 'object') continue;
       const fallback = minimal.get(row)?.();

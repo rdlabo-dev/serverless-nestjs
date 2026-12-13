@@ -998,19 +998,17 @@ it('retains reported SDK charges when a failed generation is retried', async () 
 
 it.each([
   [503, { prompt_tokens: 500 }, 500, 'unknown'],
-  [500, { total_tokens: 500 }, 500, undefined],
-  [500, { total_tokens: 0 }, 0, undefined],
+  [500, { total_tokens: 500 }, 500, 'reported'],
+  [500, { total_tokens: 0 }, 0, 'reported'],
 ] as const)('distinguishes partial and explicit SDK error usage (%i %j)', async (statusCode, usage, tokens, status) => {
   const h = setup([]);
-  const generate = vi
-    .spyOn(h.models.routine, 'doGenerate')
-    .mockRejectedValue(
-      Object.assign(Error('failed'), {
-        statusCode,
-        data: { usage: { ...usage, cost: 0.02 } },
-        responseHeaders: { 'retry-after': '0' },
-      }),
-    );
+  const generate = vi.spyOn(h.models.routine, 'doGenerate').mockRejectedValue(
+    Object.assign(Error('failed'), {
+      statusCode,
+      data: { usage: { ...usage, cost: 0.02 } },
+      responseHeaders: { 'retry-after': '0' },
+    }),
+  );
   const result = await createAgent({ models: h.models, jev: h.decide, limits: { maxTokens: 100 } }).run('test', {
     budget: { limitTokens: 10000 },
   });
@@ -1019,4 +1017,67 @@ it.each([
   expect(sample).toMatchObject({ tokens, cost: 0.02 });
   expect(sample?.usageStatus).toBe(status);
   expect(result.budget?.usedTokens).toBe(2 + tokens);
+});
+
+it('rejects a smaller handoff that expands for the routine tokenizer while retaining all charges', async () => {
+  const h = setup(['costly', 'ok']);
+  const messages = Array.from({ length: 18 }, (_, i) => 'turn ' + i);
+  const countTokens = vi.fn((s: string, model: string) => {
+    expect(model).toBe('small');
+    return s.includes('costly') ? 50 : 40;
+  });
+  const { state, trace, usage } = await managedFixture({
+    models: h.models,
+    jev: h.decide,
+    compaction: { countTokens },
+  }).ask('continue', { history: { messages }, recent: messages.slice(-6) });
+  expect(state.checkpoint).toBeUndefined();
+  expect(countTokens).toHaveBeenCalledTimes(2);
+  expect(trace?.find((e) => e.stage === 'compact')).toMatchObject({
+    compaction: { beforeTokens: 40, afterTokens: 50, accepted: false },
+  });
+  expect(usage.calls.filter((s) => s.stage === 'compact')).toHaveLength(1);
+  expect(usage.totalTokens).toBe(20);
+});
+it('separates provider tokens, host estimates, and cost inferred from rates', async () => {
+  const h = setup(['done']);
+  const result = await createAgent({
+    models: h.models,
+    jev: async (input) => ({
+      cost: 0.001,
+      tokens: 3,
+      answers: (await h.decide(input))?.answers,
+      usageStatus: 'estimated' as const,
+    }),
+    rates: { small: { input: 1, output: 2 } },
+  }).run('test');
+  expect(result.usage.calls.map((s) => [s.usageStatus, s.costStatus])).toEqual([
+    ['estimated', 'reported'],
+    ['reported', 'estimated'],
+    ['estimated', 'reported'],
+  ]);
+  expect(result.usage.totalTokens).toBe(13);
+});
+
+it('keeps the ninth correction verbatim and advances after reviewing the previous eight', async () => {
+  const h = setup(['Earlier directions, now Italy', 'ok']);
+  const constraints = Array.from({ length: 8 }, (_, i) => 'constraint ' + i);
+  const messages = ['old', 'answer', 'Italy only', 'a'.repeat(300), 'q', 'a', 'q', 'a', 'q', 'a'];
+  const agent = managedFixture({
+    models: h.models,
+    compaction: { turns: 1 },
+    jev: async (input) => {
+      const result = await h.decide(input);
+      return { ...result!, answers: { ...(result!.answers as object), retain_0: { type: 'choice', choice: 'keep' } } };
+    },
+  });
+  const turn = await agent.ask('continue', {
+    history: { messages },
+    recent: messages.slice(-6),
+    checkpoint: { through: '1', summary: 'Previous directions', constraints },
+  });
+  expect(JSON.stringify(h.prompts[0])).toContain('constraint 0');
+  expect(turn.state.checkpoint?.through).toBe('3');
+  expect(turn.state.checkpoint?.constraints).toEqual([...constraints.slice(1), 'Italy only']);
+  expect(constraints[0]).toBe('constraint 0');
 });

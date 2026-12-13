@@ -104,7 +104,7 @@ test('invalid credentials, transport failures and missing usage cannot approve a
     if (!responses.length) throw new TypeError('offline');
     return responses.shift();
   });
-  for (let i = 0; i < 5; i++) assert.equal(await jev(decision), undefined);
+  for (let i = 0; i < 5; i++) assert.equal((await jev(decision))?.answers, undefined);
 });
 
 test('total-only decision usage preserves charges without fabricating a price or token breakdown', async (t) => {
@@ -158,4 +158,22 @@ test('a refused review cannot authorize an action even with a valid classificati
     result.usage.calls.filter((sample) => sample.stage === 'review').reduce((n, s) => n + s.tokens, 0),
     refused * 3,
   );
+});
+
+test('failed decisions keep partial counts and gateway charges without accepting answers', async (t) => {
+  const { jev } = vercelGateway('test');
+  for (const [status, usage, tokens] of [
+    [200, { input_tokens: 22 }, 22],
+    [503, { total_tokens: 11 }, 11],
+    [200, undefined, 0],
+  ]) {
+    const mock = t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ answers: [valid], usage, provider_metadata: { gateway: { cost: 0.01 } } }, { status }),
+    );
+    const result = await jev(decision);
+    assert.equal(result.answers, undefined);
+    assert.equal(result.usage.tokens, tokens);
+    assert.equal(result.usage.cost, 0.01);
+    mock.mock.restore();
+  }
 });

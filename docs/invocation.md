@@ -83,4 +83,4 @@ invalid arguments, multiple calls, a rejected review and exhausted budget.
 No names or inputs are exposed to clients. A failure after dispatch uses
 `tool.completed` instead. A failed attempt with no reliable count has
 `usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count contributes
-zero to the total without implying a free request. Totals include all reported attempts, including retries.
+zero to the total without implying a free request. Totals include retries and explicit adapter estimates. See [usage and cost sources](usage.md#read-the-provenance-of-a-charge).

@@ -1,3 +1,4 @@
+import { FailedDecision } from '../failure.js';
 import { createGateway } from 'ai';
 import type { PresetProvider } from '../../agent/managed.js';
 import type { JevDecision } from '../../routing/jev.js';
@@ -28,16 +29,19 @@ function decisions(apiKey: string): JevDecision {
         })),
       }),
     }).catch(() => undefined);
-    if (!response?.ok) return undefined;
+    if (!response) return undefined;
     const data: unknown = await response.json().catch(() => undefined);
-    if (!record(data) || !record(data.usage)) return undefined;
-    const inputTokens = tokenCount(data.usage.input_tokens);
-    const outputTokens = tokenCount(data.usage.output_tokens);
+    if (!record(data)) return undefined;
+    const usage = record(data.usage) ? data.usage : {};
+    const inputTokens = tokenCount(usage.input_tokens);
+    const outputTokens = tokenCount(usage.output_tokens);
     const tokens =
-      tokenCount(data.usage.total_tokens) ??
+      tokenCount(usage.total_tokens) ??
       (inputTokens !== undefined && outputTokens !== undefined ? tokenCount(inputTokens + outputTokens) : undefined);
-    if (tokens === undefined) return undefined;
+
     const gateway = record(data.provider_metadata) ? data.provider_metadata.gateway : undefined;
+    const cost = (record(gateway) ? reportedCost(gateway.cost) : undefined) ?? reportedCost(usage.cost);
+    if (!response.ok || tokens === undefined) return new FailedDecision({ usage: { ...usage, cost } }, model);
     const answers: Record<string, unknown> = Object.create(null);
     if (Array.isArray(data.answers)) {
       for (const answer of data.answers) {
@@ -52,7 +56,7 @@ function decisions(apiKey: string): JevDecision {
       tokens,
       inputTokens,
       outputTokens,
-      cost: record(gateway) ? reportedCost(gateway.cost) : undefined,
+      cost,
     };
   };
 }

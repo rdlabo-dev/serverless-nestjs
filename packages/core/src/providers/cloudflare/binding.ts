@@ -35,15 +35,16 @@ export function workersJev(ai: JevBinding, gatewayId: string): JevDecision {
       .catch((error) => new FailedDecision(error, model));
     if (response instanceof FailedDecision) return response;
     const result = record(response) && 'result' in response ? response.result : response;
-    if (!record(result) || !record(result.usage)) return undefined;
-    const { input_tokens: inputTokens, output_tokens: outputTokens } = result.usage;
+    const report = record(result) && record(result.usage) ? result.usage : {};
+    const cost = await usage.cost(report.cost);
+    const { input_tokens: inputTokens, output_tokens: outputTokens } = report;
     if (
+      !record(result) ||
       typeof inputTokens !== 'number' ||
       typeof outputTokens !== 'number' ||
       ![inputTokens, outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0)
     )
-      return undefined;
-    const cost = await usage.cost(result.usage.cost);
+      return new FailedDecision({ usage: { ...report, cost } }, model);
     return {
       answers: result.answers,
       model,

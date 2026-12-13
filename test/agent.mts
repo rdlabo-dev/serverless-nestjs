@@ -109,3 +109,7 @@ const inactive: ExecutionConfig = { version: '1', checkpoints: false };
 // @ts-expect-error Invalid flag
 const invalid: ExecutionConfig = { version: '1', interrupts: true, checkpoints: 'yes' };
 void [readRecovery, inactive, invalid];
+
+import { openTranscript } from '@agent-inside/core/context';
+// @ts-expect-error A projected transcript has no bound model.
+openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } });

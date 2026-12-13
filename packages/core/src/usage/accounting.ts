@@ -4,6 +4,7 @@ import type { FailureReason } from '../providers/failure.js';
 import { reportedCost, validRate, tokenCount } from './cost.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
+export type UsageStatus = 'reported' | 'estimated' | 'unknown';
 /** One metered operation inside a turn. */
 export interface Sample {
   /** Which stage performed the work. */
@@ -17,7 +18,9 @@ export interface Sample {
   /** Review outcome for proposed work. */
   verdict?: 'accept' | Repair;
   /** Unknown means no reliable token count, even when the numeric placeholder is zero. */
-  usageStatus?: 'unknown';
+  usageStatus?: UsageStatus;
+  /** Prices derived from rates are estimates, even with exact counts. */
+  costStatus?: UsageStatus;
   /** Total reported tokens for the call. */
   tokens: number;
   inputTokens?: number;
@@ -31,7 +34,9 @@ export type TraceEntry = TraceTiming &
   (
     | { stage: 'route'; difficulty: Tier; selected: Tier; confidence?: number }
     | { stage: 'tool' | 'constraint'; name: string }
-    | Readonly<Sample>
+    | (Readonly<Sample> & {
+        readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
+      })
   );
 
 export interface TurnUsage {
@@ -78,6 +83,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
         tokens: 0,
         usageStatus: 'unknown' as const,
         cost: reportedCost(sample.cost),
+        costStatus: reportedCost(sample.cost) === undefined ? ('unknown' as const) : ('reported' as const),
       };
       samples.push(invalid);
       observation.record(invalid, 'failed');
@@ -85,7 +91,8 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     }
     tokens += sample.tokens;
     const rate = sample.model && rates?.[sample.model];
-    let cost = reportedCost(sample.cost);
+    const billed = reportedCost(sample.cost);
+    let cost = billed;
     if (
       cost === undefined &&
       rate &&
@@ -105,7 +112,10 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
           sample.outputTokens * rate.output) /
         1_000_000;
     }
-    samples.push({ ...sample, cost: cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : undefined });
+    const usageStatus = sample.usageStatus ?? 'reported';
+    cost = reportedCost(cost);
+    const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
+    samples.push({ ...sample, usageStatus, costStatus, cost });
     observation.record(samples.at(-1)!, status);
   }
   function total(): TurnUsage {

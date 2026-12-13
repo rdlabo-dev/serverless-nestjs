@@ -32,10 +32,16 @@ export interface DecisionInput {
   questions: Record<string, ChoiceQuestion>;
 }
 
-export type JevDecision = (
-  input: DecisionInput,
-) => Promise<
-  | { answers: unknown; tokens: number; cost?: number; inputTokens?: number; outputTokens?: number; model?: string }
+export type JevDecision = (input: DecisionInput) => Promise<
+  | {
+      answers: unknown;
+      tokens: number;
+      usageStatus?: import('../usage/accounting.js').UsageStatus;
+      cost?: number;
+      inputTokens?: number;
+      outputTokens?: number;
+      model?: string;
+    }
   | undefined
 >;
 

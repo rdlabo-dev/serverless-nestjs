@@ -1,3 +1,4 @@
+import { batchSources } from './retention.js';
 import { liveHistory } from './live-history.js';
 import { planCompaction, fitPending } from './compaction.js';
 import type { Checkpoint, CompactionOptions } from './compaction.js';
@@ -92,8 +93,16 @@ export function prepareConversation(
   const messages = restored?.messages ?? [];
   for (let i = 1; i < messages.length; i += 2)
     turns.push({ id: String(i), text: JSON.stringify({ user: messages[i - 1], assistant: messages[i] }) });
-  const memory = planCompaction(turns, state?.checkpoint, { recentTurns: Math.ceil(count / 2), compaction });
+  const memory = planCompaction(turns, state?.checkpoint, {
+    recentTurns: Math.ceil(count / 2),
+    compaction: compaction && { turns: compaction.turns, bytes: compaction.bytes },
+  });
 
+  if (memory.batch?.ids)
+    batchSources.set(memory.batch, {
+      users: memory.batch.ids.map((id) => messages[Number(id) - 1]!),
+      countTokens: compaction?.countTokens,
+    });
   const live = liveHistory();
   function historyPrefix(retained: ReadonlySet<number>, checkpoint?: Checkpoint) {
     if (!retained.has(messages.length)) throw new RangeError('The current question exceeds the conversation budget');

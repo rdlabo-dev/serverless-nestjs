@@ -1,5 +1,5 @@
 import { smallerHandoff, planGroupedCompaction, resumeMemory } from './compaction.js';
-import type { Checkpoint, CompactionOptions, Memory } from './compaction.js';
+import type { Checkpoint, TranscriptThresholds, Memory } from './compaction.js';
 
 export interface Transcript {
   /** Compaction state for the next turn. */
@@ -79,7 +79,7 @@ export function openTranscript<Row extends TranscriptRow>(
     project(question: Row, reply: Row): string;
     recentTurns?: number;
     canCompact?: boolean;
-    compaction?: CompactionOptions;
+    compaction?: TranscriptThresholds;
   },
 ): Transcript {
   const { pairs, checkpoint, covered, unresolved } = scanTranscript(rows);

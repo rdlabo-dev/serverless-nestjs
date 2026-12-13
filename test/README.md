@@ -29,3 +29,19 @@ without changing the fixture. Incompatible contracts get a new version.
   steering, cancellation, non-disclosure, rejection events and metering.
 - `npm run verify` additionally checks library internals, including encrypted
   records, missing transcript targets, bounded compaction and error accounting.
+
+### Recovery and compression contracts
+
+| Condition | Required outcome | Offline coverage |
+| --- | --- | --- |
+| A write succeeds before save fails | Reconcile by key, avoid another write | [Durable](../packages/core/test/durable.test.mjs) |
+| Caller cancels or abandons progress during a save failure | Keep the debit and allow only authorized read discard | [Execution](../packages/core/test/execution.test.mjs) |
+| A reviewer identifies a correction | Preserve source text and private candidate IDs across two restarts | [Durable](../packages/core/test/durable.test.mjs) |
+| Pressure from a large read | Reduce earlier evidence before dropping dialogue | [Live history](../packages/core/src/context/live-evidence.spec.ts) |
+| A shorter summary costs more tokens | Keep the previous boundary and account for the attempt | [Managed](../packages/core/src/agent/managed.spec.ts) |
+| An encrypted conversation expires or cannot authenticate | Omit or reject the complete record | [Runtime](../packages/core/test/runtime.test.mjs) |
+| Ambiguous receipt or missing exchange | Reject the snapshot before dispatch | [Wire cases](../packages/core/test/snapshot-cases.v1.json) |
+
+Use the [schema](thread-snapshot.v1.schema.json) and wire cases together.
+Schema validation alone cannot enforce the relationships between receipt
+IDs and stored operations. Run `npm run verify` for the full table.

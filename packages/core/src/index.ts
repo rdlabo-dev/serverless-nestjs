@@ -30,7 +30,7 @@ export {
   type ToolOperation,
 } from './tools/registry.js';
 export type { Conversation, ModelProvider } from './agent/managed.js';
-export type { Rates, Sample } from './usage/accounting.js';
+export type { Rates, Sample, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
 

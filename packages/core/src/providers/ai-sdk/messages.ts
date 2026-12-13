@@ -6,7 +6,10 @@ import { invalidCallIds } from '../../loop/turn.js';
 import type { Inference, Item } from '../../loop/turn.js';
 import type { Sample } from '../../usage/accounting.js';
 
-export type GenerationUsage = Pick<Sample, 'tokens' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cost'> & {
+export type GenerationUsage = Pick<
+  Sample,
+  'tokens' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cost' | 'usageStatus'
+> & {
   model: string;
 };
 
@@ -31,6 +34,9 @@ export function aiSdkUsage(
   return {
     model: typeof model === 'string' ? model : model.modelId,
     tokens: total ?? usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+    ...((missing || (total === undefined && (usage.inputTokens === undefined || usage.outputTokens === undefined))) && {
+      usageStatus: 'unknown' as const,
+    }),
     inputTokens: missing ? undefined : usage.inputTokens,
     ...(usage.inputTokenDetails?.cacheReadTokens && { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }),
     outputTokens: missing ? undefined : usage.outputTokens,

@@ -1,3 +1,4 @@
+import { maxStatements, maxStatementLength } from './retention.js';
 import { z } from 'zod';
 import type { ThreadState } from '../conversation/thread-store.js';
 import { restore, compact } from './conversation.js';
@@ -50,7 +51,13 @@ const wire = z.strictObject({
     history,
     recent: z.array(z.string()),
     pending: z.array(z.string()).optional(),
-    checkpoint: z.strictObject({ through: text, summary: text }).optional(),
+    checkpoint: z
+      .strictObject({
+        through: text,
+        summary: text,
+        constraints: z.array(text.max(maxStatementLength)).max(maxStatements).optional(),
+      })
+      .optional(),
     interrupt: interrupt.optional(),
     execution: execution.optional(),
   }),
@@ -76,7 +83,7 @@ export function validateSnapshot(value: unknown): ThreadState {
     check(Number.isSafeInteger(at) && String(at) === checkpoint.through && at >= 0 && at % 2 === 1 && at < length);
   }
   if (i?.state === 'pending') {
-    for (const raw of [i.args, i.input]) json.parse(JSON.parse(raw));
+    for (const raw of [i.args, i.input]) z.record(z.string(), json).parse(JSON.parse(raw));
     check(!e || (!e.write && i.version === e.version && i.expiresAt === e.expiresAt));
   } else if (i && e) {
     check(e.write?.key === i.interruptId && e.write.state === i.state);

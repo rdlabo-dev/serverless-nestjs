@@ -5,7 +5,7 @@ export type { Entry, PackedTurns } from './history.js';
 export { recallTurns } from './recall.js';
 export type { ContextPolicy } from './recall.js';
 export { planCompaction, resumeMemory, fitPending, memoryReserveBytes, fitMemory } from './compaction.js';
-export type { Checkpoint, CompactionOptions, Memory } from './compaction.js';
+export type { Checkpoint, TranscriptThresholds as CompactionOptions, Memory } from './compaction.js';
 export { packWithMemory } from './request.js';
 export { renderDialogue } from './dialogue.js';
 export { taggedDialogue, transcriptFormat, visibleTurnIds } from './format.js';

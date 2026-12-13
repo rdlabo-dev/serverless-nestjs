@@ -187,3 +187,121 @@ test('abandoning progress and a failing observer cannot discard a completed tool
   assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
   assert.equal([...store.rows.values()][0].recent.at(-1), turn.text);
 });
+
+test('snapshot wire fixtures have stable versions, indices and argument encoding', () => {
+  const cases = JSON.parse(readFileSync(new URL('./snapshot-cases.v1.json', import.meta.url), 'utf8'));
+  for (const { name, state, valid } of cases) {
+    const data = JSON.stringify({ schemaVersion: 1, state });
+    if (valid) assert.deepEqual(JSON.parse(codec.encode(codec.decode(data))).state, state, name);
+    else assert.throws(() => codec.decode(data), undefined, name);
+  }
+});
+
+for (const route of ['sdk', 'workers'])
+  test(route + ' keeps user corrections through two compactions and a restart', async () => {
+    const store = lockedStore(),
+      threadId = crypto.randomUUID();
+    const messages = [
+      'France only',
+      'Initial '.repeat(60),
+      'Correction: Italy only',
+      'Corrected '.repeat(60),
+      'later',
+      'reply',
+      'other',
+      'answer',
+      'recent',
+      'value',
+    ];
+    await store.save(threadId, {
+      history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
+      recent: messages.slice(-6),
+    });
+    const seen = [],
+      models = [];
+    const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+    const decide = ({ questions }) => ({
+      answers: questions.difficulty
+        ? { difficulty: choice('routine') }
+        : {
+            review: choice('accept'),
+            ...Object.fromEntries(
+              Object.keys(questions)
+                .filter((k) => k.startsWith('retain_'))
+                .map((k) => [k, choice('keep')]),
+            ),
+          },
+      tokens: 1,
+    });
+    const sdk = actionSdk([]);
+    sdk.jev = async (input) => decide(input);
+    sdk.models.routine.doGenerate = async ({ prompt }) => {
+      seen.push(prompt);
+      return {
+        content: [{ type: 'text', text: 'Updated' }],
+        finishReason: { unified: 'stop' },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+        warnings: [],
+      };
+    };
+    const { workersProvider } = await import('@agent-inside/core/cloudflare');
+    const workers = workersProvider(
+      {
+        async run(_, body) {
+          if (body.questions)
+            return { result: { answers: decide(body).answers, usage: { input_tokens: 1, output_tokens: 1 } } };
+          seen.push(body.input);
+          const compact = body.tools.some((t) => t.name === 'save_summary');
+          return {
+            status: 'completed',
+            usage: { total_tokens: 2 },
+            output: [
+              {
+                type: 'function_call',
+                name: compact ? 'save_summary' : 'answer_question',
+                arguments: JSON.stringify(compact ? { summary: 'Updated' } : { message: 'Updated' }),
+              },
+            ],
+          };
+        },
+      },
+      'gw',
+    );
+    for (let i = 0; i < 2; i++) {
+      const agent = createAgent({
+        provider: route === 'sdk' ? sdk : workers,
+        compaction: {
+          turns: 1,
+          countTokens: (s, m) => {
+            models.push(m);
+            return s.length;
+          },
+        },
+        storage: { conversations: store },
+      });
+      const turn = await agent.run('continue ' + i, { threadId });
+      assert.equal(turn.finishReason, 'completed');
+      const entry = turn.trace.find((t) => t.stage === 'compact');
+      assert.equal(entry.compaction.accepted, true);
+      assert.ok(entry.compaction.beforeTokens > entry.compaction.afterTokens);
+      assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
+    }
+    assert.equal(models.length, 4);
+    const state = await store.load(threadId);
+    assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
+    assert.deepEqual(state.history.observations.find((r) => r.turn === 1).references, [{ id: 'internal-7' }]);
+    assert.match(JSON.stringify(seen.at(-1)), /Italy only/);
+    assert.doesNotMatch(JSON.stringify(seen), /internal-7/);
+  });
+
+test('snapshot v1 JSON Schema changes require an explicit contract review', () => {
+  const frozen = JSON.parse(
+    readFileSync(new URL('../../../test/thread-snapshot.v1.schema.json', import.meta.url), 'utf8'),
+  );
+  assert.deepEqual(codec.schema(), frozen);
+});
+
+test('transcript projections reject a tokenizer with no model binding', async () => {
+  const { openTranscript } = await import('@agent-inside/core/context');
+  assert.throws(() => openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } }), /countTokens/);
+});

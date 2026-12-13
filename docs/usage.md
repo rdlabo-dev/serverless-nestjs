@@ -180,3 +180,23 @@ The store returns a reserved ID or a busy or limit status. Return
 transaction to include the token report in the response. Returning
 `void` keeps the balance private. The host
 owns the calendar, transaction safety and expiry of abandoned holds.
+
+### Read the provenance of a charge
+
+Inspect each server-side entry in `turn.usage.calls`. A token count and
+its dollar price have independent sources.
+
+| Field | reported | estimated | unknown |
+| --- | --- | --- | --- |
+| `usageStatus` | Provider count | Explicit adapter estimate | Incomplete or absent count |
+| `costStatus` | Supplied charge | Rate calculation | No usable price |
+
+An explicit zero is valid. An incomplete token report contributes only
+the known portion to the total. An adapter with a defensible estimate can
+mark its token count as estimated. Supply only actual charges in `cost`. A supplied charge stays reported even when the token count is estimated. The runtime never converts characters
+to a guessed token count. Both reported and estimated counts consume limits.
+If any charge is unknown, the turn cost is null. The monthly store keeps
+known charges and increments `unpriced`. A dollar-limited account then
+blocks further reservations until the host reconciles the missing charge.
+A token-only account still uses the available counts. Keep a provider-side
+quota for a hard billing ceiling.

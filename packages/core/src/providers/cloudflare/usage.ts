@@ -33,21 +33,23 @@ export function gatewayUsage(ai: GatewayBinding, gatewayId: string, deadline = I
   return {
     options: typeof ai.gateway === 'function' ? { returnRawResponse: true } : {},
     async read(raw: unknown, stream = false) {
-      if (!isGatewayResponse(raw)) return raw;
-      if (!raw.ok) {
-        const body: unknown = await raw.json().catch(() => undefined);
-        const error = record(body) ? body.error : undefined;
+      const response = isGatewayResponse(raw) ? raw : undefined;
+      logId = response?.headers.get('cf-aig-log-id') ?? null;
+      if (response?.ok && stream && !response.headers.get('content-type')?.includes('application/json'))
+        return response.body;
+      const body: unknown = response ? await response.json().catch(() => undefined) : raw;
+      if ((response && !response.ok) || (record(body) && body.success === false)) {
+        const result = record(body) && record(body.result) ? body.result : undefined;
+        const report = result?.usage ?? (record(body) ? body.usage : undefined);
+        const usage = record(report) ? report : {};
+        const cost = await this.cost(usage.cost);
         throw Object.assign(new Error('Workers AI request failed'), {
-          status: raw.status,
-          usage: record(body) ? body.usage : undefined,
-          error,
-          responseHeaders: { 'retry-after': raw.headers.get('retry-after') },
+          status: response?.ok === false ? response.status : 'failed',
+          usage: { ...usage, cost },
+          error: record(body) ? body.error : undefined,
+          responseHeaders: { 'retry-after': response?.headers.get('retry-after') },
         });
       }
-      logId = raw.headers.get('cf-aig-log-id');
-      if (stream && !raw.headers.get('content-type')?.includes('application/json')) return raw.body;
-      const body: unknown = await raw.json();
-      if (record(body) && body.success === false) throw new Error('Workers AI request failed');
       return record(body) && 'result' in body ? body.result : body;
     },
     async cost(value: unknown) {

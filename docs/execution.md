@@ -72,7 +72,7 @@ use the original run ID with `recover`. Never submit the action again.
 
 ## Keep a long turn within the model window
 
-After fitting earlier conversation history, the runtime can compact large
+Before dropping earlier pending dialogue, the runtime can compact large
 read results in the active turn, oldest first. The projection marks omitted
 data and keeps small scalar fields when they fit. It never slices a list
 into an apparently complete result. A provider overflow can use the same
@@ -123,3 +123,14 @@ Use `threadSnapshot.schema()` for JSON Schema and
 [the portable fixture](../packages/core/test/snapshot.v1.json) for other runtimes.
 Reject unknown versions. Migrate a copy under lock using an explicit reader
 for its original version before replacing the record. Never reset a claim.
+
+The [versioned schema](../test/thread-snapshot.v1.schema.json) describes
+the wire shape. The [acceptance cases](../packages/core/test/snapshot-cases.v1.json)
+also exercise invariants across fields. A reader must reject incomplete
+exchanges, duplicate observation offsets, mismatched history suffixes and
+inconsistent write receipts. A pending command stores its original input
+and validated arguments as JSON object strings. Preserve those strings
+exactly. An absent optional field means no record of that kind. Do not
+substitute null. Treat the complete snapshot as private, including any
+verbatim user statements in the checkpoint. On deletion, remove derived
+memory as well as source rows.

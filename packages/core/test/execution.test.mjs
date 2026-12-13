@@ -973,3 +973,50 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
   assert.equal(calls, 0);
   assert.equal(store.rows.size, 0);
 });
+
+test('closed streams and rejected observers do not lose charges after final storage failure', async () => {
+  const store = lockedStore();
+  rejectFinal(store);
+  const agent = register(
+    direct([]),
+    { stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema, execute: () => ({ unit: 'bottles' }) }) },
+    store,
+    {
+      onEvent: async () => {
+        throw Error('offline');
+      },
+    },
+  );
+  const thread = agent.startThread({ scope });
+  const stream = thread.runStreamed('red', { budget: { limitTokens: 5000 } });
+  for await (const event of stream.events) {
+    if (event.type === 'tool.completed') break;
+  }
+  const result = await stream.result;
+  assert.equal(result.errorCode, 'internal_error');
+  assert.ok(result.usage.totalTokens > 0);
+  assert.equal(result.budget.usedTokens, result.usage.totalTokens);
+  assert.equal(checkpoint(store).runId, result.runId);
+  assert.equal(await thread.discard(result.runId, { budget: { limitTokens: 5000 } }), true);
+});
+
+for (const [usage, expected, status] of [
+  [{ inputTokens: { total: 12 }, outputTokens: {} }, 12, 'unknown'],
+  [{ inputTokens: {}, outputTokens: { total: 7 } }, 7, 'unknown'],
+  [{ inputTokens: { total: 0 }, outputTokens: { total: 0 } }, 0, 'reported'],
+  [{ inputTokens: { total: 12 }, outputTokens: {}, raw: { total_tokens: 15 } }, 15, 'reported'],
+])
+  test('SDK reports ' + status + ' when counting ' + expected + ' tokens', async () => {
+    const provider = actionSdk([]);
+    provider.models.routine.doGenerate = async () => ({
+      content: [{ type: 'text', text: 'ok' }],
+      finishReason: { unified: 'stop' },
+      usage,
+      warnings: [],
+    });
+    const result = await createAgent({ provider }).run('test');
+    const entry = result.usage.calls.find((c) => c.stage === 'generate');
+    assert.equal(entry.tokens, expected);
+    assert.equal(entry.usageStatus, status);
+    assert.equal(entry.costStatus, 'unknown');
+  });

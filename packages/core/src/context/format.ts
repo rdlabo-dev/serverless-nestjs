@@ -1,7 +1,7 @@
 import { renderDialogue } from './dialogue.js';
 import { packWithMemory } from './request.js';
 import { openTranscript, dialogueRows } from './transcript.js';
-import { compactionThresholds, type Checkpoint, type CompactionOptions } from './compaction.js';
+import { transcriptThresholds, type Checkpoint, type TranscriptThresholds } from './compaction.js';
 import { recallTurns } from './recall.js';
 import { packTurns } from './history.js';
 import type { Entry, PackedTurns } from './history.js';
@@ -84,7 +84,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   tags: Format;
   maxTextLength: number;
   historyBytes?: number;
-  compaction?: CompactionOptions;
+  compaction?: TranscriptThresholds;
   locale?: string;
   metadata(date: string): Metadata;
   facts(row: FactFields<Facts>): FactFields<Facts>;
@@ -96,7 +96,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   type Projection = Partial<FactFields<Facts>>;
   type Observation = Projection & { origin?: Origin & Metadata };
   const format = taggedDialogue(options.tags);
-  const compaction = compactionThresholds(options.compaction);
+  const compaction = transcriptThresholds(options.compaction);
   const budget = options.historyBytes ?? 16384;
   if (
     !Number.isSafeInteger(budget) ||

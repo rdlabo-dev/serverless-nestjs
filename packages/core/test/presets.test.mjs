@@ -416,3 +416,24 @@ test('two users can share a provider without sharing thread history or resume ac
     assert.ok(!prompt.includes(other + '-private'));
   }
 });
+
+test('Workers keeps the matching log charge for partial and rejected decisions', async () => {
+  for (const [status, success] of [
+    [200, true],
+    [200, false],
+    [502, false],
+  ]) {
+    const ai = {
+      gateway: () => ({ getLog: async (id) => ({ id, cost: id === 'one' ? 0.01 : 0 }) }),
+      run: async () =>
+        Response.json(
+          { success, result: { answers: {}, usage: { input_tokens: 22, ...(!success && { output_tokens: 1 }) } } },
+          { status, headers: { 'cf-aig-log-id': 'one' } },
+        ),
+    };
+    const result = await workersJev(ai, 'gateway')({ state: {}, questions: {} });
+    assert.equal(result.answers, undefined);
+    assert.equal(result.usage.tokens, success ? 22 : 23);
+    assert.equal(result.usage.cost, 0.01);
+  }
+});

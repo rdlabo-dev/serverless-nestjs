@@ -45,6 +45,8 @@ export function liveHistory() {
     if (!overflow) {
       messages[index] = view(memory);
       if (fits()) return true;
+      // Prefer compact projections of old results over a gap in the conversation.
+      if (reduceEvidence(messages, fits, false) && fits()) return true;
     }
     const useSuffix = (start: number) => {
       messages[index] = view({ checkpoint, incomplete: true, pending: pending.slice(start) });
@@ -63,6 +65,7 @@ export function liveHistory() {
   }
 
   function shrink(messages: unknown[]) {
+    if (reduceEvidence(messages)) return true;
     const prefix = messages[indexOfView(messages)];
     if (!overflow && prefix && memory?.pending?.length) {
       const reduced = view({ checkpoint: memory.checkpoint, incomplete: true })!;
@@ -71,7 +74,7 @@ export function liveHistory() {
         return true;
       }
     }
-    return reduceEvidence(messages);
+    return false;
   }
   return { render, fit, shrink };
 }

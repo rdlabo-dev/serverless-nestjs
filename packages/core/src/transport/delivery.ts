@@ -42,9 +42,11 @@ export async function deliver(
 ) {
   async function complete(signal?: AbortSignal, progress?: Progress) {
     const result = await run(signal, progress);
-    const { reply, checkpoint } = result;
+    const { reply } = result;
     if (reply instanceof Response) return reply;
     if (privateMemory) return replyResponse(reply, result);
+    // A private statement retained by server history is not a public reply field.
+    const checkpoint = result.checkpoint && { through: result.checkpoint.through, summary: result.checkpoint.summary };
     const body =
       reply && typeof reply === 'object' && !Array.isArray(reply) ? { ...reply, checkpoint } : { reply, checkpoint };
     return replyResponse(body, result);

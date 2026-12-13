@@ -20,7 +20,8 @@ export function openRouterJev(
     if (result instanceof FailedDecision) return result;
     if (!result?.usage) return undefined;
     const { answers, usage } = result;
-    if (![usage.inputTokens, usage.outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0)) return undefined;
+    if (![usage.inputTokens, usage.outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0))
+      return new FailedDecision(result, model);
     return {
       answers,
       tokens: usage.inputTokens + usage.outputTokens,

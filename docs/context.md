@@ -194,13 +194,33 @@ still counts. Keep provider output limits and account quotas separate.
 
 ### Acceptance and missing data
 
-After review, compare the UTF-8 bytes of the serialized history message
-with and without the candidate summary, including JSON escaping. This is
-a portable size check, not a provider token count. A tie or expansion
-retains the old boundary and raw backlog. Each request tries a batch once
-and meters even discarded work. A later request can try again.
-Keep durable constraints in application instructions and exact option IDs
-in private references. Summary review cannot guarantee verbatim recall.
+When the request exceeds the configured model input limit, the runtime
+first shrinks registered tool results in order. A projection can preserve
+scalar totals and mark the detail as omitted. If needed, the runtime drops
+whole older dialogue pairs with a gap notice, then reduces remaining tool
+details to completion notices. It stops if the protected input still cannot fit.
+
+During summary review of a stored conversation, Jev also selects original
+user statements that express constraints or corrections. The checkpoint
+keeps selected statements in chronological order alongside the summary.
+The model cannot supply replacement text. Newer corrections take precedence.
+The runtime keeps the latest eight distinct selected statements of up to
+1,024 UTF-16 code units each. Longer and older statements rely on the
+reviewed summary. Selection depends on the reviewer.
+Keep mandatory rules in application policy and exact IDs in private references.
+Client-projected transcripts have no trusted speaker boundaries for this
+selection and keep their existing summary review. Transcript helpers
+accept byte and turn thresholds only.
+
+The runtime compares the UTF-8 bytes of the escaped history message before
+and after compaction. With a local tokenizer, set
+`compaction.countTokens(message, model)` on a stored conversation agent.
+The callback receives private history. Keep it local and synchronous.
+A valid positive integer count must also decrease. An unavailable counter
+falls back to the byte check. This measures the history portion only.
+Inspect `compaction` on the final compact trace entry for a reviewed
+candidate's sizes and acceptance. The runtime meters discarded work,
+tries each batch once per request and keeps the old boundary on rejection.
 A missing checkpoint target in a stored conversation blocks restoration and prevents automatic replacement. Repair the record before retrying.
 Purge dependent summaries when deleting source records.
 

@@ -21,7 +21,7 @@ export type StructuredTransport = (
   selected?: (name: string) => Promise<void>,
 ) => Promise<
   Inference & {
-    usageStatus?: 'unknown';
+    usageStatus?: import('../usage/accounting.js').UsageStatus;
     inputTokens?: number;
     cachedInputTokens?: number;
     outputTokens?: number;
