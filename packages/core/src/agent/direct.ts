@@ -1,6 +1,6 @@
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot, type Conversation } from '../context/conversation.js';
-import { InvalidAdmission } from '../usage/limits.js';
+
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { threadText } from '../conversation/thread.js';
@@ -119,10 +119,10 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
   return {
     catalog,
     names,
+    supportsMaxOutputTokens: provider.supportsMaxOutputTokens === true,
     async run(question, state, signal, thread) {
       signal?.throwIfAborted();
-      if (thread?.limits?.maxOutputTokens !== undefined && provider.supportsMaxOutputTokens !== true)
-        throw new InvalidAdmission('This provider does not support maxOutputTokens');
+
       let next = state;
       const memory = {
         async load() {

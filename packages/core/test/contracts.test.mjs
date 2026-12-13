@@ -956,3 +956,45 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
     },
   );
 }
+
+test('direct validates continuation limits before committing a confirmed write', async () => {
+  let writes = 0;
+  const reserve = portable({
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
+    approve: () => ({ summary: 'red', version: '1' }),
+    execute: () => ++writes,
+  });
+  const agent = createAgent({
+    provider: Object.assign(actionWorkers([]), { supportsMaxOutputTokens: false }),
+    tools: { reserve },
+    storage: { conversations: lockedStore() },
+    interrupts: { version: '1', checkpoints: true },
+  });
+  const thread = agent.startThread({ scope: ['tenant'] });
+  const turn = await thread.run('Reserve red');
+  const input = { interruptId: turn.interrupt.interruptId, approved: true };
+  await assert.rejects(thread.resume(input, { limits: { maxOutputTokens: 20 } }), /maxOutputTokens/);
+  assert.equal(writes, 0);
+  assert.equal((await thread.resume(input)).finishReason, 'completed');
+  assert.equal(writes, 1);
+});
+
+test('direct carries steering through the action draft exactly once', async () => {
+  const log = [];
+  const reserve = portable({
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
+    approve: () => true,
+    execute: () => 1,
+  });
+  const agent = createAgent({ provider: actionWorkers(log), tools: { reserve } });
+  const execution = agent.runStreamed('reserve');
+  assert.equal(execution.steer('Reply in French'), true);
+  assert.equal((await execution.result).finishReason, 'completed');
+  const requests = log.filter((body) => body.input && body.tools);
+  assert.equal(requests.length, 2);
+  for (const body of requests) assert.equal(body.input.filter((row) => row.content === 'Reply in French').length, 1);
+});

@@ -1,4 +1,4 @@
-import { confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { agentInput, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
@@ -212,6 +212,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
   io: SchemaView = 'model',
 ) {
   checkNoPermissions(options);
+  const boundary = Symbol();
   const waiting = new WeakMap<object, Confirmation>();
   const tool = defineTerminalTool(
     name,
@@ -226,7 +227,15 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
         if (approved && typeof approved === 'object') waiting.set(outcome, confirm(approved));
         return outcome;
       }
-      const result = await options.execute(args, request);
+      const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
+      const key = journal ? await journal.claim() : undefined;
+      if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
+        await journal.release();
+        throw new Error('Cancelled or expired before dispatch');
+      }
+      request.abortSignal?.throwIfAborted();
+      const result = await options.execute(args, key ? { ...request, idempotencyKey: key } : request);
+      await journal?.complete();
       const outcome = { status: 'completed' as const, result };
       const projectResult = options.toModelOutput;
       if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
@@ -241,7 +250,8 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     confirmation: true as const,
     async execute(call: ToolCall, ctx: unknown) {
       const input = agentInput(call);
-      const result = await execute(call, ctx);
+      const journal = writeBoundary.get(call);
+      const result = await execute(call, journal ? { ...(ctx as object), [boundary]: journal } : ctx);
       const confirmation = result && waiting.get(result);
       if (input !== undefined && confirmation) throw new Pause(name, encode(input), encode(call.args), confirmation);
       return result;

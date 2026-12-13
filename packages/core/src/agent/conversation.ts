@@ -1,3 +1,4 @@
+import { Journal } from '../conversation/checkpoint.js';
 import type { z } from 'zod';
 import { Pause, type InterruptDecision } from '../tools/confirmation.js';
 import { decision, type Interrupts } from './interrupt.js';
@@ -8,7 +9,8 @@ import type { Observer } from '../conversation/event-types.js';
 import { bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
 import { blocksNewRun, memoryThreadStore, serialize, threadKey } from '../conversation/thread-store.js';
-import { streamTurn, type RunEvent } from '../conversation/events.js';
+import type { RunEvent } from '../conversation/events.js';
+import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
 import { BudgetDenied, type ConversationResult } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
@@ -28,6 +30,8 @@ import { InvalidAdmission } from '../usage/limits.js';
 
 export type TurnEvent<T = never> = RunEvent<Turn<T>>;
 export interface StreamedTurn<T = never> {
+  steer(message: string): boolean;
+  cancel(): boolean;
   events: AsyncIterable<TurnEvent<T>>;
   result: Promise<Turn<T>>;
 }
@@ -45,10 +49,8 @@ export interface Thread<C extends object = object, Name extends string = string>
   ThreadRunOptions<C, Name>
 > {
   readonly id: string;
-  resume(
-    input: InterruptDecision,
-    ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output' | 'budget'>>
-  ): Promise<Turn>;
+  recover(runId: string, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
+  resume(input: InterruptDecision, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
 }
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
   startThread(options?: ThreadOptions): Thread<C, Name>;
@@ -72,7 +74,8 @@ type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limit
 type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
 export interface AuthenticatedThread extends Runner<object, ProtectedRun & { principal?: never; threadId?: never }> {
   readonly id: string;
-  resume(input: InterruptDecision, options?: Pick<ExecutionOptions, 'signal' | 'limits'>): Promise<Turn>;
+  recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget'>): Promise<Turn>;
+  resume(input: InterruptDecision, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget'>): Promise<Turn>;
 }
 export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string };
 export interface AuthenticatedAgent<P> extends Runner<{ principal: P }, AuthenticatedRunOptions<P>> {
@@ -84,6 +87,7 @@ export interface ThreadExecution extends ResolvedRequest {
   observation?: Observation;
 }
 export interface Runtime {
+  supportsMaxOutputTokens?: boolean;
   catalog: readonly { name: string }[];
   names: readonly string[];
   run(
@@ -113,9 +117,10 @@ export function bindAgent(
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
     threadKey(id, scope);
     async function submit(
-      message: string | InterruptDecision,
+      message: string | InterruptDecision | { runId: string },
       settings: ExecutionOptions,
       emit?: (event: TurnEvent) => void,
+      control?: Control,
     ): Promise<Turn> {
       if (typeof message === 'string' && !message.trim())
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
@@ -123,6 +128,13 @@ export function bindAgent(
         throw new TypeError('The authorization policy owns permissions and context');
       if (options.interrupts && !scope) throw new TypeError('Interrupts require a trusted scope or principal');
       const request = resolve(settings, billingScope);
+      if (
+        request.limits?.maxOutputTokens !== undefined &&
+        runtime.supportsMaxOutputTokens === false &&
+        (typeof message === 'string' || options.interrupts?.checkpoints)
+      )
+        throw new InvalidAdmission('This provider does not support maxOutputTokens');
+      if (control) request.signal = control.bind(request.signal);
       const { signal } = request;
       const lock = threadKey(id, scope, request.allowedTools);
       let result: ConversationResult | undefined;
@@ -135,13 +147,35 @@ export function bindAgent(
         if (access === null) return finishTurn(id, undefined, { errorCode: 'forbidden' });
         const key = access?.key ?? lock;
         const allowedTools = access?.allowedTools ?? request.allowedTools;
-        const state = await store.load(key);
+        let state = await store.load(key);
         signal?.throwIfAborted();
         if (!fresh && !state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        observation.control = control;
+        observation.maxParallelReads = request.limits?.maxParallelReads;
+        const policy = options.interrupts?.checkpoints;
+        let restored = false;
+        if (typeof message !== 'string' && 'runId' in message) {
+          const row = state?.execution;
+          if (
+            !policy ||
+            !row ||
+            row.runId !== message.runId ||
+            row.version !== policy.version ||
+            row.budgetScope !== request.budgetScope ||
+            !Number.isSafeInteger(row.expiresAt) ||
+            row.expiresAt <= Date.now() ||
+            row.write?.state === 'claimed' ||
+            state?.interrupt?.state === 'pending' ||
+            state?.interrupt?.state === 'claimed'
+          )
+            return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+          message = row.message;
+          restored = true;
+        }
         if (typeof message !== 'string') {
           if (!options.interrupts || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-          return options.interrupts.resume(
+          const resumed = await options.interrupts.resume(
             id,
             key,
             state,
@@ -150,22 +184,57 @@ export function bindAgent(
             access?.context ?? request.context,
             signal,
             observation,
+            request.budgetScope,
+          );
+          if (!('continuation' in resumed)) return resumed;
+          state = resumed.continuation;
+          message = state.execution!.message;
+          restored = true;
+          signal?.throwIfAborted();
+        }
+        if (!restored && blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        if (policy) {
+          if (request.output) throw new InvalidAdmission('Durable execution requires a text turn');
+          observation.journal = Journal.open(
+            policy,
+            store,
+            key,
+            restored ? state : state && { ...state, execution: undefined, interrupt: undefined },
+            message,
+            observation.runId,
+            request.budgetScope,
+            () => {
+              fresh = false;
+            },
           );
         }
-        if (blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        if (control && observation.journal) {
+          const original = message;
+          const journal = observation.journal;
+          control.persist = () => journal.redirect(control.question(original), observation.tokens);
+        }
         try {
           result = await runtime.run(message, structuredClone(state), signal, {
             ...request,
             context: access?.context ?? request.context,
             observation,
-            allowedTools: allowedTools === runtime.names ? undefined : allowedTools,
+            allowedTools:
+              restored && state?.execution?.write ? [] : allowedTools === runtime.names ? undefined : allowedTools,
           });
         } catch (error) {
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
             signal?.throwIfAborted();
             if (!options.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
-            const paused = await options.interrupts.pause(id, key, state, message, error.cause, error);
+            const paused = await options.interrupts.pause(
+              id,
+              key,
+              state,
+              control?.question(message) ?? message,
+              error.cause,
+              error,
+              observation.journal,
+            );
             fresh = false;
             return paused;
           }
@@ -176,7 +245,14 @@ export function bindAgent(
           return finishTurn(id, result, { errorCode: result.errorCode, maxStepsReached: result.maxStepsReached });
         const structured = request.output?.result(result.reply);
         if (request.output && !structured) return finishTurn(id, result, { errorCode: 'exhausted' });
-        await store.save(key, structuredClone(result.state));
+        control?.close();
+        const committed = structuredClone(control?.commit(result.state, message) ?? result.state);
+        await store.save(
+          key,
+          restored && state?.interrupt?.state === 'completed'
+            ? { ...committed, interrupt: state.interrupt }
+            : committed,
+        );
         fresh = false;
         return finishTurn(id, result, { text: result.reply, structured });
       }
@@ -210,46 +286,58 @@ export function bindAgent(
     return submit;
   }
 
-  function thread(id: string, fresh: boolean, options: ThreadOptions) {
-    checkPlacement(options, 'thread');
-    const submit = open(id, fresh, options);
-    async function run(message: string, settings: ThreadRunOptions = {}, emit?: (event: TurnEvent) => void) {
+  function thread(id: string, fresh: boolean, identity: ThreadOptions) {
+    checkPlacement(identity, 'thread');
+    const submit = open(id, fresh, identity);
+    async function run(
+      message: string,
+      settings: ThreadRunOptions = {},
+      emit?: (event: TurnEvent) => void,
+      control?: Control,
+    ) {
       if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
         throw new TypeError('A thread already owns its ID and scope');
       if (typeof message !== 'string') return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-      return submit(message, settings, emit);
+      return submit(message, settings, emit, control);
     }
     return {
       id,
-      resume(input: InterruptDecision, settings: ThreadRunOptions = {}) {
+      recover(runId: string, settings: ThreadRunOptions = {}) {
         if (
+          typeof runId !== 'string' ||
+          !runId ||
           'threadId' in settings ||
           'scope' in settings ||
           'principal' in settings ||
-          'output' in settings ||
-          'budget' in settings
+          'output' in settings
         )
+          throw new TypeError('Invalid recovery options');
+        return submit({ runId }, settings);
+      },
+      resume(input: InterruptDecision, settings: ThreadRunOptions = {}) {
+        if ('threadId' in settings || 'scope' in settings || 'principal' in settings || 'output' in settings)
           throw new TypeError('Invalid resume options');
         return submit(decision(input), settings);
       },
       run: (message: string, settings?: ThreadRunOptions) => run(message, settings),
       runStreamed: (message: string, settings?: ThreadRunOptions) =>
-        streamTurn<Turn>((emit) => run(message, settings, emit)),
+        controlled<Turn>((emit, control) => run(message, settings, emit, control)),
     };
   }
 
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
-  async function run(message: string, settings: RunOptions = {}, emit?: (event: TurnEvent) => void) {
+  async function run(message: string, settings: RunOptions = {}, emit?: (event: TurnEvent) => void, control?: Control) {
     const { threadId } = settings;
     const submit = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId === undefined, settings);
     if (typeof message !== 'string')
       return finishTurn(threadId ?? crypto.randomUUID(), undefined, { errorCode: 'invalid_request' });
-    return submit(message, settings, emit);
+    return submit(message, settings, emit, control);
   }
   return {
     startThread: (options: ThreadOptions = {}) => thread(crypto.randomUUID(), true, options),
     resumeThread: (id: string, options: ThreadOptions = {}) => thread(id, false, options),
     run: (message: string, settings?: RunOptions) => run(message, settings),
-    runStreamed: (message: string, settings?: RunOptions) => streamTurn<Turn>((emit) => run(message, settings, emit)),
+    runStreamed: (message: string, settings?: RunOptions) =>
+      controlled<Turn>((emit, control) => run(message, settings, emit, control)),
   };
 }

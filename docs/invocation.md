@@ -32,7 +32,7 @@ these options. Derive the account and ceilings on the server.
 | `timeoutMs` | Cooperative deadline starting before queueing. The first deadline or caller cancellation wins. |
 
 Steps, output caps and timeouts are positive safe integers. Timeouts must
-fit a signed 32-bit timer. Other limits allow zero. Existing startup
+fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. Other limits allow zero. Existing startup
 `maxSteps` and `maxTurnTokens` also constrain requests. A limit never
 increases a smaller reservation. Cancellation cannot roll back a write.
 The runtime waits for outstanding work and settlement, even when a handler
@@ -64,7 +64,9 @@ A typed Turn retains the original JSON text on the server. Its default
 HTTP response omits `output` and sends empty text. Project only approved
 fields into your own response. Ordinary text calls keep `text` alone.
 For application-defined terminal operations use [structured replies](structured.md).
-A paused action ends the run. Resuming it returns a deterministic text receipt.
+A paused action ends the run. By default, resuming returns a deterministic text receipt.
+With [checkpoints](execution.md), approval can start a separately metered
+answer. Supply the original budget account and updated balances.
 
 ## Observe one lifecycle
 

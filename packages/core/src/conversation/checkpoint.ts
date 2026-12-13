@@ -1,0 +1,123 @@
+import { snapshot } from '../context/conversation.js';
+import { encode, resumable } from '../tools/confirmation.js';
+import { isRead, type Fact } from '../tools/reads.js';
+import type { ToolCall } from '../tools/arguments.js';
+import type { ThreadState, ThreadStore } from './thread-store.js';
+
+export interface ExecutionCheckpoint {
+  runId: string;
+  version: string;
+  message: string;
+  expiresAt: number;
+  totalTokens: number;
+  budgetScope?: string;
+  facts: Fact[];
+  write?: { name: string; key: string; state: 'claimed' | 'completed' };
+}
+
+// Durable state contains only JSON evidence and receipts, never the live
+// provider, service context, authentication grants or raw action results.
+export function checkpointPolicy(
+  catalog: readonly { name: string }[],
+  names: readonly string[],
+  version: string,
+  ttlMs: number,
+) {
+  const reads = new Set(catalog.filter(isRead).map((t) => t.name));
+  const writes = new Set(catalog.filter((t) => resumable.has(t)).map((t) => t.name));
+  if (names.some((n) => !reads.has(n) && !writes.has(n)))
+    throw new TypeError('Checkpoints require portable reads and actions');
+  return { reads, writes, version, ttlMs };
+}
+export type Policy = ReturnType<typeof checkpointPolicy>;
+export class Journal {
+  readonly restored: Fact[];
+  private readonly previous: number;
+  private readonly restoredWrite: ExecutionCheckpoint['write'];
+  private queue = Promise.resolve();
+  constructor(
+    readonly policy: Policy,
+    readonly row: ExecutionCheckpoint,
+    private readonly persist: (row?: ExecutionCheckpoint) => Promise<void>,
+  ) {
+    this.restoredWrite = structuredClone(row.write);
+    this.previous = row.totalTokens;
+    this.restored = structuredClone(row.facts);
+  }
+  static open(
+    policy: Policy,
+    store: ThreadStore,
+    key: string,
+    state: ThreadState | undefined,
+    message: string,
+    runId: string,
+    budgetScope: string | undefined,
+    saved: () => void,
+  ) {
+    const row = structuredClone(
+      state?.execution ?? {
+        runId,
+        message,
+        version: policy.version,
+        expiresAt: Date.now() + policy.ttlMs,
+        totalTokens: 0,
+        budgetScope,
+        facts: [],
+      },
+    );
+    const base = state ?? snapshot({ messages: [] }, 6);
+    return new Journal(policy, row, async (execution) => {
+      await store.save(key, { ...base, execution: structuredClone(execution) });
+      saved();
+    });
+  }
+  total(tokens: number) {
+    return this.previous + tokens;
+  }
+  private save(tokens: number) {
+    this.row.totalTokens = this.total(tokens);
+    this.queue = this.queue.then(() => this.persist(this.row));
+    return this.queue;
+  }
+  async redirect(message: string, tokens: number) {
+    this.row.message = message;
+    if (this.row.facts.length) await this.save(tokens);
+  }
+  async read(call: ToolCall, value: unknown, tokens: number) {
+    if (value === undefined || !this.policy.reads.has(call.name)) return;
+    this.row.facts.push(JSON.parse(encode({ name: call.name, args: call.args, result: value })));
+    await this.save(tokens);
+  }
+  async claim(name: string, tokens: number) {
+    if (!this.policy.writes.has(name) || this.row.write || Date.now() >= this.row.expiresAt)
+      throw new Error('Invalid execution claim');
+    const key = crypto.randomUUID();
+    this.row.write = { name, key, state: 'claimed' };
+    await this.save(tokens);
+    return key;
+  }
+  async release() {
+    delete this.row.write;
+    await this.persist(this.row.facts.length ? this.row : undefined);
+  }
+  async complete(tokens: number) {
+    this.row.write!.state = 'completed';
+    await this.save(tokens);
+  }
+  items(): import('../loop/turn.js').Item[] {
+    return this.evidence().flatMap(({ name, args, result }, i) => {
+      const id = 'restored_' + i;
+      return [
+        { kind: 'call' as const, name, args, id, step: -i - 1 },
+        { kind: 'output' as const, name, result, callId: id },
+      ];
+    });
+  }
+  evidence() {
+    const write = this.restoredWrite;
+    return [
+      ...this.restored,
+      ...(write?.state === 'completed' ? [{ name: write.name, args: {}, result: { status: 'completed' } }] : []),
+    ];
+  }
+}

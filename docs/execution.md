@@ -1,0 +1,94 @@
+# Recover a task at a tool boundary
+
+Use a normal `agent.run()` for short requests. For multi-step work, enable
+checkpoints on a trusted thread with a persistent, locking conversation store.
+
+```ts
+const agent = createAgent({
+  provider, tools, auth,
+  storage: { conversations },
+  interrupts: { version: 'inventory-v1', checkpoints: true },
+});
+const thread = agent.startThread({ principal });
+const execution = thread.runStreamed('Analyze red wine inventory');
+for await (const event of execution.events) {
+  if (event.type === 'turn.started') await remember(thread.id, event.runId);
+}
+const turn = await execution.result;
+```
+
+Keep the IDs on the server. To restore the last saved checkpoint in another
+worker, bind the same principal and use the original run ID.
+
+```ts
+const thread = agent.resumeThread(threadId, { principal });
+const turn = await thread.recover(runId);
+```
+
+Recovery starts a new, separately metered inference segment. Pass the same
+budget account, fresh balances and appropriate limits on each segment.
+The stored token count covers usage through the last saved tool boundary.
+Use shared budget storage for settlement. A worker crash can leave a hold
+until its TTL expires.
+
+- Only portable reads and actions support checkpoints. Use text turns.
+- Each successful read records JSON arguments and results. Keep these
+  records private. A repeated read with the same arguments can reuse the
+  saved snapshot. Recheck current state in the business API before writing.
+- An immediate write records a claim before dispatch. Enforce the provided
+  idempotency key in your API. A completed receipt allows answer generation
+  with no tools. An uncertain claim blocks recovery and new messages until
+  the host reconciles it under the lock.
+- The first checkpoint is written at a tool boundary. Recovery cannot restart
+  arbitrary JavaScript, replay a model stream or recover before that point.
+  An expired or incompatible checkpoint cannot be resumed. Change the version
+  when changing tools or their visibility, and rotate access versions as usual.
+- Use the [confirmation storage contract](confirmation.md#storage-and-failure-recovery).
+  Manual scopes must include identity and current membership versions.
+  External MCP clients own their execution loop and cannot resume a chat.
+
+## Continue after confirmation
+
+With checkpoints enabled, `thread.resume({ interruptId, approved: true })`
+rechecks the command, records its receipt and continues to a reviewed
+answer using the prior evidence and completion status. No tools are offered
+after the write. Supply the original budget account on resume. Declining
+and replaying a receipt make no model calls. If answer generation fails,
+use the original run ID with `recover`. Never submit the action again.
+
+## Keep a long turn within the model window
+
+After fitting earlier conversation history, the runtime can compact large
+read results in the active turn, oldest first. The projection marks omitted
+data and keeps small scalar fields when they fit. It never slices a list
+into an apparently complete result. A provider overflow can use the same
+projection for a bounded retry. Calls, arguments, action receipts and the
+original checkpoint remain intact. Review sees the reduced prompt too.
+
+## Correct a running task
+
+```ts
+const execution = thread.runStreamed('Analyze wine sales');
+const accepted = execution.steer('Only French wines');
+const turn = await execution.result;
+```
+
+The handle belongs to one in-process invocation. A correction becomes user
+input at the next inference boundary. It invalidates a stale proposed write
+or answer. Completed reads remain evidence. All attempts consume the same
+limits. Acceptance means queued, not guaranteed completion. Once a write
+or final reply is being dispatched, steering returns false. A later request
+can use a new turn. Use `execution.cancel()` for cooperative cancellation.
+A cancellation cannot roll back an operation already dispatched. Authenticate
+the owner before forwarding any live controls. Never share a handle between users.
+
+## Parallel reads
+
+Set `limits: { maxParallelReads: 3 }` to allow up to three independent
+read calls in a single model step. The default is one. Only opt in when
+the services in your context support concurrent access. The model chooses
+whether to batch. Validation and review cover every proposed read before
+dispatch. A duplicate, denied or mixed batch cannot start a write or even
+a partial read. I/O may finish out of order. The next model input and the
+checkpoint retain proposal order. A failing read does not cancel siblings
+already in flight. The turn waits for them to settle.

@@ -2,7 +2,7 @@ import type { Repair } from './repair.js';
 import type { ToolCall } from './turn.js';
 
 // Provider call IDs and JSON object key order are not corrections.
-function signature(call: ToolCall) {
+export function signature(call: ToolCall) {
   return JSON.stringify([call.name, call.args], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(
@@ -46,6 +46,11 @@ export function turnProgress() {
   let awaitingReview = false;
 
   return {
+    redirect() {
+      if (next.status !== 'stop') next = nextStep('accept');
+      rejected.clear();
+      awaitingReview = false;
+    },
     // A generation that never reached review failed the output contract.
     generation() {
       if (awaitingReview) promotions++;

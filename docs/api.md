@@ -18,6 +18,7 @@ for local use. On a server, share the agent and bind the current caller on each 
 | `thread.run(message, options?)`         | `Promise<Turn>` | Continue with the handle's owner and ID             |
 | `thread.runStreamed(message, options?)` | `StreamedTurn`  | Continue with progress events                       |
 | `thread.resume(decision, options?)` | `Promise<Turn>` | [Approve or decline a stored action](confirmation.md) |
+| `thread.recover(runId, options?)` | `Promise<Turn>` | [Recover a saved execution](execution.md) |
 
 ## Authenticated agents
 
@@ -48,7 +49,8 @@ session policy alone cannot do that.
 The following options describe an agent without an auth policy. For an
 authenticated agent, pass `principal` plus optional `threadId`, `budget`,
 `limits`, `output` and `signal`. A bound authenticated thread already owns its identity.
-Resume accepts only `signal` and `limits` on an authenticated thread.
+Authenticated resume and recovery accept `signal`, `limits` and, with checkpoints,
+`budget`. Pass the original budget account for separately metered continuation.
 
 Send one nonempty string. The runtime restores history. TypeScript infers
 the tool names and required service context from the registered tools.
@@ -114,6 +116,8 @@ from a failed Turn. A well-formed ID under the wrong scope returns
 `thread_not_found`. Never retry that request under an unscoped ID.
 
 ## Streaming
+
+The returned handle offers [steer and cancel](execution.md) for the active turn.
 
 ```js
 const { events, result } = agent.runStreamed(message, options);

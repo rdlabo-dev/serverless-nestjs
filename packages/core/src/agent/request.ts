@@ -82,6 +82,7 @@ export type RunOptions<C extends object = object, Name extends string = string> 
     threadId?: string | undefined;
   };
 export interface ResolvedRequest {
+  budgetScope?: string;
   limits?: InvocationLimits;
   output?: OutputContract;
   context?: object;
@@ -105,6 +106,15 @@ export function requestScope(
   registered: readonly string[],
 ) {
   const accounts = memoryBudgetStore();
+  const startup = options.budget;
+  const startupScope =
+    startup && typeof startup === 'object' && !('reserve' in startup)
+      ? JSON.stringify([
+          'agent',
+          'monthlyTokens' in startup && startup.monthlyTokens !== undefined,
+          'scope' in startup ? startup.scope : null,
+        ])
+      : undefined;
   function permissions(value: unknown) {
     if (!Array.isArray(value)) throw new TypeError('Expected an allowedTools array');
     const names: string[] = [];
@@ -144,6 +154,7 @@ export function requestScope(
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
       allowedTools,
       allowance,
+      budgetScope: account ? JSON.stringify(['run', account.monthlyTokens !== undefined, account.scope]) : startupScope,
       limits,
       output: output === undefined ? undefined : outputContract(output),
     };

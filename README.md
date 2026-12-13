@@ -232,7 +232,10 @@ safe to repeat. For writes, [require confirmation](docs/conversations.md#actions
 
 For writes, [pause for confirmation](docs/confirmation.md) and use
 `thread.resume({ interruptId, approved })` to decide the exact reviewed action.
-The runtime checks permissions again and skips model selection on resume.
+The runtime checks permissions again and skips inference by default. With checkpoints enabled,
+approval can start a separately billed answer after the write.
+
+See [execution controls](docs/execution.md) for recovery, steering, cancellation and parallel reads.
 
 For a typed answer, pass a schema and [per-run limits](docs/invocation.md).
 

@@ -1,3 +1,5 @@
+import { precedingReads } from '../loop/parallel.js';
+import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
 import { repairs } from '../loop/repair.js';
 import { omittedOutputs } from '../context/outputs.js';
@@ -24,10 +26,17 @@ export function structuredTools<Context extends object, Reply>(options: {
   outputBytes: number;
   signal?: AbortSignal;
 }) {
-  const { registered, prepare, plan, metadata, progress, review, withMemory, outputBytes, signal } = options;
+  const { registered, prepare, plan, progress, review, withMemory, outputBytes, signal } = options;
   const catalog = registered?.some((t) => lookup in t) ? registered : undefined;
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
+  const successfulSteps = new Set<number>();
+  // An initial read hint is stale once we restore evidence or accept a correction.
+  function routing() {
+    if (options.observation.control?.instructions.length) return { read: 'other' };
+    if (options.observation.journal?.restored.length) return { ...options.metadata, read: 'other' };
+    return options.metadata ?? {};
+  }
   function query(step: number) {
     if (progress.stopped) return { tools: [], input: [], required: undefined };
     const repair = progress.repair;
@@ -35,13 +44,37 @@ export function structuredTools<Context extends object, Reply>(options: {
     const rejected = repair?.target === 'same' ? repair.call : undefined;
     const revision = repair?.target === 'revise' ? repair.call?.name : undefined;
     const replyRevision = revision === ReplyTool.Ask || revision === ReplyTool.Blocker ? revision : undefined;
-    const prepared = prepare(step - evidence.length, metadata ?? {});
+    const metadata = routing();
+    const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
     const input = [...prepared.input];
-    if (evidence.length) {
-      const omitted = omittedOutputs(evidence, (fact) => fact.result, outputBytes);
-      const visible = evidence.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
-      input.push({ role: 'user', content: JSON.stringify({ evidence: visible }) });
+    const facts = options.observation.journal?.evidence();
+    const combined = facts?.length ? [...facts, ...evidence] : evidence;
+    if (combined.length) {
+      const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);
+      const visible = combined.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
+      function render(rows: typeof visible, start = 0): { role: string; content: string } {
+        return compressible(
+          { role: 'user', content: JSON.stringify({ evidence: rows }) },
+          () => {
+            for (let i = start; i < rows.length; i++) {
+              const fact = rows[i]!;
+              const result = compactResult(fact.result);
+              if (!result) continue;
+              const next = rows.slice();
+              next[i] = { ...fact, result };
+              return render(next, i + 1);
+            }
+          },
+          () => ({
+            role: 'user',
+            content: JSON.stringify({
+              evidence: visible.map((f) => ({ ...f, result: compactResult(f.result, true) ?? f.result })),
+            }),
+          }),
+        );
+      }
+      input.push(render(visible));
     }
     if (rejected) input.push({ role: 'user', content: JSON.stringify({ rejectedArguments: rejected.args }) });
     if (correction) input.unshift({ role: 'system', content: repairs[correction] });
@@ -70,6 +103,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       }
     }
     // A repair can switch a read-only route to a built-in reply.
+
     const messages = withMemory(input);
     if (tools.some(isBuiltinReply)) messages.unshift({ role: 'system', content: languageInstructions });
     return {
@@ -87,7 +121,10 @@ export function structuredTools<Context extends object, Reply>(options: {
               if (lookup in tool) {
                 const result = await tool.execute(call, ctx);
                 if (result === undefined) return undefined;
+                const before = precedingReads(call);
+                if (before) await before;
                 const fact = { name: call.name, args: call.args, result };
+                successfulSteps.add(step);
                 evidence.push(fact);
                 (ctx as Observer)[observations]?.push(fact);
                 progress.observed(call);
@@ -116,7 +153,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     const tool = queryInput.tools.find((tool) => tool.name === call?.name);
     const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description);
     const reason = progress.repair?.reason;
-    if ((reason === 'retry' || reason === 'lookup') && queryInput.required === metadata?.read)
+    if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)
       plan?.reconsiderRead(queryInput.required);
     return accepted;
   }

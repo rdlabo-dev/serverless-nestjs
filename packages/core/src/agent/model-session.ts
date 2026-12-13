@@ -1,3 +1,5 @@
+import { lookup, isRead } from '../tools/reads.js';
+import { compactResult, compressible } from '../context/live-evidence.js';
 import { type Observation as RunObservation } from '../conversation/observation.js';
 import type { SdkOptions, BoundOptions } from '../tools/contract.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
@@ -147,7 +149,7 @@ export function createModelAssistant<T extends object>(options: AiAssistantOptio
 
 export function modelAssistant<T extends object>(
   options: AiAssistantOptions<T>,
-  progress?: { generation(): number },
+  progress?: { generation(): number; redirect(): void },
   observation?: RunObservation,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
@@ -246,6 +248,8 @@ export function modelAssistant<T extends object>(
           const { sdkTools, turnTools: rawTools, projections: resolved } = await catalog();
           projections = resolved;
           const signal = sendOptions?.signal ?? options.signal;
+          const readNames = new Set(rawTools.filter((tool) => lookup in tool || isRead(tool)).map((tool) => tool.name));
+          for (const fact of observation?.journal?.restored ?? []) readNames.add(fact.name);
           const turnTools = observation ? rawTools.map((tool) => observation.instrument(tool, signal)) : rawTools;
           // Per-send state is initialized inside the serialized turn, after
           // earlier queued replies have been recorded.
@@ -259,10 +263,17 @@ export function modelAssistant<T extends object>(
             text,
             {
               maxSteps: sendOptions?.maxSteps ?? options.maxSteps ?? 3,
+              control: observation?.control,
+              maxParallelReads: observation?.maxParallelReads,
               onTool: options.onTool,
               dispatch: options.dispatch ?? 'single',
               ...(signal !== undefined && { signal }),
               query: (step, items) => {
+                const control = observation?.control;
+                if (control?.begin()) {
+                  answerOnly = false;
+                  progress?.redirect();
+                }
                 history ??= historyMessages(text ?? '');
                 if (
                   !progress &&
@@ -272,7 +283,29 @@ export function modelAssistant<T extends object>(
                   retries++;
                 }
                 cursor = items.length;
-                const messages: ModelMessage[] = [...history, ...toModelMessages(items, options.maxToolOutputBytes)];
+                const restored = observation?.journal?.items() ?? [];
+                const messages: ModelMessage[] = [
+                  ...history,
+                  ...toModelMessages([...restored, ...items], options.maxToolOutputBytes),
+                ];
+                for (const message of messages.slice(history.length)) {
+                  if (message.role !== 'tool' || message.content.length !== 1) continue;
+                  const part = message.content[0];
+                  if (part?.type !== 'tool-result' || part.output.type !== 'json' || !readNames.has(part.toolName))
+                    continue;
+                  const original = part.output.value;
+                  const reduce = (omit = false) => {
+                    const value = compactResult(original, omit);
+                    return value
+                      ? { ...message, content: [{ ...part, output: { type: 'json' as const, value } }] }
+                      : message;
+                  };
+                  compressible(
+                    message,
+                    () => reduce(),
+                    () => reduce(true),
+                  );
+                }
                 const last = items.at(-1);
                 if (last?.kind === 'answer' && last.rejected) {
                   messages.push({
@@ -281,6 +314,7 @@ export function modelAssistant<T extends object>(
                       'The proposed answer failed review. Correct it using the available evidence. Do not repeat completed actions.',
                   });
                 }
+                if (control) messages.push(...control.instructions);
                 return { tools: answerOnly ? [] : turnTools, messages };
               },
               review:

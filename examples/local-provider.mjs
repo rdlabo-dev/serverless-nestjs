@@ -8,8 +8,9 @@ const model = new MockLanguageModelV3({
     const last = prompt.at(-1);
     let part;
     if (last.role === 'tool') {
-      const { sku, count } = last.content[0].output.value;
-      part = { type: 'text', text: sku + ': ' + count + ' bottles' };
+      const value = last.content[0].output.value;
+      const { sku, count } = value.retainedFields ?? value;
+      part = { type: 'text', text: count === undefined ? 'The result was omitted.' : sku + ': ' + count + ' bottles' };
     } else {
       const sku = typeof last.content === 'string' ? last.content : last.content[0].text;
       part = { type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: 'stock', input: JSON.stringify({ sku }) };

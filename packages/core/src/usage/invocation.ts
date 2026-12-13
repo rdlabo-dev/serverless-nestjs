@@ -1,5 +1,7 @@
 /** Ceilings for a single run. An in-flight call can cross the admission threshold. */
 export interface InvocationLimits {
+  /** Maximum independent lookups per model step. Defaults to one. */
+  readonly maxParallelReads?: number;
   readonly maxSteps?: number;
   readonly maxRetries?: number;
   readonly maxTokens?: number;
@@ -7,7 +9,14 @@ export interface InvocationLimits {
   readonly timeoutMs?: number;
 }
 
-const minima = { maxSteps: 1, maxRetries: 0, maxTokens: 0, maxOutputTokens: 1, timeoutMs: 1 } as const;
+const minima = {
+  maxParallelReads: 1,
+  maxSteps: 1,
+  maxRetries: 0,
+  maxTokens: 0,
+  maxOutputTokens: 1,
+  timeoutMs: 1,
+} as const;
 const keys = Object.keys(minima) as (keyof InvocationLimits)[];
 
 export function validateLimits(limits?: InvocationLimits): InvocationLimits | undefined {

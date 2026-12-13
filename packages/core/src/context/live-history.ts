@@ -1,3 +1,4 @@
+import { reduceEvidence } from './live-evidence.js';
 import { background, type Memory } from './compaction.js';
 import { jsonBytes } from './outputs.js';
 
@@ -12,7 +13,7 @@ export function inputLimits(limits?: ModelInputBytes) {
 }
 
 // Render the optional backlog from the original on every step, including
-// after model changes. Keep the checkpoint, user input and evidence intact.
+// after model changes. Keep the checkpoint and user input intact.
 export function liveHistory() {
   let memory: Memory | undefined;
   const views = new WeakSet<object>();
@@ -36,7 +37,8 @@ export function liveHistory() {
     const fits = () =>
       limit === undefined ||
       jsonBytes(system === undefined ? messages : [{ role: 'system', content: system }, ...messages]) <= limit;
-    if (index < 0 || !memory?.pending?.length) return fits();
+    const fitEvidence = () => fits() || (reduceEvidence(messages, fits) && fits());
+    if (index < 0 || !memory?.pending?.length) return fitEvidence();
     // Measure the actual nested JSON, including escaping and the gap notice.
     // Only whole pending turns can be omitted, oldest first.
     const { checkpoint, pending } = memory;
@@ -48,7 +50,7 @@ export function liveHistory() {
       messages[index] = view({ checkpoint, incomplete: true, pending: pending.slice(start) });
       return fits();
     };
-    if (!useSuffix(pending.length)) return false;
+    if (!useSuffix(pending.length)) return fitEvidence();
     if (overflow) return true;
     let low = 1,
       high = pending.length;
@@ -62,11 +64,14 @@ export function liveHistory() {
 
   function shrink(messages: unknown[]) {
     const prefix = messages[indexOfView(messages)];
-    if (overflow || !prefix || !memory?.pending?.length) return false;
-    const reduced = view({ checkpoint: memory.checkpoint, incomplete: true })!;
-    if (jsonBytes(reduced) >= jsonBytes(prefix)) return false;
-    overflow = true;
-    return true;
+    if (!overflow && prefix && memory?.pending?.length) {
+      const reduced = view({ checkpoint: memory.checkpoint, incomplete: true })!;
+      if (jsonBytes(reduced) < jsonBytes(prefix)) {
+        overflow = true;
+        return true;
+      }
+    }
+    return reduceEvidence(messages);
   }
   return { render, fit, shrink };
 }

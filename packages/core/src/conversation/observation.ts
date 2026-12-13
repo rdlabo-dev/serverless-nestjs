@@ -1,3 +1,6 @@
+import { precedingReads } from '../loop/parallel.js';
+import { writeBoundary } from '../tools/confirmation.js';
+import type { Journal } from './checkpoint.js';
 import type { Sample, TraceEntry } from '../usage/accounting.js';
 import type { Tier } from '../routing/route-model.js';
 import { toolOutcomes, type ToolCall } from '../tools/arguments.js';
@@ -18,6 +21,9 @@ export class Observation {
   private target?: { sample: Sample; entry: Sample & TraceTiming };
   private review?: { step: Step; entry: TraceTiming };
   readonly entries: TraceEntry[] = [];
+  maxParallelReads?: number;
+  journal?: Journal;
+  control?: import('./control.js').Control;
   tokens = 0;
   // A host may render a domain reply even when execution failed.
   failure?: 'unavailable' | 'cancelled' | 'budget_exceeded' | 'exhausted';
@@ -127,7 +133,8 @@ export class Observation {
     const entry: TraceEntry = { ...step, stage: 'tool', name, durationMs: 0, status: 'failed' };
     this.entries.push(entry);
     const parent = this.parent;
-    this.parent = step.stepId;
+    const before = precedingReads(call);
+    if (!before) this.parent = step.stepId;
     const end = (status: ToolStatus) => {
       if (!toolOutcomes.delete(call)) return;
       entry.durationMs = elapsed();
@@ -138,12 +145,32 @@ export class Observation {
     try {
       this.publish({ ...step, type: 'tool.started', name });
       signal?.throwIfAborted();
+      const journal = this.journal;
+      if (journal) {
+        const prior = journal.restored.find(
+          (f) => f.name === name && JSON.stringify(f.args) === JSON.stringify(call.args),
+        );
+        if (prior) {
+          end('completed');
+          return structuredClone(prior.result) as R;
+        }
+        if (journal.policy.writes.has(name))
+          writeBoundary.set(call, {
+            expiresAt: journal.row.expiresAt,
+            release: () => journal.release(),
+            claim: () => journal.claim(name, this.tokens),
+            complete: () => journal.complete(this.tokens),
+          });
+      }
       const value = await execute();
+      if (before) await before;
+      if (journal) await journal.read(call, value, this.tokens);
       end(value === undefined ? (signal?.aborted ? 'cancelled' : 'rejected') : 'completed');
       return value;
     } finally {
       end(signal?.aborted ? 'cancelled' : 'failed');
-      this.parent = parent;
+      writeBoundary.delete(call);
+      if (!before) this.parent = parent;
     }
   }
 }

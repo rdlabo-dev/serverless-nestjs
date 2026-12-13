@@ -1,3 +1,4 @@
+import { checkpointPolicy } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { ThreadStore, ThreadState, Receipt } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
@@ -31,7 +32,7 @@ function append(state: Conversation | undefined, message: string, reply: string)
 export type Interrupts = NonNullable<ReturnType<typeof interruptsFor>>;
 export function interruptsFor(
   settings: InterruptOptions | undefined,
-  catalog: Runtime['catalog'],
+  { catalog, names }: Runtime,
   store?: ThreadStore,
 ) {
   if (settings === undefined) return;
@@ -51,8 +52,12 @@ export function interruptsFor(
     const handler = resumable.get(operation);
     if (handler) handlers.set(operation.name, handler);
   }
-  if (!handlers.size) throw new TypeError('Interrupts require a portable action');
+  const checkpoints = settings.checkpoints === true ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
+  if (settings.checkpoints !== undefined && typeof settings.checkpoints !== 'boolean')
+    throw new TypeError('Expected boolean checkpoints');
+  if (!handlers.size && !checkpoints) throw new TypeError('Interrupts require a portable action');
   return {
+    checkpoints,
     async pause(
       id: string,
       key: string,
@@ -60,6 +65,7 @@ export function interruptsFor(
       message: string,
       pause: Pause,
       accounting: TurnAccounting,
+      journal?: import('../conversation/checkpoint.js').Journal,
     ) {
       const { nameOfTool: name, input, args, confirmation } = pause;
       if (!handlers.has(name)) throw new TypeError('Unknown interrupt action');
@@ -69,7 +75,14 @@ export function interruptsFor(
         expiresAt: Date.now() + ttlMs,
       };
       const next: ThreadState = {
-        ...append(state, message, 'Awaiting confirmation. No action taken.'),
+        ...(journal
+          ? (state ?? snapshot({ messages: [] }, 6))
+          : append(state, message, 'Awaiting confirmation. No action taken.')),
+        execution: journal && {
+          ...journal.row,
+          totalTokens: journal.total(accounting.usage.totalTokens),
+          expiresAt: interrupt.expiresAt,
+        },
         interrupt: {
           ...interrupt,
           state: 'pending',
@@ -92,6 +105,7 @@ export function interruptsFor(
       context: object | undefined,
       signal: AbortSignal | undefined,
       observation: Observation,
+      budgetScope?: string,
     ) {
       const command = state.interrupt;
       const { interruptId, approved } = answer;
@@ -106,11 +120,22 @@ export function interruptsFor(
       if (command.state === 'declined' && !approved) return done(declined);
       if (command.state !== 'pending') return fail('thread_conflict');
       const save = async (status: Receipt['state'], text?: string) => {
+        const row = state.execution;
+        const continuing = row && (status === 'claimed' || status === 'completed');
         const next: ThreadState = {
-          ...(text ? append(state, approved ? 'Confirmed.' : 'Declined.', text) : state),
+          ...(text && !continuing
+            ? append(state, row?.message ?? (approved ? 'Confirmed.' : 'Declined.'), text)
+            : state),
+          execution: continuing
+            ? {
+                ...row,
+                write: { name: command.name, key: interruptId, state: status === 'claimed' ? 'claimed' : 'completed' },
+              }
+            : undefined,
           interrupt: { interruptId, state: status },
         };
         await store.save(key, next);
+        return next;
       };
       if (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now()) {
         await save('expired');
@@ -120,6 +145,14 @@ export function interruptsFor(
         await save('declined', declined);
         return done(declined);
       }
+      if (
+        state.execution &&
+        (!checkpoints ||
+          state.execution.budgetScope !== budgetScope ||
+          state.execution.version !== version ||
+          state.execution.write)
+      )
+        return fail('thread_conflict');
       const handler = handlers.get(command.name);
       if (!handler || version !== command.version || (allowed && !allowed.includes(command.name))) {
         await save('invalidated');
@@ -140,7 +173,8 @@ export function interruptsFor(
           await save('invalidated');
           return fail(signal?.aborted ? 'cancelled' : 'forbidden');
         }
-        await save('completed', completed);
+        const next = await save('completed', completed);
+        if (next.execution) return { continuation: next };
         return done(completed);
       } catch (error) {
         if (error instanceof Expired) {

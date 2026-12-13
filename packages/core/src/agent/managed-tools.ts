@@ -11,6 +11,7 @@ export function managedTools(
   catalog: readonly AssistantTool[],
   progress: ReturnType<typeof decisions>['progress'],
   review: ReturnType<typeof decisions>['review'],
+  maxParallelReads?: number,
 ) {
   const reads = catalog.filter(isRead);
   const readNames = reads.map((read) => read.name);
@@ -22,8 +23,10 @@ export function managedTools(
     if (isRead(tool)) {
       return {
         ...tool,
+        async validate(call) {
+          return (await tool.validate?.(call)) !== false && !progress.completed(call);
+        },
         async execute(call, ctx) {
-          if (progress.completed(call)) return undefined;
           const value = await tool.read(call, ctx);
           if (value !== undefined) {
             progress.observed(call);
@@ -68,6 +71,9 @@ export function managedTools(
     onTool(name: string) {
       if (offered && !readNames.includes(name)) offered = [];
     },
+    redirect() {
+      if (!actions.size) offered = undefined;
+    },
     offer(tools: ToolSet) {
       // Only require and accept calls available on this pass, including answer-only retries.
       offered = offered?.filter((name) => Object.hasOwn(tools, name) && tools[name] !== undefined);
@@ -77,7 +83,7 @@ export function managedTools(
     },
     restrict(inference: Inference): Inference {
       if (!offered || (!offered.length && inference.status === 'answer')) return inference;
-      return restrictInference(inference, offered);
+      return restrictInference(inference, offered, maxParallelReads);
     },
   };
 }

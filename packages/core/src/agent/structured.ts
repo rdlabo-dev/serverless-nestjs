@@ -246,6 +246,7 @@ export function structuredRuntime<Reply, Context extends object>(
         limits,
         signal,
         invocation?.maxOutputTokens,
+        observation.maxParallelReads,
       );
       const unavailable = () => {
         observation.failure = 'unavailable';
@@ -316,6 +317,7 @@ export function structuredRuntime<Reply, Context extends object>(
         }
         const context = live.render(restored);
         function withMemory(input: unknown[]) {
+          if (observation.control) input = [...input, ...observation.control.instructions];
           if (!context) return input;
           const first = input[0];
           const start = first && typeof first === 'object' && 'role' in first && first.role === 'system' ? 1 : 0;
@@ -338,7 +340,15 @@ export function structuredRuntime<Reply, Context extends object>(
           maxSteps,
 
           signal,
-          query: (step) => (draft.started ? { tools: [], input: [], required: undefined } : selection.query(step)),
+          control: observation.control,
+          maxParallelReads: observation.maxParallelReads,
+          query: (step) => {
+            const control = observation.control;
+            if (control?.begin()) {
+              progress.redirect();
+            }
+            return draft.started ? { tools: [], input: [], required: undefined } : selection.query(step);
+          },
           async infer(query, step) {
             if (draft.started || !progress.canGenerate(generation.remaining, query.tools.length > 0))
               return { status: 'unavailable', tokens: 0 };

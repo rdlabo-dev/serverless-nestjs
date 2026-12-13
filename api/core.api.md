@@ -310,11 +310,13 @@ export interface AgentAuth<P, C extends object> {
 // agent/conversation.d.ts
 import type { z } from 'zod';
 import { type InterruptDecision } from '../tools/confirmation.js';
-import { type RunEvent } from '../conversation/events.js';
+import type { RunEvent } from '../conversation/events.js';
 import { type ResolvedRequest, type ExecutionOptions, type RunOptions, type ThreadOptions, type ThreadRunOptions } from './request.js';
 import { type Turn } from './turn.js';
 export type TurnEvent<T = never> = RunEvent<Turn<T>>;
 export interface StreamedTurn<T = never> {
+    steer(message: string): boolean;
+    cancel(): boolean;
     events: AsyncIterable<TurnEvent<T>>;
     result: Promise<Turn<T>>;
 }
@@ -335,7 +337,8 @@ interface Runner<C, O> {
 }
 export interface Thread<C extends object = object, Name extends string = string> extends Runner<C, ThreadRunOptions<C, Name>> {
     readonly id: string;
-    resume(input: InterruptDecision, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output' | 'budget'>>): Promise<Turn>;
+    recover(runId: string, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
+    resume(input: InterruptDecision, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
 }
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
     startThread(options?: ThreadOptions): Thread<C, Name>;
@@ -366,7 +369,8 @@ export interface AuthenticatedThread extends Runner<object, ProtectedRun & {
     threadId?: never;
 }> {
     readonly id: string;
-    resume(input: InterruptDecision, options?: Pick<ExecutionOptions, 'signal' | 'limits'>): Promise<Turn>;
+    recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget'>): Promise<Turn>;
+    resume(input: InterruptDecision, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget'>): Promise<Turn>;
 }
 export type AuthenticatedRunOptions<P> = ProtectedRun & {
     principal: P;
@@ -715,6 +719,7 @@ export type RunOptions<C extends object = object, Name extends string = string> 
     threadId?: string | undefined;
 };
 export interface ResolvedRequest {
+    budgetScope?: string;
     limits?: InvocationLimits;
     output?: OutputContract;
     context?: object;
@@ -1482,6 +1487,23 @@ export declare function openTranscript<Row extends TranscriptRow>(rows: readonly
     compaction?: CompactionOptions;
 }): Transcript;
 
+// conversation/checkpoint.d.ts
+import { type Fact } from '../tools/reads.js';
+export interface ExecutionCheckpoint {
+    runId: string;
+    version: string;
+    message: string;
+    expiresAt: number;
+    totalTokens: number;
+    budgetScope?: string;
+    facts: Fact[];
+    write?: {
+        name: string;
+        key: string;
+        state: 'claimed' | 'completed';
+    };
+}
+
 // conversation/encrypted-store.d.ts
 import type { ConversationStore } from './store.js';
 export declare function encryptedConversation(options: {
@@ -1624,6 +1646,7 @@ export type Receipt = {
     state: 'claimed' | 'completed' | 'declined' | 'expired' | 'invalidated';
 };
 export interface ThreadState extends Conversation {
+    execution?: import('./checkpoint.js').ExecutionCheckpoint;
     interrupt?: (Pending & {
         state: 'pending';
     }) | Receipt;
@@ -1747,6 +1770,7 @@ export interface StructuredQuery {
 export type StructuredTransport = (query: StructuredQuery & {
     model: string;
     maxOutputTokens?: number;
+    maxParallelReads?: number;
 }, selected?: (name: string) => Promise<void>) => Promise<Inference & {
     inputTokens?: number;
     cachedInputTokens?: number;
@@ -1801,6 +1825,12 @@ export interface TurnOptions<Context, Reply, Query extends {
     tools: readonly TurnTool<Context, Reply>[];
 }> {
     items?: Item[];
+    maxParallelReads?: number;
+    control?: {
+        readonly stale: boolean;
+        apply(): Promise<void>;
+        seal(): void;
+    };
     maxSteps: number;
     query(step: number, items: readonly Item[]): Query;
     context(query: Query, step: number): Context;
@@ -2009,7 +2039,7 @@ export declare function singleCallResult(body: unknown, requiredName?: string): 
 export declare function responsesTransport(request: (model: string, body: {
     input: unknown[];
     tools: ReturnType<typeof toResponsesTool>[];
-    parallel_tool_calls: false;
+    parallel_tool_calls: boolean;
     tool_choice: 'required' | {
         type: 'function';
         name: string;
@@ -2376,6 +2406,7 @@ export interface InterruptDecision {
     readonly approved: boolean;
 }
 export interface InterruptOptions {
+    checkpoints?: boolean;
     readonly version: string;
     readonly ttlMs?: number;
 }
@@ -3092,6 +3123,7 @@ export declare function reservedResponseTokens<Scope>(options: ReservationOption
 
 // usage/invocation.d.ts
 export interface InvocationLimits {
+    readonly maxParallelReads?: number;
     readonly maxSteps?: number;
     readonly maxRetries?: number;
     readonly maxTokens?: number;

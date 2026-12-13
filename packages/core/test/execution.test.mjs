@@ -1,0 +1,611 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { z } from 'zod';
+import { createAgent, ToolKind, tool } from '@agent-inside/core';
+import { workersProvider } from '@agent-inside/core/cloudflare';
+import { actionSdk, lockedStore } from './action-fixture.mjs';
+import { localProvider } from '../../../examples/local-provider.mjs';
+
+const scope = ['tenant', 'user'];
+const inputSchema = z.object({ sku: z.string() });
+const register = (provider, tools, conversations, options = {}) =>
+  createAgent({
+    provider,
+    tools,
+    storage: { conversations },
+    interrupts: { version: '1', checkpoints: true },
+    ...options,
+  });
+const checkpoint = (store) => Array.from(store.rows.values())[0].execution;
+function rejectFinal(store) {
+  const save = store.save;
+  store.save = async (key, state) => {
+    if (!state.execution && !state.interrupt) {
+      store.save = save;
+      throw Error('offline');
+    }
+    return save(key, state);
+  };
+}
+function direct(log, hint = 'other') {
+  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+  return workersProvider(
+    {
+      async run(_, body) {
+        if (body.questions)
+          return {
+            result: {
+              answers: body.questions.difficulty
+                ? { difficulty: choice('routine'), read: choice(hint) }
+                : { review: choice('accept') },
+              usage: { input_tokens: 1, output_tokens: 1 },
+            },
+          };
+        log.push(body);
+        const read =
+          !body.input.some((item) => item.role === 'user' && item.content.includes('outputOmitted')) &&
+          !JSON.stringify(body.input).includes('bottles');
+        return {
+          status: 'completed',
+          output: [
+            {
+              type: 'function_call',
+              name: read ? 'stock' : 'answer_question',
+              arguments: JSON.stringify(read ? { sku: 'red' } : { message: '12 bottles' }),
+            },
+          ],
+          usage: { total_tokens: 3 },
+        };
+      },
+    },
+    'gw',
+  );
+}
+for (const kind of ['direct', 'sdk'])
+  test(kind + ' recovers read evidence under the same owner without another lookup', async () => {
+    let calls = 0;
+    const store = lockedStore(),
+      log = [];
+    const tools = {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Read',
+        inputSchema,
+        execute: () => {
+          calls++;
+          return { sku: 'red', count: 12, unit: 'bottles' };
+        },
+      }),
+    };
+    const create = () => register(kind === 'direct' ? direct(log, 'stock') : localProvider, tools, store);
+    rejectFinal(store);
+    const thread = create().startThread({ scope });
+    const first = await thread.run('red');
+    assert.equal(first.errorCode, 'internal_error');
+    const { runId, totalTokens } = checkpoint(store);
+    assert.ok(totalTokens > 0);
+    const reopen = create().resumeThread(thread.id, { scope });
+    assert.equal((await reopen.run('replace')).errorCode, 'thread_conflict');
+    assert.equal((await reopen.recover('other')).errorCode, 'thread_conflict');
+    assert.equal(
+      (
+        await create()
+          .resumeThread(thread.id, { scope: ['other'] })
+          .recover(runId)
+      ).errorCode,
+      'thread_not_found',
+    );
+    const recovered = await reopen.recover(runId);
+    assert.equal(recovered.finishReason, 'completed');
+    assert.match(recovered.text, /12/);
+    assert.equal(calls, 1);
+    assert.equal(checkpoint(store), undefined);
+    assert.equal((await reopen.recover(runId)).errorCode, 'thread_conflict');
+  });
+for (const uncertain of [true, false])
+  test('immediate write survives loss, uncertain=' + uncertain, async () => {
+    let calls = 0;
+    const store = lockedStore(),
+      log = [];
+    const tools = {
+      reserve: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approve: () => true,
+        execute: (_, ctx) => {
+          calls++;
+          assert.ok(ctx.idempotencyKey);
+          if (uncertain) throw Error('lost reply');
+          return { secret: 'private' };
+        },
+      }),
+    };
+    if (!uncertain) rejectFinal(store);
+    const thread = register(actionSdk(log), tools, store).startThread({ scope });
+    await thread.run('reserve');
+    const row = checkpoint(store);
+    assert.equal(row.write.state, uncertain ? 'claimed' : 'completed');
+    assert.doesNotMatch(JSON.stringify(row), /private/);
+    const turn = await thread.recover(row.runId);
+    if (uncertain) assert.equal(turn.errorCode, 'thread_conflict');
+    else assert.equal(turn.finishReason, 'completed');
+    assert.equal(calls, 1);
+  });
+
+for (const mode of ['abort', 'expire'])
+  test('release unexecuted claim on ' + mode, async (t) => {
+    let calls = 0;
+    const ctrl = new AbortController(),
+      store = lockedStore(),
+      save = store.save;
+    const tools = {
+      reserve: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approve: () => true,
+        execute: () => ++calls,
+      }),
+    };
+    store.save = async (key, row) => {
+      await save(key, row);
+      if (row.execution?.write?.state === 'claimed') {
+        if (mode === 'abort') ctrl.abort();
+        else t.mock.method(Date, 'now', () => row.execution.expiresAt);
+      }
+    };
+    const thread = register(actionSdk([]), tools, store).startThread({ scope });
+    const result = await thread.run('reserve', { signal: ctrl.signal });
+    assert.notEqual(result.finishReason, 'completed');
+    assert.equal(calls, 0);
+    assert.equal(checkpoint(store), undefined);
+  });
+
+test('direct recovery retains the aggregate output cap and clears stale approvals', async () => {
+  const store = lockedStore(),
+    log = [];
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema,
+      execute: () => ({ privatePayload: 'Z'.repeat(1400) }),
+    }),
+  };
+  const agent = register(direct(log), tools, store, { maxToolOutputBytes: 128 });
+  const thread = agent.resumeThread(crypto.randomUUID(), { scope });
+  const state = { history: { messages: [] }, recent: [] };
+  const load = store.load;
+  store.load = async (key) => (await load(key)) ?? state;
+  state.interrupt = { state: 'pending', expiresAt: 1, interruptId: 'old' };
+  rejectFinal(store);
+  const first = await thread.run('red');
+  const id = first.trace[0].runId;
+  assert.equal(checkpoint(store).runId, id);
+  log.length = 0;
+  const turn = await thread.recover(id);
+  assert.equal(turn.finishReason, 'completed');
+  assert.match(JSON.stringify(log), /outputOmitted/);
+  assert.doesNotMatch(JSON.stringify(log), /ZZZZ/);
+});
+
+for (const approved of [true, false])
+  test('checkpointed approval continues only after consent: ' + approved, async () => {
+    const store = lockedStore(),
+      log = [];
+    let writes = 0;
+    const tools = {
+      reserve: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approve: () => ({ summary: 'Confirm red', version: '1' }),
+        execute: () => {
+          writes++;
+          return { privateId: 'hidden-id' };
+        },
+      }),
+    };
+    const agent = register(actionSdk(log), tools, store);
+    const thread = agent.startThread({ scope });
+    const first = await thread.run('reserve');
+    assert.equal(first.finishReason, 'interrupted');
+    const decision = { interruptId: first.interrupt.interruptId, approved };
+    const runId = checkpoint(store).runId;
+    assert.equal((await thread.recover(runId)).errorCode, 'thread_conflict');
+    const second = await agent.resumeThread(thread.id, { scope }).resume(decision);
+    assert.equal(second.finishReason, 'completed');
+    assert.equal(writes, approved ? 1 : 0);
+    assert.equal(second.usage.totalTokens > 0, approved);
+    assert.doesNotMatch(JSON.stringify([second, log]), /hidden-id/);
+    if (approved) assert.match(second.text, /Handled/);
+    assert.equal(checkpoint(store), undefined);
+    assert.equal((await thread.resume(decision)).usage.totalTokens, 0);
+    assert.equal(writes, approved ? 1 : 0);
+  });
+
+test('a checkpoint cannot move its startup budget to another worker account or drop it', async () => {
+  const store = lockedStore(),
+    log = [];
+  let writes = 0;
+  const tools = {
+    reserve: tool({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema,
+      approve: () => ({ summary: 'red', version: '1' }),
+      execute: () => ++writes,
+    }),
+  };
+  const create = (accountId) =>
+    register(actionSdk(log), tools, store, accountId ? { budget: { accountId, limitTokens: 50000 } } : {});
+  const thread = create('a').startThread({ scope });
+  const first = await thread.run('reserve');
+  const decision = { interruptId: first.interrupt.interruptId, approved: true };
+  for (const account of ['b', undefined]) {
+    const other = create(account).resumeThread(thread.id, { scope });
+    assert.equal((await other.resume(decision)).errorCode, 'thread_conflict');
+  }
+  assert.equal(writes, 0);
+  const failSave = store.save;
+  store.save = async (key, row) => {
+    if (!row.execution) throw Error('offline');
+    await failSave(key, row);
+  };
+  assert.equal((await thread.resume(decision)).errorCode, 'internal_error');
+  assert.equal(writes, 1);
+  const runId = checkpoint(store).runId;
+  assert.equal((await create('b').resumeThread(thread.id, { scope }).recover(runId)).errorCode, 'thread_conflict');
+  store.save = failSave;
+  assert.equal((await thread.recover(runId)).finishReason, 'completed');
+  assert.equal(writes, 1);
+});
+
+for (const kind of ['sdk', 'direct'])
+  test(kind + ' compacts a large live read without losing its total or rerunning it', async () => {
+    const log = [];
+    let calls = 0;
+    const tools = {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute: () => {
+          calls++;
+          return { sku: 'red', count: 12, unit: 'bottles', rows: ['X'.repeat(11000)] };
+        },
+      }),
+    };
+    const provider = kind === 'sdk' ? localProvider : direct(log);
+    const modelInputBytes = Object.fromEntries(
+      Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
+    );
+    const agent = createAgent({ provider, tools, modelInputBytes });
+    const turn = await agent.run('red');
+    assert.equal(turn.finishReason, 'completed');
+    assert.equal(calls, 1);
+    if (kind === 'direct') {
+      assert.match(JSON.stringify(log), /retainedFields/);
+      assert.doesNotMatch(JSON.stringify(log), /XXXX/);
+    }
+    assert.match(turn.text, /12/);
+  });
+
+test('restored reads compact even when no tool can be offered after a confirmed action', async () => {
+  const store = lockedStore(),
+    log = [];
+  const provider = actionSdk(log);
+  provider.jev = async (input) => {
+    const reply = await localProvider.jev(input);
+    if (reply.answers.read) reply.answers.read.choice = 'other';
+    return reply;
+  };
+  const generate = provider.models.routine.doGenerate;
+  let first = true;
+  provider.models.routine.doGenerate = async (input) => {
+    if (!first) return generate(input);
+    first = false;
+    return {
+      content: [{ type: 'tool-call', toolCallId: 'lookup', toolName: 'stock', input: '{"sku":"red"}' }],
+      finishReason: { unified: 'tool-calls' },
+      usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+    };
+  };
+  const agent = register(
+    provider,
+    {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute: () => ({ count: 12, rows: ['Z'.repeat(11000)] }),
+      }),
+      reserve: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approve: () => ({ summary: 'red', version: '1' }),
+        execute: () => true,
+      }),
+    },
+    store,
+    { modelInputBytes: { stock: 6500 } },
+  );
+  const thread = agent.startThread({ scope });
+  const turn = await thread.run('reserve');
+  assert.equal(turn.finishReason, 'interrupted');
+  assert.equal(checkpoint(store).facts.length, 1);
+  log.length = 0;
+  const result = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });
+  assert.equal(result.finishReason, 'completed');
+  assert.match(JSON.stringify(log), /retainedFields/);
+  assert.doesNotMatch(JSON.stringify(log), /ZZZZ/);
+});
+for (const kind of ['sdk', 'direct'])
+  test(kind + ' falls back to a complete omission notice when scalar fields exceed context', async () => {
+    const log = [];
+    const tools = {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute: () => ({
+          sku: 'red',
+          count: 12,
+          rows: ['X'.repeat(8250)],
+          ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => ['meta' + i, 'a'.repeat(36)])),
+        }),
+      }),
+    };
+    const provider =
+      kind === 'sdk'
+        ? {
+            ...localProvider,
+            jev: async (input) => {
+              log.push(input);
+              return localProvider.jev(input);
+            },
+          }
+        : direct(log);
+    const modelInputBytes = Object.fromEntries(
+      Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
+    );
+    const turn = await createAgent({ provider, tools, modelInputBytes }).run('red');
+    assert.equal(turn.finishReason, 'completed');
+    assert.match(JSON.stringify(log), /outputOmitted/);
+    assert.doesNotMatch(JSON.stringify(log), /meta111/);
+  });
+
+for (const stage of ['generate', 'review'])
+  test('steering during ' + stage + ' discards the stale write before dispatch', async () => {
+    const store = lockedStore(),
+      log = [];
+    let writes = 0;
+    const tools = {
+      reserve: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approve: () => true,
+        execute: () => ++writes,
+      }),
+    };
+    let steered;
+    const agent = register(actionSdk(log), tools, store, {
+      onEvent: (event) => {
+        if (event.type === 'stage.started' && event.stage === stage && steered === undefined)
+          steered = execution.steer('Only analyze, do not reserve');
+      },
+    });
+    const thread = agent.startThread({ scope });
+    const execution = thread.runStreamed('reserve');
+    const turn = await execution.result;
+    assert.equal(steered, true);
+    assert.equal(writes, 0);
+    assert.equal(turn.finishReason, 'completed');
+    assert.equal(turn.usage.calls.filter((c) => c.stage === 'generate').length, 2);
+    assert.match(JSON.stringify(log.at(-1)), /Only analyze/);
+    assert.match(store.rows.values().next().value.recent[0], /Only analyze/);
+    assert.equal(execution.steer('too late'), false);
+    assert.equal(execution.cancel(), false);
+  });
+test('direct steering during an active read becomes a user instruction on the next step', async () => {
+  const log = [];
+  let accepted;
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema,
+      execute: () => {
+        accepted = execution.steer('Only French wines');
+        return { unit: 'bottles' };
+      },
+    }),
+  };
+  const agent = createAgent({ provider: direct(log, 'stock'), tools });
+  const execution = agent.runStreamed('red');
+  const turn = await execution.result;
+  assert.equal(accepted, true);
+  assert.equal(turn.finishReason, 'completed');
+  assert.ok(log.at(-1).tools.some((t) => t.name === 'stock'));
+  assert.ok(log.at(-1).input.some((row) => row.role === 'user' && row.content === 'Only French wines'));
+});
+test('an execution can cancel independently and rejects steering after write dispatch', async () => {
+  let accepted;
+  const reserve = tool({
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema,
+    approve: () => true,
+    execute: () => {
+      accepted = execution.steer('late');
+    },
+  });
+  const agent = createAgent({ provider: actionSdk([]), tools: { reserve } });
+  const cancelled = agent.runStreamed('reserve');
+  assert.equal(cancelled.cancel(), true);
+  assert.equal((await cancelled.result).finishReason, 'cancelled');
+  const execution = agent.runStreamed('reserve');
+  assert.equal((await execution.result).finishReason, 'completed');
+  assert.equal(accepted, false);
+});
+
+for (const kind of ['direct', 'sdk'])
+  test(kind + ' recovery after failed final save respects an applied correction', async () => {
+    const store = lockedStore(),
+      log = [];
+    const tools = {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute: () => {
+          assert.equal(execution.steer('Do not reserve'), true);
+          return { sku: 'red', count: 12, unit: 'bottles' };
+        },
+      }),
+    };
+    const sdk = actionSdk(log);
+    let first = true;
+    const generate = sdk.models.routine.doGenerate;
+    sdk.models.routine.doGenerate = async (input) => {
+      if (first) {
+        first = false;
+        await generate(input);
+        return localProvider.models.routine.doGenerate(input);
+      }
+      return generate(input);
+    };
+    const agent = register(kind === 'direct' ? direct(log) : sdk, tools, store);
+    rejectFinal(store);
+    const thread = agent.startThread({ scope });
+    const execution = thread.runStreamed('red');
+    assert.equal((await execution.result).errorCode, 'internal_error');
+    const row = checkpoint(store);
+    assert.match(row.message, /Do not reserve/);
+    const recovered = await thread.recover(row.runId);
+    assert.equal(recovered.finishReason, 'completed');
+    assert.match(store.rows.values().next().value.recent[0], /Do not reserve/);
+  });
+
+for (const kind of ['sdk', 'direct']) {
+  for (const [label, values, maxParallelReads, expected] of [
+    ['ordered', ['red', 'blue'], 2, 2],
+    ['previous', ['red', 'blue'], 2, 1],
+    ['failure', ['red', 'blue'], 2, 2],
+    ['ambiguous', ['red', 'blue'], 2, 0],
+    ['mixed', ['red', 'blue'], 2, 0],
+    ['duplicate', ['red', 'red'], 2, 0],
+    ['invalid', ['red', 42], 2, 0],
+    ['disabled', ['red', 'blue'], 1, 0],
+  ])
+    test(kind + ' parallel reads ' + label, async () => {
+      const log = [],
+        started = [],
+        done = [];
+      const tools = {
+        stock: tool({
+          kind: ToolKind.Read,
+          description: 'Stock',
+          inputSchema,
+          async execute({ sku }) {
+            started.push(sku);
+            if (label === 'failure' && sku === 'blue') throw Error('offline');
+            if (sku === 'red') await new Promise((r) => setTimeout(r, 15));
+            done.push(sku);
+            return { unit: 'bottles', color: sku + '-result', count: 1 };
+          },
+        }),
+      };
+      if (label === 'mixed')
+        tools.reserve = tool({
+          kind: ToolKind.Action,
+          description: 'Reserve',
+          inputSchema,
+          approve: () => true,
+          execute: () => {
+            started.push('write');
+            return { status: 'completed' };
+          },
+        });
+      const id = (i) => 'id' + (label === 'ambiguous' ? 0 : i);
+      const name = (i) => (label === 'mixed' && i ? 'reserve' : 'stock');
+      const batch = () => (label === 'previous' && log.length === 1 ? ['red'] : values);
+      const sdk = actionSdk([]);
+      sdk.jev = async ({ questions }) => ({
+        tokens: 1,
+        answers: questions.difficulty
+          ? { difficulty: choice('routine'), read: choice('other') }
+          : { review: choice('accept') },
+      });
+      sdk.models.routine.doGenerate = async ({ prompt }) => {
+        log.push(prompt);
+        const first = log.length === 1 || (label === 'previous' && log.length === 2);
+        return {
+          content: first
+            ? batch().map((sku, i) => ({
+                type: 'tool-call',
+                toolCallId: id(i),
+                toolName: name(i),
+                input: JSON.stringify({ sku }),
+              }))
+            : [{ type: 'text', text: 'Done' }],
+          finishReason: { unified: first ? 'tool-calls' : 'stop' },
+          usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
+          warnings: [],
+        };
+      };
+      const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+      const workers = workersProvider(
+        {
+          async run(_, body) {
+            if (body.questions)
+              return {
+                result: {
+                  answers: body.questions.difficulty
+                    ? { difficulty: choice('routine'), read: choice('other') }
+                    : { review: choice('accept') },
+                  usage: { input_tokens: 1, output_tokens: 1 },
+                },
+              };
+            log.push(body.input);
+            return {
+              status: 'completed',
+              output:
+                log.length === 1 || (label === 'previous' && log.length === 2)
+                  ? batch().map((sku, i) => ({
+                      type: 'function_call',
+                      call_id: id(i),
+                      name: name(i),
+                      arguments: JSON.stringify({ sku }),
+                    }))
+                  : [{ type: 'function_call', name: 'answer_question', arguments: '{"message":"Done"}' }],
+              usage: { total_tokens: 3 },
+            };
+          },
+        },
+        'gw',
+      );
+      const result = await register(kind === 'sdk' ? sdk : workers, tools, lockedStore(), {
+        limits: { maxParallelReads },
+      }).run('Compare stock', { scope });
+      assert.equal(started.length, expected, JSON.stringify(result));
+      if (label === 'previous') {
+        assert.deepEqual(done, ['red']);
+        assert.ok(log.length >= 2);
+        return;
+      }
+      if (label === 'failure') {
+        assert.deepEqual(done, ['red']);
+        return;
+      }
+      if (expected) {
+        assert.deepEqual(done, ['blue', 'red']);
+        assert.equal(result.finishReason, 'completed');
+        assert.doesNotMatch(JSON.stringify(log[1]), /previous step did not validate/);
+        assert.match(JSON.stringify(log[1]), /red-result.*blue-result/);
+      }
+    });
+}

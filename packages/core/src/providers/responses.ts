@@ -41,7 +41,7 @@ const output = z.object({
       ]),
     )
     .transform((items) => items.filter((item) => item.type === 'function_call'))
-    .refine((calls) => calls.length === 1),
+    .refine((calls) => calls.length > 0),
 });
 
 // Only announce a function name. Its arguments and answer are usable after completion and validation.
@@ -72,6 +72,13 @@ async function readResponsesStream(
 
 /** Parse one Responses API body into an `Inference`, tolerating SDK variations. */
 export function singleCallResult(body: unknown, requiredName?: string): Awaited<ReturnType<StructuredTransport>> {
+  return callResult(body, requiredName, 1);
+}
+function callResult(
+  body: unknown,
+  requiredName: string | undefined,
+  maximum: number,
+): Awaited<ReturnType<StructuredTransport>> {
   const reported = usage.safeParse(body).data?.usage;
   const tokens = reported?.total_tokens;
   const failure = providerFailure(body);
@@ -87,21 +94,26 @@ export function singleCallResult(body: unknown, requiredName?: string): Awaited<
     outputTokens: reported?.output_tokens,
   };
   if (failure) return { ...failure, ...sample };
-  const result = output.safeParse(body).data?.output[0];
-  if (!result || (requiredName !== undefined && result.name !== requiredName)) {
+  const results = output.safeParse(body).data?.output;
+  if (
+    !results ||
+    results.length > maximum ||
+    results.some((r) => requiredName !== undefined && r.name !== requiredName)
+  )
     return { status: 'calls', ...sample, calls: [] };
-  }
-  let args: unknown;
   try {
-    args = JSON.parse(result.arguments);
+    return {
+      status: 'calls',
+      ...sample,
+      calls: results.map((r) => ({
+        name: r.name,
+        args: JSON.parse(r.arguments),
+        ...(r.call_id !== undefined && { id: r.call_id }),
+      })),
+    };
   } catch {
     return { status: 'calls', ...sample, calls: [] };
   }
-  return {
-    status: 'calls',
-    ...sample,
-    calls: [{ name: result.name, args, ...(result.call_id !== undefined && { id: result.call_id }) }],
-  };
 }
 
 function isStream(body: unknown): body is Parameters<typeof readResponsesStream>[0] {
@@ -116,7 +128,7 @@ export function responsesTransport(
     body: {
       input: unknown[];
       tools: ReturnType<typeof toResponsesTool>[];
-      parallel_tool_calls: false;
+      parallel_tool_calls: boolean;
       tool_choice: 'required' | { type: 'function'; name: string };
       stream?: true;
       max_output_tokens?: number;
@@ -124,18 +136,18 @@ export function responsesTransport(
     },
   ) => Promise<unknown>,
 ): StructuredTransport {
-  return async ({ model, input, tools, required, maxOutputTokens }, selected) => {
+  return async ({ model, input, tools, required, maxOutputTokens, maxParallelReads = 1 }, selected) => {
     try {
       const body = await request(model, {
         input,
         tools: tools.map(toResponsesTool),
         tool_choice: required ? { type: 'function', name: required } : 'required',
-        parallel_tool_calls: false,
+        parallel_tool_calls: maxParallelReads > 1,
         ...(maxOutputTokens !== undefined && { max_output_tokens: maxOutputTokens }),
         ...(selected && { stream: true as const }),
         store: false,
       }).then((body) => (selected && isStream(body) ? readResponsesStream(body, selected) : body));
-      return singleCallResult(body, required);
+      return callResult(body, required, maxParallelReads);
     } catch (error) {
       return providerFailure(error) ?? { status: 'unavailable', tokens: 0 };
     }

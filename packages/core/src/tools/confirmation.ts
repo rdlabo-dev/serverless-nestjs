@@ -14,7 +14,13 @@ export interface InterruptDecision {
   readonly interruptId: string;
   readonly approved: boolean;
 }
+export const writeBoundary = new WeakMap<
+  object,
+  { expiresAt: number; release(): Promise<void>; claim(): Promise<string>; complete(): Promise<void> }
+>();
 export interface InterruptOptions {
+  /** Persist portable read evidence and write receipts at tool boundaries. */
+  checkpoints?: boolean;
   /** Change on incompatible handler or schema updates. */
   readonly version: string;
   readonly ttlMs?: number;

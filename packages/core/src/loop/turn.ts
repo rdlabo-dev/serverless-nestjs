@@ -1,3 +1,6 @@
+import { signature } from './progress.js';
+import { readBatch } from './parallel.js';
+import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
 import type { FailureReason } from '../providers/failure.js';
 import { dispatchCall, type ToolCall } from '../tools/arguments.js';
@@ -68,6 +71,8 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
 export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
+  maxParallelReads?: number;
+  control?: { readonly stale: boolean; apply(): Promise<void>; seal(): void };
   /** Maximum infer→dispatch iterations. */
   maxSteps: number;
   /** Build the step's tool set and prompt input from the trajectory so far. */
@@ -127,6 +132,10 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     if (canceled()) {
       return options.aborted?.() ?? options.exhausted();
     }
+    if (options.control?.stale) {
+      await options.control.apply();
+      if (canceled()) return options.aborted?.() ?? options.exhausted();
+    }
     const query = options.query(step, items);
     for (const tool of query.tools) checkBoundTool(tool);
     let result: Inference;
@@ -139,6 +148,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       throw error;
     }
     options.usage(result.tokens);
+    if (options.control?.stale) continue;
     if (result.status === 'unavailable') {
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : options.unavailable();
     }
@@ -155,11 +165,16 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         if (options.review) {
           const accepted = await options.review({ answer: result.answer }, query);
           if (canceled()) return options.aborted?.() ?? options.exhausted();
+          if (options.control?.stale) {
+            items.pop();
+            continue;
+          }
           if (!accepted) {
             items[items.length - 1] = { kind: 'answer', value: result.answer, rejected: true };
             continue;
           }
         }
+        options.control?.seal();
         reply = await options.answer(result.answer);
       } catch (error) {
         if (canceled()) {
@@ -172,7 +187,15 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent')) };
     // 'single' counts every proposed call — provider-executed calls are the
     // exception: they were never proposed for local dispatch.
+    const parallel =
+      result.calls.length > 1 &&
+      result.calls.length <= (options.maxParallelReads ?? 1) &&
+      result.calls.every((call) => {
+        const tool = query.tools.find((t) => t.name === call.name);
+        return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
+      });
     const singleViolation =
+      !parallel &&
       (options.dispatch ?? 'single') === 'single' &&
       result.calls.filter((call) => call.providerExecuted !== true).length !== 1;
     // Every call's verdict is fixed before any tool executes, so an 'each'
@@ -244,11 +267,25 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       recordRest(0);
       return options.aborted?.() ?? options.exhausted();
     }
+    if (options.control?.stale) continue;
+    if (
+      parallel &&
+      (verdicts.some((v) => v !== 'execute') || new Set(result.calls.map(signature)).size !== result.calls.length)
+    ) {
+      recordRest(0);
+      continue;
+    }
     if (options.review && verdicts.includes('execute')) {
       const calls = result.calls.filter((_, index) => verdicts[index] === 'execute');
       let accepted: boolean;
       try {
-        accepted = await options.review({ calls }, query);
+        accepted = true;
+        for (const group of parallel ? calls.map((call) => [call]) : [calls]) {
+          if (canceled() || options.control?.stale || !(await options.review({ calls: group }, query))) {
+            accepted = false;
+            break;
+          }
+        }
       } catch (error) {
         if (!canceled()) throw error;
         recordRest(0);
@@ -258,10 +295,26 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         recordRest(0);
         return options.aborted?.() ?? options.exhausted();
       }
+      if (options.control?.stale) continue;
       if (!accepted) {
         verdicts.forEach((verdict, index) => recordOutcome(index, verdict === 'execute' ? 'rejected' : verdict));
         continue;
       }
+    }
+    if (parallel) {
+      const context = resolved();
+      try {
+        await readBatch(result.calls, step, items, async (call) => {
+          if (canceled() || options.control?.stale) return;
+          options.onTool?.(call.name);
+          if (canceled() || options.control?.stale) return;
+          return query.tools.find((t) => t.name === call.name)!.execute(call, context);
+        });
+      } catch (error) {
+        if (!canceled()) throw error;
+      }
+      if (canceled()) return options.aborted?.() ?? options.exhausted();
+      continue;
     }
     for (const [index, call] of result.calls.entries()) {
       const verdict = verdicts[index]!;
@@ -300,6 +353,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       let value: unknown;
       try {
+        if (!(lookup in tool) && !isRead(tool)) options.control?.seal();
         options.onTool?.(call.name);
         if (canceled()) return skipped();
         value = await tool.execute(call, callContext);

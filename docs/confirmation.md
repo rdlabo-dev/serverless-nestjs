@@ -2,8 +2,8 @@
 
 Use this when an authenticated person must see the exact proposed change
 before a write. The runtime stops after review and validation, settles the
-run, and persists the command. Approval executes that command without
-another model call. See the [type-checked example](invocation.mts).
+run, and persists the command. By default, approval executes that command without
+another model call. [Execution checkpoints](execution.md) opt into a reviewed answer after the write. See the [type-checked example](invocation.mts).
 
 ## Define the action
 
@@ -73,7 +73,7 @@ access versions. Supply the same server-derived tool restrictions on resume.
 The default TTL is five minutes. Change `interrupts.version` when the
 tool implementation or schema changes incompatibly. Arguments must round-trip
 through JSON. The runtime revalidates the original input and checks the
-parsed result against the saved arguments. A resume returns a text Turn
+parsed result against the saved arguments. By default a resume returns a text Turn
 with zero model usage. The status reply is deterministic. No private result
 or original command appears in the browser response or observer events.
 

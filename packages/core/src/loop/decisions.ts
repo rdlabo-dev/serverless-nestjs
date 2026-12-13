@@ -101,7 +101,12 @@ export function decisions(
         if (!(await output.validate(candidate))) return progress.record('retry', call);
       }
       const review = reviewQuestion(kind);
-      const state = { question, messages, proposal, ...(description && { description }) };
+      const state = {
+        question: observation?.control?.question(question) ?? question,
+        messages,
+        proposal,
+        ...(description && { description }),
+      };
       const verdict = await inspectProposal(state, review);
       if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
       return progress.record(verdict ?? 'unavailable', call);

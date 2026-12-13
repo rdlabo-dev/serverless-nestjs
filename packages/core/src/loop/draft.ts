@@ -38,7 +38,7 @@ export function draftComposer(options: {
         reviewedInput = draftInput;
         const result = await generate({ tools: [tool], required: tool.name, input: draftInput }, progress.generation());
         if (result.status === 'unavailable') return result;
-        const call = result.calls[0];
+        const call = result.calls.length === 1 ? result.calls[0] : undefined;
         const answer =
           call && !call.invalid && (call.id === undefined || call.id.trim()) ? parse(call.args) : undefined;
         return answer === undefined

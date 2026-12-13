@@ -17,7 +17,7 @@ export interface StructuredQuery {
 }
 
 export type StructuredTransport = (
-  query: StructuredQuery & { model: string; maxOutputTokens?: number },
+  query: StructuredQuery & { model: string; maxOutputTokens?: number; maxParallelReads?: number },
   selected?: (name: string) => Promise<void>,
 ) => Promise<Inference & { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; cost?: number }>;
 
@@ -30,6 +30,7 @@ export function structuredInference(
   limits: ReadonlyMap<string, number>,
   signal?: AbortSignal,
   maxOutputTokens?: number,
+  maxParallelReads = 1,
 ) {
   async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
     let result: Awaited<ReturnType<StructuredTransport>>;
@@ -103,11 +104,19 @@ export function structuredInference(
     ) {
       const model = modelForAttempt(step);
       const result = await generation.run({ model, messages: query.input }, () =>
-        invoke('generate', { ...query, input: query.input.slice(), model }, selected),
+        invoke(
+          'generate',
+          { ...query, input: query.input.slice(), model, ...(maxParallelReads > 1 && { maxParallelReads }) },
+          selected,
+        ),
       );
 
       const allowed = query.tools.map((tool) => tool.name);
-      return restrictInference(result, query.required ? allowed.filter((name) => name === query.required) : allowed);
+      return restrictInference(
+        result,
+        query.required ? allowed.filter((name) => name === query.required) : allowed,
+        maxParallelReads,
+      );
     };
   }
   return { summarize, generator };

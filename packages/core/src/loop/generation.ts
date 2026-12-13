@@ -10,13 +10,16 @@ export function turnLimits(mode: 'managed' | 'structured', maxSteps?: number) {
   return { steps, generations: maxSteps ?? (mode === 'structured' ? steps + 1 : steps) };
 }
 
-// A restricted pass accepts exactly one local call, never a provider result.
-export function restrictInference(result: Inference, allowed: readonly string[]) {
+// The turn loop checks read-only eligibility before dispatch.
+export function restrictInference(result: Inference, allowed: readonly string[], maximum = 1) {
   if (result.status === 'unavailable') return result;
-  if (result.status === 'calls' && result.calls.length === 1) {
-    const call = result.calls[0]!;
-    if (!call.providerExecuted && allowed.includes(call.name)) return result;
-  }
+  if (
+    result.status === 'calls' &&
+    result.calls.length > 0 &&
+    result.calls.length <= maximum &&
+    result.calls.every((call) => !call.providerExecuted && allowed.includes(call.name))
+  )
+    return result;
   return { status: 'calls' as const, calls: [], tokens: result.tokens };
 }
 

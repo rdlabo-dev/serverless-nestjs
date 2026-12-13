@@ -218,7 +218,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           activeSdk = Object.create(null);
           for (const name of allowed) if (Object.hasOwn(sdkTools, name)) activeSdk[name] = sdkTools[name];
         }
-        const selection = managedTools(active, progress, review);
+        const selection = managedTools(active, progress, review, invocation?.maxParallelReads);
         const decide = createJevClassifier(classify, {
           ...(readQuestion && { questions: { read: readQuestion }, minimumConfidence: { read: 0.8 } }),
           context:
@@ -277,7 +277,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               reasoningSignal: options.reasoningSignal,
               async classify(question, prior) {
                 const result = await decide(question, prior);
-                selection.select(result?.metadata.read);
+                if (!ledger.observation.journal?.restored.length) selection.select(result?.metadata.read);
                 return result;
               },
             },
@@ -293,6 +293,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               if (model === undefined) throw new Error('Missing routed model');
               if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
               const correction = progress.repair?.reason;
+              if (ledger.observation.control?.instructions.length && !correction) selection.redirect();
               const offered = selection.offer(tools);
               const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
               return selection.restrict(await inference.generate(model, messages, instructions, offered));
