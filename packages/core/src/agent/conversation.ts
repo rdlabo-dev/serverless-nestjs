@@ -1,15 +1,17 @@
+import { checkLimitPlacement } from '../usage/invocation.js';
 import { Journal } from '../conversation/checkpoint.js';
-import type { z } from 'zod';
+import type { TurnEvent } from './contracts.js';
 import { Pause, type InterruptDecision } from '../tools/confirmation.js';
 import { decision, type ExecutionServices } from './interrupt.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observation } from '../conversation/observation.js';
 import type { Observer } from '../conversation/event-types.js';
-import { bindIdentity, type AgentAuth } from './authorization.js';
+import { prepareTurn, type Command } from './transition.js';
+import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
-import { blocksNewRun, memoryThreadStore, serialize, threadKey } from '../conversation/thread-store.js';
-import type { RunEvent } from '../conversation/events.js';
+import { memoryThreadStore, serialize, threadKey } from '../conversation/thread-store.js';
+
 import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
 import { BudgetDenied, type ConversationResult } from '../transport/http.js';
@@ -27,69 +29,6 @@ import { finishTurn, type Turn } from './turn.js';
 import { TurnError } from '../usage/settlement.js';
 import { InvalidGrant } from '../usage/accounting.js';
 import { InvalidAdmission } from '../usage/limits.js';
-
-export type TurnEvent<T = never> = RunEvent<Turn<T>>;
-export interface StreamedTurn<T = never> {
-  steer(message: string): boolean;
-  cancel(): boolean;
-  events: AsyncIterable<TurnEvent<T>>;
-  result: Promise<Turn<T>>;
-}
-type Args<C, O> = object extends C ? [options?: O] : [options: O];
-interface Runner<C, O> {
-  run<S extends z.ZodType>(message: string, options: O & { output: S }): Promise<Turn<z.output<S>>>;
-  runStreamed<S extends z.ZodType>(message: string, options: O & { output: S }): StreamedTurn<z.output<S>>;
-  /** Execute one turn. Inspect finishReason before using text. */
-  run(message: string, ...args: Args<C, O>): Promise<Turn>;
-  /** Observe progress and await the same Turn as run(). */
-  runStreamed(message: string, ...args: Args<C, O>): StreamedTurn;
-}
-export interface Thread<C extends object = object, Name extends string = string> extends Runner<
-  C,
-  ThreadRunOptions<C, Name>
-> {
-  readonly id: string;
-  discard(
-    runId: string,
-    options?: Pick<ThreadRunOptions<C, Name>, 'allowedTools' | 'budget' | 'signal'>,
-  ): Promise<boolean>;
-  recover(runId: string, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
-  resume(input: InterruptDecision, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
-}
-export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
-  startThread(options?: ThreadOptions): Thread<C, Name>;
-  resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
-}
-type Scoped = { scope: readonly [string, ...string[]] };
-/** A resumable operation must be bound to an owner on its first request. */
-export interface ScopedAgent<C extends object, Name extends string> extends Runner<
-  C & Scoped,
-  RunOptions<C, Name> & Scoped
-> {
-  startThread(options: ThreadOptions & Scoped): Thread<C, Name>;
-  resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name>;
-}
-type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'ephemeral' | 'output'> & {
-  scope?: never;
-  context?: never;
-  allowedTools?: never;
-  permissions?: never;
-};
-type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
-export interface AuthenticatedThread extends Runner<object, ProtectedRun & { principal?: never; threadId?: never }> {
-  readonly id: string;
-  discard(runId: string, options?: Pick<ExecutionOptions, 'budget' | 'signal'>): Promise<boolean>;
-  recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>): Promise<Turn>;
-  resume(
-    input: InterruptDecision,
-    options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>,
-  ): Promise<Turn>;
-}
-export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string };
-export interface AuthenticatedAgent<P> extends Runner<{ principal: P }, AuthenticatedRunOptions<P>> {
-  startThread(options: Owner<P>): AuthenticatedThread;
-  resumeThread(threadId: string, options: Owner<P>): AuthenticatedThread;
-}
 
 export interface ThreadExecution extends ResolvedRequest {
   observation?: Observation;
@@ -125,21 +64,23 @@ export function bindAgent(
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
     threadKey(id, scope);
     async function submit(
-      message: string | InterruptDecision | { runId: string },
+      command: Command,
       settings: ExecutionOptions,
       emit?: (event: TurnEvent) => void,
       control?: Control,
     ): Promise<Turn> {
-      if (typeof message === 'string' && !message.trim())
+      if (typeof command === 'string' && !command.trim())
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
+      if (options.execution?.checkpoints && settings.output !== undefined)
+        throw new InvalidAdmission('Durable execution requires a text turn');
       const request = resolve(settings, billingScope);
       if (
         request.limits?.maxOutputTokens !== undefined &&
         runtime.supportsMaxOutputTokens === false &&
-        (typeof message === 'string' || options.execution?.checkpoints)
+        (typeof command === 'string' || options.execution?.checkpoints)
       )
         throw new InvalidAdmission('This provider does not support maxOutputTokens');
       if (control) request.signal = control.bind(request.signal);
@@ -147,101 +88,29 @@ export function bindAgent(
       const lock = threadKey(id, scope, request.allowedTools);
       let result: ConversationResult | undefined;
       let settled: TurnError | undefined;
-      let originalId = typeof message !== 'string' && 'runId' in message ? message.runId : undefined;
+      let originalId = typeof command !== 'string' && 'runId' in command ? command.runId : undefined;
       async function execute(observation: Observation): Promise<Turn> {
-        signal?.throwIfAborted();
-        // Queue identity stays stable. Resolve current membership only once the lock is held.
-        const access = await authorize?.(lock);
-        signal?.throwIfAborted();
-        if (access === null) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        const key = access?.key ?? lock;
-        const allowedTools = access?.allowedTools ?? request.allowedTools;
-        let state = await store.load(key);
-        signal?.throwIfAborted();
-        if (!fresh && !state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
-        if (fresh && state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        const session = await loadAuthorized(store, lock, authorize, request);
+        if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
+        const { key, context, allowedTools } = session;
+        if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
+        if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         observation.control = control;
         observation.ephemeral = request.ephemeral;
         observation.maxParallelReads = request.limits?.maxParallelReads;
         const policy = options.execution?.checkpoints;
         if (
-          typeof message !== 'string' &&
-          state?.execution &&
-          'interruptId' in message &&
-          state.interrupt?.interruptId === message.interruptId
+          typeof command !== 'string' &&
+          session.state?.execution &&
+          'interruptId' in command &&
+          session.state.interrupt?.interruptId === command.interruptId
         )
-          originalId = state.execution.runId;
-        if (typeof message !== 'string' && 'interruptId' in message && !options.execution?.interrupts)
-          return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-        if (
-          typeof message !== 'string' &&
-          state &&
-          options.execution &&
-          (state.interrupt?.state === 'claimed' || state.execution?.write?.state === 'claimed')
-        ) {
-          return options.execution.reconcile(
-            id,
-            key,
-            state,
-            message,
-            allowedTools,
-            access?.context ?? request.context,
-            signal,
-            request.budgetScope,
-          );
-        }
-        let restored = false;
-        if (typeof message !== 'string' && 'runId' in message) {
-          const row = state?.execution;
-          if (
-            !policy ||
-            !row ||
-            row.runId !== message.runId ||
-            row.version !== policy.version ||
-            row.budgetScope !== request.budgetScope ||
-            !Number.isSafeInteger(row.expiresAt) ||
-            row.expiresAt <= Date.now() ||
-            row.write?.state === 'claimed' ||
-            state?.interrupt?.state === 'pending' ||
-            state?.interrupt?.state === 'claimed'
-          )
-            return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
-          message = row.message;
-          restored = true;
-        }
-        if (typeof message !== 'string') {
-          if (!options.execution || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-          const resumed = await options.execution.resume(
-            id,
-            key,
-            state,
-            message,
-            allowedTools,
-            access?.context ?? request.context,
-            signal,
-            observation,
-            request.budgetScope,
-          );
-          if (!('continuation' in resumed)) return resumed;
-          state = resumed.continuation;
-          message = state.execution!.message;
-          restored = true;
-          signal?.throwIfAborted();
-        }
-        if (!restored && blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
-        if (!restored && state?.interrupt?.state === 'pending') {
-          // A new run can replace a pending command only after its deadline.
-          state = {
-            ...state,
-            execution: undefined,
-            interrupt: { state: 'expired', interruptId: state.interrupt.interruptId },
-          };
-          await store.save(key, state);
-          observation.notify({ type: 'interrupt.resolved', resolution: 'expired', runId: observation.runId });
-          signal?.throwIfAborted();
-        }
+          originalId = session.state.execution.runId;
+        const ready = await prepareTurn(id, command, session, store, options.execution, observation);
+        if ('finishReason' in ready) return ready;
+        const { state, message, restored } = ready;
+        signal?.throwIfAborted();
         if (policy) {
-          if (request.output) throw new InvalidAdmission('Durable execution requires a text turn');
           observation.journal = Journal.open(
             policy,
             store,
@@ -263,7 +132,7 @@ export function bindAgent(
         try {
           result = await runtime.run(message, structuredClone(state), signal, {
             ...request,
-            context: access?.context ?? request.context,
+            context,
             observation,
             allowedTools:
               restored && state?.execution?.write ? [] : allowedTools === runtime.names ? undefined : allowedTools,
@@ -336,6 +205,7 @@ export function bindAgent(
       return turn;
     }
     async function discard(runId: string, settings: Pick<ExecutionOptions, 'allowedTools' | 'signal' | 'budget'> = {}) {
+      checkLimitPlacement(settings);
       const policy = options.execution?.checkpoints;
       if (!scope || !policy || !runId || typeof runId !== 'string') return false;
       if (
@@ -345,15 +215,15 @@ export function bindAgent(
       )
         throw new TypeError('Invalid discard options');
       if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns permissions');
-      const { allowedTools, signal, budgetScope } = resolve(settings, billingScope);
+      const request = resolve(settings, billingScope);
+      const { allowedTools, signal, budgetScope } = request;
       const lock = threadKey(id, scope, allowedTools);
       return serialize(store, lock, async () => {
         signal?.throwIfAborted();
         if (fresh) return false;
-        const access = await authorize?.(lock);
-        if (access === null) return false;
-        const key = access?.key ?? lock;
-        const state = await store.load(key);
+        const session = await loadAuthorized(store, lock, authorize, request);
+        if (!session) return false;
+        const { state, key } = session;
         const row = state?.execution;
         if (
           !state ||
@@ -392,24 +262,28 @@ export function bindAgent(
     }
     return {
       id,
-      discard,
-      recover(runId: string, settings: ThreadRunOptions = {}) {
-        if (
-          typeof runId !== 'string' ||
-          !runId ||
-          'threadId' in settings ||
-          'scope' in settings ||
-          'principal' in settings ||
-          'output' in settings
-        )
-          throw new TypeError('Invalid recovery options');
-        return submit({ runId }, settings);
-      },
-      resume(input: InterruptDecision, settings: ThreadRunOptions = {}) {
-        if ('threadId' in settings || 'scope' in settings || 'principal' in settings || 'output' in settings)
-          throw new TypeError('Invalid resume options');
-        return submit(decision(input), settings);
-      },
+      ...(options.execution?.checkpoints && {
+        discard,
+        recover(runId: string, settings: ThreadRunOptions = {}) {
+          if (
+            typeof runId !== 'string' ||
+            !runId ||
+            'threadId' in settings ||
+            'scope' in settings ||
+            'principal' in settings ||
+            'output' in settings
+          )
+            throw new TypeError('Invalid recovery options');
+          return submit({ runId }, settings);
+        },
+      }),
+      ...(options.execution?.interrupts && {
+        resume(input: InterruptDecision, settings: ThreadRunOptions = {}) {
+          if ('threadId' in settings || 'scope' in settings || 'principal' in settings || 'output' in settings)
+            throw new TypeError('Invalid resume options');
+          return submit(decision(input), settings);
+        },
+      }),
       run: (message: string, settings?: ThreadRunOptions) => run(message, settings),
       runStreamed: (message: string, settings?: ThreadRunOptions) =>
         controlled<Turn>((emit, control) => run(message, settings, emit, control)),

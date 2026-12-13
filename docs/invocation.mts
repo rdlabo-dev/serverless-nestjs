@@ -25,7 +25,30 @@ const explicit = createAgent<{ inventory: number }>({
 });
 // @ts-expect-error Explicit context types must preserve the same ownership requirement.
 explicit.startThread();
-explicit.startThread({ scope: ['tenant', 'user'] });
+const owner = { scope: ['tenant', 'user'] as const };
+const context = { inventory: 1 };
+const approval = explicit.startThread(owner);
+const decision = { interruptId: 'i', approved: true };
+approval.resume(decision, { context });
+approval.run('stock', { context, output: z.object({ total: z.number() }) });
+// @ts-expect-error No recovery in approval-only mode.
+approval.recover('r', { context });
+const common = { provider, tools: { reserve }, storage: { conversations } };
+const recovery = createAgent<typeof context>({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(
+  owner,
+);
+recovery.recover('r', { context });
+recovery.discard('r');
+// @ts-expect-error No approvals in checkpoint-only mode.
+recovery.resume(decision, { context });
+const both = createAgent<typeof context>({
+  ...common,
+  execution: { interrupts: true, checkpoints: true, version: '1' },
+}).startThread(owner);
+both.resume(decision, { context });
+both.recover('r', { context });
+// @ts-expect-error Text only while checkpointing.
+both.runStreamed('stock', { context, output: z.string() });
 
 export const agent = createAgent({
   provider,

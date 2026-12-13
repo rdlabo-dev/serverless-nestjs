@@ -109,7 +109,7 @@ for (const kind of ['workers', 'sdk']) {
         };
       },
     };
-    const agent = createAgent({ provider, maxTurnTokens: 12, budget });
+    const agent = createAgent({ provider, limits: { maxTokens: 12 }, budget });
     for (const maxTokens of [200, 3, 0]) await agent.run('hi', { limits: { maxTokens } });
     assert.deepEqual(reservations, [12, 3]);
     assert.deepEqual(charges, [9, 7]);

@@ -47,13 +47,13 @@ test('request admission cannot silently disappear on a non-screen assistant', ()
 test('reservation adapters need the cap used by their entry point', () => {
   const reserve = async () => ({ reply: new Response(null, { status: 429 }) });
   for (const budget of [{ reserve }, { reserve, maxOutputTokens: 512 }, { maxTurnTokens: 100, reserve: true }])
-    assert.throws(() => createAgent({ provider, budget, maxTurnTokens: 10 }), /reserve|maxTurnTokens/);
+    assert.throws(() => createAgent({ provider, budget, limits: { maxTokens: 10 } }), /reserve|maxTurnTokens/);
   assert.throws(
     () => createStructuredAgent({ provider: structured, budget: { reserve, maxTurnTokens: 100 } }),
     /maxOutputTokens/,
   );
   assert.throws(
-    () => createAgent({ provider, budget: { reserve, maxTurnTokens: Infinity }, maxTurnTokens: 10 }),
+    () => createAgent({ provider, budget: { reserve, maxTurnTokens: Infinity }, limits: { maxTokens: 10 } }),
     /maxTurnTokens/,
   );
 });
@@ -72,7 +72,7 @@ test('invalid grants fail before routing, valid denials preserve the response', 
     assert.equal(tokens, 10);
     return { reply };
   };
-  const agent = createAgent({ provider, budget: { reserve, maxTurnTokens: 100 }, maxTurnTokens: 10 });
+  const agent = createAgent({ provider, budget: { reserve, maxTurnTokens: 100 }, limits: { maxTokens: 10 } });
   const turn = await agent.run('hi');
   assert.equal(turn.toResponse().status, reply.status);
   assert.equal(turn.finishReason, 'budget_exceeded');

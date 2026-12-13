@@ -1,5 +1,11 @@
 import { encode } from '../tools/confirmation.js';
-import { mergeLimits, type InvocationLimits } from '../usage/invocation.js';
+import {
+  checkLimitPlacement,
+  type NoTopLevelLimits,
+  type NoBudgetLimits,
+  mergeLimits,
+  type InvocationLimits,
+} from '../usage/invocation.js';
 import { outputContract, type OutputContract } from './output.js';
 import type { z } from 'zod';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
@@ -8,7 +14,7 @@ import { memoryBudgetStore, tokenAllowance, type TokenAllowance } from '../usage
 import { checkBudget } from '../usage/limits.js';
 
 type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & { accountId?: string; scope?: never } : never;
-export type BudgetOptions = AccountOptions<TokenAllowance>;
+export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 
 // Snapshot public fields explicitly so prototype accessors cannot drop the opening balance.
 export function allowanceOptions(budget: BudgetOptions, defaultScope?: string): TokenAllowance {
@@ -34,7 +40,7 @@ interface OwnerOptions {
   scope?: readonly string[];
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
-export interface ThreadOptions extends OwnerOptions, WithoutRequest {
+export interface ThreadOptions extends OwnerOptions, WithoutRequest, NoTopLevelLimits {
   auth?: never;
   permissions?: never;
   principal?: never;
@@ -64,6 +70,7 @@ const threadForbidden = [
   'permissions',
 ];
 export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
+  checkLimitPlacement(options);
   checkNoRequest(options);
   const keys = target === 'agent' ? agentForbidden : threadForbidden;
   for (const key of keys) {
@@ -72,21 +79,22 @@ export function checkPlacement(options: WithoutRequest, target: 'agent' | 'threa
     throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
   }
 }
-export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest & {
-  auth?: never;
-  principal?: never;
-  permissions?: never;
-  /** An empty list denies every application tool. Omit only for a trusted catalog. */
-  allowedTools?: readonly Name[];
-  onEvent?: never;
-  interrupts?: never;
-  execution?: never;
-  budget?: BudgetOptions | undefined;
-  limits?: InvocationLimits;
-  ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
-  output?: z.ZodType;
-  signal?: AbortSignal;
-} & (object extends C ? { context?: C } : { context: C });
+export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest &
+  NoTopLevelLimits & {
+    auth?: never;
+    principal?: never;
+    permissions?: never;
+    /** An empty list denies every application tool. Omit only for a trusted catalog. */
+    allowedTools?: readonly Name[];
+    onEvent?: never;
+    interrupts?: never;
+    execution?: never;
+    budget?: BudgetOptions | undefined;
+    limits?: InvocationLimits;
+    ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
+    output?: z.ZodType;
+    signal?: AbortSignal;
+  } & (object extends C ? { context?: C } : { context: C });
 export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
   threadId?: never;
   scope?: never;
@@ -152,6 +160,7 @@ export function requestScope(
     return names.length === registered.length ? registered : names.sort();
   }
   return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
+    checkLimitPlacement(session);
     checkNoRequest(session);
     if ('onEvent' in session || 'interrupts' in session || 'execution' in session)
       throw new TypeError('Configure execution and onEvent on createAgent');
@@ -163,6 +172,7 @@ export function requestScope(
       throw new TypeError('Expected a private request context');
     if (budget !== undefined && options.budget !== undefined) throw new TypeError('Supply one budget per turn');
     checkBudget(budget);
+    if (budget) checkLimitPlacement(budget, 'budget');
     if (budget && ('reserve' in budget || 'scope' in budget))
       throw new TypeError('Use a token allowance with accountId');
     const account = budget && accountStore(allowanceOptions(budget, JSON.stringify(scope ?? [])), options.storage);

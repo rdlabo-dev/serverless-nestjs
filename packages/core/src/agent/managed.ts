@@ -146,8 +146,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   const contextBytes = options.contextBytes ?? 16384;
   if (!Number.isSafeInteger(contextBytes) || contextBytes < 1)
     throw new RangeError('Expected a positive contextBytes limit');
-  const defaultLimit = turnTokenLimit(options.maxTurnTokens, defaultAllowance?.maxTurnTokens);
-  const defaults = turnLimits('managed', options.maxSteps);
+  turnTokenLimit(options.maxTurnTokens, defaultAllowance?.maxTurnTokens);
+  turnLimits('managed', options.maxSteps);
   const recall = options.recall ?? {
     activeBudget: Math.floor(contextBytes / 2),
     searchable: (entry: Entry<Observation>) =>
@@ -164,14 +164,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
 
     const allowance = thread?.allowance ?? defaultAllowance;
     const invocation = thread?.limits;
-    const { steps: maxSteps, generations } =
-      invocation?.maxSteps === undefined
-        ? defaults
-        : turnLimits('managed', Math.min(options.maxSteps ?? Infinity, invocation.maxSteps));
-    const accountLimit = thread?.allowance
-      ? turnTokenLimit(options.maxTurnTokens, allowance?.maxTurnTokens)
-      : defaultLimit;
-    const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, accountLimit);
+    const { steps: maxSteps, generations } = turnLimits('managed', options.maxSteps, invocation?.maxSteps);
+    const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, options.maxTurnTokens, allowance?.maxTurnTokens);
     const rates = prices ? Object.assign(Object.create(null) as Rates, options.rates) : options.rates;
     const {
       ledger,

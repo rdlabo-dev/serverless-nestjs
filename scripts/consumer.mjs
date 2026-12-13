@@ -19,11 +19,29 @@ try {
       .filter((pkg) => name === 'mcp' || pkg.name !== '@agent-inside/mcp')
       .map(({ filename }) => join(root, filename));
     const peers = ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
+    if (name === 'agent') peers.push('@openrouter/ai-sdk-provider', '@openrouter/sdk');
     npm(
       ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...packages, ...peers.map(pinned)],
       cwd,
     );
     if (name === 'agent') {
+      const first = readFileSync('README.md', 'utf8')
+        .split('## First conversation')[1]
+        .split('```js\n')[1]
+        .split('```')[0];
+      assert.match(first, /openRouter\(key\)/);
+      writeFileSync(join(cwd, 'first.mts'), first);
+      assert.ok(first.includes('const first = await'));
+      // Construct the documented connection without sending a prompt.
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          'globalThis.fetch=()=>{throw Error("Offline example")};\n' + first.split('const first = await')[0],
+        ],
+        { cwd, env: { ...process.env, OPENROUTER_API_KEY: 'offline' } },
+      );
       // Compile the invocation examples against the shipped API.
       copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
       const snippet = readFileSync('docs/providers.md', 'utf8')
@@ -34,7 +52,7 @@ try {
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }
     const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';
-    for (const file of [example, 'inventory.mjs', ...(name === 'agent' ? ['local-provider.mjs'] : [])])
+    for (const file of [example, 'inventory.mjs', ...(name === 'agent' ? ['local-provider.mjs', 'server.mjs'] : [])])
       copyFileSync('examples/' + file, join(cwd, file));
     if (name === 'mcp') {
       execFileSync(
@@ -47,6 +65,23 @@ try {
         { cwd },
       );
     }
+    if (name === 'agent')
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+      import assert from 'node:assert/strict';
+      import {inventoryAgent,handleInventory} from './server.mjs';
+      import {inventory} from './inventory.mjs';
+      import {localProvider} from './local-provider.mjs';
+      const response=await handleInventory(inventoryAgent(localProvider),new Request('https://example.test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'red'})}),{tenantId:'shop',userId:'alice',inventory,allowedTools:['stock']},{});
+      assert.equal((await response.json()).text,'red: 12 bottles');
+    `,
+        ],
+        { cwd },
+      );
     const answer = execFileSync(process.execPath, [example], { cwd, encoding: 'utf8' });
     assert.match(answer, /\b12\b/);
     copyFileSync('test/' + name + '.mts', join(cwd, 'consumer.mts'));
@@ -68,7 +103,7 @@ try {
           '--declaration',
           '--emitDeclarationOnly',
           'consumer.mts',
-          ...(name === 'agent' ? ['provider.mts', 'invocation.mts'] : []),
+          ...(name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts'] : []),
         ],
         { cwd, stdio: 'inherit' },
       );

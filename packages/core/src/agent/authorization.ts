@@ -1,3 +1,5 @@
+import type { ThreadStore, ThreadState } from '../conversation/thread-store.js';
+import type { ResolvedRequest } from './request.js';
 import { owner } from './request.js';
 
 export interface AgentAuth<P, C extends object> {
@@ -58,5 +60,35 @@ export function bindIdentity(
       });
       return { key, allowedTools, context };
     },
+  };
+}
+
+export interface AuthorizedThread extends Pick<ResolvedRequest, 'signal' | 'budgetScope' | 'context' | 'allowedTools'> {
+  key: string;
+  state?: ThreadState;
+}
+
+// Call inside serialize. The queue identity stays stable while membership may change.
+export async function loadAuthorized(
+  store: ThreadStore,
+  lock: string,
+  authorize: ReturnType<typeof bindIdentity>['authorize'],
+  request: ResolvedRequest,
+): Promise<AuthorizedThread | null> {
+  const { signal, budgetScope } = request;
+  signal?.throwIfAborted();
+  const access = await authorize?.(lock);
+  signal?.throwIfAborted();
+  if (access === null) return null;
+  const key = access?.key ?? lock;
+  const state = await store.load(key);
+  signal?.throwIfAborted();
+  return {
+    key,
+    state,
+    signal,
+    budgetScope,
+    context: access?.context ?? request.context,
+    allowedTools: access?.allowedTools ?? request.allowedTools,
   };
 }

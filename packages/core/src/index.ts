@@ -14,7 +14,7 @@ export type {
   Thread,
   StreamedTurn,
   TurnEvent,
-} from './agent/conversation.js';
+} from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
 export { createScreenAgent, type ScreenAgentOptions, type AppScreen } from './agent/screen.js';

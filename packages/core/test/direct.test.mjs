@@ -296,7 +296,7 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
 
 test('a direct mid-turn budget stop preserves billed usage and skips persistence', async () => {
   const { provider } = workers([answer]);
-  const assistant = createAgent({ provider, maxTurnTokens: 1 });
+  const assistant = createAgent({ provider, limits: { maxTokens: 1 } });
   const result = await assistant.run('How many?');
   assert.equal(result.errorCode, 'budget_exceeded');
   assert.equal(result.usage.totalTokens, 2);
@@ -380,8 +380,31 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
 test('direct agents report a step limit on an unfinished read', async () => {
   const { provider } = workers([['stock', { sku: 'red' }]]);
   const tools = { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) };
-  const turn = await createAgent({ provider, tools, maxSteps: 1 }).run('red');
+  const turn = await createAgent({ provider, tools, limits: { maxSteps: 1 } }).run('red');
   assert.equal(turn.finishReason, 'max_steps');
   assert.equal('output' in turn, false);
   assert.ok(turn.usage.totalTokens > 0);
+});
+
+test('the default five read steps can be overridden and narrowed per request', async () => {
+  for (const [startup, request, expected] of [
+    [undefined, undefined, 5],
+    [6, undefined, 6],
+    [undefined, 6, 6],
+    [6, 4, 4],
+    [4, 6, 4],
+  ]) {
+    const { provider, requests } = workers([
+      ...Array.from({ length: 5 }, (_, i) => ['stock', { sku: 'red' + i }]),
+      answer,
+    ]);
+    const agent = createAgent({
+      provider,
+      tools: { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) },
+      limits: { maxSteps: startup },
+    });
+    const result = await agent.run('stock', { limits: { maxSteps: request } });
+    assert.equal(requests.filter(({ body }) => !body.questions).length, expected);
+    if (expected === 6) assert.equal(result.text, '12 bottles');
+  }
 });

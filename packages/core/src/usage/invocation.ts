@@ -19,6 +19,22 @@ const minima = {
 } as const;
 const keys = Object.keys(minima) as (keyof InvocationLimits)[];
 
+// A misplaced ceiling must never silently allow a billable call.
+type NoInvocationLimits = { [K in keyof InvocationLimits]?: never };
+export type NoTopLevelLimits = NoInvocationLimits & { maxTurnTokens?: never };
+export type NoBudgetLimits = NoInvocationLimits & { limits?: never };
+// Reservation adapters also use maxOutputTokens to size their grants.
+export type ReservationLimits = Omit<NoBudgetLimits, 'maxOutputTokens'>;
+export function checkLimitPlacement(options: object, location: 'budget' | 'options' = 'options') {
+  for (const key of keys) {
+    if (location === 'budget' && key === 'maxOutputTokens' && 'reserve' in options) continue;
+    if (key in options) throw new TypeError('Use limits.' + key);
+  }
+  if (location === 'budget') {
+    if ('limits' in options) throw new TypeError('Supply limits alongside budget');
+  } else if ('maxTurnTokens' in options) throw new TypeError('Use limits.maxTokens');
+}
+
 export function validateLimits(limits?: InvocationLimits): InvocationLimits | undefined {
   if (limits === undefined) return;
   if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw new TypeError('Expected a limits object');

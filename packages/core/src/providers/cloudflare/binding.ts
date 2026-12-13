@@ -135,7 +135,6 @@ export function workersProvider(
         const { responsesTransport } = await import('../responses.js');
         const usage = gatewayUsage(ai, gatewayId, options.deadline);
         const result = await responsesTransport((model, body) => request(model, body, usage))(query, selected);
-        if (result.status === 'unavailable') return result;
         const cost = await usage.cost(result.cost);
         return cost === undefined ? result : { ...result, cost };
       },

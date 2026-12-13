@@ -29,9 +29,11 @@ export function checkAdmission<T extends object>(admission: T): T {
 }
 
 // Both the caller and the account may cap a turn, including a zero allowance.
-export function turnTokenLimit(requested?: number, account?: number) {
-  for (const cap of [requested, account])
+export function turnTokenLimit(...caps: (number | undefined)[]) {
+  let limit: number | undefined;
+  for (const cap of caps) {
     if (cap !== undefined && !validCap(cap)) throw new RangeError('Expected a nonnegative maxTurnTokens');
-  if (account === undefined) return requested;
-  return Math.min(requested ?? Infinity, account);
+    if (cap !== undefined) limit = Math.min(limit ?? Infinity, cap);
+  }
+  return limit;
 }

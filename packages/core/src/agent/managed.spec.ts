@@ -668,7 +668,7 @@ it('threads persist a reviewed checkpoint independently of the six recent messag
 
 it('threads do not execute a rejected read or save the exhausted fallback', async () => {
   const h = setup([[call('red')], 'fixed'], ['retry', 'accept']);
-  const assistant = createAgent({ models: h.models, tools: h.tools, jev: h.decide, maxSteps: 1 });
+  const assistant = createAgent({ models: h.models, tools: h.tools, jev: h.decide, limits: { maxSteps: 1 } });
   const thread = assistant.startThread();
   expect((await thread.run('failed')).toResponse().status).toBe(422);
   const turn = await thread.run('new question');

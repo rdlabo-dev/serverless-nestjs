@@ -75,8 +75,7 @@ for (const [index, task] of tasks.entries()) {
       models,
       rates,
       tools: fixture(task, calls),
-      maxSteps: 5,
-      maxTurnTokens: 12000,
+      limits: { maxSteps: 5, maxTokens: 12000 },
       instructions:
         task.context +
         ' 必要な情報は各台帳から取得。最終回答は指定項目だけのJSONオブジェクト。active,guests,pending,cancelled は整数。例 {"active":2}。対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。',

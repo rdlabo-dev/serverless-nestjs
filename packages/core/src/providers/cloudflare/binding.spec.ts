@@ -103,3 +103,34 @@ it('preserves retry-after and context errors across the Workers binding', async 
     reason: 'context_length_exceeded',
   });
 });
+
+it.each(['failed', 'incomplete', 'partial', 'stream', 'http', 'free'])(
+  'resolves each failed charge once: %s',
+  async (kind) => {
+    const getLog = vi.fn(async (id: string) => ({ id, cost: kind === 'http' ? undefined : 0.02 }));
+    const provider = workersProvider(
+      {
+        gateway: () => ({ getLog }),
+        async run() {
+          const headers = { 'cf-aig-log-id': kind };
+          const response = {
+            status: kind === 'partial' ? 'completed' : kind === 'incomplete' ? 'incomplete' : 'failed',
+            usage: {
+              input_tokens: 12,
+              ...(kind === 'partial' ? {} : { total_tokens: 15 }),
+              ...(kind === 'free' ? { cost: 0 } : {}),
+            },
+          };
+          return kind === 'stream'
+            ? new Response('data: ' + JSON.stringify({ type: 'response.failed', response }) + '\n\n', { headers })
+            : Response.json(response, { headers, status: kind === 'http' ? 503 : 200 });
+        },
+      },
+      'gw',
+    )(models);
+    const result = await provider.transport(query, kind === 'stream' ? async () => {} : undefined);
+    expect(result).toMatchObject({ status: 'unavailable', tokens: kind === 'partial' ? 12 : 15 });
+    expect(result.cost).toBe(kind === 'free' ? 0 : kind === 'http' ? undefined : 0.02);
+    expect(getLog.mock.calls).toEqual(kind === 'free' ? [] : [[kind]]);
+  },
+);

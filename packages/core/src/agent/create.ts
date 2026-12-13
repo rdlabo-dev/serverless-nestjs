@@ -1,4 +1,10 @@
-import { validateLimits, type InvocationLimits } from '../usage/invocation.js';
+import {
+  checkLimitPlacement,
+  type ReservationLimits,
+  validateLimits,
+  type NoTopLevelLimits,
+  type InvocationLimits,
+} from '../usage/invocation.js';
 import type { ExecutionConfig } from '../tools/confirmation.js';
 import { executionFor } from './interrupt.js';
 import { snapshotOptions } from './admission.js';
@@ -6,7 +12,8 @@ import { agentPermissions, type PortableTools, type ToolServices, type ToolOpera
 import { directAssistant, isDirect, sharedSettings, type DirectAssistantOptions } from './direct.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import type { AgentAuth } from './authorization.js';
-import { bindAgent, type ScopedAgent, type Agent, type AuthenticatedAgent } from './conversation.js';
+import { bindAgent } from './conversation.js';
+import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
 
@@ -31,24 +38,25 @@ type Durability =
       };
     };
 type Config<O, C extends object, N extends string> = O extends Connection
-  ? Omit<O, 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
-      limits?: InvocationLimits;
-      interrupts?: never;
-      ephemeral?: never;
-      output?: never;
-      onEvent?: import('../conversation/event-types.js').Observer;
-      auth?: never;
-      principal?: never;
-      permissions?: never;
-      scope?: never;
-      signal?: never;
-      threadId?: never;
-      allowedTools?: never;
-      memory?: never;
-      context?: never;
-      threads?: never;
-      budget?: BudgetOptions | Exclude<O['budget'], TokenAllowance>;
-    } & Durability &
+  ? NoTopLevelLimits &
+      Omit<O, 'maxSteps' | 'maxTurnTokens' | 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
+        limits?: InvocationLimits;
+        interrupts?: never;
+        ephemeral?: never;
+        output?: never;
+        onEvent?: import('../conversation/event-types.js').Observer;
+        auth?: never;
+        principal?: never;
+        permissions?: never;
+        scope?: never;
+        signal?: never;
+        threadId?: never;
+        allowedTools?: never;
+        memory?: never;
+        context?: never;
+        threads?: never;
+        budget?: BudgetOptions | (Exclude<O['budget'], TokenAllowance> & ReservationLimits);
+      } & Durability &
       (object extends C ? Pick<O, 'tools'> : { tools: Record<N, ToolOperation<C, false>> })
   : never;
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
@@ -81,26 +89,43 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
+// TypeScript cannot infer trailing type arguments after an explicit context.
+type ExplicitOptions<C extends object, N extends string, E extends ExecutionConfig> = AgentOptions<C, N> & {
+  tools: Record<N, ToolOperation<C, false>>;
+  execution: E;
+};
+type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
+type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
+type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
 /** Register the provider and tools once. Supply user services and permissions on each run. */
 export function createAgent<Name extends string>(
   options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
 ): Agent<object, Name>;
-export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
-  options: AgentOptions<never> & { tools: T; execution: ExecutionConfig },
-): ScopedAgent<ToolServices<T>, keyof T & string>;
+export function createAgent<T extends Record<string, ToolOperation<never, false>>, const E extends ExecutionConfig>(
+  options: AgentOptions<never> & { tools: T; execution: E },
+): ScopedAgent<ToolServices<T>, keyof T & string, E>;
 export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
   options: AgentOptions<never> & { tools: T; execution?: never },
 ): Agent<ToolServices<T>, keyof T & string>;
 export function createAgent(options: AgentOptions & { execution?: never }): Agent;
 export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>>; execution: ExecutionConfig },
-): ScopedAgent<C, Name>;
+  options: ExplicitOptions<C, Name, Both>,
+): ScopedAgent<C, Name, Both>;
 export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>> },
+  options: ExplicitOptions<C, Name, Approval>,
+): ScopedAgent<C, Name, Approval>;
+export function createAgent<C extends object, Name extends string = string>(
+  options: ExplicitOptions<C, Name, Recovery>,
+): ScopedAgent<C, Name, Recovery>;
+export function createAgent<C extends object, Name extends string = string>(
+  options: ExplicitOptions<C, Name, ExecutionConfig>,
+): ScopedAgent<C, Name, ExecutionConfig>;
+export function createAgent<C extends object, Name extends string = string>(
+  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>>; execution?: never },
 ): Agent<C, Name>;
-export function createAgent<T extends ProtectedTools, P>(
-  options: AuthenticatedAgentOptions<T, P>,
-): AuthenticatedAgent<P>;
+export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
+  options: AuthenticatedAgentOptions<T, P> & { execution?: E },
+): AuthenticatedAgent<P, E>;
 export function createAgent(
   options:
     | AgentOptions
@@ -118,9 +143,13 @@ export function createAgent(
   if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
+  const ceilings = validateLimits(limits);
   const select = agentPermissions(config.tools ?? {}, !!auth);
   const { budget, storage } = config;
-  if (budget && typeof budget === 'object' && 'scope' in budget) throw new TypeError('Use budget.accountId');
+  if (budget && typeof budget === 'object') {
+    checkLimitPlacement(budget, 'budget');
+    if ('scope' in budget) throw new TypeError('Use budget.accountId');
+  }
   const connection = config as AssistantOptions | DirectAssistantOptions;
   if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
   const account = connection.budget;
@@ -132,7 +161,7 @@ export function createAgent(
     storage,
     budget: account,
     onEvent,
-    limits: validateLimits(limits),
+    limits: ceilings,
     execution: services,
     auth,
     select,

@@ -4,7 +4,9 @@ import type { Inference } from './turn.js';
 
 // An explicit cap always includes retries and drafts. The structured
 // default leaves one additional generation for composing a terminal reply.
-export function turnLimits(mode: 'managed' | 'structured', maxSteps?: number) {
+export const defaultReadSteps = 5;
+export function turnLimits(mode: 'managed' | 'structured', configured?: number, requested?: number) {
+  const maxSteps = requested === undefined ? configured : Math.min(configured ?? Infinity, requested);
   const steps = maxSteps ?? (mode === 'managed' ? 4 : 2);
   if (!Number.isSafeInteger(steps) || steps < 1) throw new RangeError('Expected a positive step limit');
   return { steps, generations: maxSteps ?? (mode === 'structured' ? steps + 1 : steps) };

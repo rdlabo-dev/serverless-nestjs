@@ -107,7 +107,7 @@ test('cancellation during a read preserves billed work and never saves', async (
 });
 
 test('a step limit is distinguishable from a provider failure', async () => {
-  const turn = await createAgent({ provider, tools, maxSteps: 1 }).run('red');
+  const turn = await createAgent({ provider, tools, limits: { maxSteps: 1 } }).run('red');
   assert.equal(turn.finishReason, FinishReason.MaxSteps);
   assert.equal(turn.toResponse().status, 422);
 });

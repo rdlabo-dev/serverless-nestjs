@@ -182,10 +182,7 @@ export function structuredRuntime<Reply, Context extends object>(
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
   const history = config.modelHistory ?? modelHistory();
   const constraint = constraintQuestion(config.constraints);
-  const { steps: maxSteps, generations } = turnLimits(
-    'structured',
-    invocation?.maxSteps === undefined ? config.maxSteps : Math.min(config.maxSteps ?? Infinity, invocation.maxSteps),
-  );
+  const { steps: maxSteps, generations } = turnLimits('structured', config.maxSteps, invocation?.maxSteps);
   const limits = inputLimits(config.modelInputBytes);
   const outputBytes = outputLimit(config.maxToolOutputBytes);
   return {
@@ -195,10 +192,7 @@ export function structuredRuntime<Reply, Context extends object>(
       emit?: (event: ThreadProgress) => void,
       observation = new Observation(undefined, emit),
     ) {
-      const maxTurnTokens = turnTokenLimit(
-        invocation?.maxTokens,
-        turnTokenLimit(config.maxTurnTokens, config.budget?.maxTurnTokens),
-      );
+      const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, config.maxTurnTokens, config.budget?.maxTurnTokens);
       const {
         ledger,
         classify,

@@ -153,7 +153,7 @@ const agent = createAgent({
 For a managed conversation, `reserve` returns either `{ reply: Response }`
 to decline or `{ settle: async usage => ... }` to admit. A denial skips
 inference and history updates. `turn.toResponse()` forwards that host-supplied response, so keep its contents safe for clients. The smaller of the two turn limits applies
-if a top-level `maxTurnTokens` is also set. The runtime settles observed
+if `limits.maxTokens` is also set. The runtime settles observed
 usage once even on failure or cancellation. Use `contextBytes` for the byte limit on conversation history. Numeric `budget` values are rejected.
 
 For text agents, tool exceptions and storage failures return a failed

@@ -1,9 +1,10 @@
-import { handleAgent } from '../../../examples/server.mjs';
+import { lookup } from '../../../examples/inventory.mjs';
+import { handleAgent, handleInventory, inventoryAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { z } from 'zod';
 import { createAgent, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { localProvider } from '../../../examples/local-provider.mjs';
-import { z } from 'zod';
 
 const post = (body = { message: 'red' }) =>
   new Request('https://example.test/', {
@@ -17,15 +18,7 @@ const session = (user, count, usedTokens = 0) => ({
   budget: { limitTokens: 10000, usedTokens },
 });
 function server(options = {}) {
-  const stock = tool({
-    kind: ToolKind.Read,
-    description: 'Read stock',
-    inputSchema: z.strictObject({ sku: z.string() }),
-    async execute({ sku }, { context, abortSignal }) {
-      abortSignal.throwIfAborted();
-      return { sku, count: await context.inventory.count(sku) };
-    },
-  });
+  const stock = tool(lookup);
   return createAgent({ provider: localProvider, tools: { stock }, ...options });
 }
 
@@ -199,4 +192,54 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
   assert.deepEqual(emitted[0], ['stock']);
   assert.doesNotMatch(JSON.stringify([decisions, emitted]), /secretRead|secretSdk|Hidden service/);
   assert.equal(calls, 0);
+});
+
+test('the shipped HTTP example uses the shared lookup and isolates changed grants', async () => {
+  const agent = inventoryAgent(localProvider);
+  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, allowedTools: ['stock'] };
+  const session = {};
+  for (const count of [12, 10]) {
+    user.inventory.count = () => count;
+    const previous = session.threadId;
+    const res = await handleInventory(agent, post(), user, session);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).text, 'red: ' + count + ' bottles');
+    assert.ok(session.threadId);
+    if (previous) assert.equal(session.threadId, previous);
+  }
+  const denied = await handleInventory(agent, post(), { ...user, allowedTools: [] }, session);
+  assert.equal(denied.status, 404);
+  assert.equal(session.threadId, undefined);
+});
+
+test('the HTTP example enforces per-request limits and clears an invalid stored ID', async () => {
+  let calls = 0;
+  const agent = inventoryAgent({
+    ...localProvider,
+    jev(input) {
+      calls++;
+      return localProvider.jev(input);
+    },
+  });
+  const session = { threadId: 'bad' };
+  const user = {
+    tenantId: 'shop',
+    userId: 'alice',
+    inventory: { count: () => 12 },
+    allowedTools: ['stock'],
+    limits: { maxTokens: 0 },
+  };
+  assert.equal((await handleInventory(agent, post(), user, session)).status, 404);
+  assert.equal(session.threadId, undefined);
+  const denied = await handleInventory(agent, post(), user, session);
+  assert.equal(denied.status, 429);
+  const hidden = Object.defineProperty({}, 'maxTokens', { value: 0 });
+  const blocked = await handleInventory(agent, post(), { ...user, limits: hidden }, session);
+  assert.equal(blocked.status, 429);
+  await assert.rejects(handleAgent(agent, post(), Object.create({ maxTokens: 0 })), /plain request options/);
+  await assert.rejects(handleAgent(agent, post(), { budget: { limitTokens: 100, maxTokens: 0 } }), /limits.maxTokens/);
+  assert.equal(calls, 0);
+  await assert.rejects(handleAgent(agent, post(), { maxTokens: 0 }), /Unsupported request option/);
+  await assert.rejects(handleAgent(agent, post(), { limits: [] }), /plain limits/);
+  await assert.rejects(handleAgent(agent, post(), { limits: { misspelled: 1 } }), /Unknown invocation limit/);
 });

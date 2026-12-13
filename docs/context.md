@@ -185,10 +185,10 @@ failures stop recovery. Cancellation interrupts the wait. Reported usage
 from failed attempts stays in `usage.calls`, with the normalized reason
 in `failure`. An unreported charge remains unknown.
 
-Both managed and structured assistants accept an optional `maxTurnTokens`.
+Use `limits.maxTokens` with `createAgent` or `run`. The lower-level `createStructuredAgent` accepts `maxTurnTokens`.
 At or above the threshold, the runtime stops starting further inference or
 local actions. Zero disables work. A final answer already approved can return.
-`usage.budgetStopped` is true when the check prevented work.
+Check `turn.finishReason === 'budget_exceeded'` on Agent turns. Structured results expose `usage.budgetStopped`.
 An in-flight request can exceed the threshold and its full reported usage
 still counts. Keep provider output limits and account quotas separate.
 

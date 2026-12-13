@@ -2,6 +2,7 @@ import { createAuth, type Principal } from '@agent-inside/auth';
 import {
   createAgent,
   definePermissions,
+  tool,
   ToolKind,
   type AuthenticatedAgentOptions,
   type Provider,
@@ -113,3 +114,101 @@ void [readRecovery, inactive, invalid];
 import { openTranscript } from '@agent-inside/core/context';
 // @ts-expect-error A projected transcript has no bound model.
 openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } });
+
+declare const threadId: string | undefined;
+agent.run('red', { principal, threadId });
+agent.runStreamed('red', { principal, threadId });
+const misplaced = { principal, maxTokens: 0 };
+// @ts-expect-error A top-level cap must not disappear through structural typing.
+agent.run('red', misplaced);
+const badRegistration = { provider, maxSteps: 1 };
+// @ts-expect-error Startup limits belong in limits too.
+createAgent(badRegistration);
+declare const conversations: Required<import('@agent-inside/core').ThreadStore>;
+const storage = { conversations };
+const checkpoints = { checkpoints: true, version: '1' } as const;
+const interrupts = { interrupts: true, version: '1' } as const;
+const both = { ...checkpoints, ...interrupts };
+const decision = { interruptId: 'i', approved: false };
+const shape = { output: z.object({ total: z.number() }) };
+const ordinary = agent.startThread({ principal });
+// @ts-expect-error No durable approval.
+ordinary.resume(decision);
+// @ts-expect-error No recovery without checkpoints.
+ordinary.recover('r');
+const action = {
+  kind: ToolKind.Action,
+  description: 'reserve',
+  inputSchema: z.object({}),
+  approve: () => ({ summary: 'reserve?', version: 'v1' }),
+  execute: () => 1,
+} as const;
+const protectedOptions = {
+  ...options,
+  tools: { ...tools, reserve: permissions.tool({ ...action, permissions: ['inventory.read'] }) },
+};
+const approval = createAgent({ ...protectedOptions, storage, execution: interrupts }).startThread({ principal });
+approval.resume(decision);
+approval.run('red', shape);
+// @ts-expect-error Approval only.
+approval.discard('r');
+const durable = createAgent({ ...options, storage, execution: checkpoints });
+const recovery = durable.resumeThread('t', { principal });
+recovery.discard('r');
+recovery.recover('r');
+// @ts-expect-error No approval.
+recovery.resume(decision);
+// @ts-expect-error Checkpoints only support text.
+recovery.run('red', shape);
+// @ts-expect-error Same for the agent.
+durable.runStreamed('red', { principal, ...shape });
+const combined = createAgent({ ...protectedOptions, storage, execution: both }).startThread({ principal });
+combined.recover('r');
+combined.resume(decision);
+combined.discard('r');
+// @ts-expect-error Checkpoints only support text.
+combined.runStreamed('red', shape);
+const plain = {
+  provider,
+  storage,
+  tools: { stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }) },
+};
+const owner = { scope: ['shop'] as const };
+// @ts-expect-error No approval configured.
+createAgent(plain).startThread().resume(decision);
+const manual = createAgent({ ...plain, execution: checkpoints }).startThread(owner);
+manual.recover('r');
+manual.discard('r');
+// @ts-expect-error Checkpoints only support text.
+manual.runStreamed('red', shape);
+// @ts-expect-error No approval configured.
+manual.resume(decision);
+const all = createAgent({ ...plain, tools: { ...plain.tools, reserve: tool(action) }, execution: both }).startThread(
+  owner,
+);
+all.resume(decision);
+all.recover('r');
+// @ts-expect-error Checkpoints only support text.
+all.run('red', shape);
+
+const misplacedBudget = { limitTokens: 100, maxTokens: 0 };
+// @ts-expect-error A cumulative budget cannot swallow invocation limits.
+createAgent({ provider, budget: misplacedBudget });
+// @ts-expect-error Reject variables containing a misplaced limit on each request too.
+agent.run('red', { principal, budget: misplacedBudget });
+agent.run('red', { principal, budget: { limitTokens: 100, maxTurnTokens: 10 } });
+
+const adapter = {
+  maxTurnTokens: 100,
+  maxOutputTokens: 30,
+  async reserve() {
+    return { reply: new Response() };
+  },
+};
+createAgent({ provider: (await import('@agent-inside/core/vercel')).vercelGateway('test'), budget: adapter });
+const reserved = { ...adapter, maxTokens: 0 };
+const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test');
+// @ts-expect-error A reservation must not shadow per-invocation limits.
+createAgent({ provider: preset, budget: reserved });
+// @ts-expect-error Nested limits are misplaced even with a custom reserve callback.
+createAgent({ provider: preset, budget: { ...adapter, limits: { maxSteps: 2 } } });

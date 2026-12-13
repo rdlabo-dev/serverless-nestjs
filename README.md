@@ -10,7 +10,7 @@ import { createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { createAuth } from '@agent-inside/auth';
 
-const auth = createAuth({ permissions, authorize, resource, storage });
+const auth = createAuth({ permissions, authorize, resource, storage: tokenStore });
 const agent = createAgent({ provider, tools, auth });
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
 ```
@@ -22,7 +22,7 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth }
 Register the tools and policy above once at startup. For chat, your app
 identifies the user from its login session. For MCP, the server authenticates
 a personal token against the HTTPS endpoint (`resource`) and token store
-(`storage`). Both paths call `authorize` to resolve current access and
+(`tokenStore`). For durable chat history and quotas, pass `storage: { conversations, usage }` separately to `createAgent`. Both paths call `authorize` to resolve current access and
 request-scoped services. A token can only narrow that access.
 
 ```ts
@@ -188,7 +188,13 @@ omit the AI SDK dependency, see [provider capabilities](docs/providers.md).
 
 ## First conversation
 
-After the local install above, save this as `first.mjs`.
+After installing the Core tarball, install the peers for this OpenRouter example.
+
+```sh
+npm install 'ai@^6.0.191' zod@4 '@openrouter/ai-sdk-provider@^2.9.1' '@openrouter/sdk@^1.4.25'
+```
+
+Save the following as `first.mjs`.
 Set `OPENROUTER_API_KEY` on the server and run `node first.mjs`. This example
 makes paid requests. [TypeScript setup](GUIDE.md#typescript-setup) is available
 for applications using strict types.

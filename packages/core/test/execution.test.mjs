@@ -1020,3 +1020,41 @@ for (const [usage, expected, status] of [
     assert.equal(entry.usageStatus, status);
     assert.equal(entry.costStatus, 'unknown');
   });
+
+test('threads expose only configured execution methods and reject incompatible output before storage', async () => {
+  const tools = {
+    reserve: tool({
+      kind: ToolKind.Action,
+      inputSchema,
+      description: 'reserve',
+      approve: () => false,
+      execute: () => 1,
+    }),
+  };
+  for (const [interrupts, checkpoints] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
+    let loads = 0;
+    const conversations = {
+      ...lockedStore(),
+      load: async () => {
+        loads++;
+      },
+    };
+    const agent = createAgent({
+      provider: localProvider,
+      tools,
+      storage: { conversations },
+      ...((interrupts || checkpoints) && { execution: { version: '1', interrupts, checkpoints } }),
+    });
+    const thread = agent.startThread({ scope: ['owner'] });
+    assert.equal('resume' in thread, interrupts);
+    assert.equal('recover' in thread, checkpoints);
+    assert.equal('discard' in thread, checkpoints);
+    if (checkpoints) await assert.rejects(thread.run('test', { output: z.object({ n: z.number() }) }), /text turn/);
+    assert.equal(loads, 0);
+  }
+});

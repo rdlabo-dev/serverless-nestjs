@@ -32,8 +32,7 @@ these options. Derive the account and ceilings on the server.
 | `timeoutMs` | Cooperative deadline starting before queueing. The first deadline or caller cancellation wins. |
 
 Steps, output caps and timeouts are positive safe integers. Timeouts must
-fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. Other limits allow zero. Existing startup
-`maxSteps` and `maxTurnTokens` also constrain requests. A limit never
+fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. Other limits allow zero. Use `limits.maxSteps` and `limits.maxTokens` at startup or per request. Misplaced limits are rejected before inference. A limit never
 increases a smaller reservation. Cancellation cannot roll back a write.
 The runtime waits for outstanding work and settlement, even when a handler
 ignores the signal. Pass the signal to downstream operations. Unrelated
@@ -53,6 +52,7 @@ if (turn.finishReason === 'completed') {
 ```
 
 The same schema works with `thread.run` and both `runStreamed` methods.
+Checkpointed runs accept text only. Approval alone supports typed output.
 Use a trusted Zod schema with JSON-representable input. The runtime supplies
 the schema to the model, validates the JSON before review and only returns
 the accepted parsed value. Invalid candidates consume generation attempts.

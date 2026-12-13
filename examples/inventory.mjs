@@ -12,12 +12,13 @@ export const lookup = {
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU',
   inputSchema: z.strictObject({ sku: z.string() }),
-  async execute({ sku }, { context }) {
+  async execute({ sku }, { context, abortSignal }) {
+    abortSignal?.throwIfAborted();
     return { sku, count: await context.inventory.count(sku) };
   },
 };
 
 // Standalone examples use the public fixture. Protected tools require a request context.
 export const tools = {
-  stock: tool({ ...lookup, execute: (args) => lookup.execute(args, { context: { inventory } }) }),
+  stock: tool({ ...lookup, execute: (args, options) => lookup.execute(args, { ...options, context: { inventory } }) }),
 };

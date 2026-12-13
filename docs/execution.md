@@ -63,6 +63,8 @@ until its TTL expires.
 
 ## Continue after confirmation
 
+Threads expose `resume` when interrupts are enabled and `recover` and `discard` when checkpoints are enabled. TypeScript infers the methods from the configuration.
+
 Enable both capabilities with `execution: { version: "inventory-v1", checkpoints: true, interrupts: true }`. Then `thread.resume({ interruptId, approved: true })`
 rechecks the command, records its receipt and continues to a reviewed
 answer using the prior evidence and completion status. No tools are offered

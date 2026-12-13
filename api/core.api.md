@@ -309,12 +309,13 @@ export interface AgentAuth<P, C extends object> {
     };
 }
 
-// agent/conversation.d.ts
+// agent/contracts.d.ts
 import type { z } from 'zod';
-import { type InterruptDecision } from '../tools/confirmation.js';
+import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
 import type { RunEvent } from '../conversation/events.js';
-import { type ResolvedRequest, type ExecutionOptions, type RunOptions, type ThreadOptions, type ThreadRunOptions } from './request.js';
-import { type Turn } from './turn.js';
+import type { NoTopLevelLimits } from '../usage/invocation.js';
+import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
+import type { Turn } from './turn.js';
 export type TurnEvent<T = never> = RunEvent<Turn<T>>;
 export interface StreamedTurn<T = never> {
     steer(message: string): boolean;
@@ -327,22 +328,37 @@ type Args<C, O> = object extends C ? [
 ] : [
     options: O
 ];
-interface Runner<C, O> {
+type Mode = ExecutionConfig | undefined;
+type Runner<C, O, E extends Mode = undefined> = true extends (E extends {
+    readonly checkpoints?: infer Enabled;
+} ? Enabled : false) ? TextRunner<C, O & {
+    output?: never;
+}> : StructuredRunner<O> & TextRunner<C, O>;
+interface StructuredRunner<O> {
     run<S extends z.ZodType>(message: string, options: O & {
         output: S;
     }): Promise<Turn<z.output<S>>>;
     runStreamed<S extends z.ZodType>(message: string, options: O & {
         output: S;
     }): StreamedTurn<z.output<S>>;
+}
+interface TextRunner<C, O> {
     run(message: string, ...args: Args<C, O>): Promise<Turn>;
     runStreamed(message: string, ...args: Args<C, O>): StreamedTurn;
 }
-export interface Thread<C extends object = object, Name extends string = string> extends Runner<C, ThreadRunOptions<C, Name>> {
+type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
-    discard(runId: string, options?: Pick<ThreadRunOptions<C, Name>, 'allowedTools' | 'budget' | 'signal'>): Promise<boolean>;
-    recover(runId: string, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
-    resume(input: InterruptDecision, ...args: Args<C, Omit<ThreadRunOptions<C, Name>, 'output'>>): Promise<Turn>;
-}
+} & (E extends {
+    interrupts: true;
+} ? {
+    resume(input: InterruptDecision, ...args: Args<C, O>): Promise<Turn>;
+} : {}) & (E extends {
+    checkpoints: true;
+} ? {
+    recover(runId: string, ...args: Args<C, O>): Promise<Turn>;
+    discard(runId: string, options?: Pick<O, Extract<keyof O, 'allowedTools' | 'budget' | 'signal'>>): Promise<boolean>;
+} : {});
+export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, Omit<ThreadRunOptions<C, Name>, 'output'>, E>;
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
     startThread(options?: ThreadOptions): Thread<C, Name>;
     resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
@@ -353,11 +369,11 @@ type Scoped = {
         ...string[]
     ];
 };
-export interface ScopedAgent<C extends object, Name extends string> extends Runner<C & Scoped, RunOptions<C, Name> & Scoped> {
-    startThread(options: ThreadOptions & Scoped): Thread<C, Name>;
-    resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name>;
-}
-type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'ephemeral' | 'output'> & {
+export type ScopedAgent<C extends object, Name extends string, E extends ExecutionConfig = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped, E> & {
+    startThread(options: ThreadOptions & Scoped): Thread<C, Name, E>;
+    resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name, E>;
+};
+type ProtectedRun = NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'ephemeral' | 'output'> & {
     scope?: never;
     context?: never;
     allowedTools?: never;
@@ -367,34 +383,29 @@ type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & {
     principal: P;
     scope?: never;
 };
-export interface AuthenticatedThread extends Runner<object, ProtectedRun & {
+export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedRun & {
     principal?: never;
     threadId?: never;
-}> {
-    readonly id: string;
-    discard(runId: string, options?: Pick<ExecutionOptions, 'budget' | 'signal'>): Promise<boolean>;
-    recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>): Promise<Turn>;
-    resume(input: InterruptDecision, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>): Promise<Turn>;
-}
+}, E> & ThreadMethods<object, Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & {
     principal: P;
-    threadId?: string;
+    threadId?: string | undefined;
 };
-export interface AuthenticatedAgent<P> extends Runner<{
+export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
     principal: P;
-}, AuthenticatedRunOptions<P>> {
-    startThread(options: Owner<P>): AuthenticatedThread;
-    resumeThread(threadId: string, options: Owner<P>): AuthenticatedThread;
-}
+}, AuthenticatedRunOptions<P>, E> & {
+    startThread(options: Owner<P>): AuthenticatedThread<E>;
+    resumeThread(threadId: string, options: Owner<P>): AuthenticatedThread<E>;
+};
 
 // agent/create.d.ts
-import { type InvocationLimits } from '../usage/invocation.js';
+import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../tools/confirmation.js';
 import { type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions } from './direct.js';
 import { type AssistantOptions } from './managed.js';
 import type { AgentAuth } from './authorization.js';
-import { type ScopedAgent, type Agent, type AuthenticatedAgent } from './conversation.js';
+import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
 export type Provider = Extract<NonNullable<AssistantOptions['provider']>, {
@@ -416,7 +427,7 @@ type Durability = {
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
     };
 };
-type Config<O, C extends object, N extends string> = O extends Connection ? Omit<O, 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
+type Config<O, C extends object, N extends string> = O extends Connection ? NoTopLevelLimits & Omit<O, 'maxSteps' | 'maxTurnTokens' | 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
     limits?: InvocationLimits;
     interrupts?: never;
     ephemeral?: never;
@@ -432,7 +443,7 @@ type Config<O, C extends object, N extends string> = O extends Connection ? Omit
     memory?: never;
     context?: never;
     threads?: never;
-    budget?: BudgetOptions | Exclude<O['budget'], TokenAllowance>;
+    budget?: BudgetOptions | (Exclude<O['budget'], TokenAllowance> & ReservationLimits);
 } & Durability & (object extends C ? Pick<O, 'tools'> : {
     tools: Record<N, ToolOperation<C, false>>;
 }) : never;
@@ -443,14 +454,30 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
     auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
+type ExplicitOptions<C extends object, N extends string, E extends ExecutionConfig> = AgentOptions<C, N> & {
+    tools: Record<N, ToolOperation<C, false>>;
+    execution: E;
+};
+type Both = ExecutionConfig & {
+    interrupts: true;
+    checkpoints: true;
+};
+type Approval = ExecutionConfig & {
+    interrupts: true;
+    checkpoints?: false;
+};
+type Recovery = ExecutionConfig & {
+    checkpoints: true;
+    interrupts?: false;
+};
 export declare function createAgent<Name extends string>(options: AgentOptions & {
     execution?: never;
     tools: Record<Name, unknown>;
 }): Agent<object, Name>;
-export declare function createAgent<T extends Record<string, ToolOperation<never, false>>>(options: AgentOptions<never> & {
+export declare function createAgent<T extends Record<string, ToolOperation<never, false>>, const E extends ExecutionConfig>(options: AgentOptions<never> & {
     tools: T;
-    execution: ExecutionConfig;
-}): ScopedAgent<ToolServices<T>, keyof T & string>;
+    execution: E;
+}): ScopedAgent<ToolServices<T>, keyof T & string, E>;
 export declare function createAgent<T extends Record<string, ToolOperation<never, false>>>(options: AgentOptions<never> & {
     tools: T;
     execution?: never;
@@ -458,14 +485,17 @@ export declare function createAgent<T extends Record<string, ToolOperation<never
 export declare function createAgent(options: AgentOptions & {
     execution?: never;
 }): Agent;
+export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, Both>): ScopedAgent<C, Name, Both>;
+export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, Approval>): ScopedAgent<C, Name, Approval>;
+export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, Recovery>): ScopedAgent<C, Name, Recovery>;
+export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, ExecutionConfig>): ScopedAgent<C, Name, ExecutionConfig>;
 export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
     tools: Record<Name, ToolOperation<C, false>>;
-    execution: ExecutionConfig;
-}): ScopedAgent<C, Name>;
-export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
-    tools: Record<Name, ToolOperation<C, false>>;
+    execution?: never;
 }): Agent<C, Name>;
-export declare function createAgent<T extends ProtectedTools, P>(options: AuthenticatedAgentOptions<T, P>): AuthenticatedAgent<P>;
+export declare function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(options: AuthenticatedAgentOptions<T, P> & {
+    execution?: E;
+}): AuthenticatedAgent<P, E>;
 
 // agent/direct.d.ts
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
@@ -665,21 +695,8 @@ export declare function createModelAssistant<T extends object>(options: AiAssist
     open(state?: PackedTurns<T> | readonly Entry<T>[] | undefined): AssistantSession<T>;
 };
 
-// agent/output.d.ts
-import { z } from 'zod';
-export type OutputContract = ReturnType<typeof outputContract>;
-export declare function outputContract(schema: z.ZodType): {
-    instructions: string;
-    validate(candidate: unknown): Promise<boolean>;
-    result(text: string): {
-        text: string;
-        data: unknown;
-    } | undefined;
-};
-
 // agent/request.d.ts
-import { type InvocationLimits } from '../usage/invocation.js';
-import { type OutputContract } from './output.js';
+import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
 import type { z } from 'zod';
 import { type WithoutRequest } from './admission.js';
 import { tokenAllowance, type TokenAllowance } from '../usage/budget.js';
@@ -687,11 +704,11 @@ type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & {
     accountId?: string;
     scope?: never;
 } : never;
-export type BudgetOptions = AccountOptions<TokenAllowance>;
+export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 interface OwnerOptions {
     scope?: readonly string[];
 }
-export interface ThreadOptions extends OwnerOptions, WithoutRequest {
+export interface ThreadOptions extends OwnerOptions, WithoutRequest, NoTopLevelLimits {
     auth?: never;
     permissions?: never;
     principal?: never;
@@ -707,7 +724,7 @@ export interface ThreadOptions extends OwnerOptions, WithoutRequest {
     context?: never;
     allowedTools?: never;
 }
-export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest & {
+export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest & NoTopLevelLimits & {
     auth?: never;
     principal?: never;
     permissions?: never;
@@ -732,20 +749,6 @@ export type ThreadRunOptions<C extends object = object, Name extends string = st
 export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & OwnerOptions & {
     threadId?: string | undefined;
 };
-declare function temporary(value: ExecutionOptions['ephemeral']): {
-    role: "user";
-    content: string;
-} | undefined;
-export interface ResolvedRequest {
-    ephemeral?: ReturnType<typeof temporary>;
-    budgetScope?: string;
-    limits?: InvocationLimits;
-    output?: OutputContract;
-    context?: object;
-    allowedTools?: readonly string[];
-    allowance?: ReturnType<typeof tokenAllowance>;
-    signal?: AbortSignal;
-}
 
 // agent/response.d.ts
 import type { Observer as EventObserver } from '../conversation/event-types.js';
@@ -1784,7 +1787,7 @@ export type { AgentEvent } from './conversation/event-types.js';
 export { createAgent } from './agent/create.js';
 export type { AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
-export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedTurn, TurnEvent, } from './agent/conversation.js';
+export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedTurn, TurnEvent, } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
 export { createScreenAgent, type ScreenAgentOptions, type AppScreen } from './agent/screen.js';
@@ -3219,4 +3222,14 @@ export interface InvocationLimits {
     readonly maxOutputTokens?: number;
     readonly timeoutMs?: number;
 }
+type NoInvocationLimits = {
+    [K in keyof InvocationLimits]?: never;
+};
+export type NoTopLevelLimits = NoInvocationLimits & {
+    maxTurnTokens?: never;
+};
+export type NoBudgetLimits = NoInvocationLimits & {
+    limits?: never;
+};
+export type ReservationLimits = Omit<NoBudgetLimits, 'maxOutputTokens'>;
 ```

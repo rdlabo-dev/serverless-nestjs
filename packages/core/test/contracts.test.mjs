@@ -256,7 +256,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const admission = { allow: () => false };
     assert.throws(() => agent.startThread(admission), TypeError);
     await assert.rejects(agent.run('red', admission), TypeError);
-    const inheritedCap = Object.assign(Object.create({ maxTurnTokens: 0 }), options);
+    const inheritedCap = Object.assign(Object.create({ limits: { maxTokens: 0 } }), options);
     const stopped = await createAgent(inheritedCap).run('red');
     assert.equal(stopped.finishReason, 'budget_exceeded');
     assert.equal(stopped.usage.totalTokens, 0);
@@ -998,3 +998,73 @@ test('direct carries steering through the action draft exactly once', async () =
   assert.equal(requests.length, 2);
   for (const body of requests) assert.equal(body.input.filter((row) => row.content === 'Reply in French').length, 1);
 });
+
+for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
+  test(name + ' rejects misplaced limits before any reservation or inference', async () => {
+    let reservations = 0;
+    const options = {
+      provider: connect(),
+      tools,
+      budget: {
+        limitTokens: 100,
+        store: {
+          update() {
+            reservations++;
+            throw Error();
+          },
+        },
+      },
+    };
+    const agent = createAgent(options);
+    for (const key of [
+      'maxTurnTokens',
+      'maxSteps',
+      'maxTokens',
+      'maxRetries',
+      'maxParallelReads',
+      'timeoutMs',
+      'maxOutputTokens',
+    ]) {
+      const misplaced = { [key]: 0 };
+      assert.throws(() => createAgent({ ...options, ...misplaced }), /limits/);
+      assert.throws(() => agent.startThread(misplaced), /limits/);
+      await assert.rejects(agent.run('red', misplaced), /limits/);
+      await assert.rejects(agent.startThread().runStreamed('red', misplaced).result, /limits/);
+    }
+    const adapter = {
+      maxTurnTokens: 100,
+      maxOutputTokens: 20,
+      async reserve() {
+        reservations++;
+        throw Error();
+      },
+    };
+    for (const misplaced of [
+      { maxTokens: 0 },
+      { maxSteps: 1 },
+      { maxParallelReads: 2 },
+      { timeoutMs: 1 },
+      { maxRetries: 0 },
+      { limits: { maxTokens: 0 } },
+    ]) {
+      assert.throws(() => createAgent({ ...options, budget: { ...adapter, ...misplaced } }), /limits/);
+    }
+    assert.doesNotThrow(() => createAgent({ ...options, budget: adapter }));
+    const standalone = createAgent({ provider: options.provider, tools });
+    for (const misplaced of [
+      { maxTokens: 0 },
+      { maxSteps: 1 },
+      { maxParallelReads: 2 },
+      { timeoutMs: 1 },
+      { maxRetries: 0 },
+      { maxOutputTokens: 1 },
+      { limits: { maxTokens: 0 } },
+      Object.create({ maxTokens: 0 }),
+    ]) {
+      const budget = Object.assign(misplaced, options.budget);
+      assert.throws(() => createAgent({ ...options, budget }), /limits/);
+      await assert.rejects(standalone.run('red', { budget }), /limits/);
+    }
+    assert.equal(reservations, 0);
+  });
+}

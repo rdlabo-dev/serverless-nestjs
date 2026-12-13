@@ -1,3 +1,4 @@
+import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { rethrowCause } from '../usage/settlement.js';
@@ -140,7 +141,7 @@ function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextP
 export function textPlan(
   plan: TextPlan,
   operations: ResponsePlan<TextReply>['tools'] = [],
-): { settings: ResponsePlan<TextReply>; store?: ConversationStore } {
+): { settings: ResponsePlan<TextReply> & { defaultSteps?: number }; store?: ConversationStore } {
   if (
     plan.required !== undefined ||
     plan.routes !== undefined ||
@@ -162,7 +163,7 @@ export function textPlan(
       ...rest,
       memory: memory && !('load' in memory) ? memory : undefined,
       ...(reads.length && {
-        maxSteps: plan.maxSteps ?? 5,
+        defaultSteps: defaultReadSteps,
         instructions: [plan.instructions, evidenceInstructions].filter(Boolean).join(' '),
         directReads: { tools: lookups },
       }),
@@ -172,7 +173,10 @@ export function textPlan(
   };
 }
 
-export function responseRunner<Reply extends object>(settings: ResponsePlan<Reply>, store?: ConversationStore) {
+export function responseRunner<Reply extends object>(
+  settings: ResponsePlan<Reply> & { defaultSteps?: number },
+  store?: ConversationStore,
+) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
 
@@ -187,6 +191,7 @@ export function responseRunner<Reply extends object>(settings: ResponsePlan<Repl
       : plan;
     const funded = {
       ...base,
+      maxSteps: base.maxSteps ?? (request.limits?.maxSteps === undefined ? settings.defaultSteps : undefined),
       invocationLimits: request.limits,
       outputContract: request.output,
       instructions: request.output
