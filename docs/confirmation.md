@@ -97,3 +97,25 @@ After worker loss or a failed receipt save, a claimed thread rejects new
 work. Reconcile the interrupt ID against the business API under the same
 store lock before marking the record completed or invalidated. A lock and
 a receipt cannot guarantee exactly-once effects in an unrelated database.
+
+The server observer receives `interrupt.created` after the pending record
+is saved and `interrupt.resolved` after its first durable decision. Approved
+means the claim was stored, not that the write succeeded. Other outcomes
+are declined, expired or invalidated. Expiry is observed on access. Events
+are best-effort telemetry without approval IDs and never replace receipts.
+
+### Reconcile an uncertain write
+
+An Action can supply `reconcile: async ({ idempotencyKey, context, abortSignal }) =>
+context.inventory.lookupOutcome(idempotencyKey, abortSignal)`. Query the
+authoritative business ledger using the same key you forwarded in `execute`.
+Return `completed`, `not_executed` (definitively no effect, including in-flight
+work), or `unknown`. Absence from an eventually consistent index is unknown.
+
+For a claimed operation, submit the original approval again or use
+`thread.recover(runId)` with checkpoints. Under the thread lock, current
+authorization, tool version and account must still match. Even after expiry
+this only queries status. It never invokes the model or retries the write.
+Confirmed outcomes replace the claim with a deterministic receipt. A fresh
+request is required after non-execution. Unknown outcomes, exceptions and
+missing handlers leave the claim blocked. The lookup itself must be safe to repeat.

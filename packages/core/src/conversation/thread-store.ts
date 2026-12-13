@@ -1,6 +1,8 @@
 import type { Conversation } from '../context/conversation.js';
 import type { Pending } from '../tools/confirmation.js';
-export type Receipt = { interruptId: string; state: 'claimed' | 'completed' | 'declined' | 'expired' | 'invalidated' };
+export type Receipt =
+  | { interruptId: string; state: 'claimed'; name: string; version: string }
+  | { interruptId: string; state: 'completed' | 'declined' | 'expired' | 'invalidated' };
 export interface ThreadState extends Conversation {
   execution?: import('./checkpoint.js').ExecutionCheckpoint;
   interrupt?: (Pending & { state: 'pending' }) | Receipt;

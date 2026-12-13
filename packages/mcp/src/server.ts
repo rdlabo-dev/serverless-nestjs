@@ -10,7 +10,7 @@ import type {
   ServerOptions,
 } from './contracts.js';
 import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type Tool } from '@modelcontextprotocol/server';
-import { failure, result } from './result.js';
+import { bounded, failure, result } from './result.js';
 
 export function createMcpServer<T extends ProtectedTools>(
   options: AuthenticatedMcpServerOptions<T>,
@@ -21,7 +21,9 @@ export function createMcpServer<T extends PortableTools>(
 ) {
   const { auth } = options;
   if ('auth' in options && typeof auth?.authenticate !== 'function') throw new TypeError('Invalid MCP auth');
-  const { name, version } = options;
+  const { name, version, maxResultBytes = 1048576 } = options;
+  if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < 256)
+    throw new RangeError('maxResultBytes must be at least 256');
   const origins = new Set(options.allowedOrigins);
   const catalog = bindTools(options.tools).map(
     ({ name, description, kind, parameters, execute, permits, permissions }) => {
@@ -33,7 +35,7 @@ export function createMcpServer<T extends PortableTools>(
         inputSchema: parameters as Tool['inputSchema'],
         annotations: { ...hints, readOnlyHint: kind !== ToolKind.Action },
       };
-      return { tool, execute, permits };
+      return { tool, execute, permits, kind };
     },
   );
 
@@ -79,13 +81,18 @@ export function createMcpServer<T extends PortableTools>(
               },
             });
             abortSignal.throwIfAborted();
-            if (invalid)
-              return failure(
-                invalid.length
-                  ? 'Invalid arguments. Check ' + invalid.join(', ') + '.'
-                  : 'Invalid arguments. Check the tool input schema.',
-              );
-            return server.projectCallToolResult(result(value), undefined);
+            const output = invalid
+              ? failure(
+                  invalid.length
+                    ? 'Invalid arguments. Check ' + invalid.join(', ') + '.'
+                    : 'Invalid arguments. Check the tool input schema.',
+                )
+              : result(value);
+            return bounded(
+              server.projectCallToolResult(output, undefined),
+              maxResultBytes,
+              operation.kind === ToolKind.Action,
+            );
           } catch {
             return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
           }

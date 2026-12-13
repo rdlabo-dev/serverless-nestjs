@@ -4,6 +4,8 @@ export type ProtectedTools = Record<string, ToolOperation<never, true>>;
 export interface ServerOptions<T extends PortableTools> {
   name: string;
   version: string;
+  /** UTF-8 bytes of a single serialized CallToolResult. Minimum 256. */
+  maxResultBytes?: number;
   tools: T;
   annotations?: Partial<
     Record<keyof NoInfer<T> & string, { destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }>

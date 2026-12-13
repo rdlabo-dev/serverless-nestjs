@@ -890,6 +890,15 @@ it('uses the managed compaction threshold without shortening the recent window',
   expect(result.state.recent).toEqual(['4', '5', '6', '7', 'next', 'done']);
 });
 
+it('never dispatches a tool proposal from a summary request', async () => {
+  const h = setup([[call('red')], 'done']);
+  const agent = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, compaction: { turns: 1 } });
+  const messages = Array.from({ length: 8 }, (_, i) => String(i));
+  const result = await agent.ask('next', { history: { messages }, recent: messages.slice(-6) });
+  expect(h.read).not.toHaveBeenCalled();
+  expect(result.state.checkpoint).toBeUndefined();
+  expect(result.usage.calls[0]).toMatchObject({ stage: 'compact', tokens: 7 });
+});
 it('rejects invalid thresholds before starting a managed turn', () => {
   const h = setup([]);
   expect(() => managedFixture({ models: h.models, jev: h.decide, compaction: { turns: 0 } })).toThrow(

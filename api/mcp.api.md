@@ -22,6 +22,7 @@ export type ProtectedTools = Record<string, ToolOperation<never, true>>;
 export interface ServerOptions<T extends PortableTools> {
     name: string;
     version: string;
+    maxResultBytes?: number;
     tools: T;
     annotations?: Partial<Record<keyof NoInfer<T> & string, {
         destructiveHint?: boolean;

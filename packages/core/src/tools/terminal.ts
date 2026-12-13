@@ -1,4 +1,4 @@
-import { writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { agentInput, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
@@ -205,6 +205,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
   schema: S,
   options: {
     permissions?: never;
+    reconcile?: import('./confirmation.js').Reconcile<unknown>;
     toModelOutput?: ActionProjection<Result>;
     approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
     execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
@@ -257,6 +258,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
       return result;
     },
   };
+  if (options.reconcile) reconcilers.set(action, options.reconcile);
   resumable.set(action, async (command, request, claim) => {
     const parsed = schema.safeParse(JSON.parse(command.input));
     if (!parsed.success || encode(parsed.data) !== command.args) return false;

@@ -1,11 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { tool as sdkTool } from 'ai';
 import { z } from 'zod';
 import { createAgent, ToolKind, tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { localProvider } from '../../../examples/local-provider.mjs';
 
+for (const kind of ['direct', 'sdk'])
+  test(kind + ' ephemeral data travels only to this model invocation', async () => {
+    const store = lockedStore(),
+      log = [],
+      events = [];
+    const sdk = actionSdk(log);
+    sdk.jev = async (q) => {
+      const r = await localProvider.jev(q);
+      if (r.answers.read) r.answers.read.choice = 'other';
+      return r;
+    };
+    sdk.models.routine.doGenerate = async ({ prompt }) => {
+      log.push(prompt);
+      return {
+        content: [{ type: 'text', text: 'Done' }],
+        finishReason: { unified: 'stop' },
+        usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
+        warnings: [],
+      };
+    };
+    const agent = register(
+      kind === 'direct' ? direct(log) : sdk,
+      { stock: tool({ kind: ToolKind.Read, inputSchema, description: 'read', execute: () => ({ unit: 'bottles' }) }) },
+      store,
+      { onEvent: (e) => events.push(e) },
+    );
+    const thread = agent.startThread({ scope });
+    const ephemeral = { screen: 'transient-42' };
+    const running = thread.run('red', { ephemeral, context: { secret: 'private-42' } });
+    ephemeral.screen = 'changed-42';
+    const turn = await running;
+    assert.equal(turn.finishReason, 'completed');
+    assert.match(JSON.stringify(log), /transient-42/);
+    assert.doesNotMatch(JSON.stringify(log), /private-42|changed-42/);
+    assert.doesNotMatch(JSON.stringify([[...store.rows.values()], events]), /transient-42/);
+    log.length = 0;
+    await thread.run('again');
+    assert.doesNotMatch(JSON.stringify(log), /transient-42/);
+    await assert.rejects(thread.run('red', { ephemeral: { bad: Infinity } }));
+    await assert.rejects(thread.run('red', { ephemeral: { bad: '界'.repeat(6000) } }));
+  });
 const scope = ['tenant', 'user'];
 const inputSchema = z.object({ sku: z.string() });
 const register = (provider, tools, conversations, options = {}) =>
@@ -609,3 +651,80 @@ for (const kind of ['sdk', 'direct']) {
       }
     });
 }
+
+for (const kind of ['sdk', 'direct'])
+  test(kind + ' cancellation reaches an active read and completes observation once', async () => {
+    const events = [];
+    let aborted = false;
+    const stock = tool({
+      kind: ToolKind.Read,
+      inputSchema,
+      description: 'Stock',
+      execute: (_, ctx) => {
+        run.cancel();
+        aborted = ctx.abortSignal?.aborted;
+        return { unit: 'bottles' };
+      },
+    });
+    const agent = createAgent({
+      provider: kind === 'sdk' ? localProvider : direct([]),
+      tools: { stock },
+      onEvent: (e) => events.push(e),
+    });
+    const run = agent.runStreamed('red');
+    assert.equal((await run.result).finishReason, 'cancelled');
+    assert.equal(aborted, true);
+    assert.equal(events.filter((e) => e.type === 'tool.completed').length, 1);
+  });
+test('parallel calls sharing a frozen result keep their own IDs and one continuation', async () => {
+  const shared = Object.freeze({ count: 12 });
+  const sdk = actionSdk([]);
+  sdk.jev = async (q) => {
+    const result = await localProvider.jev(q);
+    if (result.answers.read) result.answers.read.choice = 'other';
+    return result;
+  };
+  const prompts = [];
+  sdk.models.routine.doGenerate = async ({ prompt }) => {
+    prompts.push(prompt);
+    const first = prompts.length === 1;
+    return {
+      content: first
+        ? ['red', 'blue'].map((sku) => ({
+            type: 'tool-call',
+            toolName: 'stock',
+            toolCallId: sku,
+            input: JSON.stringify({ sku }),
+          }))
+        : [{ type: 'text', text: 'Done' }],
+      finishReason: { unified: first ? 'tool-calls' : 'stop' },
+      usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
+      warnings: [],
+    };
+  };
+  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => shared });
+  const result = await createAgent({ provider: sdk, tools: { stock }, limits: { maxParallelReads: 2 } }).run('Compare');
+  assert.equal(result.finishReason, 'completed');
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(
+    prompts[1].filter((m) => m.role === 'tool').flatMap((m) => m.content.map((c) => c.toolCallId)),
+    ['red', 'blue'],
+  );
+});
+
+test('temporary model input never becomes SDK tool context or replaces the latest question', async () => {
+  let seen;
+  const stock = sdkTool({
+    inputSchema,
+    description: 'Stock',
+    execute: async ({ sku }, { messages }) => {
+      seen = messages;
+      return { sku, count: 12 };
+    },
+  });
+  const result = await createAgent({ provider: localProvider, tools: { stock } }).run('red', {
+    ephemeral: { screen: 'temporary-tag' },
+  });
+  assert.equal(result.text, 'red: 12 bottles');
+  assert.doesNotMatch(JSON.stringify(seen), /temporary-tag/);
+});

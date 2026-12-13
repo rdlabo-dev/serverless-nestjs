@@ -22,6 +22,36 @@ async function connect(t, server, scope, mode = 'legacy') {
 }
 
 for (const mode of ['legacy', { pin: '2026-07-28' }]) {
+  test('bounded UTF-8 results ' + (mode.pin ?? mode), async (t) => {
+    let writes = 0;
+    const big = '界'.repeat(47);
+    const tools = {
+      stock: read(() => ({ big })),
+      reserve: tool({
+        kind: ToolKind.Action,
+        inputSchema,
+        description: 'Reserve',
+        approve: () => true,
+        execute: () => ++writes,
+        toModelOutput: () => ({ big }),
+      }),
+    };
+    const options = { name: 'shop', version: '1', tools };
+    assert.throws(() => createMcpServer({ ...options, maxResultBytes: 255 }));
+    const client = await connect(
+      t,
+      createMcpServer({ ...options, maxResultBytes: 256 }),
+      { context: {}, allowedTools: Object.keys(tools) },
+      mode,
+    );
+    const r = await call(client, 'stock');
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /smaller page/);
+    const a = await call(client, 'reserve');
+    assert.deepEqual(a.structuredContent, { status: 'completed', outputOmitted: true });
+    for (const response of [a, r]) assert.ok(Buffer.byteLength(JSON.stringify(response)) <= 256);
+    assert.equal(writes, 1);
+  });
   test('one portable catalog for ' + (mode.pin ?? mode), async (t) => {
     let writes = 0;
     const tools = {

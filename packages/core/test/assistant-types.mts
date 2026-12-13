@@ -335,3 +335,7 @@ createScreenAgent(invalidScreenOptions);
 const prepared = { message: 'red', context: {}, allowedTools: [] };
 // @ts-expect-error Only permissions are supported by prepare.
 createScreenAgent({ ...screenOptions, prepare: () => prepared });
+const misplacedData = { provider: preset, ephemeral: { screen: 'home' } };
+// @ts-expect-error temporary data belongs to one invocation
+connect(misplacedData);
+connect({ provider: preset }).run('check', { ephemeral: { selected: [1, 'id'] } });

@@ -1,3 +1,4 @@
+import { threadSnapshot } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
 import { localProvider } from '../../../examples/local-provider.mjs';
 
@@ -37,7 +38,7 @@ export function lockedStore() {
       return structuredClone(rows.get(key));
     },
     async save(key, value) {
-      rows.set(key, structuredClone(value));
+      rows.set(key, threadSnapshot.decode(threadSnapshot.encode(value)));
     },
     withLock(key, fn) {
       const result = queue.then(fn);

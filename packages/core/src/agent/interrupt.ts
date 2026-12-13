@@ -2,7 +2,13 @@ import { checkpointPolicy } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { ThreadStore, ThreadState, Receipt } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
-import { resumable, type Pause, type InterruptOptions, type InterruptDecision } from '../tools/confirmation.js';
+import {
+  reconcilers,
+  resumable,
+  type Pause,
+  type InterruptOptions,
+  type InterruptDecision,
+} from '../tools/confirmation.js';
 import type { Runtime } from './conversation.js';
 import type { TurnAccounting } from '../usage/budget.js';
 import { finishTurn } from './turn.js';
@@ -58,6 +64,59 @@ export function interruptsFor(
   if (!handlers.size && !checkpoints) throw new TypeError('Interrupts require a portable action');
   return {
     checkpoints,
+    async reconcile(
+      id: string,
+      key: string,
+      state: ThreadState,
+      input: InterruptDecision | { runId: string },
+      allowed: readonly string[] | undefined,
+      context: object | undefined,
+      signal?: AbortSignal,
+      budgetScope?: string,
+    ) {
+      const conflict = () => finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+      const row = state.execution,
+        receipt = state.interrupt;
+      const pending = receipt?.state === 'claimed' ? receipt : undefined;
+      const write = row?.write;
+      if (
+        'runId' in input
+          ? !row || row.runId !== input.runId
+          : !pending || pending.interruptId !== input.interruptId || !input.approved
+      )
+        return conflict();
+      if (
+        row &&
+        (!checkpoints || row.version !== version || row.budgetScope !== budgetScope || write?.state !== 'claimed')
+      )
+        return conflict();
+      if (
+        receipt &&
+        (!pending ||
+          pending.version !== version ||
+          (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
+      )
+        return conflict();
+      const name = write?.name ?? pending?.name;
+      const idempotencyKey = write?.key ?? pending?.interruptId;
+      if (!name || !idempotencyKey || (allowed && !allowed.includes(name))) return conflict();
+      const action = catalog.find((t) => t.name === name);
+      const reconcile = action && reconcilers.get(action);
+      if (!reconcile) return conflict();
+      signal?.throwIfAborted();
+      const outcome = await reconcile({ idempotencyKey, context, abortSignal: signal });
+      signal?.throwIfAborted();
+      if (outcome !== 'completed' && outcome !== 'not_executed') return conflict();
+      const text =
+        outcome === 'completed' ? 'Action completed.' : 'Action was not executed. Submit a new request to proceed.';
+      await store.save(key, {
+        ...append(state, row?.message ?? 'Confirmed.', text),
+        ...(pending && {
+          interrupt: { interruptId: pending.interruptId, state: outcome === 'completed' ? 'completed' : 'invalidated' },
+        }),
+      });
+      return finishTurn(id, undefined, { text });
+    },
     async pause(
       id: string,
       key: string,
@@ -119,6 +178,7 @@ export function interruptsFor(
       if (command.state === 'completed' && approved) return done(completed);
       if (command.state === 'declined' && !approved) return done(declined);
       if (command.state !== 'pending') return fail('thread_conflict');
+      let resolved = false;
       const save = async (status: Receipt['state'], text?: string) => {
         const row = state.execution;
         const continuing = row && (status === 'claimed' || status === 'completed');
@@ -132,9 +192,20 @@ export function interruptsFor(
                 write: { name: command.name, key: interruptId, state: status === 'claimed' ? 'claimed' : 'completed' },
               }
             : undefined,
-          interrupt: { interruptId, state: status },
+          interrupt:
+            status === 'claimed'
+              ? { interruptId, state: status, name: command.name, version }
+              : { interruptId, state: status },
         };
         await store.save(key, next);
+        if (!resolved && status !== 'completed') {
+          resolved = true;
+          observation.notify({
+            type: 'interrupt.resolved',
+            runId: observation.runId,
+            resolution: status === 'claimed' ? 'approved' : status,
+          });
+        }
         return next;
       };
       if (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now()) {

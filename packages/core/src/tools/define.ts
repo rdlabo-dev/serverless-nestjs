@@ -13,12 +13,13 @@ export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
 
 type Handle<S extends z.ZodObject, T, C> = (args: z.output<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends z.ZodObject, T, C = unknown> =
-  | { kind?: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; toModelOutput?: never }
-  | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; toModelOutput?: never }
+  | { kind?: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never }
+  | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; reconcile?: never; toModelOutput?: never }
   | {
       kind: typeof ToolKind.Action;
       approve: Handle<S, boolean | Confirmation, C>;
       execute: Handle<S, T, C>;
+      reconcile?: import('./confirmation.js').Reconcile<C>;
       toModelOutput?: ActionProjection<T>;
     };
 
@@ -67,6 +68,8 @@ export function bindOperation<S extends z.ZodObject, Name extends string, Result
   if (inputSchema.type !== 'object' || typeof inputSchema.safeParse !== 'function')
     throw new TypeError('Expected a Zod object for inputSchema');
   checkToolOptions(options);
+  if ('reconcile' in options && (options.kind !== ToolKind.Action || typeof options.reconcile !== 'function'))
+    throw new TypeError('Only actions accept a reconcile handler');
   if ('toModelOutput' in options && options.kind !== ToolKind.Action)
     throw new TypeError('Only actions accept toModelOutput');
   if (options.kind === ToolKind.Proposal) {

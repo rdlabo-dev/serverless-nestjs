@@ -49,7 +49,13 @@ session policy alone cannot do that.
 The following options describe an agent without an auth policy. For an
 authenticated agent, pass `principal` plus optional `threadId`, `budget`,
 `limits`, `output` and `signal`. A bound authenticated thread already owns its identity.
-Authenticated resume and recovery accept `signal`, `limits` and, with checkpoints,
+Use `ephemeral: { screen: 'inventory' }` for up to 16 KiB of JSON data
+on run, streaming, recovery or continuation. Only generation and its review
+receive this data. Resupply it on each invocation. It is never directly stored
+in history, summaries, checkpoints or events. A model may copy it into a
+saved answer or tool argument. Keep secrets in private `context`.
+
+Authenticated resume and recovery accept `ephemeral`, `signal`, `limits` and, with checkpoints,
 `budget`. Pass the original budget account for separately metered continuation.
 
 Send one nonempty string. The runtime restores history. TypeScript infers

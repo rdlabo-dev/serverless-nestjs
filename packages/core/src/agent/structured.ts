@@ -317,6 +317,11 @@ export function structuredRuntime<Reply, Context extends object>(
         }
         const context = live.render(restored);
         function withMemory(input: unknown[]) {
+          if (observation.ephemeral) {
+            const first = input[0];
+            const position = first && typeof first === 'object' && 'role' in first && first.role === 'system' ? 1 : 0;
+            input = [...input.slice(0, position), observation.ephemeral, ...input.slice(position)];
+          }
           if (observation.control) input = [...input, ...observation.control.instructions];
           if (!context) return input;
           const first = input[0];

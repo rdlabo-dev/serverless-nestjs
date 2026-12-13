@@ -75,6 +75,13 @@ export class Pause extends Error {
   }
 }
 
+type Resolution = 'completed' | 'not_executed' | 'unknown';
+export type Reconcile<C> = (request: {
+  idempotencyKey: string;
+  context: C;
+  abortSignal?: AbortSignal;
+}) => Resolution | Promise<Resolution>;
+export const reconcilers = new WeakMap<object, Reconcile<unknown>>();
 export const resumable = new WeakMap<
   object,
   (command: Pending, context: ToolContext<unknown>, claim: () => Promise<void>) => Promise<boolean>

@@ -43,7 +43,7 @@ export function restore(state?: Conversation) {
 
 // Limit retained prose without splitting a Unicode code point. Structured
 // observations and the independent display tail survive unchanged.
-function compact(text: string) {
+export function compact(text: string) {
   if (text.length <= 512) return text;
   const chars = Array.from(text);
   return chars.length > 512 ? chars.slice(0, 255).join('') + '…' + chars.slice(-256).join('') : text;

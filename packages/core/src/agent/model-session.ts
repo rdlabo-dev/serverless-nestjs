@@ -288,6 +288,7 @@ export function modelAssistant<T extends object>(
                   ...history,
                   ...toModelMessages([...restored, ...items], options.maxToolOutputBytes),
                 ];
+                if (observation?.ephemeral) messages.splice(Math.max(0, history.length - 1), 0, observation.ephemeral);
                 for (const message of messages.slice(history.length)) {
                   if (message.role !== 'tool' || message.content.length !== 1) continue;
                   const part = message.content[0];
@@ -331,7 +332,9 @@ export function modelAssistant<T extends object>(
                   return accepted;
                 }),
               context: (query) => ({
-                messages: query.messages,
+                messages: observation?.ephemeral
+                  ? query.messages.filter((m) => m !== observation.ephemeral)
+                  : query.messages,
                 ...(options.context !== undefined && { experimental_context: options.context }),
                 ...(signal !== undefined && { abortSignal: signal }),
               }),

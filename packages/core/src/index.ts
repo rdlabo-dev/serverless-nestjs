@@ -44,3 +44,4 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
 export { forScreen } from './tools/policies.js';
+export { threadSnapshot } from './context/snapshot.js';

@@ -92,3 +92,20 @@ dispatch. A duplicate, denied or mixed batch cannot start a write or even
 a partial read. I/O may finish out of order. The next model input and the
 checkpoint retain proposal order. A failing read does not cancel siblings
 already in flight. The turn waits for them to settle.
+
+## JSON storage
+
+Use `threadSnapshot` from `@agent-inside/core`. Store
+`threadSnapshot.encode(state)` under the exact server-provided key and
+return `threadSnapshot.decode(data)` from load. Fail closed on invalid data.
+The codec validates structure and cross-record links. Authenticate and
+encrypt stored data separately. Keep lock and save atomic across workers.
+
+Version 1 uses camelCase JSON, finite numbers, safe integer counters and
+Unix milliseconds for deadlines. Treat generated UUIDs as opaque,
+case-sensitive strings. The summary boundary is a zero-based decimal
+assistant message index. Preserve ordering and each entire tool exchange.
+Use `threadSnapshot.schema()` for JSON Schema and
+[the portable fixture](../packages/core/test/snapshot.v1.json) for other runtimes.
+Reject unknown versions. Migrate a copy under lock using an explicit reader
+for its original version before replacing the record. Never reset a claim.

@@ -18,6 +18,8 @@ export type ProgressEvent = Readonly<
 export type AgentEvent =
   | ProgressEvent
   | Readonly<
+      | { type: 'interrupt.created'; runId: string }
+      | { type: 'interrupt.resolved'; runId: string; resolution: 'approved' | 'declined' | 'expired' | 'invalidated' }
       | { type: 'turn.started'; runId: string; startedAt: number }
       | {
           type: 'turn.completed';

@@ -32,6 +32,7 @@ type InterruptConfig =
 type Config<O, C extends object, N extends string> = O extends Connection
   ? Omit<O, 'tools' | 'context' | 'memory' | 'threads' | 'budget'> & {
       limits?: InvocationLimits;
+      ephemeral?: never;
       output?: never;
       onEvent?: import('../conversation/event-types.js').Observer;
       auth?: never;

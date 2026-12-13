@@ -36,6 +36,9 @@ it.each([
   { reason: 'context_length_exceeded' },
   { reason: 'rate_limit', retryAfterMs: undefined },
   { reason: 'rate_limit', retryAfterMs: 1001 },
+  { reason: 'transient', retryAfterMs: -1 },
+  { reason: 'transient', retryAfterMs: NaN },
+  { reason: 'rate_limit', retryAfterMs: Infinity },
 ] as const)('stops when recovery is unsafe or ineffective (%j)', async (failure) => {
   const infer = vi.fn(async () => ({ ...transient, ...failure }));
   await generationGate(3, () => true).run(infer, () => false);

@@ -21,6 +21,7 @@ export class Observation {
   private target?: { sample: Sample; entry: Sample & TraceTiming };
   private review?: { step: Step; entry: TraceTiming };
   readonly entries: TraceEntry[] = [];
+  ephemeral?: { role: 'user'; content: string };
   maxParallelReads?: number;
   journal?: Journal;
   control?: import('./control.js').Control;

@@ -65,7 +65,7 @@ export interface ScopedAgent<C extends object, Name extends string> extends Runn
   startThread(options: ThreadOptions & Scoped): Thread<C, Name>;
   resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name>;
 }
-type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'output'> & {
+type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'ephemeral' | 'output'> & {
   scope?: never;
   context?: never;
   allowedTools?: never;
@@ -74,8 +74,11 @@ type ProtectedRun = Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limit
 type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
 export interface AuthenticatedThread extends Runner<object, ProtectedRun & { principal?: never; threadId?: never }> {
   readonly id: string;
-  recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget'>): Promise<Turn>;
-  resume(input: InterruptDecision, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget'>): Promise<Turn>;
+  recover(runId: string, options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>): Promise<Turn>;
+  resume(
+    input: InterruptDecision,
+    options?: Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>,
+  ): Promise<Turn>;
 }
 export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string };
 export interface AuthenticatedAgent<P> extends Runner<{ principal: P }, AuthenticatedRunOptions<P>> {
@@ -152,8 +155,26 @@ export function bindAgent(
         if (!fresh && !state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         observation.control = control;
+        observation.ephemeral = request.ephemeral;
         observation.maxParallelReads = request.limits?.maxParallelReads;
         const policy = options.interrupts?.checkpoints;
+        if (
+          typeof message !== 'string' &&
+          state &&
+          options.interrupts &&
+          (state.interrupt?.state === 'claimed' || state.execution?.write?.state === 'claimed')
+        ) {
+          return options.interrupts.reconcile(
+            id,
+            key,
+            state,
+            message,
+            allowedTools,
+            access?.context ?? request.context,
+            signal,
+            request.budgetScope,
+          );
+        }
         let restored = false;
         if (typeof message !== 'string' && 'runId' in message) {
           const row = state?.execution;
@@ -193,6 +214,17 @@ export function bindAgent(
           signal?.throwIfAborted();
         }
         if (!restored && blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        if (!restored && state?.interrupt?.state === 'pending') {
+          // A new run can replace a pending command only after its deadline.
+          state = {
+            ...state,
+            execution: undefined,
+            interrupt: { state: 'expired', interruptId: state.interrupt.interruptId },
+          };
+          await store.save(key, state);
+          observation.notify({ type: 'interrupt.resolved', resolution: 'expired', runId: observation.runId });
+          signal?.throwIfAborted();
+        }
         if (policy) {
           if (request.output) throw new InvalidAdmission('Durable execution requires a text turn');
           observation.journal = Journal.open(
@@ -236,6 +268,7 @@ export function bindAgent(
               observation.journal,
             );
             fresh = false;
+            observation.notify({ type: 'interrupt.created', runId: observation.runId });
             return paused;
           }
           throw error;

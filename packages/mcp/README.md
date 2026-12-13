@@ -86,3 +86,13 @@ app.all('/mcp', requireMcpAuth, (c) => {
 
 Run [the offline example](../../examples/mcp.mjs) with `npm run example:mcp` from the repository root.
 The client is a development dependency used for examples and tests.
+
+## Bound tool results
+
+Set `maxResultBytes` on the server (default 1 MiB, minimum 256).
+The limit counts UTF-8 JSON for each tool result including both text and
+structured data, excluding transport framing. Oversized reads ask for a
+narrower query. Expose a cursor and page size on your Read tool and
+authorize each page. Bound database work before serialization. A completed
+Action retains its completed status with `outputOmitted: true`. Never
+resubmit a write to retrieve additional details. Use a separate Read.
