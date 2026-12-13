@@ -1,0 +1,193 @@
+# History and recent messages
+
+[Developer guide](../GUIDE.md)
+
+“Why did you say 12 yesterday when you now say 14?” requires both dated
+observations. A fresh lookup gives today's number. The most recent chat
+page may only mention delivery.
+
+| View               | Default behavior                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `state.history`    | One entry per message, retaining the beginning and end of long text within 512 Unicode code points. Structured observations stay attached. |
+| `state.pending`    | Verbatim messages after the accepted checkpoint and before the recent window.                                                              |
+| `state.recent`     | The last six verbatim message strings. Set `recentCount` to change the display window.                                                     |
+| `state.checkpoint` | A reviewed summary of earlier turns and the last reply it covers.                                                                          |
+| Model input        | Restore the verbatim tail, select recent turns and related older facts, then pack the combined history under 16 KiB.                       |
+
+[Compaction](../packages/core/src/context/compaction.ts) keeps the newest three turns outside the
+summary by default. Compaction starts at six older turns or 4 KiB of
+serialized older text, whichever comes first. To change either threshold,
+set `compaction` on `createAgent` or on `createResponseAssistant` for
+stored conversations and threads.
+
+```ts
+const agent = createAgent({
+  models,
+  jev,
+  tools,
+  compaction: { turns: 12, bytes: 8192 },
+});
+```
+
+Both fields are optional positive integers. Omitted fields retain their
+defaults. For client-owned history, set the same option on `transcriptFormat`
+or `openTranscript` where the batch is planned. Corrections count with
+their original question. The byte count includes UTF-8 JSON string encoding
+and one delimiter per entry. Changing these thresholds leaves the recent
+window and per-request batch limits intact.
+
+The routine model merges a batch of up to eight entries into the last
+checkpoint. If a single turn exceeds the batch size, the runtime splits
+it at Unicode code point boundaries. Each part incurs its own generation
+and Jev review against the source. The checkpoint advances only after
+all parts pass. A missing or rejected verdict leaves the previous
+checkpoint in place. The next request resumes at the same boundary. Persist the entire state. The compact index alone
+cannot reconstruct the originals. Older states without `pending` remain
+readable, but previously discarded text requires the original transcript.
+
+### Split client and server
+
+For a server that already persists conversation state, configure `storage.conversations` on the agent.
+When the client owns the encrypted transcript, import `openTranscript` from
+`@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
+Install AI SDK 6 for the root entry, `/agent`, `/ai-sdk` and `/vercel`.
+Install Zod 4 for the root entry, `/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/screen`, `/context/schema`, `/tools` and `/responses`.
+Both are optional peers so context-only consumers can omit them.
+Pass authorized rows in chronological order. A row has an `id` and a `speaker`
+(`user` or `assistant`). Replies may include `replyTo` and a saved `checkpoint`.
+Project only fields that the model is allowed to see.
+
+Replies with `replyTo` match an earlier question by ID. Without it, the
+reply belongs to the latest question. Use explicit IDs for interleaved
+conversations. Multiple replies to one question count together for the
+recent window. Each keeps its own ID for deduplication and resumption.
+`dialogueRows(rows)` groups replies with questions for replay. Compaction
+follows reply order so late corrections remain after a saved checkpoint.
+A paginated client can use `hasCheckpointBoundary(rows)` to check whether
+the referenced turn and the reply carrying the checkpoint are both present.
+If any later reply references a missing question, keep loading older pages.
+While pages remain and this check is false, pass `canCompact: false`.
+Even after loading every page, an explicit reference to a missing question
+after the checkpoint keeps compaction paused. Restore the missing question
+or resolve the broken reference in the source archive before advancing.
+
+```ts
+import { hasCheckpointBoundary, openTranscript } from '@agent-inside/core/context';
+
+const transcript = openTranscript(rows, {
+  canCompact: allEarlierPagesLoaded || hasCheckpointBoundary(rows),
+  project: (question, reply) => JSON.stringify([question.safeText, reply.safeText]),
+});
+const result = await sendQuestion({ question, memory: transcript.memory });
+const checkpoint = transcript.advance(result.checkpoint);
+```
+
+Save the returned checkpoint with the reply. For a follow-up UI step, send
+`transcript.memory` again. A rejected or missing checkpoint restores the
+uncompressed turns. Only a matching checkpoint advances the batch.
+For Zod validation at an HTTP boundary, `memorySchemas({ maxIdLength, maxTextLength })`
+from `@agent-inside/core/context/schema` returns the checkpoint and memory schemas.
+If batch IDs are provided, they must match the number of turns and end at `through`.
+
+Use `packWithMemory` from `@agent-inside/core/context` to prepare a JSON request.
+
+```ts
+const request = packWithMemory(
+  { messages, controls },
+  {
+    maxBytes: 65536,
+    memory,
+    visible: visibleReplyIds,
+    trimTail: 'controls',
+  },
+);
+```
+
+The runtime reserves space for the checkpoint, trims only the selected array
+from the end, and fits pending history into the remaining UTF-8 bytes.
+Supply the IDs already present in the retained dialogue to avoid duplicates.
+An oversized batch returns to the pending queue. Missing history is flagged.
+Required fields that cannot fit raise a `RangeError`. Keep the original
+transcript for later requests. For custom layouts, `memoryReserveBytes`
+and `fitMemory` remain available.
+
+Generation and review receive the summary and any uncompressed turns that
+fell outside the active window as untrusted background. The default managed
+assistant allows three times the dialogue byte budget for those extra turns.
+The restaurant app uses the remaining space in its 64 KiB request after packing screen
+controls, current dialogue and the checkpoint update. When the backlog
+exceeds that space, the runtime flags incomplete context and keeps the most
+recent complete turns. Only an accepted summary advances the boundary.
+Keep the original transcript for exact quotations. A summary cannot authorize a write or replace a fresh read.
+
+The [recall policy](../packages/core/src/context/recall.ts) reserves half the history budget for
+recent whole turns. It finds the strongest older word match and groups
+snapshots with matching subject keys. By default a subject is a tool name
+and its serialized arguments. Supply `recall.subjects` as part of a custom
+recall policy when dates or filters should share a product key.
+[Final packing](../packages/core/src/context/history.ts) keeps that archive group together or drops
+it together. The byte limit applies to the history envelope, excluding
+system instructions, schemas, in-turn feedback and output.
+
+Tool results are retained by default. Use `{ tool, retain, references }`
+to project a smaller result and keep private references out of later model
+messages. See [the projection example](../examples/stock.mjs).
+
+For a fixed conversation on `@agent-inside/core/structured`, bind `encryptedConversation({ scope, key, load, save })`
+as the conversation store. Use an AES-GCM CryptoKey and a unique authorized
+conversation scope. Load ciphertext bytes (or undefined) and save bytes.
+The host manages keys and access. Structured reads retain observations
+separately from recent messages so recall can select older evidence.
+Only return facts suitable for storage and future model calls.
+
+For an existing client transcript, `transcriptFormat` from
+`@agent-inside/core/context` binds role and event prefixes to the history
+policy. Use `memory` on complete authorized pairs, `restore` for relevant
+and recent messages, `pack` for the wire budget and `inspect` to recover
+reply indices and UI events. Supply model-safe `context` for private
+display text and explicitly project allowed evidence in `facts`.
+The restaurant app's projection shows
+how to attach business dates and product names.
+
+## Limits between steps
+
+Managed and structured assistants share a 16 KiB budget for live tool
+result payloads in each model input. Set `maxToolOutputBytes` to change it
+(minimum 128). The runtime measures UTF-8 JSON bytes and prefers recent
+whole results. Tool arguments, message framing and omission notices are
+outside this budget. Generation and review see
+`{ completed: true, outputOmitted: true, originalBytes }` for an omitted
+success. Error details become `tool_error_details_omitted`. A structured
+`fromEvidence` draft requires all its facts. If they exceed the limit,
+the runtime skips the draft and uses its fallback if supplied.
+Return an aggregate or a page of records when the answer needs those facts.
+The local result and retention policy are unchanged.
+
+For known model sizes, optionally set `modelInputBytes` to a map such as
+`{ 'small-model': 32768, 'large-model': 131072 }`. Each generation checks
+the selected model's serialized messages, including system instructions.
+Leave room for tool schemas, provider framing and output when choosing
+these byte ceilings. They do not estimate tokens. Unlisted models have no
+additional ceiling. Only whole older pending turns can be dropped. The
+checkpoint and current request stay intact. If required messages alone
+exceed the ceiling, the request stops before inference.
+
+### Recovery within a turn
+
+A managed or structured turn can retry one generation once within
+`maxSteps` and the remaining token allowance. It uses the same model and
+never replays a tool handler. The retry counts toward usage and is disabled
+when provider-executed SDK tools are offered. A reported context overflow
+requires a smaller prompt with the optional backlog removed. A transient
+failure uses a short delay. Rate limits require an explicit retry delay.
+Delays over one second, authentication errors, invalid requests and unknown
+failures stop recovery. Cancellation interrupts the wait. Reported usage
+from failed attempts stays in `usage.samples`, with the normalized reason
+in `failure`. An unreported charge remains unknown.
+
+Both managed and structured assistants accept an optional `maxTurnTokens`.
+At or above the threshold, the runtime stops starting further inference or
+local actions. Zero disables work. A final answer already approved can return.
+`usage.budgetStopped` is true when the check prevented work.
+An in-flight request can exceed the threshold and its full reported usage
+still counts. Keep provider output limits and account quotas separate.

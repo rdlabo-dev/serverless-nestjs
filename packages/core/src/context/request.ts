@@ -1,0 +1,46 @@
+import { fitMemory, memoryReserveBytes } from './compaction.js';
+import type { Memory } from './compaction.js';
+
+const encoder = new TextEncoder();
+const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+
+// Only arrays that can also represent an empty or shortened prefix are safe.
+type TrimmableKey<T> = {
+  [K in keyof T]-?: T[K] extends readonly (infer E)[] ? (E[] extends T[K] ? K : never) : never;
+}[keyof T];
+
+// The host chooses the array whose last entries may be discarded. Keep the
+// required payload and checkpoint ahead of this array, then fit pending turns.
+export function packWithMemory<T extends object>(
+  body: T & { memory?: never },
+  options: {
+    maxBytes: number;
+    memory?: Memory;
+    visible?: ReadonlySet<string>;
+    trimTail?: TrimmableKey<T>;
+  },
+): T & { memory?: Memory } {
+  const { maxBytes, memory, visible = new Set<string>(), trimTail } = options;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError('Invalid request byte budget');
+  const request: T & { memory?: Memory } = { ...body };
+  // Reserve only what must survive even when no raw turns fit. A fully
+  // visible queue has no wire cost and must never displace host data.
+  const minimum = memory && fitMemory(memory, visible, 0);
+  let remaining = maxBytes - bytes(minimum ? { ...body, memory: minimum } : body);
+  if (trimTail !== undefined) {
+    const original = body[trimTail];
+    if (!Array.isArray(original)) throw new TypeError('Expected an array to trim');
+    const tail = original.slice();
+    while (remaining < 0 && tail.length) {
+      remaining += bytes([tail.pop()]) - 2 + (tail.length ? 1 : 0);
+    }
+    Object.assign(request, { [trimTail]: tail });
+  }
+  if (remaining < 0) throw new RangeError('Required request fields exceed the byte budget');
+  if (memory) {
+    const fitted = fitMemory(memory, visible, maxBytes - bytes(request) - memoryReserveBytes(memory));
+    if (fitted) request.memory = fitted;
+  }
+  if (bytes(request) > maxBytes) throw new RangeError('Required request fields exceed the byte budget');
+  return request;
+}

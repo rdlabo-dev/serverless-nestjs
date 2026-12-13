@@ -1,0 +1,75 @@
+# Define tools that share a scope
+
+[Developer guide](../GUIDE.md)
+
+For a normal conversation use `tools: { stock }` and the server's `context` as in the [HTTP example](http.md#pass-private-context-to-an-ai-sdk-tool). A screen can use the same SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+
+```ts
+import { createScreenAgent, tool, toolContext } from '@agent-inside/core';
+import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
+import { z } from 'zod';
+
+type Shop = { name: string; count(item: string): Promise<number> };
+const stock = tool({
+  description: 'Count an item at the selected shop.',
+  inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
+  async execute({ item }, options) {
+    return String(await toolContext<Shop>(options).count(item));
+  },
+});
+
+export function inventory(ai: WorkersProviderBinding, gateway: string, shop: Shop) {
+  return createScreenAgent({
+    provider: workersProvider(ai, gateway),
+    schema: z.object({ message: z.string().trim().min(1) }),
+    tools: { stock },
+    prepare: ({ message }) => ({ message, context: shop }),
+    reply: (message) => ({ message, fields: [], action: null }),
+    guard: {
+      fields: { shop: z.string().nullable() },
+      check: ({ shop: requested }, current: Shop) => {
+        if (requested !== null && requested !== current.name) return 'Select that shop first.';
+      },
+    },
+  });
+}
+```
+
+Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
+
+Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For SDK-free structured operations see the [lower-level request plans](screen.md#lower-level-request-plans).
+
+## Portable tools
+
+Use `@agent-inside/core/tools` for shared business operations. It loads Zod
+without the AI SDK, providers or agent loop. Use `tool` for a named map.
+`defineTool` takes a name inside the declaration for lower-level lists.
+Both use the same schema and confirmation checks.
+
+```ts
+import { bindTools, tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { z } from 'zod';
+
+type Services = { inventory: { count(sku: string): Promise<number> } };
+const inventory = tool({
+  kind: ToolKind.Read,
+  description: 'Look up current stock by SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
+});
+
+export const tools = { inventory };
+export const operations = bindTools(tools);
+```
+
+Pass `tools` directly to `createAgent({ provider, tools })`. Adapter authors
+can instead use `operations` to access each operation's name, description,
+JSON Schema in `parameters`, and `execute(args, { context, abortSignal })`.
+Invalid arguments return undefined without invoking the handler. Actions
+enforce approval and the [same output policy](conversations.md#actions-and-existing-tools).
+Adapters must authenticate callers and select authorized tools themselves.
+Binding tools does not provide model review, accounting or a protocol server.
+
+For existing AI SDK tools and screen helpers use `@agent-inside/core/ai-sdk`.
+An unmarked SDK tool retains its own output semantics. Declare writes with
+`ToolKind.Action` to use Core's confirmation and disclosure rules.

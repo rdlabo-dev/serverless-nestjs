@@ -1,0 +1,105 @@
+import { expect, it, vi } from 'vitest';
+import { workersProvider, workersResponsesRequest } from './binding.js';
+
+it('honors the host deadline and sends gateway settings only to Workers', async () => {
+  const run = vi.fn(async () => 'ok');
+  const settings = () => ({ effort: 'low' as const, maxOutputTokens: 1200 });
+  const request = workersResponsesRequest({ run }, 'gw', { settings, timeoutMs: 4000 });
+  expect(await request('small', { stream: true })).toBe('ok');
+  expect(run).toHaveBeenCalledWith(
+    'openai/small',
+    { stream: true, reasoning: { effort: 'low' }, max_output_tokens: 1200 },
+    { gateway: { id: 'gw', skipCache: true, collectLog: false, requestTimeoutMs: 4000 } },
+  );
+  const expired = workersResponsesRequest({ run }, 'gw', { settings, deadline: Date.now() });
+  expect(await expired('small', {})).toBeNull();
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+const models = { routine: 'small', reasoning: 'middle', advanced: 'large' };
+const query = { model: 'small', input: [], tools: [] };
+
+it('keeps parallel streaming and JSON costs scoped to their own log ID', async () => {
+  const getLog = vi.fn(async (id: string) => ({ id, cost: id === 'stream' ? 0.02 : 0.01 }));
+  const provider = workersProvider(
+    {
+      gateway: () => ({ getLog }),
+      async run(_model: string, body: Record<string, unknown>) {
+        const response = { usage: { total_tokens: 5 } };
+        const headers = { 'cf-aig-log-id': body.stream ? 'stream' : 'json' };
+        return body.stream
+          ? new Response('data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n\n', { headers })
+          : Response.json({ success: true, result: response }, { headers });
+      },
+    },
+    'gw',
+  );
+  if (typeof provider !== 'function') throw Error('Expected a model factory');
+  const { transport } = provider(models);
+  const [stream, json] = await Promise.all([transport(query, async () => {}), transport(query)]);
+  expect(stream.cost).toBe(0.02);
+  expect(json.cost).toBe(0.01);
+  expect(getLog).toHaveBeenCalledTimes(2);
+});
+
+it('preserves zero and never guesses a missing, unavailable or mismatched charge', async () => {
+  const getLog = vi.fn(async (id: string) => {
+    if (id === 'missing') throw Error('no log');
+    return { id: 'someone-else', cost: 2 };
+  });
+  for (const id of ['free', 'missing', 'wrong', '']) {
+    const provider = workersProvider(
+      {
+        gateway: () => ({ getLog }),
+        async run() {
+          return Response.json(
+            { usage: { total_tokens: 3, cost: id === 'free' ? 0 : -1 } },
+            { headers: { 'cf-aig-log-id': id } },
+          );
+        },
+      },
+      'gw',
+    );
+    if (typeof provider !== 'function') throw Error('Expected a model factory');
+    const sample = await provider(models).transport(query);
+    expect(sample.tokens).toBe(3);
+    expect(sample.cost).toBe(id === 'free' ? 0 : undefined);
+  }
+  expect(getLog.mock.calls).toEqual([['missing'], ['wrong']]);
+});
+
+it('consumes cross-realm Workers binding responses for both classification and generation', async () => {
+  const provider = workersProvider(
+    {
+      async run(model: string) {
+        const result = model.startsWith('typesafe/')
+          ? { answers: {}, usage: { input_tokens: 4, output_tokens: 2 } }
+          : { usage: { total_tokens: 7 } };
+        return { ok: true, headers: { get: () => null }, json: async () => ({ result }) };
+      },
+      gateway: () => ({ getLog: async (id: string) => ({ id }) }),
+    },
+    'gw',
+  )(models);
+  expect(await provider.jev({ state: { question: '?', hasPriorContext: false }, questions: {} })).toMatchObject({
+    tokens: 6,
+  });
+  expect(await provider.transport(query)).toMatchObject({ tokens: 7 });
+});
+
+it('preserves retry-after and context errors across the Workers binding', async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 429, headers: { 'retry-after': '0.25' } }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 }));
+  const provider = workersProvider({ run }, 'gw')(models);
+  await expect(provider.transport(query)).resolves.toMatchObject({
+    status: 'unavailable',
+    reason: 'rate_limit',
+    retryAfterMs: 250,
+  });
+  await expect(provider.transport(query)).resolves.toMatchObject({
+    status: 'unavailable',
+    reason: 'context_length_exceeded',
+  });
+});

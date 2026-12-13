@@ -1,0 +1,95 @@
+import type { z } from 'zod';
+import {
+  createScreenAssistant,
+  type ScreenAssistant,
+  type ScreenConnection,
+  type ScreenTurn,
+} from '../screen/assistant.js';
+import { prepareScreenTools, type ServerTool, type ScreenRegistry } from '../tools/policies.js';
+
+type Awaitable<T> = T | Promise<T>;
+
+// There is no implicit path from private tool services to public model input.
+export type AppScreen<C extends object, R extends object, Facts extends object = object> = Omit<
+  ScreenTurn<R, Facts>,
+  'tools' | 'message' | 'budget' | 'context' | 'acknowledgement'
+> & {
+  /** Null disables scoped access. Only explicitly supplied presentation tools remain. */
+  context: C | null;
+  /** Model-visible routing hints for this request; never private data. */
+  facts?: Facts;
+  /** Localized reply for a standalone thank-you, without generation. */
+  acknowledgement?: string;
+};
+
+export type ScreenAgentOptions<
+  I extends object,
+  C extends object,
+  R extends object,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, ServerTool<R>> = Record<string, ServerTool<R>>,
+  Fields extends z.ZodRawShape = {},
+> = ScreenConnection<I, R> &
+  ScreenRegistry<C, R, T, Fields> & {
+    /** System guidance for the turn, used when `prepare` returns no `instructions`. */
+    instructions?: string;
+    /** Set the budget here or in `prepare`. Supplying both throws. */
+    budget?: ScreenTurn<R, Facts, Scope>['budget'];
+    /**
+     * Read-only renderers offered even without an authorized context. They run outside
+     * the shared guard — use only authorized data in their closures.
+     */
+    presentation?(input: I, context: C | null): Record<string, ServerTool<R>> | undefined;
+    /**
+     * Runs after request validation and rate limiting. Return the authorized turn —
+     * message, tool `context`, optional `budget`/`history` — or an immediate `Response`.
+     */
+    prepare(
+      input: I,
+    ): Awaitable<Response | (AppScreen<C, R, Facts> & Pick<ScreenTurn<R, Facts, Scope>, 'message' | 'budget'>)>;
+  };
+
+export function createScreenAgent<
+  I extends object,
+  C extends object,
+  R extends object,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, ServerTool<R>> = Record<string, ServerTool<R>>,
+  Fields extends z.ZodRawShape = {},
+>(options: ScreenAgentOptions<I, C, R, Facts, Scope, T, Fields>): ScreenAssistant<I, R, Facts> {
+  const { prepare, presentation, instructions, budget } = options;
+  const bind = prepareScreenTools<C, R, T, Fields>(options);
+  return createScreenAssistant<I, R, Facts, Scope>({
+    ...options,
+    async tools(input) {
+      const request = await prepare(input);
+      if (request instanceof Response) return request;
+      const { context, facts, ...turn } = request;
+      if (budget !== undefined && turn.budget !== undefined) throw new TypeError('Supply one budget per turn');
+      if (context !== null && (!context || typeof context !== 'object'))
+        throw new TypeError('Expected an authorized tool context or null');
+      const messages = turn.history?.length
+        ? turn.history.map(({ role, content }) => ({ role, content }))
+        : [{ role: 'user' as const, content: turn.message }];
+      const reads = context === null ? [] : await bind(context, messages);
+      const cards = presentation?.(input, context);
+      if (cards) {
+        for (const name of Object.keys(cards)) {
+          if (Object.hasOwn(options.tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);
+        }
+        const render = prepareScreenTools({ tools: cards, reply: options.reply });
+        for (const card of await render({}, messages)) reads.push({ ...card, presentation: true, read: false });
+      }
+      return {
+        ...turn,
+        acknowledgement: turn.acknowledgement ? options.reply(turn.acknowledgement) : undefined,
+        context: facts,
+        budget: budget ?? turn.budget,
+        instructions: turn.instructions ?? instructions,
+        tools: reads,
+      };
+    },
+  });
+}

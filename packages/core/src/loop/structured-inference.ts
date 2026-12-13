@@ -1,0 +1,109 @@
+import { jsonBytes } from '../context/outputs.js';
+import { requestFailed } from '../providers/failure.js';
+import { restrictInference, type turnGeneration } from './generation.js';
+import type { Inference } from './turn.js';
+import type { usageLedger } from '../usage/accounting.js';
+export interface Declaration {
+  name: string;
+  description: string;
+  parameters: object;
+  strict?: boolean;
+}
+
+export interface StructuredQuery {
+  input: unknown[];
+  tools: readonly Declaration[];
+  required?: string;
+}
+
+export type StructuredTransport = (
+  query: StructuredQuery & { model: string },
+  selected?: (name: string) => Promise<void>,
+) => Promise<Inference & { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; cost?: number }>;
+
+// Both compaction and generation are billable even if the result is
+// rejected or the caller cancels while the provider is working.
+export function structuredInference(
+  transport: StructuredTransport,
+  routine: string,
+  ledger: ReturnType<typeof usageLedger>,
+  limits: ReadonlyMap<string, number>,
+  signal?: AbortSignal,
+) {
+  async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
+    let result: Awaited<ReturnType<StructuredTransport>>;
+    try {
+      result = await transport(...args);
+    } catch (error) {
+      result = requestFailed(error);
+    }
+    const { tokens, inputTokens, cachedInputTokens, outputTokens, cost } = result;
+    ledger.add({
+      stage,
+      ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
+      model: args[0].model,
+      tokens,
+      inputTokens,
+      cachedInputTokens,
+      outputTokens,
+      cost,
+    });
+    return result;
+  }
+  async function summarize(system: string, prompt: string) {
+    const model = routine;
+    const name = 'save_summary';
+    const input = [
+      { role: 'system', content: system },
+      { role: 'user', content: prompt },
+    ];
+    const limit = limits.get(model);
+    if (limit !== undefined && jsonBytes(input) > limit) return;
+    const result = await invoke('compact', {
+      model,
+      input,
+      required: name,
+      tools: [
+        {
+          name,
+          description: 'Return the updated handoff.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { summary: { type: 'string' } },
+            required: ['summary'],
+          },
+        },
+      ],
+    });
+
+    if (signal?.aborted || result.status !== 'calls' || result.calls.length !== 1) return;
+    const call = result.calls[0]!;
+    if (
+      call.name !== name ||
+      call.invalid ||
+      call.providerExecuted ||
+      !call.args ||
+      typeof call.args !== 'object' ||
+      !('summary' in call.args)
+    )
+      return;
+    return call.args.summary;
+  }
+  function generator(modelForAttempt: (attempt: number) => string, generation: ReturnType<typeof turnGeneration>) {
+    return async function generate(
+      query: StructuredQuery,
+      step: number,
+      selected?: Parameters<StructuredTransport>[1],
+    ) {
+      const model = modelForAttempt(step);
+      const result = await generation.run({ model, messages: query.input }, () =>
+        invoke('generate', { ...query, input: query.input.slice(), model }, selected),
+      );
+
+      const allowed = query.tools.map((tool) => tool.name);
+      return restrictInference(result, query.required ? allowed.filter((name) => name === query.required) : allowed);
+    };
+  }
+  return { summarize, generator };
+}

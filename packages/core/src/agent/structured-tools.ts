@@ -1,0 +1,118 @@
+import type { decisions } from '../loop/decisions.js';
+import { repairs } from '../loop/repair.js';
+import { omittedOutputs } from '../context/outputs.js';
+import { lookup, observations, type Observer } from '../tools/reads.js';
+import { ReplyTool, replyKind, languageInstructions, isBuiltinReply } from '../tools/replies.js';
+import { Evidence } from '../tools/evidence.js';
+import type { AnswerStep, preparePlan, StructuredPlan } from './structured-plan.js';
+import type { StructuredQuery } from '../loop/structured-inference.js';
+
+// The active selection, evidence and repair requests belong to one turn.
+// Only registered lookups can supply facts for a subsequent step.
+export function structuredTools<Context extends object, Reply>(options: {
+  registered?: StructuredPlan<Context, Reply>['tools'];
+  prepare(
+    attempt: number,
+    metadata: Record<string, string | undefined>,
+  ): Omit<StructuredQuery, 'tools'> & { tools: StructuredPlan<Context, Reply>['tools'] };
+  plan?: ReturnType<typeof preparePlan<Context, Reply>>;
+  metadata?: Record<string, string | undefined>;
+  progress: ReturnType<typeof decisions>['progress'];
+  review: ReturnType<typeof decisions>['review'];
+  withMemory(input: unknown[]): unknown[];
+  outputBytes: number;
+  signal?: AbortSignal;
+}) {
+  const { registered, prepare, plan, metadata, progress, review, withMemory, outputBytes, signal } = options;
+  const catalog = registered?.some((t) => lookup in t) ? registered : undefined;
+  const evidence: { name: string; args: unknown; result: unknown }[] = [];
+
+  function query(step: number) {
+    if (progress.stopped) return { tools: [], input: [], required: undefined };
+    const repair = progress.repair;
+    const correction = repair?.reason;
+    const rejected = repair?.target === 'same' ? repair.call : undefined;
+    const revision = repair?.target === 'revise' ? repair.call?.name : undefined;
+    const replyRevision = revision === ReplyTool.Ask || revision === ReplyTool.Blocker ? revision : undefined;
+    const prepared = prepare(step - evidence.length, metadata ?? {});
+    let { tools, required } = prepared;
+    const input = [...prepared.input];
+    if (evidence.length) {
+      const omitted = omittedOutputs(evidence, (fact) => fact.result, outputBytes);
+      const visible = evidence.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
+      input.push({ role: 'user', content: JSON.stringify({ evidence: visible }) });
+    }
+    if (rejected) input.push({ role: 'user', content: JSON.stringify({ rejectedArguments: rejected.args }) });
+    if (correction) input.unshift({ role: 'system', content: repairs[correction] });
+    const available = catalog ?? tools;
+    const reply = correction === 'clarify' ? ReplyTool.Ask : correction === 'blocked' ? ReplyTool.Blocker : undefined;
+    const scope = progress.repairScope(() => available.filter((tool) => lookup in tool || plan?.isRead(tool)), reply);
+    let target: string | undefined = replyRevision;
+    if (scope && 'tools' in scope) {
+      tools = scope.tools;
+      required = undefined;
+    } else if (scope) {
+      target = scope.required;
+    } else if (catalog && evidence.length && ((metadata?.read && metadata.read !== 'other') || correction)) {
+      target ??= ReplyTool.Answer;
+    }
+    if (target) {
+      const allowed =
+        available.find((t) => t.name === target && (rejected?.name === target || replyKind(t) !== undefined)) ??
+        (repair?.target === 'reply' || replyRevision ? plan?.replyForRead(target, required) : undefined);
+      if (allowed) {
+        tools = [allowed];
+        required = target;
+      } else {
+        tools = [];
+        required = undefined;
+      }
+    }
+    // A repair can switch a read-only route to a built-in reply.
+    const messages = withMemory(input);
+    if (tools.some(isBuiltinReply)) messages.unshift({ role: 'system', content: languageInstructions });
+    return {
+      tools: tools.map((tool) => ({
+        ...tool,
+        terminal: !(lookup in tool),
+        reviewKind: replyKind(tool),
+        async validate(call: Parameters<typeof tool.execute>[0]) {
+          if ((await tool.validate?.(call)) === false) return false;
+          return !progress.completed(call);
+        },
+        async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & AnswerStep) {
+          if (lookup in tool) {
+            const result = await tool.execute(call, ctx);
+            if (result === undefined) return undefined;
+            const fact = { name: call.name, args: call.args, result };
+            evidence.push(fact);
+            (ctx as Observer)[observations]?.push(fact);
+            progress.observed(call);
+            return result;
+          }
+          const value = await tool.execute(call, ctx);
+          if (!(value instanceof Evidence)) return value;
+          if (!plan) throw new TypeError('Evidence requires a declarative plan');
+          if (signal?.aborted) return undefined;
+          return value.resolve(ctx.answer);
+        },
+      })),
+      input: messages,
+      required,
+    };
+  }
+  async function reviewProposal(proposal: Parameters<typeof review>[0], queryInput: ReturnType<typeof query>) {
+    const call = 'calls' in proposal ? proposal.calls[0] : undefined;
+    const checked =
+      catalog && call?.name === ReplyTool.Answer && call.args && typeof call.args === 'object' && 'message' in call.args
+        ? { answer: call.args.message }
+        : proposal;
+    const tool = queryInput.tools.find((tool) => tool.name === call?.name);
+    const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description);
+    const reason = progress.repair?.reason;
+    if ((reason === 'retry' || reason === 'lookup') && queryInput.required === metadata?.read)
+      plan?.reconsiderRead(queryInput.required);
+    return accepted;
+  }
+  return { query, review: reviewProposal };
+}

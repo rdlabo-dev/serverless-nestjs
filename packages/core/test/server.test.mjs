@@ -1,0 +1,202 @@
+import { handleAgent } from '../../../examples/server.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAgent, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { localProvider } from '../../../examples/local-provider.mjs';
+import { z } from 'zod';
+
+const post = (body = { message: 'red' }) =>
+  new Request('https://example.test/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+const session = (user, count, usedTokens = 0) => ({
+  scope: ['venue', user],
+  context: { inventory: { count: async () => count }, secret: 'do-not-publish' },
+  budget: { limitTokens: 10000, usedTokens },
+});
+function server(options = {}) {
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Read stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    async execute({ sku }, { context, abortSignal }) {
+      abortSignal.throwIfAborted();
+      return { sku, count: await context.inventory.count(sku) };
+    },
+  });
+  return createAgent({ provider: localProvider, tools: { stock }, ...options });
+}
+
+test('parallel requests isolate tools, storage and spending even when callbacks interleave', async () => {
+  const rows = new Map();
+  const conversations = {
+    async load(key) {
+      return rows.get(key);
+    },
+    async save(key, state) {
+      rows.set(key, state);
+    },
+  };
+  const assistant = server({ storage: { conversations, usage: memoryBudgetStore() } });
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let started;
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  const alice = session('alice', 12, 200);
+  alice.context.inventory.count = async () => {
+    started();
+    await pending;
+    return 12;
+  };
+  const first = handleAgent(assistant, post(), alice);
+  await entered;
+  const second = await handleAgent(assistant, post(), session('bob', 30, 500));
+  release();
+  const a = await first;
+  const [aBody, bBody] = await Promise.all([a.json(), second.json()]);
+  assert.equal(aBody.text, 'red: 12 bottles');
+  assert.equal(bBody.text, 'red: 30 bottles');
+  assert.equal(aBody.budget.usedTokens, 217);
+  assert.equal(bBody.budget.usedTokens, 517);
+  assert.notEqual(a.headers.get('X-Thread-Id'), second.headers.get('X-Thread-Id'));
+  assert.equal(rows.size, 2);
+  assert.doesNotMatch(JSON.stringify([...rows.values()]), /do-not-publish|alice|bob/);
+  const again = await handleAgent(assistant, post(), {
+    ...session('alice', 21),
+    threadId: a.headers.get('X-Thread-Id'),
+  });
+  const next = await again.json();
+  assert.equal(next.text, 'red: 21 bottles');
+  assert.equal(next.budget.usedTokens, 234);
+});
+
+test('an explicit organization allowance is shared across users without sharing conversation access', async () => {
+  const assistant = server();
+  const budget = { limitTokens: 17, accountId: 'venue' };
+  const first = await handleAgent(assistant, post(), { ...session('a', 1), budget });
+  assert.equal(first.status, 200);
+  const denied = await handleAgent(assistant, post(), { ...session('b', 2), budget });
+  assert.equal(denied.status, 429);
+  assert.equal(denied.headers.has('X-Thread-Id'), false);
+});
+
+test('request data is host-only and cannot override fixed settings or use an unscoped fallback', async () => {
+  const trusted = session('a', 1);
+  const assistant = server();
+  for (const key of ['scope', 'context', 'threadId', 'budget']) {
+    const response = await handleAgent(assistant, post({ message: 'red', [key]: 'fake' }), trusted);
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.has('X-Thread-Id'), false);
+  }
+  await assert.rejects(handleAgent(assistant, post(), { scope: [], context: {} }), /scope/);
+  await assert.rejects(handleAgent(assistant, post(), { scope: ['a'], context: null }), /context/);
+  await assert.rejects(handleAgent(assistant, post(), { ...trusted, state: {} }), /conversation/);
+  assert.throws(() => server({ context: {} }), /context/);
+  await assert.rejects(handleAgent(server({ budget: { limitTokens: 1 } }), post(), trusted), /budget/);
+});
+
+test('one shared account holds a pending turn across separate conversations', async () => {
+  const assistant = server();
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let started;
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  const original = session('a', 12);
+  original.budget = { limitTokens: 100 };
+  original.context.inventory.count = async () => {
+    started();
+    await pending;
+    return 12;
+  };
+  const first = handleAgent(assistant, post(), original);
+  await entered;
+  try {
+    const other = { ...session('a', 21), budget: { limitTokens: 100 } };
+    const second = await handleAgent(assistant, post(), other);
+    assert.equal(second.status, 429);
+  } finally {
+    release();
+  }
+  assert.equal((await first).status, 200);
+  const next = await handleAgent(assistant, post(), { ...session('a', 21), budget: { limitTokens: 100 } });
+  assert.equal((await next.json()).budget.usedTokens, 34);
+});
+
+test('a permission snapshot partitions history without splitting the billing account', async () => {
+  const assistant = server();
+  const user = session('alice', 12);
+  const allowedTools = ['stock'];
+  const first = handleAgent(assistant, post(), { ...user, allowedTools });
+  allowedTools.length = 0;
+  const response = await first;
+  assert.equal(response.status, 200);
+  const threadId = response.headers.get('X-Thread-Id');
+  const same = await handleAgent(assistant, post(), { ...user, threadId, allowedTools: ['stock', 'stock'] });
+  assert.equal(same.status, 200);
+  const denied = await handleAgent(assistant, post(), { ...user, threadId, allowedTools: [] });
+  assert.equal(denied.status, 404);
+  assert.equal((await handleAgent(assistant, post(), { ...user, threadId })).status, 404);
+  assert.equal(
+    (await handleAgent(assistant, post(), { ...user, allowedTools: [], budget: { limitTokens: 34 } })).status,
+    429,
+  );
+  for (const invalid of [['typo'], null, 'stock', undefined, ['__proto__'], Array(1)]) {
+    await assert.rejects(handleAgent(assistant, post(), { ...user, allowedTools: invalid }), /allowedTools/);
+  }
+  assert.equal(
+    (await handleAgent(assistant, post({ message: 'red', allowedTools: ['stock'] }), { ...user, allowedTools: [] }))
+      .status,
+    400,
+  );
+});
+
+test('denied reads and raw SDK tools stay out of routing, generation and dispatch', async () => {
+  const { MockLanguageModelV3 } = await import('ai/test');
+  const emitted = [];
+  let calls = 0;
+  const model = new MockLanguageModelV3({
+    async doGenerate({ tools }) {
+      emitted.push(tools?.map((t) => t.name) ?? []);
+      const name = emitted.length === 1 ? 'secretRead' : 'secretSdk';
+      return {
+        content: [{ type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: name, input: '{}' }],
+        finishReason: { unified: 'tool-calls', raw: undefined },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+        warnings: [],
+      };
+    },
+  });
+  const decisions = [];
+  const provider = {
+    models: { routine: model, reasoning: model, advanced: model },
+    async jev(input) {
+      decisions.push(input.questions);
+      return localProvider.jev(input);
+    },
+  };
+  const options = { description: 'Hidden service', inputSchema: z.object({}), execute: () => ++calls };
+  const assistant = createAgent({
+    provider,
+    tools: {
+      secretRead: tool({ ...options, kind: ToolKind.Read }),
+      secretSdk: tool(options),
+      stock: tool({ ...options, kind: ToolKind.Read, description: 'Available stock' }),
+    },
+  });
+  const response = await handleAgent(assistant, post(), { ...session('a', 12), allowedTools: ['stock'] });
+  assert.ok(!response.ok);
+  assert.ok(emitted.length >= 1);
+  assert.deepEqual(emitted[0], ['stock']);
+  assert.doesNotMatch(JSON.stringify([decisions, emitted]), /secretRead|secretSdk|Hidden service/);
+  assert.equal(calls, 0);
+});

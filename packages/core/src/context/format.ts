@@ -1,0 +1,238 @@
+import { renderDialogue } from './dialogue.js';
+import { packWithMemory } from './request.js';
+import { openTranscript, dialogueRows } from './transcript.js';
+import { compactionThresholds, type Checkpoint, type CompactionOptions } from './compaction.js';
+import { recallTurns } from './recall.js';
+import { packTurns } from './history.js';
+import type { Entry, PackedTurns } from './history.js';
+
+type Origin = { id: string; time: number; archived?: true };
+type DateLabel = (time: number) => string;
+export type TranscriptMessage = {
+  id: string;
+  speaker: 'user' | 'assistant';
+  time: number;
+  text: string;
+  context?: string;
+  replyTo?: string;
+  checkpoint?: Checkpoint;
+};
+type Format = { user: string; assistant: string; events?: readonly string[] };
+
+// Wire tags are configured once and shared between the UI and the endpoint.
+// Keep source indices stable even when UI-only events interrupt a turn.
+export function taggedDialogue(tags: Format) {
+  const prefixes = [tags.user, tags.assistant, ...(tags.events ?? [])];
+  if (prefixes.some((prefix, i) => !prefix || prefixes.some((other, j) => i !== j && prefix.startsWith(other))))
+    throw new TypeError('Expected distinct non-overlapping dialogue prefixes');
+  const isEvent = (text: string) => !!tags.events?.some((prefix) => text.startsWith(prefix));
+  const isReply = (text: string) => text.startsWith(tags.assistant);
+  const isUser = (text: string) => !isEvent(text) && !isReply(text);
+  function previous(messages: readonly string[]) {
+    let seen = false;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (isEvent(messages[i]!)) continue;
+      if (seen) return i;
+      seen = true;
+    }
+    return -1;
+  }
+  function inspect<T extends { turn: number }>({
+    messages,
+    observations,
+  }: {
+    messages: readonly string[];
+    observations?: readonly T[];
+  }) {
+    const turns = messages.flatMap((message, turn) => {
+      const parsed = parse(message);
+      return parsed ? [{ turn, ...parsed }] : [];
+    });
+    const last = turns.at(-1);
+    const latest = last?.role === 'user' ? last.content : '';
+    const previousTurn = previous(messages);
+    const events = messages.flatMap((event, turn) => (isEvent(event) ? [{ turn, event }] : []));
+    const replies = new Map(
+      observations
+        ?.filter(({ turn }) => turn < messages.length - 1 && isReply(messages[turn] ?? ''))
+        .map(({ turn, ...facts }) => [turn, facts]),
+    );
+    // Skip UI events, never skip a conversational turn with missing evidence.
+    const previousReply = replies.get(previousTurn);
+    return { turns, latest, previousTurn, previousReply, prior: messages[previousTurn], events, replies };
+  }
+  function parse(text: string) {
+    if (isEvent(text)) return;
+    if (isReply(text)) return { role: 'assistant' as const, content: text.slice(tags.assistant.length) };
+    return { role: 'user' as const, content: text.startsWith(tags.user) ? text.slice(tags.user.length) : text };
+  }
+  return { isEvent, isUser, isReply, previous, inspect, parse };
+}
+
+type FactFields<Facts> = Omit<Facts, keyof TranscriptMessage | 'turn' | 'origin'>;
+
+// Even an identity projection must not put private display text, checkpoints
+// or routing fields into the model-visible observations.
+function factFields<Facts extends object>(
+  row: Facts & TranscriptMessage & { turn?: unknown; origin?: unknown },
+): FactFields<Facts> {
+  const { id, time, speaker, text, context, replyTo, checkpoint, turn, origin, ...fields } = row;
+  return fields;
+}
+
+export function transcriptFormat<Facts extends object, Metadata extends object = object>(options: {
+  tags: Format;
+  maxTextLength: number;
+  historyBytes?: number;
+  compaction?: CompactionOptions;
+  locale?: string;
+  metadata(date: string): Metadata;
+  facts(row: FactFields<Facts>): FactFields<Facts>;
+  subjects?(row: FactFields<Facts>): readonly string[];
+  archiveLabel?(row: FactFields<Facts>): string | undefined;
+  searchable?(row: Facts & TranscriptMessage): string;
+}) {
+  type Row = Facts & TranscriptMessage;
+  type Projection = Partial<FactFields<Facts>>;
+  type Observation = Projection & { origin?: Origin & Metadata };
+  const format = taggedDialogue(options.tags);
+  const compaction = compactionThresholds(options.compaction);
+  const budget = options.historyBytes ?? 16384;
+  if (
+    !Number.isSafeInteger(budget) ||
+    budget < 1 ||
+    !Number.isSafeInteger(options.maxTextLength) ||
+    options.maxTextLength < 1
+  )
+    throw new RangeError('Invalid dialogue limits');
+  const safeText = (row: Row) => row.context ?? row.text;
+  function memory(rows: readonly Row[], date: DateLabel, canCompact = true) {
+    return openTranscript(rows, {
+      canCompact,
+      compaction,
+      project: (question, reply) =>
+        JSON.stringify({
+          date: date(question.time),
+          question: safeText(question),
+          reply: safeText(reply),
+        }),
+    });
+  }
+  function restore<T extends Row>(
+    rows: readonly T[],
+    question: string,
+    date: DateLabel,
+    include?: (question: T) => boolean,
+  ) {
+    const { archived, recent } = recallTurns<T, { text: string; context: Projection & { origin: Origin & Metadata } }>(
+      dialogueRows(rows),
+      question,
+      {
+        activeBudget: Math.floor(budget / 2),
+        locale: options.locale,
+        startsTurn: (row) => row.speaker === 'user',
+        include,
+        project(row, old) {
+          const reply = row.speaker === 'assistant';
+          const fields = factFields<Facts>(row);
+          const facts: Projection = reply ? options.facts(fields) : {};
+          const label = old && reply ? options.archiveLabel?.(fields) : undefined;
+          return {
+            text: options.tags[row.speaker] + (label ?? safeText(row)),
+            context: {
+              ...facts,
+              origin: {
+                ...options.metadata(date(row.time)),
+                id: row.id,
+                time: row.time,
+                ...(old && { archived: true as const }),
+              },
+            },
+          };
+        },
+        searchable: options.searchable ?? safeText,
+        subjects: (row: T) => options.subjects?.(factFields<Facts>(row)) ?? [],
+      },
+    );
+    return [...archived, ...recent];
+  }
+  function pack(history: readonly Entry<Observation>[], bytes = budget) {
+    return packTurns<Observation>(history, bytes, {
+      maxTextLength: options.maxTextLength,
+      tailEntry: format.isEvent,
+      startsTurn: format.isUser,
+      archived: (entry) => typeof entry !== 'string' && !!entry.context.origin?.archived,
+    });
+  }
+  // Rebuild a turn from an authorized, client-owned timeline. A filtered
+  // view must never import a checkpoint covering a different selection.
+  function openTurn<T extends Row>(
+    rows: readonly T[],
+    question: string,
+    config: {
+      date: DateLabel;
+      saved?: Pick<TranscriptMessage, 'id' | 'time'>;
+      scope?: string;
+      previous?: { scope?: string; history: readonly (string | { text: string })[] };
+      include?: (row: T) => boolean;
+      memory?: boolean;
+      canCompact?: boolean;
+    },
+  ) {
+    const { date, saved, scope, include } = config;
+    const previous = config.previous?.scope === scope && (!include || scope) ? config.previous?.history : undefined;
+    const prior = saved ? rows.filter((row) => row.id !== saved.id) : rows;
+    const history: Entry<Observation>[] = restore(prior, question, date, include);
+    if (history.length && previous) {
+      const events: string[] = [];
+      for (let i = previous.length - 1; i >= 0; i--) {
+        const entry = previous[i]!;
+        const text = typeof entry === 'string' ? entry : entry.text;
+        if (!format.isEvent(text)) break;
+        events.push(text);
+      }
+      history.push(...events.reverse());
+    }
+    const text = options.tags.user + question;
+    const input = saved
+      ? { text, context: { origin: { ...options.metadata(date(saved.time)), id: saved.id, time: saved.time } } }
+      : text;
+    const transcript = config.memory === false || include ? undefined : memory(prior, date, config.canCompact);
+    return { history, input, transcript, scope };
+  }
+  function request<T extends object>(
+    body: T & { memory?: never },
+    history: readonly Entry<Observation>[],
+    config: Omit<Parameters<typeof packWithMemory<T & PackedTurns<Observation>>>[1], 'visible'>,
+  ) {
+    const recent = pack(history);
+    const packed = packWithMemory<T & PackedTurns<Observation>>(
+      { ...body, ...recent },
+      { ...config, visible: visibleTurnIds(recent) },
+    );
+    return packed;
+  }
+  // Preserve wire indices for follow-up references. Only the host can
+  // select which past results may become evidence for this request.
+  function dialogue(
+    input: PackedTurns<Observation>,
+    evidence?: (turn: number) => object | undefined,
+  ): { role: 'user' | 'assistant'; content: string }[] {
+    return renderDialogue<Observation>(input, (message, entry, turn) => {
+      const parsed = format.parse(message);
+      if (!parsed) return;
+      const { role, content: text } = parsed;
+      const origin = entry?.origin;
+      const facts = role === 'assistant' ? evidence?.(turn) : undefined;
+      if (facts && ['origin', 'reply', 'readTurn'].some((key) => Object.hasOwn(facts, key)))
+        throw new TypeError('Reserved dialogue evidence field');
+      const content = facts ? { origin, reply: text, readTurn: turn, ...facts } : origin ? { origin, text } : text;
+      return { role, content };
+    });
+  }
+  return { ...format, memory, restore, pack, openTurn, request, dialogue };
+}
+
+export function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
+  return new Set(request.observations?.flatMap((row) => (row.origin ? [row.origin.id] : [])));
+}

@@ -1,0 +1,87 @@
+import { modelOutput, type ToolContext } from './terminal.js';
+import { checkBoundTool } from './contract.js';
+import type { z } from 'zod';
+import { bindOperation, ToolKind, type Operation } from './define.js';
+
+// Keep the executable operation private until its name is known. An SDK
+// consumer must never see a raw action handler without its approval check.
+const bind = Symbol('bind operation');
+declare const requiresContext: unique symbol;
+export interface ToolOperation<C extends object = object> {
+  readonly [requiresContext]?: (context: C) => void;
+  [bind](name: string): ReturnType<typeof bindOperation>;
+}
+
+type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
+  kind: ToolKind;
+  description: string;
+  inputSchema: S;
+  name?: never;
+  needsApproval?: never;
+  constraints?: never;
+};
+
+/** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
+export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  options: Explicit<S, Result, C>,
+): ToolOperation<C extends object ? C : object>;
+export function tool(options: object): unknown {
+  if (!('kind' in options)) {
+    if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
+    return options;
+  }
+  if ('name' in options) throw new TypeError('The map key supplies the tool name');
+  const definition = { ...options } as Explicit<z.ZodObject, unknown>;
+  if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
+  return {
+    [bind](name: string) {
+      return bindOperation({ ...definition, name });
+    },
+  } satisfies ToolOperation;
+}
+
+function bindTool(name: string, entry: object) {
+  if (!(bind in entry)) return undefined;
+  checkBoundTool(entry);
+  if ('execute' in entry || typeof entry[bind] !== 'function')
+    throw new TypeError('Cannot override a registered operation');
+  return (entry as ToolOperation)[bind](name);
+}
+
+// Preserve the map's order for declaration and classify names consistently across providers.
+export function toolEntries<T extends object>(tools: Record<string, T>) {
+  if (!tools || typeof tools !== 'object' || Array.isArray(tools))
+    throw new TypeError('Use a tools map keyed by name with tool or defineTool');
+  return Object.entries(tools).map(([name, entry]) => {
+    if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
+      throw new TypeError('Invalid tool name or definition: ' + name);
+    const operation = bindTool(name, entry);
+    if (!operation && 'parameters' in entry && !('inputSchema' in entry)) {
+      checkBoundTool(entry);
+      if (!('name' in entry) || entry.name !== name || !('validate' in entry) || typeof entry.validate !== 'function')
+        throw new TypeError('Expected a validated tool with a matching name: ' + name);
+    }
+    return { name, entry, operation };
+  });
+}
+
+// A protocol adapter can expose the same definitions without loading the agent.
+// Every invocation parses arguments and uses the same action disclosure policy.
+export function bindTools<C extends object = object>(tools: Record<string, ToolOperation<C>>) {
+  return toolEntries(tools).map(({ operation }) => {
+    if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
+    const { name, description, parameters } = operation;
+    return {
+      name,
+      description,
+      parameters,
+      async execute(args: unknown, options: ToolContext<C>) {
+        const call = { name, args };
+        const context = { experimental_context: options.context, abortSignal: options.abortSignal };
+        options.abortSignal?.throwIfAborted();
+        if ('read' in operation) return operation.read(call, context);
+        return modelOutput(operation, await operation.execute(call, context));
+      },
+    };
+  });
+}

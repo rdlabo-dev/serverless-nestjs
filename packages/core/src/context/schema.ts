@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import { maxBatchTurns, maxSummaryLength } from './compaction.js';
+
+// Keep Zod outside the context entry so plain transcript clients do not load it.
+export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: number; maxTextLength: number }) {
+  const id = z.string().min(1).max(maxIdLength);
+  const text = z.string().min(1).max(maxTextLength);
+  const checkpoint = z.object({ through: id, summary: z.string().trim().min(1).max(maxSummaryLength) });
+  const batch = z
+    .object({
+      through: id,
+      ids: z.array(id).max(maxBatchTurns).optional(),
+      turns: z.array(text).min(1).max(maxBatchTurns),
+    })
+    .refine(({ ids, turns, through }) => !ids || (ids.length === turns.length && ids.at(-1) === through));
+  const memory = z.object({
+    checkpoint: checkpoint.optional(),
+    pending: z.array(z.object({ id: z.string().max(maxIdLength).optional(), text })).optional(),
+    incomplete: z.boolean().optional(),
+    batch: batch.optional(),
+  });
+  return { checkpoint, memory };
+}
+
+export const clarification = z.enum(['yes_no', 'none']);
+
+// Shared by clients validating proposals and servers building screen tools.
+export function screenStep({ maxLength = 1200, maxFields = 16, maxValueLength = 1500 } = {}) {
+  return z.object({
+    message: z.string().min(1).max(maxLength),
+    fields: z
+      .array(z.object({ id: z.number().int().nonnegative(), value: z.string().max(maxValueLength) }))
+      .max(maxFields),
+    replyOptions: z.array(z.string().trim().min(1).max(120)).min(2).max(4).optional(),
+    clarification: clarification.optional(),
+    action: z.number().int().nonnegative().nullable(),
+  });
+}

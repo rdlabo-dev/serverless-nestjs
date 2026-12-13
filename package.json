@@ -1,0 +1,23 @@
+{
+  "name": "agent-inside",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "verify": "npm run verify --workspaces --if-present && node --test eval/grade.test.mjs && node eval/compare.mjs",
+    "example": "node examples/example.mjs",
+    "playground": "node examples/playground.mjs",
+    "demo": "node examples/offline.mjs",
+    "eval": "npm run build --silent && node eval/compare.mjs"
+  },
+  "devDependencies": {
+    "ai": "6.0.220",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  createResponseAssistant,
+  createStructuredAssistant,
+  defineAction,
+  defineProposal,
+  defineRead,
+  ReplyTool,
+  ThreadError,
+} from '@agent-inside/core/structured';
+import { transcriptFormat } from '@agent-inside/core/context';
+import { z } from 'zod';
+
+const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
+const message = (text) => ({
+  status: 'calls',
+  calls: [{ name: ReplyTool.Answer, args: { message: text } }],
+  tokens: 2,
+});
+const answer = (choice) => ({ type: 'choice', choice, confidence: 1 });
+const request = (body) =>
+  new Request('https://app.test/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+async function collect(events) {
+  const received = [];
+  for await (const event of events) received.push(event);
+  return received;
+}
+
+function repository() {
+  const rows = new Map();
+  return {
+    rows,
+    async load(id) {
+      return rows.get(id);
+    },
+    async save(id, state) {
+      rows.set(id, state);
+    },
+  };
+}
+function setup(options = {}, generate = (_, index) => message('reply-' + index)) {
+  const seen = [];
+  const provider = {
+    async jev({ questions }) {
+      return {
+        tokens: 1,
+        answers: questions.difficulty ? { difficulty: answer('routine') } : { review: answer('accept') },
+      };
+    },
+    async transport(query) {
+      seen.push(query);
+      return generate(query, seen.length);
+    },
+  };
+  return { agent: createResponseAssistant({ provider, models, ...options }), seen };
+}
+
+test('independent threads isolate raw dialogue and resume only after a successful turn', async () => {
+  const { agent, seen } = setup();
+  const a = agent.startThread(),
+    b = agent.startThread();
+  assert.notEqual(a.id, b.id);
+  const first = await a.run('red');
+  assert.equal(first.finalResponse, 'reply-1');
+  assert.equal(first.threadId, a.id);
+  assert.equal(first.usage.tokens, 4);
+  await b.run('blue');
+  await agent.resumeThread(a.id).run('again');
+  assert.doesNotMatch(JSON.stringify(seen[1].input), /red|reply-1/);
+  assert.match(JSON.stringify(seen[2].input), /red.*reply-1.*again/);
+  assert.doesNotMatch(JSON.stringify(seen[2].input), /blue|reply-2/);
+});
+
+test('a new assistant can resume from an authorized store without access to another store', async () => {
+  const threads = repository();
+  const original = setup({ threads }).agent.startThread();
+  await original.run('stored');
+  const next = setup({ threads });
+  await next.agent.resumeThread(original.id).run('continue');
+  assert.match(JSON.stringify(next.seen), /stored/);
+  const foreign = setup({ threads: repository() });
+  const handle = foreign.agent.resumeThread(original.id);
+  await assert.rejects(handle.run('no'), (e) => e instanceof ThreadError && e.response.status === 404);
+  assert.equal((await handle.handle(request({ message: 'no' }))).status, 404);
+  assert.equal(foreign.seen.length, 0);
+  assert.throws(() => foreign.agent.resumeThread('../unknown'), TypeError);
+});
+
+test('HTTP parsing, streaming and a second assistant queue behind the same save', async () => {
+  const threads = repository();
+  const original = setup({ threads }).agent.startThread();
+  const first = original.handle(request({ message: 'first' }));
+  const other = setup({ threads });
+  const { events, result } = other.agent.resumeThread(original.id).runStreamed('second');
+  const third = original.run('third');
+  assert.deepEqual(await (await first).json(), { message: 'reply-1' });
+  const observed = await collect(events);
+  assert.deepEqual(
+    observed.map((e) => (e.type === 'stage.started' ? e.stage : e.type)),
+    ['turn.started', 'classify', 'generate', 'review', 'tool.started', 'turn.completed'],
+  );
+  assert.deepEqual(observed.at(-1).turn, await result);
+  await third;
+  assert.deepEqual(
+    threads.rows.get(original.id).recent.filter((_, i) => i % 2 === 0),
+    ['first', 'second', 'third'],
+  );
+});
+
+test('state injection and empty messages never start a turn', async () => {
+  const { agent, seen } = setup();
+  const handle = agent.startThread();
+  for (const body of [{ message: 'hi', state: {} }, { message: 'hi', threadId: handle.id }, { message: '  ' }])
+    assert.equal((await handle.handle(request(body))).status, 400);
+  await assert.rejects(handle.run(' '), TypeError);
+  assert.equal(seen.length, 0);
+});
+
+test('cancellation during generation settles the turn but never advances the timeline', async () => {
+  const threads = repository();
+  const controller = new AbortController();
+  let settled;
+  const { agent } = setup(
+    {
+      threads,
+      budget: {
+        maxOutputTokens: 32,
+        async reserve() {
+          return {
+            async settle(usage) {
+              settled = usage;
+            },
+          };
+        },
+      },
+    },
+    () => {
+      controller.abort();
+      return message('late');
+    },
+  );
+  const handle = agent.startThread();
+  await assert.rejects(handle.run('cancel', { signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(threads.rows.size, 0);
+  assert.equal(settled.tokens, 3);
+});
+
+test('a failed save rejects the stream and releases the queue', async () => {
+  const threads = repository();
+  const save = threads.save;
+  threads.save = async () => {
+    throw Error('offline');
+  };
+  const thread = setup({ threads }).agent.startThread();
+  const { events, result } = thread.runStreamed('attempt');
+  await assert.rejects(collect(events), /offline/);
+  await assert.rejects(result, /offline/);
+  threads.save = save;
+  await thread.run('retry');
+  assert.deepEqual(threads.rows.get(thread.id).recent, ['retry', 'reply-2']);
+});
+
+test('the same account covers all threads and no partial turn is saved', async () => {
+  const threads = repository();
+  const { agent, seen } = setup({ threads, budget: { limitTokens: 5 } });
+  const first = agent.startThread();
+  assert.deepEqual((await first.run('ok')).budget, { limitTokens: 5, usedTokens: 4, remaining: 1 });
+  await assert.rejects(agent.startThread().run('stopped'), (e) => e.response.status === 429 && e.usage.tokens === 1);
+  assert.equal((await first.handle(request({ message: 'denied' }))).status, 429);
+  assert.equal(threads.rows.size, 1);
+  assert.equal(seen.length, 1);
+});
+
+test('read results survive resumption but progress events only expose the name', async () => {
+  const threads = repository();
+  const tools = [defineRead('stock', 'Read stock', z.object({}), () => ({ value: 'private-fact' }))];
+  const { agent } = setup({ threads, tools }, (_, i) =>
+    i === 1 ? { status: 'calls', calls: [{ name: 'stock', args: {} }], tokens: 2 } : message('seven'),
+  );
+  const thread = agent.startThread();
+  const events = await collect(thread.runStreamed('stock?').events);
+  assert.ok(events.some((e) => e.type === 'tool.started' && e.name === 'stock'));
+  assert.doesNotMatch(JSON.stringify(events), /private-fact/);
+  const next = setup({ threads, tools });
+  await next.agent.resumeThread(thread.id).run('repeat');
+  assert.match(JSON.stringify(next.seen), /private-fact/);
+});
+
+test('a fixed conversation cannot silently become shared thread memory', () => {
+  const { agent } = setup({ memory: { load: async () => undefined, save: async () => {} } });
+  assert.throws(() => agent.startThread(), /fixed/);
+});
+
+const timeline = transcriptFormat({
+  tags: { user: 'Q ', assistant: 'A ', events: ['UI '] },
+  maxTextLength: 100,
+  metadata: (date) => ({ date }),
+  facts: () => ({}),
+});
+const rows = [
+  { speaker: 'user', id: 'u', time: 1, text: 'old' },
+  { speaker: 'assistant', id: 'a', time: 2, text: 'done' },
+  { speaker: 'user', id: 'q', time: 3, text: 'retry' },
+];
+test('client-owned threads retain trailing UI events and report a saved question once', () => {
+  const { input, history, transcript } = timeline.openTurn(rows, 'retry', {
+    date: String,
+    saved: rows[2],
+    previous: { history: ['Q old', 'UI stale', 'A done', 'UI next'] },
+  });
+  const packed = timeline.pack([...history, input]);
+  assert.deepEqual(packed.messages, ['Q old', 'A done', 'UI next', 'Q retry']);
+  assert.deepEqual(packed.observations.at(-1).origin, { id: 'q', time: 3, date: '3' });
+  assert.ok(transcript);
+});
+test('a filtered selection cannot inherit an unrelated summary or UI operation', () => {
+  const { history, transcript } = timeline.openTurn(rows, 'new', {
+    date: String,
+    previous: { history: ['UI stale'] },
+    include: () => false,
+  });
+  assert.deepEqual(history, []);
+  assert.equal(transcript, undefined);
+});
+
+test('changing selection drops old screen actions even when the destination has prior turns', () => {
+  const previous = { scope: 'B', history: ['Q old B', 'A answer B', 'UI private B'] };
+  const open = (scope) =>
+    timeline.openTurn(rows, 'again', { date: String, scope, previous, include: (q) => q.id === 'u' });
+  assert.deepEqual(timeline.pack(open('A').history).messages, ['Q old', 'A done']);
+  assert.deepEqual(timeline.pack(open('B').history).messages, ['Q old', 'A done', 'UI private B']);
+  assert.equal(open('A').transcript, undefined);
+});
+
+for (const status of ['completed', 'confirmation_required', 'proposed']) {
+  test('keeps typed ' + status + ' replies and stores only a safe status', async () => {
+    const threads = repository();
+    let writes = 0;
+    const schema = z.strictObject({ code: z.string() });
+    const operation =
+      status === 'proposed'
+        ? defineProposal('change', 'Change', schema)
+        : defineAction('change', 'Change', schema, {
+            approve: async () => status === 'completed',
+            execute: async () => ({ writes: ++writes, token: 'private-result' }),
+          });
+    const { agent } = setup({ tools: [operation], threads }, () => ({
+      status: 'calls',
+      calls: [{ name: 'change', args: { code: 'private-argument' } }],
+      tokens: 2,
+    }));
+    const thread = agent.startThread();
+    const turn = await thread.run('change');
+    assert.equal(turn.reply.status, status);
+    assert.equal(writes, status === 'completed' ? 1 : 0);
+    if (writes) assert.equal(turn.reply.result.token, 'private-result');
+    else assert.equal(turn.reply.proposal.args.code, 'private-argument');
+    assert.ok(turn.finalResponse.length);
+    assert.doesNotMatch(JSON.stringify(threads.rows.get(thread.id)), /private-/);
+    const next = setup({ threads });
+    await next.agent.resumeThread(thread.id).run('continue');
+    assert.ok(JSON.stringify(next.seen).includes(turn.finalResponse));
+    assert.equal(writes, status === 'completed' ? 1 : 0);
+  });
+}
+
+for (const stage of ['classify', 'generate', 'review', 'tool']) {
+  test('aborting on ' + stage + ' prevents that operation', async () => {
+    const controller = new AbortController();
+    const started = [];
+    const assistant = createStructuredAssistant({
+      models,
+      jev: async ({ questions }) => {
+        started.push(questions.difficulty ? 'classify' : 'review');
+        return {
+          answers: questions.difficulty ? { difficulty: answer('routine') } : { review: answer('accept') },
+          tokens: 1,
+        };
+      },
+      transport: async () => {
+        started.push('generate');
+        return { status: 'calls', calls: [{ name: 'change', args: {} }], tokens: 1 };
+      },
+      tools: [
+        defineAction('change', 'Change', z.object({}), {
+          approve: async () => {
+            started.push('tool');
+            return true;
+          },
+          execute: async () => {
+            throw Error('unexpected write');
+          },
+        }),
+      ],
+      aborted: () => 'aborted',
+      exhausted: () => 'exhausted',
+      unavailable: () => 'offline',
+    });
+    const result = await assistant.ask('change', controller.signal, (event) => {
+      if ((event.type === 'tool.started' ? 'tool' : event.stage) === stage) controller.abort();
+    });
+    assert.equal(result.reply, 'aborted');
+    assert.deepEqual(
+      started,
+      ['classify', 'generate', 'review'].slice(0, ['classify', 'generate', 'review', 'tool'].indexOf(stage)),
+    );
+  });
+}
+
+test('scoped storage keys isolate tenants, users, delimiters and legacy handles', async () => {
+  const threads = repository();
+  const { agent, seen } = setup({ threads });
+  const scope = ['a/b', 'c'];
+  const original = agent.thread({ scope });
+  scope[0] = 'changed';
+  await original.run('private');
+  const id = original.id;
+  for (const foreign of [
+    ['a', 'b/c'],
+    ['changed', 'c'],
+    ['a/b', 'other'],
+  ]) {
+    await assert.rejects(agent.thread({ scope: foreign, id }).run('foreign'), (e) => e.response.status === 404);
+  }
+  await assert.rejects(agent.resumeThread(id).run('legacy'), (e) => e.response.status === 404);
+  for (const invalid of [null, [], [''], ['x', '  '], ['x', 1], Array(2), 'user'])
+    assert.throws(() => agent.thread({ scope: invalid }), /scope/);
+  assert.throws(() => agent.thread({ scope, id: '' }), /thread id/);
+  assert.equal(seen.length, 1);
+  const resume = () => agent.thread({ scope: ['a/b', 'c'], id });
+  await Promise.all([resume().run('second'), resume().run('third')]);
+  assert.match(JSON.stringify(seen[2].input), /private.*second.*third/);
+});

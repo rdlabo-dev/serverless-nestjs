@@ -1,0 +1,225 @@
+import { z } from 'zod';
+import type { StructuredProvider } from '@agent-inside/core/structured';
+declare const provider: StructuredProvider;
+const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
+import { createAgent as connect, defineTool as tool, type Agent, type AgentOptions } from '@agent-inside/core';
+import { vercelGateway } from '@agent-inside/core/vercel';
+import { openRouter } from '@agent-inside/core/openrouter';
+const base = { name: 'reserve', description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
+const action = tool({
+  ...base,
+  kind: 'action',
+  approve: ({ sku }) => sku === 'red',
+  execute: ({ sku }) => sku.toUpperCase(),
+});
+const proposal = tool({ ...base, name: 'draft', kind: 'proposal' });
+const config: AgentOptions = { provider: openRouter('test'), tools: { reserve: action, draft: proposal } };
+const agent: Agent = connect(config);
+const response: string = (await agent.startThread().run('reserve one')).text;
+// @ts-expect-error A write cannot run without a confirmation policy.
+tool({ ...base, kind: 'action', execute: () => 1 });
+// @ts-expect-error Proposals do not execute.
+tool({ ...base, kind: 'proposal', execute: () => 1 });
+// @ts-expect-error A read cannot silently ignore an approval guard.
+tool({ ...base, approve: () => true, execute: () => 1 });
+const guarded = { ...base, needsApproval: true, execute: () => 1 };
+// @ts-expect-error Spreading an AI SDK approval policy into a read would bypass confirmation.
+tool({ ...guarded });
+// @ts-expect-error A custom model session has a dedicated entry.
+connect({ model: 'single' });
+// @ts-expect-error A bare transport without preset tiers needs the structured entry.
+connect({ provider, models });
+
+const preset = openRouter('test');
+const mixed = { provider: preset, models, jev: preset.jev };
+// @ts-expect-error Even through a variable, a second reviewer is ambiguous.
+connect(mixed);
+// @ts-expect-error A preset accepts instructions, not a second system prompt.
+connect({ provider: preset, system: 'Do not disclose' });
+
+import { workersProvider, type WorkersProviderBinding, type JevBinding } from '@agent-inside/core/cloudflare';
+import type { Ai } from '@cloudflare/workers-types';
+declare const ai: Ai;
+workersProvider(ai, 'gw');
+declare const workers: WorkersProviderBinding;
+declare const classifier: JevBinding;
+workersProvider(workers, 'gw');
+// @ts-expect-error A Jev-only binding cannot generate model responses.
+workersProvider(classifier, 'gw');
+
+import { tool as operation, ToolKind, type ModelProvider } from '@agent-inside/core';
+import { tool as sdkTool } from 'ai';
+declare const connection: ModelProvider;
+const check = operation({
+  kind: ToolKind.Read,
+  description: 'SKU',
+  inputSchema: base.inputSchema,
+  execute: ({ sku }) => sku.toUpperCase(),
+});
+const note = operation({ kind: ToolKind.Proposal, description: 'Note', inputSchema: base.inputSchema });
+const legacy = sdkTool({ inputSchema: base.inputSchema, execute: ({ sku }) => sku });
+const registry = { check, note, legacy };
+connect({ provider: connection, tools: registry });
+connect({ provider: preset, tools: registry });
+connect({ provider: vercelGateway('test'), tools: registry, models: { routine: 'openai/gpt-4.1' } }).startThread();
+
+// @ts-expect-error A token budget cannot be a context byte count.
+connect({ provider: preset, budget: 12000 });
+// @ts-expect-error Tool names come from the map.
+connect({ provider: preset, tools: [check] });
+// @ts-expect-error A confirmed action always needs an approval handler.
+operation({ kind: ToolKind.Action, description: 'Reserve', inputSchema: base.inputSchema, execute: () => 0 });
+// @ts-expect-error The SDK overload must not swallow an approval callback.
+operation({ description: 'Reserve', inputSchema: base.inputSchema, approve: () => false, execute: () => 0 });
+
+import { createModelAssistant } from '@agent-inside/core/agent';
+import { createResponseAssistant } from '@agent-inside/core/structured';
+const gatedAction = { ...base, kind: 'action' as const, approve: () => false, execute: () => 1 };
+const sessionOptions = { model: 'example', tools: { reserve: gatedAction } };
+// @ts-expect-error The SDK tool map cannot enforce a raw action's approval callback.
+createModelAssistant(sessionOptions);
+// @ts-expect-error Retention wrappers cannot hide an unbound action.
+createModelAssistant({ sdkTools: { reserve: { tool: gatedAction } } });
+const admission = { provider: preset, allow: async () => false };
+// @ts-expect-error Request admission needs a schema.
+connect(admission);
+const responseAdmission = { provider, models, allow: async () => false };
+// @ts-expect-error Plain response plans cannot apply request admission.
+createResponseAssistant(responseAdmission);
+
+const direct = workersProvider(workers, 'gw');
+const providers: import('@agent-inside/core').Provider[] = [direct, preset, connection, vercelGateway('test')];
+connect({ provider: direct, tools: { check, note, reserve: action }, budget: { limitTokens: 300 } })
+  .startThread()
+  .run('stock?');
+// @ts-expect-error A direct provider cannot assume that an SDK handler is a read.
+connect({ provider: direct, tools: { legacy } });
+// @ts-expect-error A direct preset already owns the decision function.
+connect({ provider: direct, jev: preset.jev });
+
+const portableTools = {
+  stock: operation({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: base.inputSchema,
+    execute: ({ sku }) => sku,
+  }),
+};
+const deployed = [
+  connect({ provider: direct, tools: portableTools }),
+  connect({ provider: preset, tools: portableTools }),
+  connect({ provider: vercelGateway('test'), tools: portableTools }),
+  connect({ provider: connection, tools: portableTools }),
+];
+for (const assistant of deployed) {
+  const turn = await assistant.startThread().run('red?');
+  const display: string = turn.text;
+  const tokens: number = turn.usage.totalTokens;
+}
+
+const directOptions: AgentOptions = { provider: direct, tools: { check } };
+const selected: Agent = connect(directOptions);
+const scopedReply: string = (await selected.startThread({ scope: ['tenant', 'user'] }).run('Check stock')).text;
+// @ts-expect-error Shared thread storage requires an explicit scope.
+selected.startThread({ id: 'conversation' });
+
+import type { ToolContext } from '@agent-inside/core';
+type InventoryContext = { inventory: { count(sku: string): number } };
+const scopedStock = operation({
+  kind: ToolKind.Read,
+  description: 'Stock',
+  inputSchema: base.inputSchema,
+  execute: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku),
+});
+const server = connect({ provider: direct, tools: { scopedStock } });
+const typed: Agent<InventoryContext> = server;
+const req = 'red';
+server.run(req, {
+  scope: ['a'],
+  context: { inventory: { count: () => 2 } },
+  budget: { limitTokens: 10, usedTokens: 1 },
+});
+// @ts-expect-error Context-bound tools require a request.
+server.run(req);
+// @ts-expect-error The authorized inventory is required.
+server.run(req, { scope: ['a'], context: {} });
+server.run(req, { context: { inventory: { count: () => 2 } } });
+
+const withAction = operation({
+  kind: ToolKind.Action,
+  description: 'Reserve',
+  inputSchema: base.inputSchema,
+  approve: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku) > 0,
+  execute: ({ sku }, { context }) => context.inventory.count(sku),
+});
+const shared = connect({ provider: preset, tools: { scopedStock, withAction, note } });
+shared.run(req, { scope: ['shop', 'user'], context: { inventory: { count: () => 42 } } });
+// @ts-expect-error Every turn must bind the current authorization.
+shared.startThread().run(req);
+// @ts-expect-error Missing inventory on AI SDK connections.
+shared.run(req, { scope: ['a'], context: {} });
+
+const scopeOptions = { scope: ['shop'], context: { inventory: { count: () => 1 } } };
+shared.run(req, { ...scopeOptions, allowedTools: ['scopedStock', 'note'] });
+// @ts-expect-error Unregistered names cannot grant access.
+shared.run(req, { ...scopeOptions, allowedTools: ['missing'] });
+// @ts-expect-error Direct requests must use registered tool names.
+server.run(req, { ...scopeOptions, allowedTools: ['note'] });
+const publicAgent = connect({ provider: preset, tools: portableTools });
+// @ts-expect-error Ordinary tools are constrained too.
+publicAgent.run(req, { ...scopeOptions, allowedTools: ['missing'] });
+
+const scopedConfig: AgentOptions<InventoryContext, 'stock'> = {
+  provider: direct,
+  tools: { stock: scopedStock },
+};
+const scopedAgent = connect(scopedConfig);
+scopedAgent.run(req, { ...scopeOptions, allowedTools: ['stock'] });
+// @ts-expect-error Annotating a catalog must retain its tool names.
+scopedAgent.run(req, { ...scopeOptions, allowedTools: ['reserve'] });
+
+import { FinishReason, type Turn } from '@agent-inside/core';
+const resumed = shared.resumeThread('id', { scope: ['tenant', 'user'] });
+const streamed: Promise<Turn> = resumed.runStreamed(req, { context: scopeOptions.context }).result;
+// @ts-expect-error Streamed runs need the current services too.
+shared.runStreamed(req);
+// @ts-expect-error A handle cannot be retargeted.
+resumed.run(req, { context: scopeOptions.context, threadId: 'other' });
+// @ts-expect-error The owner of a handle cannot change through a variable either.
+resumed.run(req, scopeOptions);
+const completed = await streamed;
+if (completed.finishReason === FinishReason.Completed) {
+  const output: string = completed.output;
+} else {
+  const noOutput: undefined = completed.output;
+}
+// @ts-expect-error A budget account is distinct from a conversation scope.
+shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
+
+import { createAssistantClient, type StructuredClientReply } from '@agent-inside/core/client';
+const browser = await createAssistantClient({ endpoint: '/chat' }).send('red');
+const spent: number = browser.usage.totalTokens;
+const remaining: number | undefined = browser.budget?.remainingTokens;
+// @ts-expect-error Old structured field names are invalid on a text turn.
+browser.usage.tokens;
+const screenReply = await createAssistantClient<StructuredClientReply<{ message: string }>>({
+  endpoint: '/screen',
+}).send('red');
+const screenTokens: number | undefined = screenReply.usage?.tokens;
+
+import { tool as portable } from '@agent-inside/core/tools';
+const publish = portable({
+  kind: ToolKind.Action,
+  description: 'Reserve stock',
+  inputSchema: base.inputSchema,
+  approve: () => true,
+  execute: async ({ sku }) => ({ sku, quantity: 4, privateId: 'id' }),
+  toModelOutput(result) {
+    const remainingStock: number = result.quantity;
+    // @ts-expect-error The projector receives the actual resolved action result.
+    result.unknownField;
+    return { remainingStock };
+  },
+});
+connect({ provider: direct, tools: { publish } });
+connect({ provider: preset, tools: { publish } });
