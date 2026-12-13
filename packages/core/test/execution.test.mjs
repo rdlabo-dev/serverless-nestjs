@@ -146,6 +146,39 @@ for (const kind of ['direct', 'sdk'])
     assert.equal(checkpoint(store), undefined);
     assert.equal((await reopen.recover(runId)).errorCode, 'thread_conflict');
   });
+for (const kind of ['direct', 'sdk'])
+  test(kind + ' keeps the same read evidence for follow-ups after recovery', async () => {
+    async function run(recover) {
+      const store = lockedStore(),
+        log = [];
+      const sdk = actionSdk([]);
+      sdk.models.routine.doGenerate = async (input) => {
+        log.push(input.prompt);
+        return localProvider.models.routine.doGenerate(input);
+      };
+      const stock = tool({
+        kind: ToolKind.Read,
+        description: 'Read stock',
+        inputSchema,
+        execute: ({ sku }) => ({ sku, count: 12, unit: 'bottles', id: 'inventory-42' }),
+      });
+      const agent = register(kind === 'direct' ? direct(log) : sdk, { stock }, store);
+      const thread = agent.startThread({ scope });
+      const first = await thread.run('red', recover ? { limits: { maxSteps: 1 } } : {});
+      if (recover) assert.equal(first.finishReason, 'max_steps');
+      const turn = recover ? await thread.recover(first.runId) : first;
+      assert.equal(turn.finishReason, 'completed');
+      assert.doesNotMatch(turn.text, /inventory-42/);
+      const { history } = [...store.rows.values()][0];
+      log.length = 0;
+      await agent.resumeThread(thread.id, { scope }).run('What was its ID?');
+      assert.match(JSON.stringify(log[0]), /inventory-42/);
+      return history.observations;
+    }
+    const normal = await run(false);
+    assert.equal(normal[0].tools[0].result.id, 'inventory-42');
+    assert.deepEqual(await run(true), normal);
+  });
 for (const reason of ['arguments', 'lookup'])
   test('restored read completes repair without a second lookup (' + reason + ')', async () => {
     const provider = actionSdk([]);
@@ -193,6 +226,8 @@ for (const reason of ['arguments', 'lookup'])
     assert.equal(result.finishReason, 'completed');
     assert.equal(result.text, '12 bottles');
     assert.equal(choices.length, 3);
+    const { history } = [...store.rows.values()][0];
+    assert.equal(history.observations[0].tools.filter((t) => t.result?.sku === 'red').length, 1);
     assert.deepEqual(calls, ['red']);
     assert.equal(checkpoint(store), undefined);
   });

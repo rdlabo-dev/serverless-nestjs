@@ -39,7 +39,7 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
         recover(runId: string, ...args: Args<C, O>): Promise<Turn>;
         discard(
           runId: string,
-          options?: NoStartupOptions & Pick<O, Extract<keyof O, 'allowedTools' | 'budget' | 'signal'>>,
+          options?: Omit<O, 'context'> & { context?: never; limits?: never; ephemeral?: never },
         ): Promise<boolean>;
       }
     : {});
@@ -49,7 +49,7 @@ export type Thread<C extends object = object, Name extends string = string, E ex
   ThreadRunOptions<C, Name>,
   E
 > &
-  ThreadMethods<C, Omit<ThreadRunOptions<C, Name>, 'output'>, E>;
+  ThreadMethods<C, ThreadRunOptions<C, Name> & { output?: never }, E>;
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
   startThread(options?: ThreadOptions): Thread<C, Name>;
   resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
@@ -73,12 +73,9 @@ type ProtectedRun = NoStartupOptions &
     permissions?: never;
   };
 type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
-export type AuthenticatedThread<E extends Mode = undefined> = Runner<
-  object,
-  ProtectedRun & { principal?: never; threadId?: never },
-  E
-> &
-  ThreadMethods<object, Omit<ProtectedRun, 'output'>, E>;
+type ProtectedThreadRun = ProtectedRun & { principal?: never; threadId?: never };
+export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> &
+  ThreadMethods<object, ProtectedThreadRun & { output?: never }, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string | undefined };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
   { principal: P },

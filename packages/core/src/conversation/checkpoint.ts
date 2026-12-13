@@ -1,3 +1,4 @@
+import type { Item } from '../loop/turn.js';
 import { snapshot } from '../context/conversation.js';
 import { encode, resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';
@@ -114,14 +115,34 @@ export class Journal {
     this.row.write!.state = 'completed';
     await this.save(tokens);
   }
-  items(): import('../loop/turn.js').Item[] {
-    return this.evidence().flatMap(({ name, args, result }, i) => {
-      const id = 'restored_' + i;
-      return [
-        { kind: 'call' as const, name, args, id, step: -i - 1 },
-        { kind: 'output' as const, name, result, callId: id },
-      ];
-    });
+  // Replayed calls already carry their result. Keep each restored read once,
+  // and reserve write receipts for the live prompt.
+  items(current: readonly Item[], purpose: 'prompt' | 'history'): readonly Item[] {
+    const facts = purpose === 'prompt' ? this.evidence() : this.restored;
+    if (!facts.length) return current;
+    const present = new Set<string>();
+    for (const [index, item] of current.entries()) {
+      const call = current[index - 1];
+      if (
+        item.kind === 'output' &&
+        item.result !== undefined &&
+        call?.kind === 'call' &&
+        call.id === item.callId &&
+        call.name === item.name &&
+        this.policy.reads.has(call.name)
+      )
+        present.add(signature(call));
+    }
+    const restored = facts
+      .filter((fact) => !present.has(signature(fact)))
+      .flatMap<Item>(({ name, args, result }, i) => {
+        const id = 'restored_' + i;
+        return [
+          { kind: 'call' as const, name, args, id, step: -i - 1 },
+          { kind: 'output' as const, name, result, callId: id },
+        ];
+      });
+    return [...restored, ...current];
   }
   evidence() {
     const write = this.restoredWrite;

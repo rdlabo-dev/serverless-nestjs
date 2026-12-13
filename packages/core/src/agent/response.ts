@@ -234,7 +234,7 @@ export function responseRunner<Reply extends object>(
         ),
       };
     const { next, ...history } = prepareDialogue(state, question, count, compaction);
-    const facts: Fact[] = [];
+    const facts: Fact[] = [...(observation?.journal?.restored ?? [])];
     const result = await connect<Reply>({ ...active, ...history }, prepared, progress, facts, context).ask(
       question,
       signal,

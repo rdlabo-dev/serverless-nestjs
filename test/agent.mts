@@ -188,6 +188,31 @@ const all = createAgent({ ...plain, tools: { ...plain.tools, reserve: tool(actio
 );
 all.resume(decision);
 all.recover('r');
+const billing = { budget: { limitTokens: 100 } };
+const typedOptions = { ...billing, ...shape };
+const principalOptions = { ...billing, principal };
+const threadOptions = { ...billing, threadId: 't' };
+const limited = { ...billing, limits: { maxSteps: 2 } };
+combined.resume(decision, limited);
+combined.recover('r', limited);
+combined.discard('r', billing);
+all.discard('r', { ...billing, allowedTools: ['stock'] });
+// @ts-expect-error A resumed action cannot request structured output through a variable.
+all.resume(decision, typedOptions);
+// @ts-expect-error Recovery only accepts text.
+all.recover('r', typedOptions);
+// @ts-expect-error Discard cannot request structured output.
+all.discard('r', typedOptions);
+// @ts-expect-error The thread already owns its principal.
+combined.resume(decision, principalOptions);
+// @ts-expect-error The thread already owns its ID.
+combined.recover('r', threadOptions);
+// @ts-expect-error Discard cannot replace the principal.
+combined.discard('r', principalOptions);
+// @ts-expect-error Discard cannot replace the thread ID.
+combined.discard('r', threadOptions);
+// @ts-expect-error Discard does not run inference.
+combined.discard('r', limited);
 // @ts-expect-error Checkpoints only support text.
 all.run('red', shape);
 

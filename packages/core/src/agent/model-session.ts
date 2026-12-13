@@ -195,7 +195,7 @@ export function modelAssistant<T extends object>(
                 // the retained projection (and app-only references) as
                 // structured context rather than only the prose the model
                 // happened to write.
-                ...recordedTools(session.items, projections),
+                ...recordedTools(observation?.journal?.items(session.items, 'history') ?? session.items, projections),
               } as T,
             })),
         },
@@ -285,11 +285,8 @@ export function modelAssistant<T extends object>(
                   retries++;
                 }
                 cursor = items.length;
-                const restored = observation?.journal?.items() ?? [];
-                const messages: ModelMessage[] = [
-                  ...history,
-                  ...toModelMessages([...restored, ...items], options.maxToolOutputBytes),
-                ];
+                const evidence = observation?.journal?.items(items, 'prompt') ?? items;
+                const messages: ModelMessage[] = [...history, ...toModelMessages(evidence, options.maxToolOutputBytes)];
                 if (observation?.ephemeral) messages.splice(Math.max(0, history.length - 1), 0, observation.ephemeral);
                 for (const message of messages.slice(history.length)) {
                   if (message.role !== 'tool' || message.content.length !== 1) continue;
