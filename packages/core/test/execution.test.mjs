@@ -537,6 +537,8 @@ for (const kind of ['direct', 'sdk'])
 
 for (const kind of ['sdk', 'direct']) {
   for (const [label, values, maxParallelReads, expected] of [
+    ['retry', ['red', 'blue'], 2, 0],
+    ['unavailable', ['red', 'blue'], 2, 0],
     ['ordered', ['red', 'blue'], 2, 2],
     ['previous', ['red', 'blue'], 2, 1],
     ['failure', ['red', 'blue'], 2, 2],
@@ -578,12 +580,17 @@ for (const kind of ['sdk', 'direct']) {
       const id = (i) => 'id' + (label === 'ambiguous' ? 0 : i);
       const name = (i) => (label === 'mixed' && i ? 'reserve' : 'stock');
       const batch = () => (label === 'previous' && log.length === 1 ? ['red'] : values);
+      const events = [];
+      let reviews = 0;
+      const rejected = label === 'retry' || label === 'unavailable';
+      function reviewAnswers() {
+        if (++reviews === 2 && rejected) return label === 'retry' ? { review: choice('retry') } : {};
+        return { review: choice('accept') };
+      }
       const sdk = actionSdk([]);
       sdk.jev = async ({ questions }) => ({
         tokens: 1,
-        answers: questions.difficulty
-          ? { difficulty: choice('routine'), read: choice('other') }
-          : { review: choice('accept') },
+        answers: questions.difficulty ? { difficulty: choice('routine'), read: choice('other') } : reviewAnswers(),
       });
       sdk.models.routine.doGenerate = async ({ prompt }) => {
         log.push(prompt);
@@ -611,7 +618,7 @@ for (const kind of ['sdk', 'direct']) {
                 result: {
                   answers: body.questions.difficulty
                     ? { difficulty: choice('routine'), read: choice('other') }
-                    : { review: choice('accept') },
+                    : reviewAnswers(),
                   usage: { input_tokens: 1, output_tokens: 1 },
                 },
               };
@@ -634,9 +641,28 @@ for (const kind of ['sdk', 'direct']) {
         'gw',
       );
       const result = await register(kind === 'sdk' ? sdk : workers, tools, lockedStore(), {
-        limits: { maxParallelReads },
+        limits: { maxParallelReads, ...(rejected && { maxSteps: 1 }) },
+        onEvent: (event) => events.push(event),
       }).run('Compare stock', { scope });
       assert.equal(started.length, expected, JSON.stringify(result));
+
+      if (label === 'ordered' || rejected) {
+        const generation = result.trace.find((e) => e.stage === 'generate');
+        const verdict = label === 'ordered' ? 'accept' : label;
+        assert.deepEqual(
+          events
+            .filter((e) => e.type === 'review.completed' && e.targetStepId === generation.stepId)
+            .map((e) => e.verdict),
+          ['accept', verdict],
+        );
+        assert.equal(
+          result.trace.filter((e) => e.stage === 'review' && e.targetStepId === generation.stepId).length,
+          2,
+        );
+        const aggregate = verdict === 'unavailable' ? undefined : verdict;
+        assert.equal(generation.verdict, aggregate);
+        assert.equal(result.usage.calls.find((e) => e.stage === 'generate').verdict, aggregate);
+      }
       if (label === 'previous') {
         assert.deepEqual(done, ['red']);
         assert.ok(log.length >= 2);

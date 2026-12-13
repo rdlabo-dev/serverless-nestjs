@@ -18,7 +18,7 @@ export class Observation {
   private sequence = 0;
   private parent?: number;
   private active?: { step: Step; stage: Sample['stage']; elapsed: () => number };
-  private target?: { sample: Sample; entry: Sample & TraceTiming };
+  private target?: { remaining: number; sample: Sample; entry: Sample & TraceTiming };
   private review?: { step: Step; entry: TraceTiming };
   readonly entries: TraceEntry[] = [];
   ephemeral?: { role: 'user'; content: string };
@@ -106,15 +106,21 @@ export class Observation {
     const timing = { ...step, durationMs: elapsed(), status };
     const entry = { ...sample, ...timing };
     this.entries.push(entry);
-    if (stage === 'generate' || stage === 'compact') this.target = { sample, entry };
+    if (stage === 'generate' || stage === 'compact') this.target = { sample, entry, remaining: 1 };
     if (stage === 'review') this.review = { step, entry };
     this.publish({ ...timing, type: 'stage.completed', stage, tokens, ...(typeof model === 'string' && { model }) });
+  }
+  expectReviews(count: number) {
+    if (this.target && count > 1) this.target.remaining = count;
   }
   reviewed(verdict?: Sample['verdict']) {
     if (!this.target || !this.review) return;
     const { sample, entry } = this.target;
     if (this.review.entry.status !== 'completed') verdict = undefined;
-    if (verdict) {
+    // A partial approval must never count as a successful generation.
+    this.target.remaining--;
+    const complete = verdict !== 'accept' || this.target.remaining === 0;
+    if (complete && verdict) {
       sample.verdict = verdict;
       entry.verdict = verdict;
     }
@@ -126,7 +132,7 @@ export class Observation {
       verdict: verdict ?? 'unavailable',
     });
     this.review = undefined;
-    this.target = undefined;
+    if (complete) this.target = undefined;
   }
   instrument<C, R, T extends { execute(call: ToolCall, ctx: C): Promise<R> }>(
     tool: T,

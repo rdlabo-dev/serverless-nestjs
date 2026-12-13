@@ -48,12 +48,12 @@ export function turnGeneration(options: {
     get remaining() {
       return gate.remaining;
     },
-    run(
+    async run(
       request: { model: string; messages: unknown[]; system?: string; replaySafe?: boolean },
       infer: () => Promise<Inference>,
     ) {
       const { messages, model, system, replaySafe } = request;
-      return gate.run(
+      const result = await gate.run(
         async () => {
           if (!live.fit(messages, limits.get(model), system)) return { status: 'unavailable', tokens: 0 };
           return ledger.observation.stage<Inference>('generate', signal, async () =>
@@ -63,6 +63,10 @@ export function turnGeneration(options: {
         () => live.shrink(messages),
         replaySafe,
       );
+      // Each local read in a parallel proposal must pass its own review.
+      if (result.status === 'calls' && result.calls.length > 1)
+        ledger.observation.expectReviews(result.calls.filter((call) => !call.providerExecuted).length);
+      return result;
     },
   };
 }
