@@ -1,4 +1,4 @@
-import type { BudgetStore, TokenAllowance } from '../usage/budget.js';
+import { checkBudgetStore, type BudgetStore, type TokenAllowance } from '../usage/budget.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
 import { recallTurns } from '../context/recall.js';
@@ -96,6 +96,28 @@ export interface AssistantStorage {
   usage?: BudgetStore;
   /** Persists review outcomes used by cost-aware routing. */
   modelHistory?: ModelHistory;
+}
+export function checkModelHistory(history: ModelHistory | undefined, field: string) {
+  if (history === undefined) return;
+  for (const key of ['rates', 'record', 'observed', 'snapshot'] as const)
+    if (typeof history?.[key] !== 'function') throw new TypeError('Expected ' + field + '.' + key);
+}
+
+// Keep the checked adapters stable even when the host exposes them through getters.
+export function resolveStorage(storage: AssistantStorage): AssistantStorage {
+  if (!storage || typeof storage !== 'object' || Array.isArray(storage))
+    throw new TypeError('Expected storage options');
+  const { conversations, usage, modelHistory } = storage;
+  if (
+    conversations !== undefined &&
+    (typeof conversations?.load !== 'function' ||
+      typeof conversations.save !== 'function' ||
+      (conversations.withLock !== undefined && typeof conversations.withLock !== 'function'))
+  )
+    throw new TypeError('Expected storage.conversations with load, save and optional withLock');
+  checkBudgetStore(usage, 'storage.usage');
+  checkModelHistory(modelHistory, 'storage.modelHistory');
+  return { ...(conversations && { conversations }), ...(usage && { usage }), ...(modelHistory && { modelHistory }) };
 }
 export function accountStore(budget: TokenAllowance, storage?: AssistantStorage): TokenAllowance {
   if (!storage?.usage) return budget;

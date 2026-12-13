@@ -194,3 +194,38 @@ test('application sessions cannot masquerade as Bearer verifiers', () => {
   for (const options of [{ oauth }, { storage }, { resource }, { resource, oauth, activeScopes: async () => [] }])
     assert.throws(() => createAuth({ authorize, ...options }), TypeError);
 });
+
+test('invalid adapters fail at registration, unavailable adapters fail at request time', async () => {
+  const { authorize, storage } = fixture();
+  assert.throws(() => createAuth({}), /authorize/);
+  for (const key of Object.keys(storage))
+    assert.throws(
+      () => createAuth({ resource, authorize, storage: { ...storage, [key]: undefined } }),
+      new RegExp('storage[.]' + key),
+    );
+  assert.throws(() => createAuth({ resource, authorize, oauth: { issuer: resource } }), /oauth.verify/);
+  const auth = createAuth({ resource, authorize, storage });
+  const { secret } = await auth.tokens.issue(input);
+  storage.get = async () => {
+    throw Error('offline');
+  };
+  assert.equal((await auth.authenticate(request(secret))).status, 503);
+});
+
+test('registration fixes the permission vocabulary while grants stay live', async () => {
+  let reads = 0,
+    calls = 0;
+  const auth = createAuth({
+    get permissions() {
+      return ++reads === 1 ? { isPermission: (name) => name === 'read' } : undefined;
+    },
+    async authorize() {
+      return { context: {}, accessVersion: 'v1', permissions: ++calls === 1 ? ['read', 'unknown'] : ['unknown'] };
+    },
+  });
+  const session = auth.session(principal);
+  assert.equal(auth.isPermission('unknown'), false);
+  assert.deepEqual((await session.authorize()).permissions, ['read']);
+  assert.deepEqual((await session.authorize()).permissions, []);
+  assert.equal(reads, 1);
+});

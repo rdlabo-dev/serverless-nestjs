@@ -1,3 +1,4 @@
+import { checkNoStartupOptions, type NoStartupOptions } from './settings.js';
 import { encode } from '../tools/confirmation.js';
 import {
   checkLimitPlacement,
@@ -40,8 +41,7 @@ interface OwnerOptions {
   scope?: readonly string[];
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
-export interface ThreadOptions extends OwnerOptions, WithoutRequest, NoTopLevelLimits {
-  auth?: never;
+export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRequest, NoTopLevelLimits {
   permissions?: never;
   principal?: never;
   threadId?: never;
@@ -49,8 +49,6 @@ export interface ThreadOptions extends OwnerOptions, WithoutRequest, NoTopLevelL
   limits?: never;
   output?: never;
   interrupts?: never;
-  execution?: never;
-  onEvent?: never;
   budget?: never;
   signal?: never;
   context?: never;
@@ -58,37 +56,26 @@ export interface ThreadOptions extends OwnerOptions, WithoutRequest, NoTopLevelL
 }
 const runOnly = ['ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
 const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
-const threadForbidden = [
-  'execution',
-  'interrupts',
-  'onEvent',
-  'limits',
-  'output',
-  'auth',
-  ...runOnly,
-  'budget',
-  'permissions',
-];
+const threadForbidden = ['interrupts', 'limits', 'output', ...runOnly, 'budget', 'permissions'];
 export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
   checkLimitPlacement(options);
   checkNoRequest(options);
+  if (target === 'thread') checkNoStartupOptions(options);
   const keys = target === 'agent' ? agentForbidden : threadForbidden;
   for (const key of keys) {
     if (!(key in options)) continue;
-    if (key === 'auth' || key === 'permissions') throw new TypeError('Use createAgent with auth for permissions');
+    if (key === 'permissions') throw new TypeError('Use createAgent with auth for permissions');
     throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
   }
 }
-export type ExecutionOptions<C extends object = object, Name extends string = string> = WithoutRequest &
+export type ExecutionOptions<C extends object = object, Name extends string = string> = NoStartupOptions &
+  WithoutRequest &
   NoTopLevelLimits & {
-    auth?: never;
     principal?: never;
     permissions?: never;
     /** An empty list denies every application tool. Omit only for a trusted catalog. */
     allowedTools?: readonly Name[];
-    onEvent?: never;
     interrupts?: never;
-    execution?: never;
     budget?: BudgetOptions | undefined;
     limits?: InvocationLimits;
     ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
@@ -162,9 +149,8 @@ export function requestScope(
   return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
     checkLimitPlacement(session);
     checkNoRequest(session);
-    if ('onEvent' in session || 'interrupts' in session || 'execution' in session)
-      throw new TypeError('Configure execution and onEvent on createAgent');
-    if ('auth' in session) throw new TypeError('Configure auth on createAgent');
+    checkNoStartupOptions(session);
+    if ('interrupts' in session) throw new TypeError('Configure execution on createAgent');
     if ('state' in session || 'save' in session)
       throw new TypeError('Use storage.conversations to persist a conversation');
     const { context, budget, signal } = session;

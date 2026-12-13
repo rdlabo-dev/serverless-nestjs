@@ -44,13 +44,25 @@ export function createAuth<C extends object, P extends string = string>(
 ): ResourceAuth<C>;
 export function createAuth<C extends object, P extends string = string>(options: AuthOptions<C, P>): Auth<C>;
 export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> | ResourceAuth<C> {
-  const { storage, oauth, resource } = options;
+  const { storage, oauth, resource, authorize, activeScopes, permissions } = options;
+  const isPermission = permissions?.isPermission;
+  if (typeof authorize !== 'function') throw new TypeError('Expected an authorize function');
+  if (permissions !== undefined && typeof isPermission !== 'function')
+    throw new TypeError('Expected permissions.isPermission');
+  if (activeScopes !== undefined && typeof activeScopes !== 'function')
+    throw new TypeError('Expected an activeScopes function');
+  if (storage !== undefined) {
+    for (const key of ['get', 'put', 'delete', 'list'] as const)
+      if (typeof storage?.[key] !== 'function') throw new TypeError('Expected storage.' + key);
+  }
+  if (oauth !== undefined && typeof oauth?.verify !== 'function') throw new TypeError('Expected oauth.verify');
+  const catalog = isPermission && { isPermission: isPermission.bind(permissions) };
+  const policy: Policy<C> = { authorize: authorize.bind(options), permissions: catalog };
   const identity: Auth<C> = {
-    ...(options.permissions && { isPermission: options.permissions.isPermission.bind(options.permissions) }),
-    session: (principal) => session(options, principal),
+    ...catalog,
+    session: (principal) => session(policy, principal),
   };
-  if (options.activeScopes !== undefined && (!storage || !oauth))
-    throw new TypeError('Delegation requires storage and OAuth');
+  if (activeScopes !== undefined && (!storage || !oauth)) throw new TypeError('Delegation requires storage and OAuth');
   if (!storage && !oauth) {
     if (resource !== undefined) throw new TypeError('An MCP resource requires storage or OAuth');
     return identity;
@@ -62,7 +74,7 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     ? new URL('/.well-known/oauth-protected-resource' + (url.pathname === '/' ? '' : url.pathname), url)
     : undefined;
   const tokens = storage
-    ? personalTokens({ storage, activeScopes: options.activeScopes?.bind(options) }, resource, options)
+    ? personalTokens({ storage, activeScopes: activeScopes?.bind(options) }, resource, policy)
     : undefined;
   const challenge = metadata ? 'Bearer resource_metadata="' + metadata.href + '"' : 'Bearer';
   const unauthorized = () => new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
@@ -80,7 +92,7 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
       const identity = pat ? await tokens?.verify(secret) : await oauth?.verify(secret, resource);
       if (!identity) return unauthorized();
       if (issue) return tokens ? await tokens.delegate(request, identity) : new Response(null, { status: 403 });
-      return await grant(options, identity);
+      return await grant(policy, identity);
     } catch {
       return new Response('Authorization unavailable', { status: 503 });
     }

@@ -258,3 +258,46 @@ test('reservation factories retain supported caps and reject misplaced ceilings'
       assert.throws(() => factory({ ...options, ...mistake }), /limit/i);
   }
 });
+
+test('registration settings cannot silently disappear on threads or runs', async () => {
+  const { provider, requests } = setup('workers');
+  let reads = 0,
+    saves = 0;
+  const agent = createAgent({
+    provider,
+    storage: {
+      get conversations() {
+        reads++;
+        return {
+          async load() {},
+          async save() {
+            saves++;
+          },
+        };
+      },
+    },
+  });
+  for (const key of ['storage', 'instructions', 'recentCount', 'tools', 'provider']) {
+    const options = Object.create({ [key]: {} });
+    assert.throws(() => agent.startThread(options), new RegExp(key));
+    await assert.rejects(agent.run('hi', options), new RegExp(key));
+    await assert.rejects(agent.startThread().runStreamed('hi', options).result, new RegExp(key));
+  }
+  assert.equal(requests.length, 0);
+  await agent.run('hi');
+  assert.equal(reads, 1);
+  assert.equal(saves, 1);
+});
+
+test('incomplete persistent adapters fail before a request', () => {
+  const { provider } = setup('sdk');
+  for (const key of ['conversations', 'usage', 'modelHistory'])
+    assert.throws(() => createAgent({ provider, storage: { [key]: {} } }), new RegExp(key));
+});
+
+for (const kind of ['sdk', 'workers'])
+  test(kind + ' checks adapter contracts on alternate registration paths', () => {
+    const { provider } = setup(kind);
+    assert.throws(() => createAgent({ provider, modelHistory: {} }), /modelHistory/);
+    assert.throws(() => createAgent({ provider, budget: { limitTokens: 100, store: {} } }), /budget.store/);
+  });

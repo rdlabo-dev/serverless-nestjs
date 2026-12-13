@@ -339,3 +339,47 @@ const misplacedData = { provider: preset, ephemeral: { screen: 'home' } };
 // @ts-expect-error temporary data belongs to one invocation
 connect(misplacedData);
 connect({ provider: preset }).run('check', { ephemeral: { selected: [1, 'id'] } });
+
+const mixedServices = connect({ provider: connection, tools: { scopedStock, legacy } });
+mixedServices.run(req, { ...scopeOptions, allowedTools: ['legacy', 'scopedStock'] });
+// @ts-expect-error Portable entries still require their context in a mixed catalog.
+mixedServices.run(req);
+// @ts-expect-error SDK entries do not widen the catalog to arbitrary names.
+mixedServices.run(req, { ...scopeOptions, allowedTools: ['other'] });
+// @ts-expect-error Direct providers cannot run SDK tools.
+connect({ provider: direct, tools: { scopedStock, legacy } });
+const wrongScope = { ...scopeOptions, storage: {} };
+// @ts-expect-error Shared storage belongs on the agent.
+server.run(req, wrongScope);
+// @ts-expect-error Thread handles cannot install storage either.
+server.startThread(wrongScope);
+
+const explicitMixed = connect<InventoryContext>({ provider: connection, tools: { scopedStock, legacy } });
+explicitMixed.run(req, { context: scopeOptions.context });
+explicitMixed.startThread().run(req, { context: scopeOptions.context });
+const mixedDirect = connect({ provider: direct, tools: { scopedStock, reserve: action } });
+mixedDirect.run(req, scopeOptions);
+// @ts-expect-error A bound direct action does not make inventory optional.
+mixedDirect.run(req);
+// @ts-expect-error Explicit service types cannot admit SDK tools on a direct connection.
+connect<InventoryContext>({ provider: direct, tools: { scopedStock, legacy } });
+
+const durableMixed = {
+  provider: connection,
+  tools: { scopedStock, legacy },
+  storage: {
+    conversations: {
+      async load() {
+        return undefined;
+      },
+      async save() {},
+      async withLock<T>(_key: string, work: () => Promise<T>) {
+        return work();
+      },
+    },
+  },
+  execution: { checkpoints: true, version: 'v1' },
+} as const;
+// @ts-expect-error AI SDK tools have no checkpoint recovery contract.
+connect(durableMixed);
+connect({ ...durableMixed, tools: { scopedStock } });

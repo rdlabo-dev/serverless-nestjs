@@ -102,7 +102,7 @@ for the checks your app still owns.
 
 ## Try it offline
 
-Use Node.js 22 and npm from the repository root. This preview runs from source.
+Use Node.js 22 (22.19.0 or later) and npm from the repository root. This preview runs from source.
 These commands need no API key and send no model requests.
 
 ```sh

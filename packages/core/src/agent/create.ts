@@ -1,3 +1,4 @@
+import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
 import {
   checkLimitPlacement,
   type ReservationLimits,
@@ -7,9 +8,11 @@ import {
 } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../tools/confirmation.js';
 import { executionFor } from './interrupt.js';
+import { resolveStorage, checkModelHistory } from '../conversation/store.js';
+import { registrationKeys } from './settings.js';
 import { snapshotOptions } from './admission.js';
 import { agentPermissions, type PortableTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
-import { directAssistant, isDirect, sharedSettings, type DirectAssistantOptions } from './direct.js';
+import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import type { AgentAuth } from './authorization.js';
 import { bindAgent } from './conversation.js';
@@ -28,15 +31,15 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
   budget?: TokenAllowance;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
-type Durability =
+type Durability<C extends object> =
   | { execution?: never }
-  | {
-      execution: ExecutionConfig;
-      tools: object;
+  | ({
       storage: import('../conversation/store.js').AssistantStorage & {
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
       };
-    };
+    } & (
+      { execution: ExecutionConfig; tools: Record<string, DirectEntry<C>> } | { execution: Approval; tools: object }
+    ));
 type PublicSettings =
   | Exclude<
       (typeof registrationKeys)[number],
@@ -66,31 +69,15 @@ type Config<O, C extends object, N extends string> = O extends Connection
         context?: never;
         threads?: never;
         budget?: BudgetOptions | (Exclude<O['budget'], TokenAllowance> & ReservationLimits);
-      } & Durability &
-      (object extends C ? Pick<O, 'tools'> : { tools: Record<N, ToolOperation<C, false>> })
+      } & Durability<C> &
+      (object extends C
+        ? Pick<O, 'tools'>
+        : { tools: Record<N, O extends AssistantOptions ? ManagedEntry<C> : DirectEntry<C>> })
   : never;
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
 
-// Snapshot once before either transport destructures options. Include class
-// accessors for supported settings and preserve unknown own fields for validation.
-const registrationKeys = [
-  ...sharedSettings,
-  'limits',
-  'execution',
-  'onEvent',
-  'auth',
-  'provider',
-  'models',
-  'tools',
-  'jev',
-  'system',
-  'contextBytes',
-  'recall',
-  'sdkTools',
-  'model',
-  'routing',
-  'infer',
-] as const;
+type Catalog = Record<string, ManagedEntry<never> | DirectEntry<never>>;
+type Services<T extends Catalog> = ToolServices<Record<string, Extract<T[keyof T], ToolOperation<never>>>>;
 type ProtectedTools = Record<string, ToolOperation<never, true>>;
 export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<AgentOptions<never>> & {
   tools: T;
@@ -99,7 +86,7 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
 // TypeScript cannot infer trailing type arguments after an explicit context.
 type ExplicitOptions<C extends object, N extends string, E extends ExecutionConfig> = AgentOptions<C, N> & {
-  tools: Record<N, ToolOperation<C, false>>;
+  tools: Record<N, unknown>;
   execution: E;
 };
 type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
@@ -109,12 +96,12 @@ type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
 export function createAgent<Name extends string>(
   options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
 ): Agent<object, Name>;
-export function createAgent<T extends Record<string, ToolOperation<never, false>>, const E extends ExecutionConfig>(
+export function createAgent<T extends Catalog, const E extends ExecutionConfig>(
   options: AgentOptions<never> & { tools: T; execution: E },
-): ScopedAgent<ToolServices<T>, keyof T & string, E>;
-export function createAgent<T extends Record<string, ToolOperation<never, false>>>(
+): ScopedAgent<Services<T>, keyof T & string, E>;
+export function createAgent<T extends Catalog>(
   options: AgentOptions<never> & { tools: T; execution?: never },
-): Agent<ToolServices<T>, keyof T & string>;
+): Agent<Services<T>, keyof T & string>;
 export function createAgent(options: AgentOptions & { execution?: never }): Agent;
 export function createAgent<C extends object, Name extends string = string>(
   options: ExplicitOptions<C, Name, Both>,
@@ -129,7 +116,7 @@ export function createAgent<C extends object, Name extends string = string>(
   options: ExplicitOptions<C, Name, ExecutionConfig>,
 ): ScopedAgent<C, Name, ExecutionConfig>;
 export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { tools: Record<Name, ToolOperation<C, false>>; execution?: never },
+  options: AgentOptions<C, Name> & { tools: Record<Name, unknown>; execution?: never },
 ): Agent<C, Name>;
 export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
   options: AuthenticatedAgentOptions<T, P> & { execution?: E },
@@ -158,6 +145,8 @@ export function createAgent(
     config.tools = { ...config.tools };
   const ceilings = validateLimits(limits);
   const select = agentPermissions(config.tools ?? {}, !!auth, auth?.isPermission?.bind(auth));
+  if (config.storage !== undefined) config.storage = resolveStorage(config.storage);
+  checkModelHistory(config.modelHistory, 'modelHistory');
   const { budget, storage } = config;
   if (budget && typeof budget === 'object') {
     checkLimitPlacement(budget, 'budget');

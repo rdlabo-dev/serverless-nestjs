@@ -27,6 +27,9 @@ export interface BudgetStore {
   update<T>(key: string, change: (account: MonthlyAccount) => T): Promise<T>;
 }
 
+export function checkBudgetStore(store: BudgetStore | undefined, field: string) {
+  if (store !== undefined && typeof store?.update !== 'function') throw new TypeError('Expected ' + field + '.update');
+}
 export function memoryBudgetStore(): BudgetStore {
   const accounts = new Map<string, MonthlyAccount>();
   return {
@@ -153,6 +156,7 @@ function createBudget(
     scope = 'default',
     store = memoryBudgetStore(),
   } = options;
+  checkBudgetStore(store, 'budget.store');
   if (
     !scope.trim() ||
     !Number.isSafeInteger(holdTtlMs) ||

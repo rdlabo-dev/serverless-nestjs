@@ -1,3 +1,4 @@
+import { sharedSettings } from './settings.js';
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot } from '../context/conversation.js';
 
@@ -15,23 +16,8 @@ import { responseRunner, textPlan, resolveModels, type ResponsePlan, type TextPl
 import type { StructuredPreset } from './structured.js';
 import type { TextReply } from '../tools/replies.js';
 
-type Operation = ToolOperation<object, false> | ReturnType<typeof bindOperation>;
+export type DirectEntry<C extends object> = ToolOperation<C, false> | ReturnType<typeof bindOperation>;
 
-export const sharedSettings = [
-  'instructions',
-  'recentCount',
-  'threads',
-  'storage',
-  'budget',
-  'rates',
-  'compaction',
-  'maxSteps',
-  'modelHistory',
-  'reasoningSignal',
-  'maxTurnTokens',
-  'modelInputBytes',
-  'maxToolOutputBytes',
-] as const;
 const supported = new Set<string>(sharedSettings);
 
 /** Direct Jev + Responses presets accept explicitly declared operations. */
@@ -40,7 +26,7 @@ export type DirectAssistantOptions = WithoutRequest &
     budget?: ReservedBudget | TokenAllowance;
     provider: StructuredPreset;
     models?: Partial<StructuredPreset['models']>;
-    tools?: Record<string, Operation>;
+    tools?: Record<string, DirectEntry<object>>;
     jev?: never;
     system?: never;
     context?: never;

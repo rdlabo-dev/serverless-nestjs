@@ -1,3 +1,4 @@
+import type { NoStartupOptions } from './settings.js';
 import type { z } from 'zod';
 import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
 import type { RunEvent } from '../conversation/events.js';
@@ -38,7 +39,7 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
         recover(runId: string, ...args: Args<C, O>): Promise<Turn>;
         discard(
           runId: string,
-          options?: Pick<O, Extract<keyof O, 'allowedTools' | 'budget' | 'signal'>>,
+          options?: NoStartupOptions & Pick<O, Extract<keyof O, 'allowedTools' | 'budget' | 'signal'>>,
         ): Promise<boolean>;
       }
     : {});
@@ -63,7 +64,8 @@ export type ScopedAgent<C extends object, Name extends string, E extends Executi
   startThread(options: ThreadOptions & Scoped): Thread<C, Name, E>;
   resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name, E>;
 };
-type ProtectedRun = NoTopLevelLimits &
+type ProtectedRun = NoStartupOptions &
+  NoTopLevelLimits &
   Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'ephemeral' | 'output'> & {
     scope?: never;
     context?: never;
@@ -76,7 +78,7 @@ export type AuthenticatedThread<E extends Mode = undefined> = Runner<
   ProtectedRun & { principal?: never; threadId?: never },
   E
 > &
-  ThreadMethods<object, Pick<ExecutionOptions, 'signal' | 'limits' | 'budget' | 'ephemeral'>, E>;
+  ThreadMethods<object, Omit<ProtectedRun, 'output'>, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string | undefined };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
   { principal: P },

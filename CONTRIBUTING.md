@@ -1,6 +1,6 @@
 # Contributing to Agent Inside
 
-Start at the repository root with Node.js 22 and npm. The workspaces share one lockfile. Use `npm run build` after changing runtime code to refresh the examples.
+Start at the repository root with Node.js 22 (22.19.0 or later) and npm. The workspaces share one lockfile. Use `npm run build` after changing runtime code to refresh the examples.
 
 ```sh
 npm ci
