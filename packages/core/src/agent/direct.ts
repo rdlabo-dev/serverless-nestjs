@@ -19,6 +19,7 @@ type Operation = ToolOperation<object, false> | ReturnType<typeof bindOperation>
 
 export const sharedSettings = [
   'instructions',
+  'recentCount',
   'threads',
   'storage',
   'budget',
@@ -115,10 +116,11 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     operations,
   );
 
-  const { runWithState } = responseRunner(settings);
+  const { runWithState, recentCount } = responseRunner(settings);
   return {
     catalog,
     names,
+    recentCount,
     supportsMaxOutputTokens: provider.supportsMaxOutputTokens === true,
     async run(question, state, signal, thread) {
       signal?.throwIfAborted();
@@ -128,7 +130,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
         next,
       } = await runWithState(question, state, signal, thread);
       if (denied) throw new BudgetDenied(reply);
-      const accounting = { usage, trace, budget, state: next ?? state ?? snapshot({ messages: [] }, 6) };
+      const accounting = { usage, trace, budget, state: next ?? state ?? snapshot({ messages: [] }, recentCount) };
       if (reply instanceof Response) {
         const failure = responseFailure(reply);
         if (!failure) throw new TypeError('Unexpected provider response');

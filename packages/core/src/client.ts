@@ -1,5 +1,5 @@
-import type { TurnResponse } from './agent/turn.js';
-export type { TurnResponse } from './agent/turn.js';
+import type { TurnResponse } from './transport/wire.js';
+export type { TurnResponse } from './transport/wire.js';
 import { createParser } from 'eventsource-parser';
 import { parseReply, type StructuredClientReply, type ReplySchema } from './transport/reply.js';
 export type { StructuredClientReply } from './transport/reply.js';

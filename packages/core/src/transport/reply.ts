@@ -1,6 +1,5 @@
-import type { TurnResponse } from '../agent/turn.js';
+import type { TurnResponse, TokenReport } from './wire.js';
 import type { Checkpoint } from '../context/compaction.js';
-import type { TokenReport } from '../usage/budget.js';
 
 type Metadata = Partial<TokenReport> & { checkpoint?: Checkpoint };
 export type StructuredClientReply<R extends object> = R & Metadata;

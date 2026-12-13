@@ -35,13 +35,17 @@ export function conversationQueue(bound?: ConversationStore) {
   };
 }
 
-export function prepareDialogue(state: Conversation | undefined, question: string, compaction?: CompactionOptions) {
-  const count = 6;
+export function prepareDialogue(
+  state: Conversation | undefined,
+  question: string,
+  count: number,
+  compaction?: CompactionOptions,
+) {
   const budget = 16384;
   const { restored, memory } = prepareConversation(state, count, budget, compaction);
   const messages = restored?.messages ?? [];
   if (messages.length % 2) throw new TypeError('Expected complete conversation turns');
-  const start = Math.max(0, messages.length - count);
+  const start = Math.max(0, messages.length - 2 * Math.ceil(count / 2));
   const visible = new Set<string>();
   const dialogue: DialogueMessage[] = messages.slice(start).map((content, i) => {
     if (i % 2) visible.add(String(start + i));

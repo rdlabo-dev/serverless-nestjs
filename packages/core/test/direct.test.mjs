@@ -408,3 +408,67 @@ test('the default five read steps can be overridden and narrowed per request', a
     if (expected === 6) assert.equal(result.text, '12 bottles');
   }
 });
+
+test('direct connection and limits are resolved once at registration', async () => {
+  const { provider } = workers([answer, answer]);
+  let calls = 0;
+  const factory = Object.assign(
+    (models) => {
+      calls++;
+      return provider(models);
+    },
+    { models: provider.models },
+  );
+  assert.throws(() => createAgent({ provider: factory, modelInputBytes: { small: 0 } }), /input byte limit/);
+  assert.throws(() => createAgent({ provider: factory, maxToolOutputBytes: 0 }), RangeError);
+  assert.equal(calls, 0);
+  const agent = createAgent({ provider: factory });
+  assert.equal(calls, 1);
+  const turns = await Promise.all(['a', 'b'].map((user) => agent.run('red', { scope: [user] })));
+  assert.deepEqual(
+    turns.map((turn) => turn.text),
+    ['12 bottles', '12 bottles'],
+  );
+  assert.equal(calls, 1);
+});
+
+test('direct async read validation is reused for execution and zero recent does not erase history', async () => {
+  const { provider } = workers([['stock', { sku: 'red' }], answer]);
+  let saved;
+  const conversations = {
+    async load() {
+      return saved;
+    },
+    async save(_, state) {
+      saved = state;
+    },
+  };
+  let checks = 0,
+    reads = 0;
+  const agent = createAgent({
+    provider,
+    recentCount: 0,
+    storage: { conversations },
+    tools: {
+      stock: tool({
+        ...stock,
+        kind: ToolKind.Read,
+        inputSchema: z.object({
+          sku: z.string().refine(async (value) => {
+            checks++;
+            return value === 'red';
+          }),
+        }),
+        execute() {
+          reads++;
+          return { count: 12 };
+        },
+      }),
+    },
+  });
+  assert.equal((await agent.run('red stock?')).text, '12 bottles');
+  assert.equal(checks, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual(saved.recent, []);
+  assert.equal(saved.history.messages.length, 2);
+});

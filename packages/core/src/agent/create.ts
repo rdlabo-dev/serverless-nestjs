@@ -85,7 +85,6 @@ const registrationKeys = [
   'jev',
   'system',
   'contextBytes',
-  'recentCount',
   'recall',
   'sdkTools',
   'model',

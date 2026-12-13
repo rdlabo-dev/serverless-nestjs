@@ -19,7 +19,7 @@ import { lookupQuestion } from '../routing/questions.js';
 import { registerTools, type AssistantTools } from '../providers/ai-sdk/registry.js';
 import { BudgetDenied } from '../transport/http.js';
 import type { ConversationResult } from '../transport/http.js';
-import { prepareConversation, snapshot, subjectKeys } from '../context/conversation.js';
+import { prepareConversation, snapshot, subjectKeys, recentWindow } from '../context/conversation.js';
 import type { Conversation, Observation } from '../context/conversation.js';
 export type { Conversation } from '../context/conversation.js';
 import type { LanguageModel } from 'ai';
@@ -137,8 +137,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   const compaction = compactionThresholds(options.compaction);
   const limits = inputLimits(options.modelInputBytes);
   const outputBytes = outputLimit(options.maxToolOutputBytes);
-  const count = options.recentCount ?? 6;
-  if (!Number.isSafeInteger(count) || count < 0) throw new RangeError('recentCount must be a nonnegative integer');
+  const count = recentWindow(options.recentCount);
   const account = options.budget;
   const defaultAllowance =
     account && ('reserve' in account ? account : tokenAllowance(accountStore(account, options.storage)));
@@ -323,7 +322,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (balance) result.budget = balance;
     return result;
   }
-  return { catalog, names, run };
+  return { catalog, names, run, recentCount: count };
 }
 
 // Both connection styles use the same managed runtime.

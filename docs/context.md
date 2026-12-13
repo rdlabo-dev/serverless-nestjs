@@ -10,9 +10,15 @@ page may only mention delivery.
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `state.history`    | One entry per message, retaining the beginning and end of long text within 512 Unicode code points. Structured observations stay attached. |
 | `state.pending`    | Verbatim messages after the accepted checkpoint and before the recent window.                                                              |
-| `state.recent`     | The last six verbatim message strings. Set `recentCount` to change the display window.                                                     |
+| `state.recent`     | The last six verbatim message strings, including confirmation and recovery turns.                                                         |
 | `state.checkpoint` | A reviewed summary of earlier turns and the last reply it covers.                                                                          |
 | Model input        | Restore the verbatim tail, select recent turns and related older facts, then pack the combined history under 16 KiB.                       |
+
+Set `recentCount` to choose how many messages to keep in `state.recent`.
+It also affects which recent turns the model sees verbatim. With
+`recentCount: 0`, the array is empty, but the model can still receive
+pending messages, summaries and relevant past observations. Start a new
+thread when you need a conversation without prior context.
 
 [Compaction](../packages/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of

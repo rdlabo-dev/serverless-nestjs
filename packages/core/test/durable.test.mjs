@@ -68,7 +68,7 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
     if (resolution === 'approved') assert.equal(result.finishReason, 'completed');
   });
 const scope = ['tenant', 'member'];
-function setup({ checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
+function setup({ recentCount, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
   const store = lockedStore(),
     log = [];
   const reserve = tool({
@@ -82,6 +82,7 @@ function setup({ checkpoints = false, approval = true, onEvent, reconcile, execu
   const agent = createAgent({
     tools: { reserve },
     provider: actionSdk(log),
+    recentCount,
     execution: { interrupts: true, version: 'v1', checkpoints },
     storage: { conversations: store },
     onEvent,
@@ -101,6 +102,7 @@ for (const [approval, checkpoints] of [
       let status = 'unknown';
       const { agent, thread, store, log } = setup({
         approval,
+        recentCount: 0,
         checkpoints,
         execute: (_, ctx) => {
           keys.push(ctx.idempotencyKey);
@@ -133,6 +135,7 @@ for (const [approval, checkpoints] of [
       const [turn] = await Promise.all([retry(), retry()]);
       assert.match(turn.text, outcome === 'completed' ? /completed/ : /not executed/);
       assert.equal(log.length, count);
+      assert.deepEqual([...store.rows.values()][0].recent, []);
       assert.equal(keys.length, 1);
       assert.ok(keys[0]);
       assert.deepEqual(lookups, Array(3).fill(keys[0]));
@@ -305,3 +308,16 @@ test('transcript projections reject a tokenizer with no model binding', async ()
   const { openTranscript } = await import('@agent-inside/core/context');
   assert.throws(() => openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } }), /countTokens/);
 });
+
+for (const recentCount of [0, 2, undefined])
+  for (const approved of [true, false]) {
+    test('display window survives confirmation ' + JSON.stringify({ recentCount, approved }), async () => {
+      const { thread, store } = setup({ recentCount });
+      const first = await thread.run('reserve');
+      const recent = () => [...store.rows.values()][0].recent;
+      assert.equal(recent().length, Math.min(2, recentCount ?? 6));
+      await thread.resume({ interruptId: first.interrupt.interruptId, approved });
+      assert.equal(recent().length, Math.min(4, recentCount ?? 6));
+      assert.equal([...store.rows.values()][0].history.messages.length, 4);
+    });
+  }

@@ -16,6 +16,18 @@ handler returns 429 or sends an error event for an open stream. A custom
 assistant and covers all its threads. Optional `usedTokens` starts it at
 the amount already spent.
 
+The default in-memory account store lives as long as the agent. It retains one row per account and billing period, including previous months. Expiring a reservation does not delete the balance. For long-lived services, use a transactional store with a retention policy that accounts for late settlements. See the [server example](http.md#share-one-agent) and supply `storage.usage` at startup.
+
+Register your implementation of `BudgetStore` once. The server determines the account ID from the authenticated session for each request.
+
+```ts
+const agent = createAgent({ provider, tools, storage: { usage: transactionalStore } });
+const turn = await agent.run(message, {
+  scope: [tenantId, userId],
+  budget: { accountId: tenantId, monthlyTokens: 500_000 },
+});
+```
+
 For a [shared server](http.md#share-one-agent), pass the budget in
 `agent.run(message, { scope, context, budget })` instead of setting a fixed
 budget. Each owner scope has one balance across threads. Specify

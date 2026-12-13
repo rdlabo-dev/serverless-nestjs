@@ -1,3 +1,5 @@
+import type { TurnResponse } from '../transport/wire.js';
+export type { TurnResponse } from '../transport/wire.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
 import type { TurnUsage, TraceEntry } from '../usage/accounting.js';
@@ -16,13 +18,6 @@ export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'>;
 export type Budget = TokenBudget;
 export type Trace = readonly TraceEntry[];
-
-export type TurnResponse = {
-  text: string;
-  threadId: string;
-  usage: Pick<Usage, 'totalTokens'>;
-  budget?: Budget;
-} & ({ finishReason: 'completed' } | { finishReason: 'interrupted'; interrupt: Interrupt });
 
 export interface TurnDetails {
   /** Original execution ID. Keep server-side for recovery. */

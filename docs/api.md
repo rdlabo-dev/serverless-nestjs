@@ -139,6 +139,8 @@ const turn = await result;
 return turn.toResponse();
 ```
 
+Invalid messages and malformed thread IDs return an error Turn before execution. In that case the iterator yields only `turn.completed` and the server observer receives no events. A well-formed unknown ID enters execution for the storage lookup and emits both lifecycle events. Neither case calls a model.
+
 Execution starts immediately. Consuming `events` is optional. A valid run emits
 `turn.started`, progress and finally `turn.completed` with the same Turn as
 `result`. Inspect its finish reason even on completion. If execution rejects,

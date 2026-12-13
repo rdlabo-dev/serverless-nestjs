@@ -61,6 +61,11 @@ function boundary(checkpoint: Checkpoint | undefined, length: number) {
   return Number.isSafeInteger(index) && index >= 0 && index < length && index % 2 === 1 ? index + 1 : 0;
 }
 
+export function recentWindow(count = 6) {
+  if (!Number.isSafeInteger(count) || count < 0) throw new RangeError('recentCount must be a nonnegative integer');
+  return count;
+}
+
 export function snapshot(state: PackedTurns<Observation>, count: number, checkpoint?: Checkpoint): Conversation {
   const end = Math.max(0, state.messages.length - count);
   const pending = state.messages.slice(boundary(checkpoint, state.messages.length), end);

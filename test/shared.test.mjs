@@ -25,7 +25,7 @@ test('the authenticated offline example prints both results documented in the RE
   assert.equal(output.trim(), expected);
 });
 
-async function setup(t, confirmation = false, onEvent) {
+async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
   const permissions = definePermissions({ Write: 'stock.write', Issue: 'tokens.issue' });
   const writes = [],
     log = [];
@@ -44,7 +44,7 @@ async function setup(t, confirmation = false, onEvent) {
       permissions: ['stock.write'],
       kind: ToolKind.Action,
       description: 'Reserve stock',
-      inputSchema: z.strictObject({ sku: z.string() }),
+      inputSchema: z.strictObject({ sku: skuSchema }),
       approve: () => (confirmation ? { summary: 'Reserve red', version: '1' } : true),
       execute({ sku }, { context }) {
         writes.push([context.shop, sku]);
@@ -177,4 +177,51 @@ test('a tool outside the configured vocabulary fails at registration on both pat
   };
   assert.throws(() => createAgent({ provider: actionSdk([]), tools, auth }), /Unknown permission/);
   assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
+});
+
+test('async validation runs once per dispatch and again on the saved input at approval', async (t) => {
+  let calls = 0,
+    valid = true;
+  const sku = z.string().refine(async (value) => {
+    calls++;
+    return valid && value === 'red';
+  });
+  const { agent, client, writes, call } = await setup(t, true, undefined, sku);
+  const thread = agent.startThread({ principal });
+  const pending = await thread.run('reserve red');
+  assert.equal(pending.finishReason, 'interrupted');
+  assert.equal(calls, 1);
+  const result = await call();
+  assert.equal(result.structuredContent.status, 'confirmation_required');
+  assert.equal(calls, 2);
+  const bad = await client.callTool({ name: 'reserve', arguments: { sku: 'blue' } });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /sku/);
+  assert.equal(calls, 3);
+  valid = false;
+  await thread.resume({ interruptId: pending.interrupt.interruptId, approved: true });
+  assert.equal(calls, 4);
+  assert.deepEqual(writes, []);
+});
+
+test('shared async tool schemas admit valid calls once and reject invalid calls before writes', async (t) => {
+  let checks = 0;
+  const sku = z.string().refine(async (value) => {
+    checks++;
+    return value === 'red';
+  });
+  const { agent, call, writes } = await setup(t, false, undefined, sku);
+  assert.equal((await agent.run('reserve red', { principal })).finishReason, 'completed');
+  assert.equal(checks, 1);
+  assert.equal((await call()).structuredContent.status, 'completed');
+  assert.equal(checks, 2);
+  assert.equal(writes.length, 2);
+  const denied = await setup(
+    t,
+    false,
+    undefined,
+    z.string().refine(async () => false),
+  );
+  await denied.agent.run('reserve red', { principal });
+  assert.deepEqual(denied.writes, []);
 });

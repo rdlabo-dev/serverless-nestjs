@@ -1,3 +1,5 @@
+import type { TokenBudget } from '../transport/wire.js';
+export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import { checkLimitPlacement } from './invocation.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { agentError } from '../transport/errors.js';
@@ -39,18 +41,6 @@ export function memoryBudgetStore(): BudgetStore {
 
 export function budgetExceeded() {
   return agentError('budget_exceeded');
-}
-
-/** The public balance: limit, settled spend and what remains. */
-export interface TokenBudget {
-  limitTokens: number;
-  usedTokens: number;
-  remainingTokens: number;
-}
-
-export interface TokenReport {
-  usage: Pick<TurnUsage, 'totalTokens'>;
-  budget: TokenBudget;
 }
 
 /** What every completed turn reports back to the app. */

@@ -1,14 +1,11 @@
+import type { Interrupt } from '../transport/wire.js';
+export type { Interrupt } from '../transport/wire.js';
 import type { ToolContext } from './terminal.js';
 
 /** A server-projected description and a version identifying the operation and resource state. */
 export interface Confirmation {
   readonly summary: string;
   readonly version: string;
-}
-export interface Interrupt {
-  readonly interruptId: string;
-  readonly summary: string;
-  readonly expiresAt: number;
 }
 export interface InterruptDecision {
   readonly interruptId: string;

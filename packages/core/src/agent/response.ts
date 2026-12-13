@@ -1,4 +1,4 @@
-import type { Conversation } from '../context/conversation.js';
+import { recentWindow, type Conversation } from '../context/conversation.js';
 import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../conversation/event-types.js';
@@ -22,7 +22,7 @@ import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
 import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
 import { requestMessage } from '../transport/http.js';
-import { structuredRuntime } from './structured.js';
+import { prepareStructured, structuredRuntime } from './structured.js';
 import type { Tier } from '../routing/route-model.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
@@ -39,6 +39,7 @@ type BoundPlan<Reply extends object> = Omit<
 
 /** A full turn plan: connection, tools, memory, routing and replies for `createStructuredAgent`. */
 export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'> & {
+  recentCount?: number;
   onEvent?: EventObserver;
   /** Shared persistence supplying `conversations`, `usage` and `modelHistory` in one place. */
   storage?: AssistantStorage;
@@ -48,8 +49,7 @@ export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'
   budget?: BoundPlan<Reply>['budget'] | TokenAllowance;
 };
 
-// Connect once per assistant, even when each turn builds a fresh transport
-// to carry its own abort signal, progress callback and conversation state.
+// Resolve storage and the shared allowance here. Each turn reserves and settles its own usage.
 function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
   const { budget, storage, ...rest } = plan;
   checkBudget(budget);
@@ -180,6 +180,8 @@ export function responseRunner<Reply extends object>(
 ) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
+  const prepared = prepareStructured(plan);
+  const count = recentWindow(settings.recentCount);
 
   type Execution = ThreadExecution & { progress?: Progress };
   async function run(
@@ -224,16 +226,16 @@ export function responseRunner<Reply extends object>(
       : funded;
     if (!useHistory || signal?.aborted)
       return {
-        result: await connect<Reply>(active, progress, undefined, context).ask(
+        result: await connect<Reply>(active, prepared, progress, undefined, context).ask(
           question,
           signal,
           undefined,
           observation,
         ),
       };
-    const { next, ...history } = prepareDialogue(state, question, compaction);
+    const { next, ...history } = prepareDialogue(state, question, count, compaction);
     const facts: Fact[] = [];
-    const result = await connect<Reply>({ ...active, ...history }, progress, facts, context).ask(
+    const result = await connect<Reply>({ ...active, ...history }, prepared, progress, facts, context).ask(
       question,
       signal,
       undefined,
@@ -245,7 +247,7 @@ export function responseRunner<Reply extends object>(
     }
     return { result };
   }
-  return { plan, run, runWithState };
+  return { plan, run, runWithState, recentCount: count };
 }
 
 function bindPlan<Reply extends object>(
@@ -295,15 +297,24 @@ function bindPlan<Reply extends object>(
   };
 }
 
-function connect<Reply extends object>(plan: BoundPlan<Reply>, progress?: Progress, facts?: Fact[], context?: object) {
-  return structuredRuntime<Reply | Response, Context>({
-    ...plan,
-    context: { progress, [observations]: facts, experimental_context: context },
-    onProgress: progress,
-    aborted: () => agentError('cancelled'),
-    exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),
-    unavailable: plan.unavailable ?? (() => agentError('unavailable')),
-  });
+function connect<Reply extends object>(
+  plan: BoundPlan<Reply>,
+  prepared: ReturnType<typeof prepareStructured>,
+  progress?: Progress,
+  facts?: Fact[],
+  context?: object,
+) {
+  return structuredRuntime<Reply | Response, Context>(
+    {
+      ...plan,
+      context: { progress, [observations]: facts, experimental_context: context },
+      onProgress: progress,
+      aborted: () => agentError('cancelled'),
+      exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),
+      unavailable: plan.unavailable ?? (() => agentError('unavailable')),
+    },
+    prepared,
+  );
 }
 
 // Send only the application reply and checkpoint. Model traffic and metering
@@ -321,9 +332,9 @@ export async function structuredResponse<Reply extends object>(
   const bound = bindBudget(plan);
   return deliver(
     (signal, progress) =>
-      observeRun(plan.onEvent, signal, (obs) => connect(bound, progress).ask(question, signal, undefined, obs)).catch(
-        rethrowCause,
-      ),
+      observeRun(plan.onEvent, signal, (obs) =>
+        connect(bound, prepareStructured(bound), progress).ask(question, signal, undefined, obs),
+      ).catch(rethrowCause),
     delivery,
     false,
   );

@@ -259,6 +259,22 @@ test('the first concurrent turns of a session share one thread and a failed requ
     assert.equal(response.headers.get('X-Thread-Id'), chat.threadId);
   }
 });
+test('preflight failures complete the iterator without starting a metered run', async () => {
+  const observed = [];
+  const agent = server({ onEvent: (event) => observed.push(event) });
+  for (const [message, options] of [
+    [' ', {}],
+    ['red', { threadId: 'invalid' }],
+  ]) {
+    const { events, result } = agent.runStreamed(message, options);
+    const emitted = [];
+    for await (const event of events) emitted.push(event.type);
+    assert.deepEqual(emitted, ['turn.completed']);
+    assert.equal((await result).usage.totalTokens, 0);
+  }
+  assert.deepEqual(observed, []);
+});
+
 test('malformed thread ids do not enter storage or inference', async () => {
   const agent = server();
   for (const turn of [

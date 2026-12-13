@@ -1,5 +1,5 @@
 import { failureReason, type FinishReason } from '../agent/turn.js';
-import { responseFailure, type AgentErrorCode } from '../transport/errors.js';
+import { responseCode, type AgentErrorCode } from '../transport/errors.js';
 import { BudgetDenied } from '../transport/http.js';
 import { StructuredThreadError } from './thread-error.js';
 import { Observation } from './observation.js';
@@ -11,13 +11,6 @@ interface Outcome {
   errorCode?: AgentErrorCode;
   maxStepsReached?: boolean;
   reply?: unknown;
-}
-
-function failure(response: Response) {
-  return (
-    responseFailure(response)?.errorCode ??
-    (response.status === 429 ? 'budget_exceeded' : response.status === 403 ? 'forbidden' : 'internal_error')
-  );
 }
 
 // Own the entire operation, including the durable write and lock release.
@@ -39,7 +32,7 @@ export async function observeRun<T extends Outcome>(
       result.errorCode ??
       run.failure ??
       (result.reply instanceof Response
-        ? failure(result.reply)
+        ? responseCode(result.reply)
         : result.usage.budgetStopped
           ? 'budget_exceeded'
           : undefined);
@@ -48,7 +41,7 @@ export async function observeRun<T extends Outcome>(
     errorCode = signal?.aborted
       ? 'cancelled'
       : error instanceof StructuredThreadError || error instanceof BudgetDenied
-        ? failure(error.response)
+        ? responseCode(error.response)
         : 'internal_error';
     throw error;
   } finally {

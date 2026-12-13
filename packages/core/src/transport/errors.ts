@@ -55,9 +55,23 @@ export function responseFailure(response: Response) {
   return errorCode && { errorCode, reply: errors[errorCode][1] };
 }
 
+export function responseCode(response: Response) {
+  return codes.get(response) ?? statusCode(response.status);
+}
+function statusCode(status: number): AgentErrorCode {
+  switch (status) {
+    case 403:
+      return 'forbidden';
+    case 429:
+      return 'budget_exceeded';
+    case 503:
+      return 'unavailable';
+    default:
+      return 'internal_error';
+  }
+}
+
 export function streamError(status: number, response?: Response) {
-  const code =
-    (response && codes.get(response)) ??
-    (status === 403 ? 'forbidden' : status === 503 ? 'unavailable' : 'internal_error');
+  const code = (response && codes.get(response)) ?? statusCode(status);
   return JSON.stringify({ status, code, message: errors[code][1] });
 }

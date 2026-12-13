@@ -453,6 +453,7 @@ type Config<O, C extends object, N extends string> = O extends Connection ? NoTo
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
 declare const registrationKeys: readonly [
     "instructions",
+    "recentCount",
     "threads",
     "storage",
     "budget",
@@ -474,7 +475,6 @@ declare const registrationKeys: readonly [
     "jev",
     "system",
     "contextBytes",
-    "recentCount",
     "recall",
     "sdkTools",
     "model",
@@ -541,6 +541,7 @@ import type { StructuredPreset } from './structured.js';
 type Operation = ToolOperation<object, false> | ReturnType<typeof bindOperation>;
 export declare const sharedSettings: readonly [
     "instructions",
+    "recentCount",
     "threads",
     "storage",
     "budget",
@@ -809,6 +810,7 @@ type BoundPlan<Reply extends object> = Omit<ConnectedPlan<Reply | Response, Cont
     unavailable?(): Reply | Response;
 };
 export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'> & {
+    recentCount?: number;
     onEvent?: EventObserver;
     storage?: AssistantStorage;
     compaction?: CompactionOptions;
@@ -1031,7 +1033,7 @@ export declare function createStructuredAssistant<Reply, Context extends object 
         trace: import("../usage/accounting.js").TraceEntry[];
         denied?: undefined;
     } | {
-        budget: import("../usage/budget.js").TokenBudget;
+        budget: import("../transport/wire.js").TokenBudget;
         maxStepsReached?: boolean | undefined;
         reply: Reply;
         checkpoint: import("../context/compaction.js").Checkpoint | undefined;
@@ -1058,17 +1060,6 @@ export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'>;
 export type Budget = TokenBudget;
 export type Trace = readonly TraceEntry[];
-export type TurnResponse = {
-    text: string;
-    threadId: string;
-    usage: Pick<Usage, 'totalTokens'>;
-    budget?: Budget;
-} & ({
-    finishReason: 'completed';
-} | {
-    finishReason: 'interrupted';
-    interrupt: Interrupt;
-});
 export interface TurnDetails {
     runId: string;
     text: string;
@@ -1105,8 +1096,8 @@ export type { AppScreen } from './agent/screen.js';
 export type { ToolPolicies, ServerTool } from './tools/policies.js';
 
 // client.d.ts
-import type { TurnResponse } from './agent/turn.js';
-export type { TurnResponse } from './agent/turn.js';
+import type { TurnResponse } from './transport/wire.js';
+export type { TurnResponse } from './transport/wire.js';
 import { type StructuredClientReply, type ReplySchema } from './transport/reply.js';
 export type { StructuredClientReply } from './transport/reply.js';
 import type { Checkpoint } from './context/compaction.js';
@@ -2507,14 +2498,10 @@ export interface ToolCall {
 }
 
 // tools/confirmation.d.ts
+import type { Interrupt } from '../transport/wire.js';
 export interface Confirmation {
     readonly summary: string;
     readonly version: string;
-}
-export interface Interrupt {
-    readonly interruptId: string;
-    readonly summary: string;
-    readonly expiresAt: number;
 }
 export interface InterruptDecision {
     readonly interruptId: string;
@@ -3053,8 +3040,8 @@ export declare function errorMessage(code: AgentErrorCode): string;
 export declare function agentError(code: AgentErrorCode, message?: string): Response;
 
 // transport/reply.d.ts
+import type { TurnResponse, TokenReport } from './wire.js';
 import type { Checkpoint } from '../context/compaction.js';
-import type { TokenReport } from '../usage/budget.js';
 type Metadata = Partial<TokenReport> & {
     checkpoint?: Checkpoint;
 };
@@ -3067,6 +3054,35 @@ export type ReplySchema<R extends object> = {
 ] extends [
     never
 ] ? unknown : never);
+
+// transport/wire.d.ts
+export interface TokenBudget {
+    limitTokens: number;
+    usedTokens: number;
+    remainingTokens: number;
+}
+export interface TokenReport {
+    usage: {
+        totalTokens: number;
+    };
+    budget: TokenBudget;
+}
+export interface Interrupt {
+    readonly interruptId: string;
+    readonly summary: string;
+    readonly expiresAt: number;
+}
+export type TurnResponse = {
+    text: string;
+    threadId: string;
+    usage: TokenReport['usage'];
+    budget?: TokenBudget;
+} & ({
+    finishReason: 'completed';
+} | {
+    finishReason: 'interrupted';
+    interrupt: Interrupt;
+});
 
 // usage/accounting.d.ts
 import type { TraceTiming } from '../conversation/event-types.js';
@@ -3113,6 +3129,8 @@ export type Rates = Record<string, {
 }>;
 
 // usage/budget.d.ts
+import type { TokenBudget } from '../transport/wire.js';
+export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage, TraceEntry } from './accounting.js';
@@ -3132,15 +3150,6 @@ export interface BudgetStore {
     update<T>(key: string, change: (account: MonthlyAccount) => T): Promise<T>;
 }
 export declare function memoryBudgetStore(): BudgetStore;
-export interface TokenBudget {
-    limitTokens: number;
-    usedTokens: number;
-    remainingTokens: number;
-}
-export interface TokenReport {
-    usage: Pick<TurnUsage, 'totalTokens'>;
-    budget: TokenBudget;
-}
 export interface TurnAccounting {
     trace: readonly TraceEntry[];
     usage: TurnUsage;

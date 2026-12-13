@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 
 // The consumer must resolve only the installed tarballs and their declared dependencies.
 const root = mkdtempSync(join(tmpdir(), 'agent-inside-'));
@@ -11,20 +11,73 @@ const pinned = (name) => name + '@' + JSON.parse(readFileSync('node_modules/' + 
 try {
   const packs = JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json', '--pack-destination', root]));
 
-  for (const name of ['mcp', 'agent', 'shared']) {
+  for (const name of ['client', 'mcp', 'agent', 'shared']) {
     const cwd = join(root, name);
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
     const packages = packs
-      .filter((pkg) => name !== 'agent' || pkg.name !== '@agent-inside/mcp')
+      .filter((pkg) =>
+        name === 'client' ? pkg.name === '@agent-inside/core' : name !== 'agent' || pkg.name !== '@agent-inside/mcp',
+      )
       .map(({ filename }) => join(root, filename));
-    const peers = ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
+    const peers =
+      name === 'client' ? [] : ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
     if (name === 'shared') peers.push('ai');
     if (name === 'agent') peers.push('@openrouter/ai-sdk-provider', '@openrouter/sdk');
     npm(
       ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...packages, ...peers.map(pinned)],
       cwd,
     );
+    if (name === 'client') {
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        import assert from 'node:assert/strict';
+        import {createAgentClient} from '@agent-inside/core/client';
+        for(const peer of ['ai','zod'])assert.throws(()=>import.meta.resolve(peer),{code:'ERR_MODULE_NOT_FOUND'});
+        assert.equal(typeof createAgentClient,'function');
+      `,
+        ],
+        { cwd },
+      );
+      writeFileSync(
+        join(cwd, 'client.mts'),
+        "import {createAgentClient} from '@agent-inside/core/client'; const client=createAgentClient({endpoint:'/chat'}); (await client.send('red')).text.toUpperCase();",
+      );
+      execFileSync(
+        process.execPath,
+        [
+          resolve('node_modules/typescript/bin/tsc'),
+          '--strict',
+          '--skipLibCheck',
+          'false',
+          '--exactOptionalPropertyTypes',
+          '--module',
+          'nodenext',
+          '--target',
+          'es2022',
+          '--noEmit',
+          'client.mts',
+        ],
+        { cwd, stdio: 'inherit' },
+      );
+      continue;
+    }
+    if (name === 'shared') {
+      for (const pkg of packs) {
+        const base = join(cwd, 'node_modules', pkg.name);
+        const files = new Set(pkg.files.map((entry) => entry.path));
+        for (const file of files) {
+          if (!file.endsWith('.map')) continue;
+          const map = JSON.parse(readFileSync(join(base, file), 'utf8'));
+          for (const source of map.sources)
+            assert.ok(files.has(posix.join(posix.dirname(file), source)), pkg.name + ' missing source for ' + file);
+        }
+      }
+    }
     if (name === 'agent') {
       const first = readFileSync('README.md', 'utf8')
         .split('## First conversation')[1]

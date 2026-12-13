@@ -29,14 +29,18 @@ export function decision(input: InterruptDecision): InterruptDecision {
   return { interruptId, approved };
 }
 
-function append(state: Conversation | undefined, message: string, reply: string) {
+function append(count: number, state: Conversation | undefined, message: string, reply: string) {
   const history = restore(state) ?? { messages: [], observations: [] };
   const messages = [...history.messages, message, reply];
-  return snapshot({ ...history, messages }, 6, state?.checkpoint);
+  return snapshot({ ...history, messages }, count, state?.checkpoint);
 }
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
-export function executionFor(settings: ExecutionConfig | undefined, { catalog, names }: Runtime, store?: ThreadStore) {
+export function executionFor(
+  settings: ExecutionConfig | undefined,
+  { catalog, names, recentCount }: Runtime,
+  store?: ThreadStore,
+) {
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
@@ -108,7 +112,7 @@ export function executionFor(settings: ExecutionConfig | undefined, { catalog, n
       const text =
         outcome === 'completed' ? 'Action completed.' : 'Action was not executed. Submit a new request to proceed.';
       await store.save(key, {
-        ...append(state, row?.message ?? 'Confirmed.', text),
+        ...append(recentCount, state, row?.message ?? 'Confirmed.', text),
         ...(pending && {
           interrupt: { interruptId: pending.interruptId, state: outcome === 'completed' ? 'completed' : 'invalidated' },
         }),
@@ -133,8 +137,8 @@ export function executionFor(settings: ExecutionConfig | undefined, { catalog, n
       };
       const next: ThreadState = {
         ...(journal
-          ? (state ?? snapshot({ messages: [] }, 6))
-          : append(state, message, 'Awaiting confirmation. No action taken.')),
+          ? (state ?? snapshot({ messages: [] }, recentCount))
+          : append(recentCount, state, message, 'Awaiting confirmation. No action taken.')),
         execution: journal && {
           ...journal.row,
           totalTokens: journal.total(accounting.usage.totalTokens),
@@ -182,7 +186,7 @@ export function executionFor(settings: ExecutionConfig | undefined, { catalog, n
         const continuing = row && (status === 'claimed' || status === 'completed');
         const next: ThreadState = {
           ...(text && !continuing
-            ? append(state, row?.message ?? (approved ? 'Confirmed.' : 'Declined.'), text)
+            ? append(recentCount, state, row?.message ?? (approved ? 'Confirmed.' : 'Declined.'), text)
             : state),
           execution: continuing
             ? {

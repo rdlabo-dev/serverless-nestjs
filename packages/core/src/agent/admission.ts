@@ -52,6 +52,7 @@ export function snapshotPlan<T extends object>(options: T) {
     'memory',
     'threads',
     'compaction',
+    'recentCount',
     'instructions',
     'message',
     'context',

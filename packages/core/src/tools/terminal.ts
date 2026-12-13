@@ -108,8 +108,8 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   return execute
     ? {
         ...declaration,
-        validate(call: ToolCall, invalid?: (fields: string[]) => void) {
-          const parsed = schema.safeParse(call.args);
+        async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
+          const parsed = await schema.safeParseAsync(call.args);
           if (parsed.success) return acceptArguments(call, schema, parsed.data);
           // Never forward argument values, custom messages or client-supplied keys.
           if (invalid) {
@@ -119,7 +119,7 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
           return false;
         },
         execute: async (call: ToolCall, context: Context) => {
-          const parsed = parsedArguments<z.output<S>>(call, schema) ?? schema.safeParse(call.args);
+          const parsed = parsedArguments<z.output<S>>(call, schema) ?? (await schema.safeParseAsync(call.args));
           return parsed.success ? execute(parsed.data, context) : undefined;
         },
       }
@@ -260,7 +260,8 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
   };
   if (options.reconcile) reconcilers.set(action, options.reconcile);
   resumable.set(action, async (command, request, claim) => {
-    const parsed = schema.safeParse(JSON.parse(command.input));
+    const parsed = await schema.safeParseAsync(JSON.parse(command.input));
+    request.abortSignal?.throwIfAborted();
     if (!parsed.success || encode(parsed.data) !== command.args) return false;
     const approved = await options.approve(structuredClone(parsed.data), request);
     if (

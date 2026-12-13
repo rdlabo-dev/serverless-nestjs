@@ -208,7 +208,9 @@ test('delivery options cannot silently supply access to structured or screen req
   const { structuredResponse } = await import('@agent-inside/core/experimental/structured');
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
   const screen = createScreenHandler({ schema: z.object({}), tools: () => assert.fail('unexpected preparation') });
-  const structured = createStructuredAgent({ provider: { models: { routine: 's', reasoning: 'm', advanced: 'l' } } });
+  const models = { routine: 's', reasoning: 'm', advanced: 'l' };
+  assert.throws(() => createStructuredAgent({ provider: { models } }), /jev and transport/);
+  const structured = createStructuredAgent({ provider: { models, jev: assert.fail, transport: assert.fail } });
   const access = { message: 'red', auth: {}, allowedTools: [] };
   for (const delivery of [access, Object.create(access), Object.defineProperty({}, 'auth', { value: {} })]) {
     assert.throws(() => structured.handle(request, delivery), /Unsupported access/);

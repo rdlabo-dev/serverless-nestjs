@@ -155,6 +155,27 @@ export function createStructuredAssistant<Reply, Context extends object = Record
   };
 }
 
+// Bind immutable provider settings once. Each request still owns its tools, history and allowance.
+export function prepareStructured(settings: {
+  provider: StructuredProvider;
+  models: Record<Tier, string>;
+  modelInputBytes?: ModelInputBytes;
+  maxToolOutputBytes?: number;
+}) {
+  const limits = inputLimits(settings.modelInputBytes);
+  const outputBytes = outputLimit(settings.maxToolOutputBytes);
+  const { provider, models } = settings;
+  const connection = typeof provider === 'function' ? provider(models) : provider;
+  if (typeof connection?.jev !== 'function' || typeof connection.transport !== 'function')
+    throw new TypeError('A structured provider must supply jev and transport');
+  return {
+    limits,
+    outputBytes,
+    jev: connection.jev.bind(connection),
+    transport: connection.transport.bind(connection),
+  };
+}
+
 export function structuredRuntime<Reply, Context extends object>(
   input:
     | Options<Reply, Context>
@@ -164,6 +185,7 @@ export function structuredRuntime<Reply, Context extends object>(
         invocationLimits?: InvocationLimits;
         outputContract?: OutputContract;
       }),
+  prepared?: ReturnType<typeof prepareStructured>,
 ) {
   checkHostAccess(input);
   if (!('provider' in input)) checkPlanLimits(input, true);
@@ -173,8 +195,8 @@ export function structuredRuntime<Reply, Context extends object>(
   let config: Options<Reply, Context> | Declarative<Reply, Context>;
   if ('provider' in input) {
     const { provider, ...plan } = snapshotPlan(input);
-    const connection = typeof provider === 'function' ? provider(plan.models) : provider;
-    config = { ...plan, jev: connection.jev.bind(connection), transport: connection.transport.bind(connection) };
+    prepared ??= prepareStructured({ ...plan, provider });
+    config = { ...plan, jev: prepared.jev, transport: prepared.transport };
   } else {
     config = input;
   }
@@ -185,8 +207,8 @@ export function structuredRuntime<Reply, Context extends object>(
   const history = config.modelHistory ?? modelHistory();
   const constraint = constraintQuestion(config.constraints);
   const { steps: maxSteps, generations } = turnLimits('structured', config.maxSteps, invocation?.maxSteps);
-  const limits = inputLimits(config.modelInputBytes);
-  const outputBytes = outputLimit(config.maxToolOutputBytes);
+  const limits = prepared?.limits ?? inputLimits(config.modelInputBytes);
+  const outputBytes = prepared?.outputBytes ?? outputLimit(config.maxToolOutputBytes);
   return {
     async ask(
       question: string,

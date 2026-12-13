@@ -407,3 +407,33 @@ test('thread HTTP observes lock release failures after a successful write', asyn
     [['error', 4]],
   );
 });
+
+test('custom admission denials share the same code across turn and observer without rewriting HTTP', async () => {
+  const { createAgent } = await import('@agent-inside/core');
+  for (const [status, code] of [
+    [403, 'forbidden'],
+    [429, 'budget_exceeded'],
+    [503, 'unavailable'],
+  ]) {
+    const events = [];
+    const options = {
+      budget: {
+        maxTurnTokens: 1000,
+        maxOutputTokens: 50,
+        reserve: async () => ({ reply: new Response('original', { status }) }),
+      },
+      onEvent: (e) => events.push(e),
+    };
+    const provider = { models, jev: assert.fail, transport: assert.fail };
+    const agent = createAgent({ provider, ...options });
+    const turn = await agent.run('hi');
+    assert.equal(turn.errorCode, code);
+    assert.equal(turn.toResponse().status, status);
+    assert.equal(await turn.toResponse().text(), 'original');
+    await createStructuredAgent({ provider, ...options }).ask('hi');
+    assert.deepEqual(
+      events.filter((e) => e.type === 'turn.completed').map((e) => e.errorCode),
+      [code, code],
+    );
+  }
+});

@@ -15,7 +15,7 @@ import { memoryThreadStore, serialize, threadKey, validThreadId } from '../conve
 import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
 import { BudgetDenied, type ConversationResult } from '../transport/http.js';
-import { responseFailure } from '../transport/errors.js';
+import { responseCode } from '../transport/errors.js';
 import {
   checkPlacement,
   requestScope,
@@ -34,6 +34,7 @@ export interface ThreadExecution extends ResolvedRequest {
   observation?: Observation;
 }
 export interface Runtime {
+  readonly recentCount: number;
   supportsMaxOutputTokens?: boolean;
   catalog: readonly { name: string }[];
   names: readonly string[];
@@ -184,9 +185,7 @@ export function bindAgent(
             return await serialize(store, lock, () => execute(observation));
           } catch (error) {
             if (error instanceof BudgetDenied) {
-              const code =
-                responseFailure(error.response)?.errorCode ??
-                (error.response.status === 429 ? 'budget_exceeded' : 'forbidden');
+              const code = responseCode(error.response);
               return finishTurn(id, undefined, { errorCode: code, denial: error.response });
             }
             if (
