@@ -288,7 +288,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               return selection.restrict(await inference.generate(model, messages, instructions, offered));
             },
           },
-          progress,
+          { generation: progress.generation, redirect: progress.redirect, observed: selection.observed },
           ledger.observation,
           memory.incomplete ? Math.max(0, (restored?.messages.length ?? 0) - 2 * Math.ceil(count / 2)) : 0,
         );

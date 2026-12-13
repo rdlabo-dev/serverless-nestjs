@@ -146,6 +146,56 @@ for (const kind of ['direct', 'sdk'])
     assert.equal(checkpoint(store), undefined);
     assert.equal((await reopen.recover(runId)).errorCode, 'thread_conflict');
   });
+for (const reason of ['arguments', 'lookup'])
+  test('restored read completes repair without a second lookup (' + reason + ')', async () => {
+    const provider = actionSdk([]);
+    const calls = [],
+      choices = [];
+    let recovering = false;
+    provider.jev = async (input) => {
+      const result = await localProvider.jev(input);
+      if (recovering && choices.length === 1 && result.answers.review) result.answers.review.choice = reason;
+      return result;
+    };
+    provider.models.routine.doGenerate = async ({ toolChoice }) => {
+      const step = recovering ? choices.push(toolChoice?.type) : 0;
+      const read = !step || step === 2 || (step === 1 && reason === 'arguments');
+      const part = read
+        ? {
+            type: 'tool-call',
+            toolName: 'stock',
+            toolCallId: 'read' + step,
+            input: JSON.stringify({ sku: step === 1 ? 'blue' : 'red' }),
+          }
+        : { type: 'text', text: '12 bottles' };
+      return {
+        content: [part],
+        finishReason: { unified: read ? 'tool-calls' : 'stop' },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+        warnings: [],
+      };
+    };
+    const stock = tool({
+      kind: ToolKind.Read,
+      inputSchema,
+      description: 'Stock',
+      execute({ sku }) {
+        calls.push(sku);
+        return { sku, count: 12 };
+      },
+    });
+    const store = lockedStore();
+    const thread = register(provider, { stock }, store).startThread({ scope });
+    const first = await thread.run('red', { limits: { maxSteps: 1 } });
+    assert.equal(checkpoint(store).facts.length, 1);
+    recovering = true;
+    const result = await thread.recover(first.runId);
+    assert.equal(result.finishReason, 'completed');
+    assert.equal(result.text, '12 bottles');
+    assert.equal(choices.length, 3);
+    assert.deepEqual(calls, ['red']);
+    assert.equal(checkpoint(store), undefined);
+  });
 for (const uncertain of [true, false])
   test('immediate write survives loss, uncertain=' + uncertain, async () => {
     let calls = 0;

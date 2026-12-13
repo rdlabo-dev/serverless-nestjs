@@ -137,8 +137,17 @@ export class Observation {
   instrument<C, R, T extends { execute(call: ToolCall, ctx: C): Promise<R> }>(
     tool: T,
     signal: AbortSignal | undefined,
+    onSuccess?: (call: ToolCall) => void,
   ): T {
-    return { ...tool, execute: (call: ToolCall, ctx: C) => this.dispatch(call, signal, () => tool.execute(call, ctx)) };
+    // Both live and restored reads advance the turn. Only live reads produce new evidence.
+    return {
+      ...tool,
+      execute: async (call: ToolCall, ctx: C) => {
+        const value = await this.dispatch(call, signal, () => tool.execute(call, ctx));
+        if (value !== undefined) onSuccess?.(call);
+        return value;
+      },
+    };
   }
   async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>) {
     const { name } = call;

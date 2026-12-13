@@ -149,7 +149,7 @@ export function createModelAssistant<T extends object>(options: AiAssistantOptio
 
 export function modelAssistant<T extends object>(
   options: AiAssistantOptions<T>,
-  progress?: { generation(): number; redirect(): void },
+  progress?: { generation(): number; redirect(): void; observed(call: ToolCall): void },
   observation?: RunObservation,
   historyStart = 0,
 ) {
@@ -247,7 +247,11 @@ export function modelAssistant<T extends object>(
           const signal = sendOptions?.signal ?? options.signal;
           const readNames = new Set(rawTools.filter((tool) => lookup in tool || isRead(tool)).map((tool) => tool.name));
           for (const fact of observation?.journal?.restored ?? []) readNames.add(fact.name);
-          const turnTools = observation ? rawTools.map((tool) => observation.instrument(tool, signal)) : rawTools;
+          const turnTools = observation
+            ? rawTools.map((tool) =>
+                observation.instrument(tool, signal, readNames.has(tool.name) ? progress?.observed : undefined),
+              )
+            : rawTools;
           // Per-send state is initialized inside the serialized turn, after
           // earlier queued replies have been recorded.
           let history: ModelMessage[] | undefined;

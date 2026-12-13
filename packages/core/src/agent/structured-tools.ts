@@ -124,10 +124,8 @@ export function structuredTools<Context extends object, Reply>(options: {
                 const before = precedingReads(call);
                 if (before) await before;
                 const fact = { name: call.name, args: call.args, result };
-                successfulSteps.add(step);
                 evidence.push(fact);
                 (ctx as Observer)[observations]?.push(fact);
-                progress.observed(call);
                 return result;
               }
               const value = await tool.execute(call, ctx);
@@ -138,6 +136,12 @@ export function structuredTools<Context extends object, Reply>(options: {
             },
           },
           signal,
+          lookup in tool
+            ? (call) => {
+                successfulSteps.add(step);
+                progress.observed(call);
+              }
+            : undefined,
         ),
       ),
       input: messages,

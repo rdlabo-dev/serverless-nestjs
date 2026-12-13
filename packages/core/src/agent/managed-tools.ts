@@ -26,14 +26,7 @@ export function managedTools(
         async validate(call) {
           return (await tool.validate?.(call)) !== false && !progress.completed(call);
         },
-        async execute(call, ctx) {
-          const value = await tool.read(call, ctx);
-          if (value !== undefined) {
-            progress.observed(call);
-            if (offered) offered = [];
-          }
-          return value;
-        },
+        execute: tool.read.bind(tool),
       };
     }
     if (!('confirmation' in tool) || !tool.confirmation || !tool.execute) return tool;
@@ -64,6 +57,10 @@ export function managedTools(
   return {
     tools,
     review: check,
+    observed(call: import('../loop/turn.js').ToolCall) {
+      progress.observed(call);
+      if (offered) offered = [];
+    },
     retryRead: () => progress.repair?.target === 'reads' && !!offered?.length,
     select(name?: string) {
       if (name && name !== 'other') offered = [name];
