@@ -123,9 +123,13 @@ Return `completed`, `not_executed` (definitively no effect, including in-flight
 work), or `unknown`. Absence from an eventually consistent index is unknown.
 
 For a claimed operation, submit the original approval again or use
-`thread.recover(runId)` with checkpoints. Under the thread lock, current
-authorization, tool version and account must still match. Even after expiry
-this only queries status. It never invokes the model or retries the write.
+`thread.recover(runId)` with checkpoints. Under the thread lock, the runtime
+rechecks authorization and the execution version. If the claim has an
+execution checkpoint, the budget account must also match the saved account.
+With interrupts alone, the claim stores no budget account.
+
+Even after expiry, reconciliation only queries the operation status.
+It never invokes the model or retries the write.
 Confirmed outcomes replace the claim with a deterministic receipt. A fresh
 request is required after non-execution. Unknown outcomes, exceptions and
 missing handlers leave the claim blocked. The lookup itself must be safe to repeat.
