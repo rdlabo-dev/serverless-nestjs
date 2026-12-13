@@ -233,6 +233,7 @@ test('the client only advances history after a whole reply and rejects duplicate
   decoder.cumulative(frame);
   decoder.cumulative(frame);
   assert.throws(() => decoder.feed(frame), AgentClientError);
+  assert.throws(() => decoder.finish(), AgentClientError);
 });
 
 test('cached input affects the estimate while reported charges take precedence', async () => {
@@ -344,3 +345,24 @@ for (const mode of ['json', 'sse']) {
     assert.equal(advanced, 2);
   });
 }
+
+test('custom transports validate JSON and SSE with the same payload and accounting contract', () => {
+  const replySchema = z.strictObject({ stock: z.number() });
+  const reply = { stock: 12, usage: { totalTokens: 42 } };
+  const decoder = createReplyDecoder({ replySchema });
+  decoder.feed('event: reply\ndata: ' + JSON.stringify(reply) + '\n\n');
+  assert.deepEqual(decoder.finish(), reply);
+  assert.deepEqual(createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), reply);
+  for (const invalid of [{ stock: '12' }, { stock: 12, usage: { totalTokens: -1 } }, { stock: 12, budget: {} }]) {
+    assert.throws(() => createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
+      status: 502, code: 'invalid_response',
+    });
+  }
+});
+
+test('a malformed stream cannot later publish a prior valid reply', () => {
+  const decoder = createReplyDecoder({ replySchema: z.object({ stock: z.number() }) });
+  decoder.feed('event: reply\ndata: {"stock":12}\n\n');
+  assert.throws(() => decoder.feed('event: reply\ndata: {"stock":13}\n\n'), AgentClientError);
+  assert.throws(() => decoder.finish(), AgentClientError);
+});

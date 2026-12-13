@@ -201,7 +201,7 @@ if (completed.finishReason === FinishReason.Completed) {
 // @ts-expect-error A budget account is distinct from a conversation scope.
 shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
 
-import { createAgentClient, type StructuredClientReply } from '@agent-inside/core/client';
+import { createAgentClient, createReplyDecoder, type StructuredClientReply } from '@agent-inside/core/client';
 const browser = await createAgentClient({ endpoint: '/chat' }).send('red');
 const spent: number = browser.usage.totalTokens;
 const remaining: number | undefined = browser.budget?.remainingTokens;
@@ -383,3 +383,12 @@ const durableMixed = {
 // @ts-expect-error AI SDK tools have no checkpoint recovery contract.
 connect(durableMixed);
 connect({ ...durableMixed, tools: { scopedStock } });
+
+const dictionary = z.record(z.string(), z.string());
+// @ts-expect-error a string index would also describe the usage and budget objects
+createReplyDecoder({ replySchema: dictionary });
+// @ts-expect-error the fetch client shares the same reserved metadata
+createAgentClient({ endpoint: '/screen', replySchema: dictionary });
+const decoded = createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
+const stock: number = decoded.stock;
+void stock;

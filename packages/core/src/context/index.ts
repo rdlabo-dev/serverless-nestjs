@@ -10,3 +10,4 @@ export { packWithMemory } from './request.js';
 export { renderDialogue } from './dialogue.js';
 export { taggedDialogue, transcriptFormat, visibleTurnIds } from './format.js';
 export type { TranscriptMessage } from './format.js';
+export { createTranscriptArchive } from './archive.js';

@@ -19,3 +19,4 @@ export {
   type StructuredTurn,
   type StructuredTurnEvent,
 } from './conversation/thread.js';
+export { mergeOutcomes, type Outcomes } from './routing/outcomes.js';

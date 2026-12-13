@@ -75,7 +75,7 @@ answer, clarification and blocker tools, plus `ScreenTool.Choose` and
 `ScreenTool.Fill` when applicable. The model can propose a single action
 or edits to distinct inputs. The UI confirms proposals and enforces
 authorization on submission. The `screenStep()` schema from
-`@agent-inside/core/experimental/context-schema` describes the reply shape.
+`@agent-inside/core/context/schema` describes the reply shape.
 
 `configure` may return an early HTTP Response. Pass only server-selected
 options and authorized tools into the plan. The handler accepts the same
@@ -157,3 +157,11 @@ new checkpoints until restored. The projection
 uses model-safe text, keeps order evidence separately and skips general
 memory when an event is selected. The checkpoint travels inside the next
 encrypted reply. The server stores opaque envelopes.
+
+## Using a custom HTTP transport
+
+For XHR or another transport that owns authentication, pass your application payload schema to
+`createReplyDecoder({ replySchema, onProgress })` from `@agent-inside/core/client`.
+Use `decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
+`decoder.finish()` at EOF. Both validate usage, budget and checkpoint separately from your schema.
+A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.

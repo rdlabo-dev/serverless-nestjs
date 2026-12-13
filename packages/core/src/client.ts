@@ -38,7 +38,22 @@ function parse(text: string) {
 
 // Incremental decoding for fetch, XHR and other transports. Never publish a
 // partial reply after a truncated stream or a second terminal event.
-export function createReplyDecoder(progress?: Progress) {
+interface Decoder<R> {
+  feed(chunk: string): void;
+  cumulative(text: string): void;
+  finish(json?: string): R;
+}
+
+type DecoderOptions = { onProgress?: Progress; replySchema?: { parse(value: unknown): object } };
+export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientReply>;
+export function createReplyDecoder<R extends object>(
+  options: { onProgress?: Progress; replySchema: ReplySchema<R> },
+): Decoder<StructuredClientReply<R>>;
+export function createReplyDecoder(options?: DecoderOptions) {
+  return decoderFor(options);
+}
+
+function decoderFor({ onProgress: progress, replySchema }: DecoderOptions = {}) {
   let reply: object | undefined;
   function accept(value: unknown) {
     if (reply || !value || typeof value !== 'object' || Array.isArray(value)) throw failure(502, undefined);
@@ -63,19 +78,38 @@ export function createReplyDecoder(progress?: Progress) {
     },
   });
   let consumed = 0;
+  let closed = false;
+  function ensureOpen() {
+    if (closed) throw failure(502, undefined);
+  }
+  function feed(text: string, offset = 0) {
+    ensureOpen();
+    try {
+      if (text.length < offset) throw failure(502, undefined);
+      parser.feed(text.slice(offset));
+    } catch (error) {
+      closed = true;
+      throw error;
+    }
+  }
   return {
     feed(chunk: string) {
-      parser.feed(chunk);
+      feed(chunk);
     },
     cumulative(text: string) {
-      if (text.length < consumed) throw failure(502, undefined);
-      parser.feed(text.slice(consumed));
+      feed(text, consumed);
       consumed = text.length;
     },
     finish(json?: string) {
+      ensureOpen();
+      closed = true;
       if (json !== undefined) accept(parse(json));
       if (!reply) throw failure(502, undefined);
-      return reply;
+      try {
+        return parseReply(reply, replySchema);
+      } catch {
+        throw new AgentClientError(502, 'invalid_response', 'Invalid agent response');
+      }
     },
   };
 }
@@ -123,8 +157,8 @@ export function createAgentClient(options: ClientOptions & { replySchema?: { par
         signal,
       });
       if (!response.ok) throw failure(response.status, await response.json().catch(() => undefined));
-      const decoder = createReplyDecoder(onProgress);
-      let raw: object;
+      const decoder = decoderFor({ onProgress, replySchema: options.replySchema });
+      let json: string | undefined;
       if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream') {
         if (!response.body) throw failure(502, undefined);
         const reader = response.body.getReader();
@@ -136,21 +170,15 @@ export function createAgentClient(options: ClientOptions & { replySchema?: { par
             decoder.feed(text.decode(part.value, { stream: true }));
           }
           decoder.feed(text.decode());
-          raw = decoder.finish();
         } catch (error) {
           await reader.cancel().catch(() => {});
           throw error;
         } finally {
           reader.releaseLock();
         }
-      } else raw = decoder.finish(await response.text());
+      } else json = await response.text();
       signal?.throwIfAborted();
-      let result;
-      try {
-        result = parseReply(raw, options.replySchema);
-      } catch {
-        throw failure(502, undefined);
-      }
+      const result = decoder.finish(json);
       signal?.throwIfAborted();
       if (transcript) result.checkpoint = transcript.advance(result.checkpoint);
       return result;

@@ -57,7 +57,7 @@ For a server that already persists conversation state, configure `storage.conver
 When the client owns the encrypted transcript, import `openTranscript` from
 `@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
 Install AI SDK 6 for the root entry, `/experimental/agent`, `/ai-sdk`, `/openrouter` and `/vercel`.
-Install Zod 4 for the root entry, `/experimental/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/experimental/structured`, `/screen`, `/experimental/context-schema`, `/tools` and `/experimental/responses`.
+Install Zod 4 for the root entry, `/experimental/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/experimental/structured`, `/screen`, `/context/schema`, `/tools` and `/experimental/responses`.
 Both are optional peers so context-only consumers can omit them.
 Pass authorized rows in chronological order. A row has an `id` and a `speaker`
 (`user` or `assistant`). Replies may include `replyTo` and a saved `checkpoint`.
@@ -92,7 +92,7 @@ Save the returned checkpoint with the reply. For a follow-up UI step, send
 `transcript.memory` again. A rejected or missing checkpoint restores the
 uncompressed turns. Only a matching checkpoint advances the batch.
 For Zod validation at an HTTP boundary, `memorySchemas({ maxIdLength, maxTextLength })`
-from `@agent-inside/core/experimental/context-schema` returns the checkpoint and memory schemas.
+from `@agent-inside/core/context/schema` returns the checkpoint and memory schemas.
 If batch IDs are provided, they must match the number of turns and end at `through`.
 
 Use `packWithMemory` from `@agent-inside/core/context` to prepare a JSON request.
@@ -241,3 +241,13 @@ does not manage action claims. Never expire unresolved writes.
 Run `npm run eval:history` at the repository root. The offline fixture restarts the agent between samples and checks the oldest stock observation, message count and checkpoint. With a fixed 1,000-byte field per read, the encoded snapshot measured 46,162 bytes at 40 turns and 115,093 bytes at 100. At 100 turns, 95 bytes of serialized message content appeared again in the recent and pending arrays. This measures duplicate dialogue text only. Repeated tool results are separate observations. Decode timings depend on the machine.
 
 Compaction bounds model input. Storage still grows with retained observations. Set a retention policy on the store and preserve unresolved writes and approvals.
+
+## Encrypted history with cursor pagination
+
+Create one `createTranscriptArchive<Row>(nextCursor)` from `@agent-inside/core/context` per authorized head.
+Replace it on a scope change or a disjoint head. Pass `true` as the second argument if the head has a gap.
+Before a turn, call `await archive.extend(load)`. Return up to one page per load as
+`{ items, nextCursor }`, newest first, with `undefined` at any unreadable position.
+The archive loads up to two pages, stops at gaps or repeated cursors and retains the cursor on a failed request.
+Pass the contiguous chronological head to `archive.history(head)`, then use `archive.canCompact(rows)` on that result.
+Keep the archive separate from scroll pagination.

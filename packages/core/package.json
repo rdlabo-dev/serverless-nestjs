@@ -30,7 +30,7 @@
       "types": "./dist/errors.d.ts",
       "default": "./dist/errors.js"
     },
-    "./experimental/context-schema": {
+    "./context/schema": {
       "types": "./dist/context/schema.d.ts",
       "default": "./dist/context/schema.js"
     },

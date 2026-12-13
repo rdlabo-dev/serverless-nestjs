@@ -8,7 +8,7 @@ export interface Transcript {
   advance(accepted?: Checkpoint): Checkpoint | undefined;
 }
 
-interface TranscriptRow {
+export interface TranscriptRow {
   id: string;
   speaker: 'user' | 'assistant';
   replyTo?: string;

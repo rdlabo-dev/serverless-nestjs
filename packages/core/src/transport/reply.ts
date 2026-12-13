@@ -6,7 +6,7 @@ export type StructuredClientReply<R extends object> = R & Metadata;
 // Reject a union if even one branch collides with transport metadata.
 type InvalidReply<R> = R extends readonly unknown[] | PromiseLike<unknown> | Function | Date
   ? R
-  : Extract<keyof R, keyof Metadata> extends never
+  : Extract<keyof Metadata, keyof R> extends never
     ? never
     : R;
 export type ReplySchema<R extends object> = { parse(value: unknown): R } & ([InvalidReply<R>] extends [never]
