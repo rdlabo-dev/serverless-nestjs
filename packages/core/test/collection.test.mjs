@@ -260,4 +260,10 @@ test('paged reads authorize each request and trusted composition keeps the origi
   assert.throws(() => createToolCatalog({ ...options, register: [add => add({
     ...read, inputSchema: read.inputSchema.extend({ cursor: z.string() }),
   })] }), /native cursor/);
+  const atLeastOne = z.strictObject({ title: z.string().optional() }).refine(v => Object.values(v).some(Boolean));
+  for (const inputSchema of [atLeastOne, z.looseObject({})]) {
+    assert.throws(() => createToolCatalog({ ...options, register: [add => add({
+      ...read, inputSchema,
+    })] }), /explicit paging/);
+  }
 });

@@ -274,3 +274,6 @@ return the same pages. Trusted `catalog.read` calls still validate and
 authorize the original input and return the complete result. Leave this
 option off for native cursors. For a custom read, use `pageCursor` from
 `@agent-inside/core/tools` as the schema for the `cursor` field.
+Automatic paging accepts closed or stripping object schemas with field-level
+checks. For whole-object refinements, open objects or custom cursors, use
+`pageToolResult` explicitly so transport fields cannot satisfy a business rule.

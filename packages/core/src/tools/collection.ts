@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
@@ -109,6 +109,10 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       const read = tool({ kind: 'read', description, inputSchema, execute });
       if (definition.paginate) {
         if ('cursor' in inputSchema.shape) throw new TypeError('Use either paginate or a native cursor');
+        // Object-wide checks must never see transport fields. Field checks and
+        // transforms still run once, on the shared schema.
+        if (inputSchema.def.checks?.length || (inputSchema.def.catchall && !(inputSchema.def.catchall instanceof z.ZodNever)))
+          throw new TypeError('Use explicit paging for object-wide checks or open schemas');
         tools[name] = tool({
           kind: 'read',
           description,
