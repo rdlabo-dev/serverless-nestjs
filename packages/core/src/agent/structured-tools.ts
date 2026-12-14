@@ -1,3 +1,4 @@
+import { currentFacts } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
@@ -49,7 +50,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     let { tools, required } = prepared;
     const input = [...prepared.input];
     const facts = options.observation.journal?.evidence();
-    const combined = facts?.length ? [...facts, ...evidence] : evidence;
+    const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
     if (combined.length) {
       const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);
       const visible = combined.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));

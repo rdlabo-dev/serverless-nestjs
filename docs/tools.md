@@ -267,3 +267,10 @@ results pass through. Larger ones return a JSON excerpt in `text` and an opaque
 `nextCursor`. Tell the model to keep the filters fixed, discard earlier excerpts
 when `restarted` is true, and stop at a null cursor. Use deterministic ordering.
 The cursor detects content changes and grants no access.
+
+Use the input name `cursor` for automatic restart handling. Within a turn,
+a restart replaces earlier pages of the same tool and filters in model input
+and saved conversation evidence. The execution journal still records each read.
+The default managed loop can read three 8 KiB pages and answer in four steps.
+For larger comparisons, return a compact projection or aggregate from the tool.
+A missing page cannot support a complete total.

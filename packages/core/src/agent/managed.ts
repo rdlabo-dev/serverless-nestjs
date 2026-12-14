@@ -136,7 +136,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
 
   const compaction = compactionThresholds(options.compaction);
   const limits = inputLimits(options.modelInputBytes);
-  const outputBytes = outputLimit(options.maxToolOutputBytes);
+  const outputBytes = options.maxToolOutputBytes === undefined ? undefined : outputLimit(options.maxToolOutputBytes);
   const count = recentWindow(options.recentCount);
   const account = options.budget;
   const defaultAllowance =
