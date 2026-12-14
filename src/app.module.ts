@@ -1,10 +1,12 @@
-import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { Controller, Get, Module } from '@nestjs/common';
 
-@Module({
-  imports: [],
-  controllers: [AppController],
-  providers: [AppService],
-})
+@Controller()
+class AppController {
+  @Get()
+  hello() {
+    return 'Hello World!';
+  }
+}
+
+@Module({ controllers: [AppController] })
 export class AppModule {}
