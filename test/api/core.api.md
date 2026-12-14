@@ -3107,6 +3107,10 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 import type { z } from 'zod';
 import { type ToolOperation } from './registry.js';
 import type { ActionProjection } from './terminal.js';
+interface CatalogRequest<C> {
+    services: C;
+    approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
+}
 interface Rule<P> {
     name: string;
     kind: 'read' | 'action';
@@ -3119,21 +3123,31 @@ export type RegisterTool<C extends object, P extends string> = <S extends z.ZodO
     kind: 'read';
     execute(input: z.output<S>, context: C): Promise<R>;
     toModelOutput?: never;
-} | {
+} | ({
     kind: 'action';
-    execute(input: z.output<S>, context: C, key: string): Promise<R>;
     toModelOutput?: ActionProjection<R>;
-})) => void;
+} & ({
+    execute(input: z.output<S>, context: C, key: string): Promise<R>;
+    prepare?: never;
+} | {
+    execute?: never;
+    prepare(input: z.output<S>, context: C): Promise<(key: string) => Promise<R>>;
+})))) => void;
 export declare function createToolCatalog<C extends object, P extends string>(options: {
     register: readonly ((add: RegisterTool<C, P>) => void)[];
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
     visible(rule: Readonly<Rule<P>>, context: C): boolean;
     authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
-    approve?(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<string | undefined>;
 }): {
-    tools: Readonly<Record<string, ToolOperation<C extends object ? C : object, false>>>;
+    tools: Readonly<Record<string, ToolOperation<CatalogRequest<C>, false>>>;
     rules: readonly Rule<P>[];
-    allowedTools: (context: C) => string[];
+    access(services: C, approve?: CatalogRequest<C>["approve"]): {
+        context: Readonly<{
+            services: C;
+            approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
+        }>;
+        allowedTools: string[];
+    };
 };
 
 // tools/confirmation.d.ts

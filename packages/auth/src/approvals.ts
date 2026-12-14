@@ -69,8 +69,8 @@ export function actionInbox(
     const key =
       'action:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
     const current = await store.get(key);
-    if (!current) {
-      await store.insert(key, owner, {
+    if (!current || current.expiresAt <= Date.now()) {
+      const created = await store.insert(key, owner, {
         id: crypto.randomUUID(),
         owner,
         audience,
@@ -81,6 +81,17 @@ export function actionInbox(
         expiresAt: Date.now() + workspacePolicy.approvalMinutes * 60000,
         approved: false,
       });
+      if (!created) {
+        const winner = await store.get(key);
+        if (
+          !winner ||
+          !('approved' in winner) ||
+          winner.owner !== owner ||
+          winner.audience !== audience ||
+          winner.expiresAt <= Date.now()
+        )
+          throw new Error('Could not persist approval request');
+      }
       return;
     }
     if (

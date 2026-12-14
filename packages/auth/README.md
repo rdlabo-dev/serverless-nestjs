@@ -250,9 +250,19 @@ Protect the separate management path with your own login and pass a server-deriv
 principal there. Use `workspaceClient` with that authenticated session in the UI.
 Read the token lifetime, label length and approval window from `workspacePolicy`.
 
-The handler receives the current context and an optional approval function.
-Hide writes when it is absent. Call it with the operation name, validated JSON
-arguments and a user-facing description. The first request creates a pending
+Pass a server created with `createMcpServer({ name, version, catalog })` as
+`mcp`. Return `{ context, permissions, credentialVersion }` from `authorize`.
+Change the credential version when a membership ends. Current roles belong
+in the request context. The server hides actions on read-only connections.
+
+On the client, create one `workspaceClient({ url, headers, isCurrent, onChange })`
+per signed-in view. Supply the application's authenticated headers and a check
+for the active session. Call `open(location.hash)` to show consent or connections,
+`issue(label, write)` to create a personal token, `hide()` to clear its secret
+and `close()` on sign-out or navigation. The client refreshes connections after
+each change. Keep the secret out of persistent application state.
+
+The first request for a change creates a pending
 item. After approval, repeat the operation on the same connection within the
 original window. JSON object key order can change. The values and array order
 must match. Refreshing an OAuth token keeps its grant. A different grant or

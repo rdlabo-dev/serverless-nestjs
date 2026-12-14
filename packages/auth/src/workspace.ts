@@ -13,12 +13,17 @@ export interface WorkspaceOptions<C extends object> {
   consentPage: string;
   managementPath: string;
   store: WorkspaceStore;
-  authorize(principal: Principal): Promise<Access<C> | null>;
-  handle(
-    request: Request,
-    context: C,
-    approve?: (name: string, input: unknown, description?: string) => Promise<string | undefined>,
-  ): Promise<Response>;
+  authorize(
+    principal: Principal,
+  ): Promise<{ context: C; permissions: readonly string[]; credentialVersion: string } | null>;
+  mcp: {
+    readonly authorization: 'catalog';
+    handle: (
+      request: Request,
+      context: C,
+      approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>,
+    ) => Promise<Response>;
+  };
 }
 const forbidden = () => new Response('Forbidden', { status: 403 });
 const invalid = () => new Response('Invalid workspace request', { status: 400 });
@@ -26,7 +31,12 @@ const json = (body: unknown) => Response.json(body, { headers: { 'Cache-Control'
 
 /** The host supplies a principal only on its own authenticated management route. */
 export function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>) {
-  const { resource, store, authorize, managementPath } = options;
+  const { resource, store, managementPath } = options;
+  if (options.mcp.authorization !== 'catalog') throw new TypeError('Expected a workspace catalog');
+  async function authorize(principal: Principal): Promise<Access<C> | null> {
+    const access = await options.authorize(principal);
+    return access && { ...access, accessVersion: access.credentialVersion };
+  }
   const target = new URL(resource);
   const consent = new URL(options.consentPage);
   if (target.protocol !== 'https:' || consent.protocol !== 'https:') throw new TypeError('HTTPS required');
@@ -182,7 +192,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
                 JSON.stringify([audience, 'id' in identity ? 'pat' : 'oauth', credential]),
               )
             : undefined;
-        return options.handle(request, context, approve);
+        return options.mcp.handle(request, context, approve);
       },
     },
     defaultHandler: {

@@ -37,13 +37,21 @@ createWorkersOAuthProvider({
 createWorkersOAuthProvider({
   ...config,
   permissions,
-  authorize: async () => ({ context: { tenant: 'shop' }, permissions: ['inventory.read'], accessVersion: '1' }),
+  authorize: async () => ({
+    context: { tenant: 'shop' },
+    permissions: ['inventory.read'],
+    accessVersion: '1',
+  }),
 });
 createWorkersOAuthProvider({
   ...config,
   permissions,
   // @ts-expect-error A grant cannot widen the permission vocabulary.
-  authorize: async () => ({ context: { tenant: 'shop' }, permissions: ['inventory.raed'], accessVersion: '1' }),
+  authorize: async () => ({
+    context: { tenant: 'shop' },
+    permissions: ['inventory.raed'],
+    accessVersion: '1',
+  }),
 });
 
 import { createAuth, type TokenStore, type OAuthVerifier } from '@agent-inside/auth';
@@ -65,3 +73,30 @@ const bearer = createMcpServer({
 });
 // @ts-expect-error Only the Worker can authorize the request.
 createWorkersOAuthProvider({ ...config, mcp: bearer, authorize });
+
+import { createWorkersWorkspace, type WorkspaceStore } from '@agent-inside/auth/cloudflare';
+import { createToolCatalog } from '@agent-inside/core/tools';
+type Member = { userId: string; roles: string[] };
+const memberCatalog = createToolCatalog<Member, 'read'>({
+  register: [],
+  visible: () => true,
+  async authorize() {},
+});
+const memberServer = createMcpServer({ name: 'team', version: '1', catalog: memberCatalog });
+declare const workspaceStore: WorkspaceStore;
+const workspaceConfig = {
+  resource: 'https://app.example/mcp',
+  managementPath: '/me',
+  consentPage: 'https://app.example/consent',
+  store: workspaceStore,
+  mcp: memberServer,
+};
+const memberAccess = { permissions: ['workspace.read'], credentialVersion: 'v1', context: { userId: '1' } };
+createWorkersWorkspace({
+  ...workspaceConfig,
+  authorize: async () => ({ ...memberAccess, context: { ...memberAccess.context, roles: [] } }),
+});
+// @ts-expect-error Missing roles required by the catalog.
+createWorkersWorkspace({ ...workspaceConfig, authorize: async () => memberAccess });
+// @ts-expect-error Explicit generic cannot override required services.
+createWorkersWorkspace<{ userId: string }>({ ...workspaceConfig, authorize: async () => memberAccess });

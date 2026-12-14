@@ -27,17 +27,24 @@ test('shared definitions isolate concurrent credentials and authorize again afte
     async authorize(_, input, ctx) {
       assert.equal(ctx.canWrite, true);
     },
-    async approve(_, input, ctx) {
-      await Promise.resolve();
-      if (ctx.demote) ctx.canWrite = false;
-      return ctx.user + '-receipt';
-    },
   });
   const [op] = bindTools(catalog.tools);
-  const run = (user, count, more = {}) =>
-    op.execute({ count }, { context: { user, visible: true, canWrite: true, ...more } });
-  assert.deepEqual(catalog.allowedTools({ visible: false }), []);
-  assert.deepEqual(catalog.allowedTools({ visible: true }), ['reserve']);
+  const run = (user, count, more = {}) => {
+    const ctx = { user, visible: true, canWrite: true, ...more };
+    return op.execute(
+      { count },
+      catalog.access(ctx, async () => {
+        await Promise.resolve();
+        if (ctx.demote) ctx.canWrite = false;
+        return ctx.user + '-receipt';
+      }),
+    );
+  };
+  const readOnly = catalog.access({ visible: true });
+  assert.deepEqual(readOnly.allowedTools, []);
+  await assert.rejects(op.execute({ count: 1 }, readOnly));
+  assert.deepEqual(catalog.access({ visible: false }, async () => undefined).allowedTools, []);
+  assert.deepEqual(catalog.access({ visible: true }, async () => undefined).allowedTools, ['reserve']);
   await assert.rejects(run('hidden', 1, { visible: false }));
   await assert.rejects(run('stale', 1, { demote: true }));
   assert.equal(await run('invalid', -1), undefined);
@@ -69,5 +76,51 @@ test('receipts are single-use and cannot cross invocations or altered inputs', a
   await action.execute(input, second);
   await assert.rejects(action.execute(input, second));
   await action.execute(input, first);
-  assert.deepEqual(writes, [[input, 'B'], [input, 'A']]);
+  assert.deepEqual(writes, [
+    [input, 'B'],
+    [input, 'A'],
+  ]);
+});
+
+test('target checks precede approval and cannot reuse stale data after consumption', async () => {
+  const actions = [];
+  const catalog = createToolCatalog({
+    register: [
+      (add) =>
+        add({
+          name: 'move',
+          kind: 'action',
+          description: 'Transfer',
+          permission: 'move',
+          inputSchema: z.object({}),
+          async prepare(_, ctx) {
+            actions.push('check');
+            if (!ctx.valid) throw new Error('Target unavailable');
+            const version = ctx.version;
+            return async (key) => actions.push(['write', key, version]);
+          },
+        }),
+    ],
+    visible: () => true,
+    authorize: async () => {},
+  });
+  const [op] = bindTools(catalog.tools);
+  const run = (valid, revoke = false) => {
+    const ctx = { valid, version: 1 };
+    return op.execute(
+      {},
+      catalog.access(ctx, async () => {
+        actions.push('approve');
+        ctx.version++;
+        if (revoke) ctx.valid = false;
+        return 'key';
+      }),
+    );
+  };
+  await assert.rejects(run(false), /Target/);
+  assert.deepEqual(actions.splice(0), ['check']);
+  await assert.rejects(run(true, true), /Target/);
+  assert.deepEqual(actions.splice(0), ['check', 'approve', 'check']);
+  await run(true);
+  assert.deepEqual(actions, ['check', 'approve', 'check', ['write', 'key', 2]]);
 });

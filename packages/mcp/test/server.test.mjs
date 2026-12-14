@@ -110,7 +110,10 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       ['stock'],
     );
     for (const name of ['reserve', 'missing', 'constructor']) {
-      await assert.rejects(call(client, name), (err) => err.code === -32602 && err.message.includes('Unknown tool'));
+      await assert.rejects(
+        call(client, name),
+        (err) => err.code === -32602 && err.message.includes('Unknown tool'),
+      );
     }
     scope.allowedTools = [];
     assert.deepEqual((await client.listTools()).tools, []);
@@ -180,14 +183,22 @@ test('errors stay private and failed projections never replay a write', async (t
 });
 
 test('rejects foreign origins and missing permission lists before dispatch', async () => {
-  const server = createMcpServer({ name: 'shop', version: '1', tools: {}, allowedOrigins: ['https://shop.example'] });
+  const server = createMcpServer({
+    name: 'shop',
+    version: '1',
+    tools: {},
+    allowedOrigins: ['https://shop.example'],
+  });
   const request = (origin) => new Request(url, { headers: { origin } });
   assert.equal(
     (await server.handle(request('https://shop.example.evil'), { context: {}, allowedTools: [] })).status,
     403,
   );
   assert.equal((await server.handle(request('https://shop.example'), { context: {} })).status, 403);
-  assert.equal((await server.handle(request('https://shop.example'), { context: {}, allowedTools: [] })).status, 405);
+  assert.equal(
+    (await server.handle(request('https://shop.example'), { context: {}, allowedTools: [] })).status,
+    405,
+  );
 });
 
 test('request cancellation reaches the operation before approval can commit', async () => {
@@ -339,7 +350,10 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
   await assert.rejects(call(client, 'stock'));
   assert.equal(calls, 1);
   await auth.tokens.revoke(principal, id);
-  assert.equal((await server.handle(new Request(url, { headers: { authorization: 'Bearer ' + secret } }))).status, 401);
+  assert.equal(
+    (await server.handle(new Request(url, { headers: { authorization: 'Bearer ' + secret } }))).status,
+    401,
+  );
 });
 
 test('screen evidence cannot become an empty successful MCP result or leak private facts', async (t) => {
@@ -413,6 +427,45 @@ test('shared guards keep their schema and reject another shop before dispatch ov
   assert.equal((await call(client, 'stock', { wine: 'red' })).isError, true);
   assert.equal((await call(client, 'stock', { wine: 'red', shop: 'south' })).content[0].text, 'Wrong shop');
   assert.deepEqual(calls, []);
-  assert.deepEqual((await call(client, 'stock', { wine: 'red', shop: 'north' })).structuredContent, { quantity: 12 });
+  assert.deepEqual((await call(client, 'stock', { wine: 'red', shop: 'north' })).structuredContent, {
+    quantity: 12,
+  });
   assert.deepEqual(calls, [{ wine: 'red' }]);
+});
+
+test('a shared catalog isolates read-only and write connections', async (t) => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const writes = [];
+  const catalog = createToolCatalog({
+    register: [
+      (add) =>
+        add({
+          name: 'order',
+          kind: 'action',
+          permission: 'order',
+          description: 'Order',
+          inputSchema,
+          async execute(input, ctx, key) {
+            writes.push([ctx.user, key, input.wine]);
+          },
+        }),
+    ],
+    visible: (_, ctx) => ctx.member,
+    authorize: async () => {},
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', catalog });
+  const reader = await connect(t, server, { user: 'A', member: true });
+  const writer = await connect(
+    t,
+    { handle: (req, ctx) => server.handle(req, ctx, async () => 'receipt') },
+    { user: 'B', member: true },
+  );
+  assert.deepEqual((await reader.listTools()).tools, []);
+  assert.deepEqual(
+    (await writer.listTools()).tools.map((t) => t.name),
+    ['order'],
+  );
+  await assert.rejects(call(reader, 'order'));
+  await call(writer, 'order');
+  assert.deepEqual(writes, [['B', 'receipt', 'red']]);
 });

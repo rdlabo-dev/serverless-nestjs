@@ -35,12 +35,17 @@ const workspace = createWorkersWorkspace({
   },
   async authorize({ userId }) {
     return userId === 'alice'
-      ? { context: { userId }, accessVersion: membership, permissions: Object.values(WorkspaceScope) }
+      ? { context: { userId }, credentialVersion: membership, permissions: Object.values(WorkspaceScope) }
       : null;
   },
-  async handle(request, context, approve) {
-    if (request.method === 'GET') return Response.json(context);
-    return Response.json({ approved: !!(await approve?.('reserve', await request.json(), 'Reserve stock')) });
+  mcp: {
+    authorization: 'catalog',
+    async handle(request, context, approve) {
+      if (request.method === 'GET') return Response.json(context);
+      return Response.json({
+        approved: !!(await approve?.('reserve', await request.json(), 'Reserve stock')),
+      });
+    },
   },
 });
 export default {

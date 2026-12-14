@@ -3,6 +3,11 @@ import { tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
 import type { ToolContext, ActionProjection } from './terminal.js';
 
+interface CatalogRequest<C> {
+  services: C;
+  approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
+}
+
 interface Rule<P> {
   name: string;
   kind: 'read' | 'action';
@@ -13,11 +18,16 @@ interface Rule<P> {
 export type RegisterTool<C extends object, P extends string> = <S extends z.ZodObject, R>(
   definition: Rule<P> & { inputSchema: S } & (
       | { kind: 'read'; execute(input: z.output<S>, context: C): Promise<R>; toModelOutput?: never }
-      | {
+      | ({
           kind: 'action';
-          execute(input: z.output<S>, context: C, key: string): Promise<R>;
           toModelOutput?: ActionProjection<R>;
-        }
+        } & (
+          | { execute(input: z.output<S>, context: C, key: string): Promise<R>; prepare?: never }
+          | {
+              execute?: never; /** Read-only checks; return the write to run after a fresh check. */
+              prepare(input: z.output<S>, context: C): Promise<(key: string) => Promise<R>>;
+            }
+        ))
     ),
 ) => void;
 
@@ -28,16 +38,12 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
   visible(rule: Readonly<Rule<P>>, context: C): boolean;
   authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
-  approve?(
-    rule: Readonly<Rule<P>>,
-    input: Readonly<Record<string, unknown>>,
-    context: C,
-  ): Promise<string | undefined>;
 }) {
-  const tools: Record<string, ToolOperation<C extends object ? C : object, false>> = Object.create(null);
+  const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
   const rules: Rule<P>[] = [];
-  const visible = (rule: Rule<P>, context: C) =>
-    (rule.kind === 'read' || !!options.approve) && options.visible(rule, context) === true;
+  const visible = (rule: Rule<P>, context: CatalogRequest<C>) =>
+    (rule.kind === 'read' || typeof context.approve === 'function') &&
+    options.visible(rule, context.services) === true;
   const scope = options.scope ?? (<T>(_: C, work: () => Promise<T>) => work());
   const add: RegisterTool<C, P> = (definition) => {
     const { name, kind, permission, description, inputSchema } = definition;
@@ -46,9 +52,9 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     const rule = Object.freeze({ name, kind, permission, description });
     rules.push(rule);
     type Input = z.output<typeof inputSchema>;
-    const check = async (input: Input, request: ToolContext<C>) => {
+    const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
       if (!visible(rule, request.context)) throw new Error('Operation not permitted');
-      await options.authorize(rule, structuredClone(input), request.context);
+      await options.authorize(rule, structuredClone(input), request.context.services);
       request.abortSignal?.throwIfAborted();
     };
     if (definition.kind === 'read') {
@@ -56,25 +62,33 @@ export function createToolCatalog<C extends object, P extends string>(options: {
         kind: 'read',
         description,
         inputSchema,
-        async execute(input, request: ToolContext<C>) {
-          return scope(request.context, async () => {
+        async execute(input, request: ToolContext<CatalogRequest<C>>) {
+          return scope(request.context.services, async () => {
             await check(input, request);
-            return (await definition.execute(input, request.context)) ?? null;
+            return (await definition.execute(input, request.context.services)) ?? null;
           });
         },
       });
     } else {
+      const prepare = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
+        await check(input, request);
+        const write = definition.prepare
+          ? await definition.prepare(input, request.context.services)
+          : (key: string) => definition.execute(input, request.context.services, key);
+        request.abortSignal?.throwIfAborted();
+        return write;
+      };
       const action = approvedAction(
-        async (input: Input, request: ToolContext<C>) => {
-          return scope(request.context, async () => {
-            await check(input, request);
-            return options.approve?.(rule, input, request.context);
+        async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
+          return scope(request.context.services, async () => {
+            await prepare(structuredClone(input), request);
+            return request.context.approve?.(name, input, description);
           });
         },
         async (input, key, request) => {
-          return scope(request.context, async () => {
-            await check(input, request);
-            return definition.execute(input, request.context, key);
+          return scope(request.context.services, async () => {
+            const write = await prepare(input, request);
+            return write(key);
           });
         },
       );
@@ -97,6 +111,12 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   return {
     tools: Object.freeze(tools),
     rules: Object.freeze(rules),
-    allowedTools: (context: C) => rules.filter((rule) => visible(rule, context)).map((rule) => rule.name),
+    access(services: C, approve?: CatalogRequest<C>['approve']) {
+      const context = Object.freeze({ services, approve });
+      return {
+        context,
+        allowedTools: rules.filter((rule) => visible(rule, context)).map((rule) => rule.name),
+      };
+    },
   };
 }

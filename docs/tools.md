@@ -185,22 +185,27 @@ A group receives a typed `RegisterTool<Context, Permission>` function. Each
 definition supplies a name, kind, permission, description, Zod object schema
 and executor. Keep user data and services in the request context.
 
-Pass `catalog.tools` to the agent or MCP server once. For each invocation pass
-`{ context, allowedTools: catalog.allowedTools(context) }`. The host authenticates
-the caller. Use the following checks to handle a user who can edit one shop
-and only read another.
+Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
+chat, create the agent once with `tools: catalog.tools` and pass
+`catalog.access(services, approve)` as the run options after authentication.
+Omitting the per-request approval callback makes the catalog read-only.
+A catalog permission is an application policy label. The host authenticates the
+caller and decides which business records they can access.
 
-1. `visible(rule, context)` checks whether any shop allows the operation.
-2. `authorize(rule, input, context)` checks the specific shop and throws on
-   denial. The optional `scope(context, work)` can route those reads to the
+For a user who can edit just one of several shops, use these checks.
+
+1. `visible(rule, services)` checks whether any shop allows the operation.
+2. `authorize(rule, input, services)` checks the specific shop and throws on
+   denial. The optional `scope(services, work)` can route those reads to the
    primary database.
-3. For actions, `approve(rule, input, context)` consumes a matching approval
-   and returns a one-use business idempotency key. Returning `undefined`
-   leaves the action unexecuted. Without this callback all actions are hidden.
-4. The catalog rechecks access before calling `execute(input, context, key)`.
-   Enforce record ownership, revisions and idempotency in the business write.
-   Select any additional public result fields with `toModelOutput`.
+3. For an action with additional target checks, use `prepare` in place of
+   `execute`. It reads current records and returns a function that accepts
+   the idempotency key and performs the write. Keep all side effects inside
+   the returned function.
+4. The runtime checks the target before requesting approval. It discards
+   that first function. After consuming approval it checks access and prepares
+   the action again. Only the second function can run. For simple actions
+   the runtime calls `execute(input, services, key)` after the access checks.
 
-For applications already using `definePermissions`, keep using its protected
-tools with `auth`. A catalog's permission is an application policy label.
-The catalog uses your checks and a trusted invocation context.
+Enforce ownership, revisions and idempotency in the business transaction.
+Select additional public fields with `toModelOutput`.

@@ -65,8 +65,11 @@ first.execute({}, { context });
 import { createAuth } from '@agent-inside/auth';
 const fromDatabase: string[] = ['inventory.read', 'other'];
 const grants: 'inventory.read'[] = fromDatabase.filter(permissions.isPermission);
+createAuth({
+  permissions,
 // @ts-expect-error The application's permission catalog owns the allowed grant names.
-createAuth({ permissions, authorize: async () => ({ context, permissions: ['inventory.raed'], accessVersion: '1' }) });
+  authorize: async () => ({ context, permissions: ['inventory.raed'], accessVersion: '1' }),
+});
 const auth = createAuth({
   permissions,
   resource: 'https://app.example/mcp',
@@ -75,9 +78,12 @@ const auth = createAuth({
 });
 import type { AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 const protectedTools = { inventory };
-const configured = { name: 'shop', version: '1', tools: protectedTools, auth } satisfies AuthenticatedMcpServerOptions<
-  typeof protectedTools
->;
+const configured = {
+  name: 'shop',
+  version: '1',
+  tools: protectedTools,
+  auth,
+} satisfies AuthenticatedMcpServerOptions<typeof protectedTools>;
 const protectedServer = createMcpServer(configured);
 const local = createAuth({ authorize: async () => ({ context, permissions: [], accessVersion: '1' }) });
 // @ts-expect-error Only credential-verifying auth may handle external requests.
@@ -102,3 +108,28 @@ const personal = createAuth({
   authorize: async () => ({ context, permissions: [Permission.InventoryRead], accessVersion: '1' }),
 });
 personal.tokens.list({ userId: 'alice', tenantId: 'org', scopeId: 'shop' });
+
+import { createToolCatalog } from '@agent-inside/core/tools';
+const catalog = createToolCatalog<Services, 'read'>({
+  register: [
+    (add) =>
+      add({
+        name: 'lookup',
+        kind: 'read',
+        description: 'Stock',
+        permission: 'read',
+        inputSchema,
+        async execute(input, services) {
+          return services.inventory.count(input.wine);
+        },
+      }),
+  ],
+  visible: () => true,
+  async authorize() {},
+});
+const catalogMcp = createMcpServer({ name: 'shop', version: '1', catalog });
+catalogMcp.handle(request, context);
+// @ts-expect-error Catalog requires trusted business services.
+catalogMcp.handle(request, {});
+// @ts-expect-error The catalog computes the permitted names.
+catalogMcp.handle(request, context, ['lookup']);
