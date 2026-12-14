@@ -3175,7 +3175,7 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 };
 
 // tools/collection.d.ts
-import type { z } from 'zod';
+import { z } from 'zod';
 import { type ToolOperation } from './registry.js';
 import type { ActionProjection } from './terminal.js';
 export declare const requiresOwner: unique symbol;

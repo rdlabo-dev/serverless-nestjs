@@ -179,6 +179,13 @@ A matching number alone does not establish what the user meant.
 
 ## Share a catalog across requests
 
+If `inventory.read` grants the same access to every authorized stock lookup,
+start with `definePermissions` and supply the same auth policy to the agent
+and MCP server. If a stock lookup also depends on the warehouse in its
+validated arguments, `createToolCatalog` lets you filter discovery with
+`visible` and check that warehouse with `authorize` on every call.
+Keep enforcement in the inventory service as well.
+
 Use `createToolCatalog` from `@agent-inside/core/tools` when many operations
 share the same target checks. Register each group synchronously at startup.
 A group receives a typed `RegisterTool<Context, Permission>` function. Each
