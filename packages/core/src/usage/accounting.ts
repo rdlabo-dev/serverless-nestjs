@@ -39,7 +39,10 @@ export type TraceEntry = TraceTiming &
       })
   );
 
-export function tokenTotal(calls: readonly Sample[], field: 'inputTokens' | 'outputTokens'): number | null {
+export function tokenTotal(
+  calls: readonly { inputTokens?: number | null; outputTokens?: number | null }[],
+  field: 'inputTokens' | 'outputTokens',
+): number | null {
   let total = 0;
   for (const call of calls) {
     const count = tokenCount(call[field]);

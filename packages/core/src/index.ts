@@ -16,6 +16,7 @@ export type {
   TurnEvent,
 } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
+export { summarizeTurn } from './usage/summary.js';
 export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
 export type { TurnContext, ToolPolicies } from './request/options.js';
 export type { RequestAgentOptions } from './request/register.js';
