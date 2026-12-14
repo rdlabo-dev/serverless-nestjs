@@ -124,3 +124,42 @@ test('target checks precede approval and cannot reuse stale data after consumpti
   await run(true);
   assert.deepEqual(actions, ['check', 'approve', 'check', ['write', 'key', 2]]);
 });
+
+test('host reads share validation, scope and live authorization with protocol calls', async () => {
+  const events = [];
+  const read = {
+    kind: 'read',
+    name: 'stock',
+    permission: 'see',
+    description: 'Stock',
+    inputSchema: z.strictObject({ sku: z.string().trim().min(1) }),
+    async execute(input, ctx) {
+      events.push('execute');
+      return ctx.id + input.sku;
+    },
+  };
+  const catalog = createToolCatalog({
+    register: [(add) => add(read)],
+    visible: (_, ctx) => ctx.visible,
+    scope: async (_, run) => {
+      events.push('scope');
+      return run();
+    },
+    authorize: async (_, input, ctx) => {
+      events.push(input.sku);
+      if (!ctx.allowed) throw Error('denied');
+    },
+  });
+  const ctx = { visible: true, allowed: true, id: 'A' };
+  const input = { sku: ' red ' };
+  assert.equal(await catalog.read(read, input, ctx), 'Ared');
+  const [operation] = bindTools(catalog.tools);
+  assert.equal(await operation.execute(input, catalog.access(ctx)), 'Ared');
+  assert.deepEqual(events, ['scope', 'red', 'execute', 'scope', 'red', 'execute']);
+  await assert.rejects(catalog.read({ ...read }, input, ctx), /registered/);
+  await assert.rejects(catalog.read(read, { sku: '' }, ctx), /arguments/);
+  await assert.rejects(catalog.read(read, input, ctx, AbortSignal.abort()));
+  await assert.rejects(catalog.read(read, input, { ...ctx, visible: false }), /permitted/);
+  await assert.rejects(catalog.read(read, input, { ...ctx, allowed: false }), /denied/);
+  assert.equal(events.filter((e) => e === 'execute').length, 2);
+});

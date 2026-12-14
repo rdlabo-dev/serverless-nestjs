@@ -3117,13 +3117,14 @@ interface Rule<P> {
     permission: P;
     description: string;
 }
-export type RegisterTool<C extends object, P extends string> = <S extends z.ZodObject, R>(definition: Rule<P> & {
-    inputSchema: S;
-} & ({
+type CatalogRead<C, P, S extends z.ZodObject, R> = Rule<P> & {
     kind: 'read';
+    inputSchema: S;
     execute(input: z.output<S>, context: C): Promise<R>;
     toModelOutput?: never;
-} | ({
+};
+export type RegisterTool<C extends object, P extends string> = <S extends z.ZodObject, R>(definition: CatalogRead<C, P, S, R> | (Rule<P> & {
+    inputSchema: S;
     kind: 'action';
     toModelOutput?: ActionProjection<R>;
 } & ({
@@ -3132,13 +3133,14 @@ export type RegisterTool<C extends object, P extends string> = <S extends z.ZodO
 } | {
     execute?: never;
     prepare(input: z.output<S>, context: C): Promise<(key: string) => Promise<R>>;
-})))) => void;
+}))) => void;
 export declare function createToolCatalog<C extends object, P extends string>(options: {
     register: readonly ((add: RegisterTool<C, P>) => void)[];
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
     visible(rule: Readonly<Rule<P>>, context: C): boolean;
     authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }): {
+    read<S extends z.ZodObject, R>(definition: CatalogRead<C, P, S, R>, input: z.input<NoInfer<S>>, services: C, signal?: AbortSignal): Promise<NonNullable<R> | null>;
     tools: Readonly<Record<string, ToolOperation<CatalogRequest<C>, false>>>;
     rules: readonly Rule<P>[];
     access(services: C, approve?: CatalogRequest<C>["approve"]): {

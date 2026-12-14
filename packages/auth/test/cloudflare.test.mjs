@@ -224,7 +224,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     await manage({ action: 'issue', requestId: crypto.randomUUID(), write: true, label: 'test' })
   ).json();
   assert.ok(secret.startsWith('ai_pat_'));
-  assert.equal((await fetch('/user/mcp', { headers: { authorization: 'Bearer ' + secret } })).status, 404);
+  assert.equal((await fetch('/user/mcp', { headers: { authorization: 'Bearer ' + secret } })).status, 401);
   assert.equal((await call(secret)).status, 200);
   const input = { qty: 2 };
   assert.deepEqual(await (await call(secret, input)).json(), { approved: false });

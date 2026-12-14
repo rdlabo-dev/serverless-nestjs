@@ -459,3 +459,14 @@ if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'comple
 }
 // @ts-expect-error Required app-specific reply fields need a formatter.
 const missingFormatter: RequestAgentOptions<{message:string}, object, {message:string; tag:string}> = standardRequest;
+
+import { createToolCatalog } from '@agent-inside/core/tools';
+const readStock = { ...base, name: 'stock', permission:'see', kind:'read', async execute({sku}:{sku:string}){return sku.length;} } as const;
+const catalog=createToolCatalog<{userId:number},'see'>({
+ register:[add=>add(readStock)],visible:()=>true,authorize:async()=>{},
+});
+const quantity:number|null=await catalog.read(readStock,{sku:'red'},{userId:1});
+// @ts-expect-error A read keeps its original schema.
+await catalog.read(readStock,{sku:3},{userId:1});
+// @ts-expect-error No action can be invoked as a read.
+await catalog.read({...readStock,kind:'action'},{sku:'red'},{userId:1});

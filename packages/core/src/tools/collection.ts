@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { tool, type ToolOperation } from './registry.js';
+import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
 import type { ToolContext, ActionProjection } from './terminal.js';
 
@@ -15,20 +15,27 @@ interface Rule<P> {
   description: string;
 }
 
+type CatalogRead<C, P, S extends z.ZodObject, R> = Rule<P> & {
+  kind: 'read';
+  inputSchema: S;
+  execute(input: z.output<S>, context: C): Promise<R>;
+  toModelOutput?: never;
+};
+
 export type RegisterTool<C extends object, P extends string> = <S extends z.ZodObject, R>(
-  definition: Rule<P> & { inputSchema: S } & (
-      | { kind: 'read'; execute(input: z.output<S>, context: C): Promise<R>; toModelOutput?: never }
-      | ({
-          kind: 'action';
-          toModelOutput?: ActionProjection<R>;
-        } & (
+  definition:
+    | CatalogRead<C, P, S, R>
+    | (Rule<P> & {
+        inputSchema: S;
+        kind: 'action';
+        toModelOutput?: ActionProjection<R>;
+      } & (
           | { execute(input: z.output<S>, context: C, key: string): Promise<R>; prepare?: never }
           | {
               execute?: never; /** Read-only checks; return the write to run after a fresh check. */
               prepare(input: z.output<S>, context: C): Promise<(key: string) => Promise<R>>;
             }
-        ))
-    ),
+        )),
 ) => void;
 
 /** Bind schemas once. Visibility is a discovery filter, authorization runs again on the validated target. */
@@ -41,6 +48,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
 }) {
   const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
   const rules: Rule<P>[] = [];
+  const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
   const visible = (rule: Rule<P>, context: CatalogRequest<C>) =>
     (rule.kind === 'read' || typeof context.approve === 'function') &&
     options.visible(rule, context.services) === true;
@@ -68,6 +76,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
             return (await definition.execute(input, request.context.services)) ?? null;
           });
         },
+      });
+      // Use the same bound validator and authorization path as protocol adapters.
+      const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: tools[name]! })[0]!;
+      let bound: ReturnType<typeof bindRead> | undefined;
+      reads.set(definition, async (args, services, abortSignal) => {
+        bound ??= bindRead();
+        const result = await bound.execute(args, { context: { services, approve: undefined }, abortSignal });
+        if (result === undefined) throw new TypeError('Invalid tool arguments');
+        return result;
       });
     } else {
       const prepare = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
@@ -109,6 +126,17 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     }
   }
   return {
+    /** A trusted host can invoke only the exact registered read, never an action or a look-alike. */
+    async read<S extends z.ZodObject, R>(
+      definition: CatalogRead<C, P, S, R>,
+      input: z.input<NoInfer<S>>,
+      services: C,
+      signal?: AbortSignal,
+    ): Promise<NonNullable<R> | null> {
+      const invoke = reads.get(definition);
+      if (!invoke) throw new TypeError('Expected a registered read');
+      return (await invoke(input, services, signal)) as NonNullable<R> | null;
+    },
     tools: Object.freeze(tools),
     rules: Object.freeze(rules),
     access(services: C, approve?: CatalogRequest<C>['approve']) {

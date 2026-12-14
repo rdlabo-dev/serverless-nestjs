@@ -192,6 +192,12 @@ Omitting the per-request approval callback makes the catalog read-only.
 A catalog permission is an application policy label. The host authenticates the
 caller and decides which business records they can access.
 
+If your chat already selects a read, pass its registered definition to
+`await catalog.read(stock, { sku: 'red' }, services)`. This checks the schema,
+visibility and live permissions in the same scope as MCP. Use the original
+definition object. Copies, unregistered reads and actions are rejected.
+Project only the fields the answer needs before passing the result to a model.
+
 For a user who can edit just one of several shops, use these checks.
 
 1. `visible(rule, services)` checks whether any shop allows the operation.

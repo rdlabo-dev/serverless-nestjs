@@ -245,14 +245,27 @@ PKCE, refresh and revocation. Its fixture simulates consent and must never be de
 
 ## A workspace on Cloudflare Workers
 
-Use `createWorkersWorkspace` from `@agent-inside/auth/cloudflare` to connect
-the Workers OAuth provider, personal tokens and action approvals. Mount the
-paths returned by `workspaceRoutes(resource)` from `@agent-inside/auth/client`.
-Protect the separate management path with your own login and pass a server-derived
-principal there. The management response supplies the MCP endpoint, approval window and token policy for that principal.
+Define routes once with `createWorkspaceHandler` from `@agent-inside/auth/workspace`.
+The handler loads the Workers OAuth provider on demand. For example, in Hono:
 
-Pass a server created with `createMcpServer({ name, version, catalog })` as
-`mcp`. Return `{ context, permissions, credentialVersion }` from `authorize`.
+```ts
+const workspace = createWorkspaceHandler({
+  resource: 'https://api.example.org/mcp/workspace',
+  managementPath: '/user/mcp',
+  consentPage: 'https://app.example.org/connect',
+  mcp: createMcpServer({name: 'shop', version: '1', catalog}),
+});
+
+app.on('ALL', workspace.paths, c => workspace.handle(c.req.raw, runtime(c)));
+app.on(['GET', 'POST'], workspace.managementPath, requireLogin, c =>
+  workspace.handle(c.req.raw, {...runtime(c), principal: c.get('principal')}),
+);
+```
+
+Return `{ kv, executionCtx, store, authorize }` from your request-local `runtime(c)`.
+Use the server-authenticated principal only on the management route. The handler
+ignores it on public routes, where OAuth and personal tokens identify the caller.
+Return `{ context, permissions, credentialVersion }` from `authorize`.
 Change the credential version when a membership ends. Current roles belong
 in the request context. The server hides actions on read-only connections.
 
