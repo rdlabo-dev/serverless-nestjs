@@ -24,7 +24,11 @@ export function matchQuantities(
     return;
   }
   // A fragment of another number cannot ground an independent quantity.
-  const source = text.normalize('NFKC').replace(/\d+(?:\.\d+)?[eE][+-]?\d+/gu, '#').replace(/\d+(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+\s*[/⁄]\s*\d+(?:\.\d+)?/gu, '#');
+  // Start only at digit-run boundaries so a long integer is scanned once per pass.
+  const source = text
+    .normalize('NFKC')
+    .replace(/(?<!\d)\d+(?:\.\d+)?[eE][+-]?\d+/gu, '#')
+    .replace(/(?<!\d)\d+(?:(?:,\d{3})+(?!\d)|\s*[/⁄]\s*\d+)(?:\.\d+)?/gu, '#');
   const first = numbers[0]!;
   for (let i = source.indexOf(first); i >= 0; i = source.indexOf(first, i + 1)) {
     const prefix = source.slice(0, i).trimEnd();
@@ -42,7 +46,7 @@ export function matchQuantities(
         remaining = remaining.slice(measure.length);
       }
       if (index === numbers.length - 1) {
-        return measured && !(/[a-z]$/i.test(measure) && /^[a-z0-9]/i.test(remaining));
+        return measured && !remaining.trimStart().startsWith('半') && !(/[a-z]$/i.test(measure) && /^[a-z0-9]/i.test(remaining));
       }
       remaining = remaining.trimStart();
       if (![',', '、', 'と'].includes(remaining[0]!)) {

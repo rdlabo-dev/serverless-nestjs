@@ -14,6 +14,8 @@ it.each([
   ['2', '½羽', '羽', undefined],
   ['3,4,5', '3,4,5羽', '羽', '3、4、5'],
   ['5', '在庫1,005羽、仕込み済み5羽', '羽', '5'],
+  ['5', '丸鶏は5羽半仕込み済み', '羽', undefined],
+  ['5', '5羽 半', '羽', undefined],
   ['5', '15羽', '羽', undefined],
   ['5', '1.5羽', '羽', undefined],
   ['15', '1 5羽', '羽', undefined],
@@ -33,4 +35,8 @@ it('consumes a quantity only once and rejects negative values', () => {
   expect(match?.values).toEqual(['3', '4', '5']);
   expect(matchQuantities(match!.remaining, '5', 'kg')).toBeUndefined();
   expect(matchQuantities('minus 5 kg', '5', 'kg')).toBeUndefined();
+});
+
+it('skips a long unrelated digit run before the supported quantity', () => {
+  expect(matchQuantities('0'.repeat(100_000) + '、5羽', '5', '羽')?.values).toEqual(['5']);
 });
