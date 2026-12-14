@@ -1,4 +1,4 @@
-import { maxStatements, maxStatementLength } from './retention.js';
+import { storedCheckpoint } from './schema.js';
 import { z } from 'zod';
 import type { ThreadState } from '../conversation/thread-store.js';
 import { restore, compact } from './conversation.js';
@@ -54,13 +54,7 @@ const wire = z.strictObject({
     history,
     recent: z.array(z.string()),
     pending: z.array(z.string()).optional(),
-    checkpoint: z
-      .strictObject({
-        through: text,
-        summary: text,
-        constraints: z.array(text.max(maxStatementLength)).max(maxStatements).optional(),
-      })
-      .optional(),
+    checkpoint: storedCheckpoint.optional(),
     interrupt: interrupt.optional(),
     execution: execution.optional(),
   }),

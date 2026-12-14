@@ -93,6 +93,11 @@ Save the returned checkpoint with the reply. For a follow-up UI step, send
 uncompressed turns. Only a matching checkpoint advances the batch.
 For Zod validation at an HTTP boundary, `memorySchemas({ maxIdLength, maxTextLength })`
 from `@agent-inside/core/context/schema` returns the checkpoint and memory schemas.
+These strip client-supplied `constraints`. When loading a checkpoint from your
+own database, use `storedCheckpoint.safeParse(value)` from the same module to
+preserve the original statements. Match `through` to a reply in the authorized
+transcript before using the summary. If validation fails, rebuild from the
+original messages. Full thread snapshots already perform this validation.
 If batch IDs are provided, they must match the number of turns and end at `through`.
 
 Use `packWithMemory` from `@agent-inside/core/context` to prepare a JSON request.

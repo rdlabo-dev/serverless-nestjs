@@ -1,8 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { memorySchemas, storedCheckpoint } from '@agent-inside/core/context/schema';
 import { messageHistory, textPage } from '@agent-inside/core/context';
 import { aiSdk, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { MockLanguageModelV3 } from 'ai/test';
+
+test('only server storage restores retained statements', () => {
+  const saved = { through: 'reply-key', summary: 'Stock', constraints: ['Red only'] };
+  assert.deepEqual(storedCheckpoint.parse(saved), saved);
+  const { checkpoint } = memorySchemas({ maxIdLength: 32, maxTextLength: 512 });
+  assert.deepEqual(checkpoint.parse(saved), { through: saved.through, summary: saved.summary });
+  for (const constraints of [Array(9).fill('red'), ['x'.repeat(1025)], ['']])
+    assert.equal(storedCheckpoint.safeParse({ ...saved, constraints }).success, false);
+});
 
 const rows = [
   { id: 'a', role: 'assistant', content: 'unpaired' },
