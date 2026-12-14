@@ -7,7 +7,7 @@ import type { z } from 'zod';
 export type { RequestAgentOptions, RequestAgent };
 export type { TurnContext } from './request/options.js';
 export { defineReads } from './tools/catalog.js';
-export { draftReply, formatReply } from './tools/policies.js';
+export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
 
 // Contextually type prepare(input, question) even when the transcript arrives via an object spread.
 export function createAgentHandler<

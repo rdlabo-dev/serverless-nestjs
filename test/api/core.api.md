@@ -76,6 +76,7 @@ Experimental
 
 Public
 
+- DraftRead
 - RequestAgent
 - RequestAgentOptions
 - TurnContext
@@ -2048,7 +2049,7 @@ import type { z } from 'zod';
 export type { RequestAgentOptions, RequestAgent };
 export type { TurnContext } from './request/options.js';
 export { defineReads } from './tools/catalog.js';
-export { draftReply, formatReply } from './tools/policies.js';
+export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
 export declare function createAgentHandler<I extends object, C extends object, R extends object = import('./tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, {
     transcript: object;
 }>): RequestAgent<I, R, Facts>;
