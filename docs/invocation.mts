@@ -79,6 +79,9 @@ const result = await thread.run('List low stock', {
 // @ts-expect-error Pending and failed runs have no validated output.
 result.output;
 if (result.finishReason === 'completed') {
+  // @ts-expect-error Structured success requires an explicit public projection.
+  result.toResponse();
+  result.toResponse({ serialize: ({ wines }) => ({ count: wines.length }) });
   result.output.wines.map((wine) => wine.remaining.toFixed());
   // @ts-expect-error The schema does not expose cost.
   result.output.wines[0].cost;
@@ -90,3 +93,9 @@ await thread.run('stock', { limits: { usedTokens: 10 } });
 
 // @ts-expect-error A checkpoint needs an actual tool boundary.
 createAgent({ provider, storage: { conversations }, execution: { version: '1', checkpoints: true } });
+
+declare const ambiguous: import('@agent-inside/core').RunOptions;
+// @ts-expect-error A possible schema cannot select the plain-text response.
+createAgent({ provider }).run('stock', ambiguous);
+// @ts-expect-error Streamed results require the same output contract.
+createAgent({ provider }).runStreamed('stock', ambiguous);

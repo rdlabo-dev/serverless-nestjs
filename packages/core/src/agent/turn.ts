@@ -32,15 +32,21 @@ export interface TurnDetails {
   usage: Usage;
   budget?: Budget;
   trace: Trace;
-  /** Safe JSON for the client. Detailed calls, private state and trace stay on the server. */
-  toResponse(): Response;
 }
-export type Turn<T = never> = TurnDetails &
+type PublicResponse = { toResponse(): Response };
+type Completed<T> = [T] extends [never]
+  ? PublicResponse
+  : { output: T; toResponse(options: { serialize: (output: T) => unknown }): Response };
+
+type Result<Success> = TurnDetails &
   (
-    | ({ finishReason: 'completed'; errorCode?: never } & ([T] extends [never] ? {} : { output: T }))
-    | { finishReason: 'interrupted'; interrupt: Interrupt; errorCode?: never }
-    | { finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>; errorCode: AgentErrorCode }
+    | ({ finishReason: 'completed'; errorCode?: never } & Success)
+    | ({ finishReason: 'interrupted'; interrupt: Interrupt; errorCode?: never } & PublicResponse)
+    | ({ finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>; errorCode: AgentErrorCode } & PublicResponse)
   );
+export type Turn<T = never> = Result<Completed<T>>;
+// A request handler already has a configured public reply projection.
+export type RequestTurn<T> = Result<{ output: T } & PublicResponse>;
 
 export function failureReason(code: AgentErrorCode, maxStepsReached = false) {
   if (code === 'cancelled') return FinishReason.Cancelled;
@@ -114,16 +120,22 @@ export function finishTurn(
     text,
     ...(structured && { output: structured.data }),
     finishReason: FinishReason.Completed,
-    toResponse: () =>
-      Response.json(
+    toResponse(options?: { serialize: (output: unknown) => unknown }) {
+      const headers = { 'Cache-Control': 'no-store', 'X-Thread-Id': threadId };
+      if (structured) {
+        if (typeof options?.serialize !== 'function') throw new TypeError('Select public output with serialize');
+        return Response.json(options.serialize(structured.data), { headers });
+      }
+      return Response.json(
         {
-          text: structured ? '' : text,
+          text,
           threadId,
           finishReason: FinishReason.Completed,
           usage: { totalTokens: details.usage.totalTokens },
           ...(balance && { budget: balance }),
         } satisfies TurnResponse,
-        { headers: { 'Cache-Control': 'no-store', 'X-Thread-Id': threadId } },
-      ),
+        { headers },
+      );
+    },
   };
 }

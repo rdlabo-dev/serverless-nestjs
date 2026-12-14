@@ -175,9 +175,11 @@ for (const kind of ['sdk', 'workers']) {
     assert.equal(requests.length, 2);
     assert.equal(result.usage.totalTokens, 14);
     assert.equal(events.filter((e) => e.type === 'review.completed').length, 1);
-    const wire = await result.toResponse().json();
-    assert.ok(!('output' in wire));
-    assert.equal(wire.text, '');
+    assert.throws(() => result.toResponse(), /serialize/);
+    const wire = result.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
+    assert.deepEqual(await wire.json(), { available: true });
+    assert.equal(wire.headers.get('cache-control'), 'no-store');
+    assert.equal(wire.headers.get('x-thread-id'), result.threadId);
     const next = await thread.run('regular');
     assert.equal(next.text, 'Done');
     assert.ok(!('output' in next));

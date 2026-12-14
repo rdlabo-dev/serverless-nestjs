@@ -17,7 +17,7 @@ type Mode = ExecutionConfig | undefined;
 type Runner<C, O, E extends Mode = undefined> = true extends (
   E extends { readonly checkpoints?: infer Enabled } ? Enabled : false
 )
-  ? TextRunner<C, O & { output?: never }>
+  ? TextRunner<C, O>
   : StructuredRunner<O> & TextRunner<C, O>;
 interface StructuredRunner<O> {
   run<S extends z.ZodType>(message: string, options: O & { output: S }): Promise<Turn<z.output<S>>>;
@@ -25,9 +25,9 @@ interface StructuredRunner<O> {
 }
 interface TextRunner<C, O> {
   /** Execute one turn. Inspect finishReason before using text. */
-  run(message: string, ...args: Args<C, O>): Promise<Turn>;
+  run(message: string, ...args: Args<C, O & { output?: never }>): Promise<Turn>;
   /** Observe progress and await the same Turn as run(). */
-  runStreamed(message: string, ...args: Args<C, O>): StreamedTurn;
+  runStreamed(message: string, ...args: Args<C, O & { output?: never }>): StreamedTurn;
 }
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? {

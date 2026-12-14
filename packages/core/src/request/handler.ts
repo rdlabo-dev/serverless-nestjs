@@ -2,7 +2,7 @@ import type { NoRunLimits } from '../usage/invocation.js';
 import { checkDelivery, type Delivery as DeliveryOptions } from '../transport/delivery.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
-import { finishTurn, type Turn } from '../agent/turn.js';
+import { finishTurn, type RequestTurn } from '../agent/turn.js';
 import { deliveredReply, acceptsEvents, deliver, type Progress } from '../transport/delivery.js';
 import { responseCode } from '../transport/errors.js';
 import {
@@ -116,7 +116,7 @@ export interface RequestAgent<Input, Reply extends object, Context extends objec
   run(
     input: Input,
     options?: HostAuthorized & NoRunLimits & { signal?: AbortSignal; budget?: never; context?: never; onEvent?: never },
-  ): Promise<Turn<Reply> | Response>;
+  ): Promise<RequestTurn<Reply> | Response>;
   /** Serve a `POST` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
   handle(request: Request, delivery?: Delivery): Promise<Response>;
   /**
@@ -247,13 +247,13 @@ export function bindRequestHandler<
         return {
           ...finishTurn(id, result, { errorCode, maxStepsReached: result.maxStepsReached, denial: reply }),
           runId,
-        } as Turn<Reply>;
+        } as RequestTurn<Reply>;
       }
       const text = 'message' in reply && typeof reply.message === 'string' ? reply.message : '';
       const turn = finishTurn(id, result, { text, structured: { data: reply } });
       turn.runId = runId;
       turn.toResponse = () => deliveredReply(result);
-      return turn as Turn<Reply>;
+      return turn as RequestTurn<Reply>;
     },
     handle(request, delivery = {}) {
       checkDelivery(delivery);

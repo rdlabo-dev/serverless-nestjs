@@ -392,9 +392,7 @@ type Args<C, O> = object extends C ? [
 type Mode = ExecutionConfig | undefined;
 type Runner<C, O, E extends Mode = undefined> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
-} ? Enabled : false) ? TextRunner<C, O & {
-    output?: never;
-}> : StructuredRunner<O> & TextRunner<C, O>;
+} ? Enabled : false) ? TextRunner<C, O> : StructuredRunner<O> & TextRunner<C, O>;
 interface StructuredRunner<O> {
     run<S extends z.ZodType>(message: string, options: O & {
         output: S;
@@ -404,8 +402,12 @@ interface StructuredRunner<O> {
     }): StreamedTurn<z.output<S>>;
 }
 interface TextRunner<C, O> {
-    run(message: string, ...args: Args<C, O>): Promise<Turn>;
-    runStreamed(message: string, ...args: Args<C, O>): StreamedTurn;
+    run(message: string, ...args: Args<C, O & {
+        output?: never;
+    }>): Promise<Turn>;
+    runStreamed(message: string, ...args: Args<C, O & {
+        output?: never;
+    }>): StreamedTurn;
 }
 type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
@@ -1177,25 +1179,35 @@ export interface TurnDetails {
     usage: Usage;
     budget?: Budget;
     trace: Trace;
-    toResponse(): Response;
 }
-export type Turn<T = never> = TurnDetails & (({
-    finishReason: 'completed';
-    errorCode?: never;
-} & ([
+type PublicResponse = {
+    toResponse(): Response;
+};
+type Completed<T> = [
     T
 ] extends [
     never
-] ? {} : {
+] ? PublicResponse : {
     output: T;
-})) | {
+    toResponse(options: {
+        serialize: (output: T) => unknown;
+    }): Response;
+};
+type Result<Success> = TurnDetails & (({
+    finishReason: 'completed';
+    errorCode?: never;
+} & Success) | ({
     finishReason: 'interrupted';
     interrupt: Interrupt;
     errorCode?: never;
-} | {
+} & PublicResponse) | ({
     finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>;
     errorCode: AgentErrorCode;
-});
+} & PublicResponse));
+export type Turn<T = never> = Result<Completed<T>>;
+export type RequestTurn<T> = Result<{
+    output: T;
+} & PublicResponse>;
 
 // ai-sdk.d.ts
 export { aiSdkUsage, toAiSdkTools, fromAiSdkResult, toModelMessages, type GenerationUsage, } from './providers/ai-sdk/messages.js';
@@ -2843,7 +2855,7 @@ export declare function vercelGateway(apiKey: string): PresetProvider;
 import type { NoRunLimits } from '../usage/invocation.js';
 import { type Delivery as DeliveryOptions } from '../transport/delivery.js';
 import { type HostAuthorized } from '../agent/admission.js';
-import { type Turn } from '../agent/turn.js';
+import { type RequestTurn } from '../agent/turn.js';
 import { type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
 import { type RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
@@ -2912,7 +2924,7 @@ export interface RequestAgent<Input, Reply extends object, Context extends objec
         budget?: never;
         context?: never;
         onEvent?: never;
-    }): Promise<Turn<Reply> | Response>;
+    }): Promise<RequestTurn<Reply> | Response>;
     handle(request: Request, delivery?: Delivery): Promise<Response>;
     plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response>;
 }
