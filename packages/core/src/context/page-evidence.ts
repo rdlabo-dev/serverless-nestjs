@@ -1,7 +1,23 @@
+import { outputLimit } from './outputs.js';
 import { signature } from '../tools/arguments.js';
 import type { Item } from '../loop/turn.js';
 
 type Fact = { name: string; args: unknown; result?: unknown };
+
+function isPage(value: unknown): value is { text: string; nextCursor: string | null; restarted: boolean } {
+  return !!value && typeof value === 'object' &&
+    'text' in value && typeof value.text === 'string' &&
+    'nextCursor' in value && (typeof value.nextCursor === 'string' || value.nextCursor === null) &&
+    'restarted' in value && typeof value.restarted === 'boolean';
+}
+
+// The managed loop has room for three reads before its default final answer.
+// Never expand an explicit cap or the allowance for unrelated results.
+export function pageBudget(items: readonly Item[]) {
+  const outputs = items.filter(item => item.kind === 'output');
+  return outputs.length >= 3 && outputs.every(item => !item.error && isPage(item.result))
+    ? 3 * 8192 : outputLimit();
+}
 
 // A restarted page replaces only the earlier version of this query. Keep
 // the execution journal intact for accounting, recovery and audit.
@@ -11,9 +27,7 @@ function supersededPages<T extends Fact>(facts: readonly T[]) {
   for (let index = facts.length - 1; index >= 0; index--) {
     const fact = facts[index]!;
     const page = fact.result;
-    if (!page || typeof page !== 'object' ||
-        !('text' in page && typeof page.text === 'string' && 'nextCursor' in page &&
-          'restarted' in page && typeof page.restarted === 'boolean')) continue;
+    if (!isPage(page)) continue;
     if (!fact.args || typeof fact.args !== 'object' || Array.isArray(fact.args)) continue;
     const { cursor, ...args } = fact.args as Record<string, unknown>;
     const key = signature({ name: fact.name, args });

@@ -73,7 +73,7 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   hasPriorContext?: boolean;
   /** Require at least the reasoning tier for this turn. */
   needsReasoning?: boolean;
-  /** Combined UTF-8 JSON size of live tool results per model input. @default 24576 */
+  /** Combined UTF-8 JSON size of live tool results per model input. @default 16384 */
   maxToolOutputBytes?: number;
   /** Optional UTF-8 JSON message limits keyed by model id, excluding tool schemas. */
   modelInputBytes?: ModelInputBytes;
