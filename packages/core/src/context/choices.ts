@@ -29,3 +29,25 @@ export function resolveChoices<Group, Item, Key extends string | number>(
   }
   return { resolved, pending: Array.from(pending.values(), ({ group }) => group) };
 }
+
+/** Resolve exact labels in every requested group. Ambiguous labels require numbered choices. */
+export function matchChoices<Key extends string | number>(
+  keys: readonly Key[],
+  labels: readonly string[],
+  offered: (key: Key) => readonly string[] | undefined,
+): { key: Key; numbers: number[] }[] | undefined {
+  if (!keys.length || !labels.length || new Set(keys).size !== keys.length) return;
+  const matches = [];
+  for (const key of keys) {
+    const items = offered(key);
+    if (!items) return;
+    const numbers = [];
+    for (const label of labels) {
+      const index = items.indexOf(label);
+      if (index < 0 || index !== items.lastIndexOf(label)) return;
+      numbers.push(index + 1);
+    }
+    matches.push({ key, numbers });
+  }
+  return matches;
+}

@@ -322,3 +322,16 @@ test('inspect an authorized read without depending on routing or calling the pro
   await assert.rejects(denied.read('stock', { sku: 'red' }), /Unavailable read/);
   assert.equal(calls, 1);
 });
+
+test('historical selection keeps revisions distinct from repeats and numbered choices', async () => {
+  const { readSelection, choiceSelections } = await import('@agent-inside/core/context/schema');
+  const { z } = await import('zod');
+  const choices = choiceSelections({ list: z.string() }, { groups: 2, items: 4 });
+  const schema = readSelection({ query: z.string() }, choices);
+  assert.deepEqual(schema.parse({ query: 'new' }), { query: 'new', readTurn: null });
+  assert.deepEqual(schema.parse({ readTurn: 0 }), { readTurn: 0 });
+  assert.equal(schema.parse(null), null);
+  assert.throws(() => schema.parse({ choiceSelections: [{ list: 'a', numbers: [1] }] }));
+  assert.throws(() => schema.parse({ readTurn: 1, query: 'new', choiceSelections: [{ list: 'a', numbers: [1] }] }));
+  assert.throws(() => readSelection({ readTurn: z.string() }, choices));
+});

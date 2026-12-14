@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { resolveChoices } from './choices.js';
+import { matchChoices, resolveChoices } from './choices.js';
 import { taggedDialogue } from './format.js';
 
 const groups = [
@@ -40,4 +40,14 @@ it('never substitutes the latest reply for a missing explicit turn', () => {
   expect(history.replyAt(1)).toEqual({ id: 'list' });
   expect(history.replyAt(4)).toBeUndefined();
   expect(history.replyAt(99)).toBeUndefined();
+});
+
+it('matches complete labels independently per list and rejects ambiguous or partial matches', () => {
+  const items = (key: string) => key === 'a' ? ['赤', '赤 大'] : ['赤 大', '赤'];
+  expect(matchChoices(['a', 'b'], ['赤 大'], items)).toEqual([
+    { key: 'a', numbers: [2] }, { key: 'b', numbers: [1] },
+  ]);
+  expect(matchChoices(['a', 'b'], ['赤'], key => key === 'a' ? items(key) : [])).toBeUndefined();
+  expect(matchChoices(['a'], ['赤'], () => ['赤', '赤'])).toBeUndefined();
+  expect(matchChoices(['a'], ['大'], items)).toBeUndefined();
 });
