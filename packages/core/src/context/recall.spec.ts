@@ -27,3 +27,21 @@ it('filters roots and orphan replies before ranking, then expands only direct su
   expect(seen).toEqual(['a', 'b', 'c']);
   expect(result).toEqual({ archived: ['past a', 'past c'], recent: ['recent'] });
 });
+
+it.each([
+  ['zh', '茶', '茶'],
+  ['ko', '쌀', '쌀'],
+  ['tr', 'IŞIK', 'ışık'],
+  ['fr', 'CAFÉ', 'cafe\u0301'],
+  ['th', 'กาแฟ', 'กาแฟ'],
+  ['en', 'a', 'a'],
+])('recalls words using %s boundaries and casing', (locale, question, expected) => {
+  const result = recallTurns([expected, 'cake', 'latest'], question, {
+    locale,
+    activeBudget: 1,
+    startsTurn: () => true,
+    searchable: (row) => row,
+    project: (row) => row,
+  });
+  expect(result.archived).toEqual([expected]);
+});

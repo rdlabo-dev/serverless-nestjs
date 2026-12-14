@@ -20,7 +20,6 @@ export interface ContextPolicy<Row, Output> {
 }
 
 const encoder = new TextEncoder();
-const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
 
 // The active budget is a retrieval target. Always give the nearest turn
 // a chance to survive final packing, even if it alone exceeds the target.
@@ -49,14 +48,23 @@ export function recallTurns<Row, Output>(rows: readonly Row[], question: string,
   if (!turns.length) return { archived: [], recent };
 
   const segmenter = new Intl.Segmenter(policy.locale, { granularity: 'word' });
-  const words = Array.from(segmenter.segment(normalize(question)))
-    .filter(({ segment, isWordLike }) => isWordLike && segment.length >= 2)
-    .map(({ segment }) => segment);
+  const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(policy.locale ?? 'und');
+  const words = (text: string) =>
+    Array.from(segmenter.segment(text))
+      .filter(({ isWordLike }) => isWordLike)
+      .map(({ segment }) => segment);
+  const terms = words(normalize(question)).map((word) => ({ word, weight: Array.from(word).length }));
+  const needsBoundaries = terms.some(({ weight }) => weight === 1);
   let best = 0;
   let match: Row[] | undefined;
   for (const turn of turns) {
     const text = normalize(turn.map((row) => policy.searchable(row)).join(' '));
-    const score = words.reduce((sum, word) => sum + (text.includes(word) ? word.length : 0), 0);
+    // Keep partial matches for longer terms, but require a whole word for single characters.
+    const tokens = needsBoundaries ? new Set(words(text)) : undefined;
+    const score = terms.reduce((sum, { word, weight }) => {
+      const found = weight === 1 ? tokens?.has(word) : text.includes(word);
+      return found ? sum + weight : sum;
+    }, 0);
     if (score > 0 && score >= best) {
       best = score;
       match = turn;
