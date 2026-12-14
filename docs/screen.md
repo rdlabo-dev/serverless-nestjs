@@ -1,6 +1,6 @@
 # Use a custom request and propose screen actions
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 Use this path when the app needs validated proposals for visible controls.
 Core proposes a control or fields. The app owns the page, visibility,
@@ -38,17 +38,27 @@ Only `shared: true` entries are included in `shared`. All entries are available
 to chat subject to the current grants. A group is an object of defaults.
 
 ```ts
-import { defineReads } from '@agent-inside/core';
+import { defineReads, formatReply } from '@agent-inside/core';
+import { screenReply } from '@agent-inside/core/structured';
 
 const ledger = { guard: shopGuard, onError: ledgerError };
 const { chat, shared } = defineReads<Services, Reply>()({
-  inventory: { tool: inventory, ...ledger, shared: true },
+  inventory: {
+    tool: formatReply(inventory, ({ sku, count }) => screenReply(sku + ' has ' + count + ' bottles left.')),
+    ...ledger,
+    shared: true,
+  },
   previousCount: { tool: previousCount, enabled: ctx => !!ctx.previous },
 });
 
 const agent = createAgent({ ...chat, provider, schema, prepare });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
 ```
+
+For a read returning `{ sku: 'red', count: 12 }`, MCP receives those two fields.
+Chat displays “red has 12 bottles left.” The formatter runs without another
+model call. Keep private fields out of the read result even if the chat
+formatter ignores them.
 
 For authenticated MCP use permissioned tools and supply the current grants
 in the chat request's `prepare` result. Use `guard` for shared input checks.

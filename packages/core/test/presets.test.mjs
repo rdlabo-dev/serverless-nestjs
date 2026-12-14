@@ -7,7 +7,7 @@ import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
-import { tools } from '../../../examples/inventory.mjs';
+import { tools } from '../../../examples/support/inventory.mjs';
 
 // Exercise the supported hybrid setup: Workers Jev and AI SDK answer models.
 function fixture(difficulty = 'routine', { logs, textOnly, counts, cost } = {}) {

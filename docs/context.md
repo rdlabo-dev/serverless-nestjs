@@ -1,6 +1,6 @@
 # History and recent messages
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 “Why did you say 12 yesterday when you now say 14?” requires both dated
 observations. A fresh lookup gives today's number. The most recent chat

@@ -64,7 +64,7 @@ Each mode exposes only its own group.
 Your app enforces permissions and business rules. Review can make mistakes.
 [See the boundary in the restaurant app](docs/restaurant.md).
 
-[Agent loop](#how-the-agent-loop-works) · [Try it offline](#try-it-offline) · [Connect a provider](#choose-a-provider) · [Use it in a server](#serve-a-request) · [API reference](docs/api.md) · [Developer guide](GUIDE.md)
+[Agent loop](#how-the-agent-loop-works) · [Try it offline](#try-it-offline) · [Connect a provider](#choose-a-provider) · [Use it in a server](#serve-a-request) · [API reference](docs/api.md) · [Developer guide](docs/README.md)
 
 ## How the agent loop works
 
@@ -101,7 +101,7 @@ flowchart TD
   rejected attempts and reviews.
 
 The [full decision flow](docs/architecture.md#the-turn-loop) covers repair and
-stopping rules. See the [production checklist](GUIDE.md#production-checklist)
+stopping rules. See the [production checklist](docs/README.md#production-checklist)
 for the checks your app still owns.
 
 ## Try it offline
@@ -129,9 +129,9 @@ MCP: red: 12 bottles
 
 Run the standalone examples with `npm run example` for chat or
 `npm run example:mcp` for MCP. [The chat example](examples/example.mjs) prints `red: 12 bottles`. Change 12 to 24
-in [inventory.mjs](examples/inventory.mjs) and run it again. The answer comes
+in [inventory.mjs](examples/support/inventory.mjs) and run it again. The answer comes
 from the tool. In the playground enter `red` or `blue`, then `/new` to start
-over or `/exit` to quit. The [offline fixture](examples/local-provider.mjs)
+over or `/exit` to quit. The [offline fixture](examples/support/local-provider.mjs)
 accepts literal SKUs, always approves and simulates token counts.
 
 For natural language, set the corresponding server key and explicitly run
@@ -151,14 +151,14 @@ This source preview is unpublished. Run `npm pack --workspaces` after
 | External MCP service | MCP and Core with `zod@4`. Import tools from `@agent-inside/core/tools`. No AI SDK is needed. |
 | Structured replies without the AI SDK | Core with `zod@4`. Import from `@agent-inside/core/structured`. |
 
-Add Auth for the permissioned examples above. Check [provider dependencies](docs/providers.md)
-when selecting a model connection. See the [public API boundary](GUIDE.md#public-api-boundary)
+Add Auth for the permissioned examples above. Check [provider dependencies](docs/providers/README.md)
+when selecting a model connection. See the [public API boundary](docs/README.md#public-api-boundary)
 before choosing a lower-level entry point.
 
 ### Watch a mistake get caught
 
 Run `npm run demo` for a reproducible example with its own inventory.
-The [scripted model](examples/scripted-provider.mjs) asks for **blue** when you asked
+The [scripted model](examples/support/scripted-provider.mjs) asks for **blue** when you asked
 for **red**. The reviewer flags the arguments. The real loop tries again,
 and the inventory tool only sees red.
 
@@ -182,13 +182,13 @@ review, plus three model tiers. Follow one guide for credentials and setup.
 
 | Connection                                      | Provider                                            |
 | ----------------------------------------------- | --------------------------------------------------- |
-| [OpenRouter](examples/openrouter.md)            | `openRouter(key)`                                   |
-| [Vercel AI Gateway](examples/vercel.md)         | `vercelGateway(key)`                                |
-| [Cloudflare Workers AI](examples/cloudflare.md) | `workersProvider(env.AI, env.GATEWAY_ID)`           |
-| [Your AI SDK models](docs/providers.md#ai-sdk)  | `{ models: { routine, reasoning, advanced }, jev }` |
+| [OpenRouter](docs/providers/openrouter.md)            | `openRouter(key)`                                   |
+| [Vercel AI Gateway](docs/providers/vercel.md)         | `vercelGateway(key)`                                |
+| [Cloudflare Workers AI](docs/providers/cloudflare.md) | `workersProvider(env.AI, env.GATEWAY_ID)`           |
+| [Your AI SDK models](docs/providers/README.md#ai-sdk)  | `{ models: { routine, reasoning, advanced }, jev }` |
 
 For portable tools, declare a `ToolKind`. To use an existing AI SDK tool or
-omit the AI SDK dependency, see [provider capabilities](docs/providers.md).
+omit the AI SDK dependency, see [provider capabilities](docs/providers/README.md).
 
 ## First conversation
 
@@ -200,7 +200,7 @@ npm install 'ai@^6.0.191' zod@4 '@openrouter/ai-sdk-provider@^2.9.1' '@openroute
 
 Save the following as `first.mjs`.
 Set `OPENROUTER_API_KEY` on the server and run `node first.mjs`. This example
-makes paid requests. [TypeScript setup](GUIDE.md#typescript-setup) is available
+makes paid requests. [TypeScript setup](docs/README.md#typescript-setup) is available
 for applications using strict types.
 
 ```js

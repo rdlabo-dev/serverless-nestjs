@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, FinishReason, ToolKind, tool } from '@agent-inside/core';
 import { z } from 'zod';
-import { localProvider as provider } from '../../../examples/local-provider.mjs';
-import { tools } from '../../../examples/inventory.mjs';
+import { localProvider as provider } from '../../../examples/support/local-provider.mjs';
+import { tools } from '../../../examples/support/inventory.mjs';
 
 async function consume({ events, result }) {
   const log = [];

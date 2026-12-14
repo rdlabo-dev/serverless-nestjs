@@ -2,7 +2,7 @@
 // directly to the handler in memory. No listener, API key or model is needed.
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '@agent-inside/mcp';
-import { tools } from './inventory.mjs';
+import { tools } from './support/inventory.mjs';
 
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 const client = new Client({ name: 'offline-example', version: '1.0.0' });

@@ -1,6 +1,6 @@
 import { createAgent } from '@agent-inside/core';
-import { tools } from './inventory.mjs';
-import { localProvider as provider } from './local-provider.mjs';
+import { tools } from './support/inventory.mjs';
+import { localProvider as provider } from './support/local-provider.mjs';
 
 const agent = createAgent({ provider, tools });
 const result = await agent.run(process.argv[2] ?? 'red');

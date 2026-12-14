@@ -1,33 +1,35 @@
 # Developer guide
 
-Start with [one conversation](README.md#first-conversation).
+Start with [one conversation](../README.md#first-conversation).
 
 ## Five concepts
 
 A **Provider** connects models. A **Tool** exposes one app operation.
 Create an **Agent** once with both. Each `run` returns a **Turn**.
 Keep a **Thread** for follow-ups, or pass the previous turn's `threadId`
-to the agent. [See both execution styles and streaming](docs/conversations.md).
+to the agent. [See both execution styles and streaming](conversations.md).
 
-[Agent methods](docs/api.md#create-an-agent) · [Run options](docs/api.md#run-options) · [Turn fields](docs/api.md#turn) · [Errors](docs/api.md#completion-and-recovery) · [Streaming](docs/api.md#streaming)
+[Agent methods](api.md#create-an-agent) · [Run options](api.md#run-options) · [Turn fields](api.md#turn) · [Errors](api.md#completion-and-recovery) · [Streaming](api.md#streaming)
 
 ## Build your integration
 
 | I want to                  | Start here                                                                                                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Try it without credentials | [Offline walkthrough](README.md#try-it-offline)                                                                                                |
-| Connect my provider        | [OpenRouter](examples/openrouter.md), [Vercel](examples/vercel.md), [Workers AI](examples/cloudflare.md) or [AI SDK](docs/providers.md#ai-sdk) |
-| Confirm a specific write | [Pause and resume a reviewed action](docs/confirmation.md) |
-| Get typed data | [Validate the answer with Zod](docs/invocation.md#get-a-typed-result) |
-| Bound one request | [Steps, retries, tokens and cancellation](docs/invocation.md) |
-| Add a lookup or a write    | [Declare tools and confirm actions](docs/conversations.md#actions-and-existing-tools)                                                          |
-| Serve multiple users       | [Server example](examples/server.mjs) and [thread ownership](docs/conversations.md#continue-a-thread)                                          |
-| Remember corrections       | [History, recent messages and compaction](docs/context.md)                                                                                     |
-| Limit spending             | [Reservations, usage and cost](docs/usage.md)                                                                                                  |
-| Connect a browser          | [HTTP and translated errors](docs/http.md)                                                                                                     |
-| Propose UI actions         | [Typed requests and cards](docs/screen.md) and [shared tool checks](docs/tools.md)                                                                     |
-| See a real integration     | [Restaurant booking and order tools](docs/restaurant.md)                                                                                           |
-| Contribute                 | [Development and checks](CONTRIBUTING.md)                                                                                                      |
+| Try it without credentials | [Offline walkthrough](../README.md#try-it-offline)                                                                                                |
+| Connect my provider        | [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
+| Add chat and MCP to NestJS | [NestJS module](../packages/nestjs/README.md) and [Lambda example](../examples/serverless-nestjs/) |
+| Return data to MCP and text to chat | [Share a read and format its reply](screen.md#register-a-catalog-once) |
+| Confirm a specific write | [Pause and resume a reviewed action](confirmation.md) |
+| Get typed data | [Validate the answer with Zod](invocation.md#get-a-typed-result) |
+| Bound one request | [Steps, retries, tokens and cancellation](invocation.md) |
+| Add a lookup or a write    | [Declare tools and confirm actions](conversations.md#actions-and-existing-tools)                                                          |
+| Serve multiple users       | [Server example](../examples/server.mjs) and [thread ownership](conversations.md#continue-a-thread)                                          |
+| Remember corrections       | [History, recent messages and compaction](context.md)                                                                                     |
+| Limit spending             | [Reservations, usage and cost](usage.md)                                                                                                  |
+| Connect a browser          | [HTTP and translated errors](http.md)                                                                                                     |
+| Propose UI actions         | [Typed requests and cards](screen.md) and [shared tool checks](tools.md)                                                                     |
+| See a real integration     | [Restaurant booking and order tools](restaurant.md)                                                                                           |
+| Contribute                 | [Development and checks](../CONTRIBUTING.md)                                                                                                      |
 
 ## Production checklist
 
@@ -39,8 +41,8 @@ to the agent. [See both execution styles and streaming](docs/conversations.md).
 
 ## Advanced integrations
 
-Use [typed replies](docs/structured.md) for custom terminal results. See
-[how the turn loop works](docs/architecture.md) and [design decisions inspired by Codex](CODEX.md)
+Use [typed replies](structured.md) for custom terminal results. See
+[how the turn loop works](architecture.md) and [design decisions inspired by Codex](codex.md)
 when changing execution policy.
 
 ## Choosing the boundary
@@ -53,7 +55,7 @@ is never executed locally by the model session.
 
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](docs/providers.md) |
+| `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | `createAgent` with a request schema | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
@@ -61,7 +63,7 @@ is never executed locally by the model session.
 SDK adapters reject raw
 operation options because only the builder binds their approval checks.
 For HTTP admission on a structured plan, put `allow` on
-[`handleAssistant`](docs/http.md). Only a literal `true` admits a request
+[`handleAssistant`](http.md). Only a literal `true` admits a request
 when a callback is provided. Plain conversation factories reject `allow`.
 
 ## Lower-level APIs
@@ -80,7 +82,7 @@ the valid subset of a batch and can cause partial execution.
 
 ## Local verification
 
-From a checkout of this directory, run `npm ci` and `npm run verify`. The suite runs the build, type checks, Node and Vitest tests, and the [offline comparison](eval/README.md). No sibling project, model credentials or network calls to a model are required.
+From a checkout of this directory, run `npm ci` and `npm run verify`. The suite runs the build, type checks, Node and Vitest tests, and the [offline comparison](../eval/README.md). No sibling project, model credentials or network calls to a model are required.
 
 ### TypeScript setup
 
@@ -88,9 +90,9 @@ The root entry uses AI SDK 6. Include the matching `@types/node` in development 
 
 With `exactOptionalPropertyTypes` also enabled, AI SDK 6.0.220 reports generic tool type errors in its declaration file. If your project permits it, `skipLibCheck` skips declaration checks while retaining type checks on your application. The direct `/structured` entry avoids the AI SDK dependency and is tested with exact optional properties and full declaration checks.
 
-The [source map](packages/core/src/README.md) links the public APIs to routing, execution, context and provider modules.
+The [source map](../packages/core/src/README.md) links the public APIs to routing, execution, context and provider modules.
 
-To try the local build in a separate application, [pack the core workspace](CONTRIBUTING.md#try-the-package-in-another-project).
+To try the local build in a separate application, [pack the core workspace](../CONTRIBUTING.md#try-the-package-in-another-project).
 
 ## Public API boundary
 
@@ -105,7 +107,7 @@ raw transport (`responses`) and custom
 request planning (`structured`). Internal files have no import contract.
 
 Before changing an exported type, run `npm run api:update` and review the
-[declaration reports](api/). `npm run verify` checks for drift and installs
+[declaration reports](../test/api/). `npm run verify` checks for drift and installs
 tarballs in isolated Agent and MCP applications. Both compile with strict
 TypeScript and emit declarations. AI SDK 6 has declaration errors under
 `exactOptionalPropertyTypes`, so the Agent fixture checks this additional

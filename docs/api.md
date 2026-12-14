@@ -1,11 +1,11 @@
 # Agent API
 
-[Quick start](../README.md#try-it-offline) · [Server example](http.md#share-one-agent) · [Developer guide](../GUIDE.md)
+[Quick start](../README.md#try-it-offline) · [Server example](http.md#share-one-agent) · [Developer guide](README.md)
 
 ## Create an agent
 
 Call `createAgent({ provider, tools, storage })` once for each configuration.
-A [provider](providers.md) connects the answer models and Jev. Map each operation
+A [provider](providers/README.md) connects the answer models and Jev. Map each operation
 name to a [tool](conversations.md#actions-and-existing-tools). Omit `storage`
 for local use. On a server, share the agent and bind the current caller on each run.
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
-import { tools } from '../../../examples/inventory.mjs';
+import { tools } from '../../../examples/support/inventory.mjs';
 
 test('one Gateway key covers Jev, SDK tool calls, follow-up generation and reviews', async (t) => {
   const requests = [];

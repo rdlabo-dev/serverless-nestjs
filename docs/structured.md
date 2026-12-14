@@ -1,6 +1,6 @@
 # Start a structured conversation
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 Import `createStructuredAgent` and `defineTerminalTool` from `@agent-inside/core/structured` for typed replies and guarded handlers.
 

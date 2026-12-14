@@ -41,7 +41,7 @@ test('Node: AI SDK tool feedback, usage and restored state without Workers bindi
 test('public ask API checks actions and replies, then returns a metered conversation', async () => {
   const { createAgent } = await import('@agent-inside/core');
   const { openRouterJev } = await import('@agent-inside/core/openrouter');
-  const { tools } = await import('../../../examples/inventory.mjs');
+  const { tools } = await import('../../../examples/support/inventory.mjs');
   const checks = [];
   const jev = openRouterJev({
     async create({ decisionsRequest: { questions, state } }) {

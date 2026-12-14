@@ -1,7 +1,7 @@
 import { createAgent, draftReply } from '@agent-inside/core';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
-import { tools } from './staff-tools.mjs';
+import { tools } from './support/staff-tools.mjs';
 
 // Build this handler for an authenticated request. The host supplies current grants.
 export function inventoryScreen(provider, authorize) {

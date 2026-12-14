@@ -1,6 +1,6 @@
 # HTTP
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 ## Share one agent
 
@@ -168,7 +168,7 @@ already provide authentication, use `createReplyDecoder` with the existing HTTP 
 For a typed terminal tool, use the same `createStructuredAgent`, `ask` and
 `handle` API. Import from `@agent-inside/core/structured` to omit the AI SDK
 entirely. Use
-`provider: { jev, transport }` or [workersProvider](../examples/cloudflare.md#direct-binding)
+`provider: { jev, transport }` or [workersProvider](providers/cloudflare.md#direct-binding)
 for structured replies.
 
 ```ts

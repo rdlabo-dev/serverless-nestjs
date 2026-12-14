@@ -1,6 +1,6 @@
 import { threadSnapshot } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
-import { localProvider } from '../../../examples/local-provider.mjs';
+import { localProvider } from '../../../examples/support/local-provider.mjs';
 
 export function actionSdk(log, args = { sku: 'red' }) {
   let first = true;

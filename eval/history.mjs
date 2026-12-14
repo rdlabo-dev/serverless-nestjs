@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { MockLanguageModelV3 } from 'ai/test';
 import { createAgent, threadSnapshot, tool } from '@agent-inside/core';
-import { localProvider } from '../examples/local-provider.mjs';
-import { lookup } from '../examples/inventory.mjs';
+import { localProvider } from '../examples/support/local-provider.mjs';
+import { lookup } from '../examples/support/inventory.mjs';
 
 // Hold the result size and summary constant to isolate storage growth.
 const model = new MockLanguageModelV3({

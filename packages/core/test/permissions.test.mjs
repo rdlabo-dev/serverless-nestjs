@@ -5,7 +5,7 @@ import { createAgent, tool, ToolKind } from '@agent-inside/core';
 import { definePermissions, bindTools } from '@agent-inside/core/tools';
 import { defineTool, defineTerminalTool } from '@agent-inside/core/structured';
 import { defineAction } from '../dist/tools/terminal.js';
-import { localProvider as provider } from '../../../examples/local-provider.mjs';
+import { localProvider as provider } from '../../../examples/support/local-provider.mjs';
 import { z } from 'zod';
 
 const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };

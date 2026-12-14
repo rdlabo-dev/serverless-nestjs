@@ -156,7 +156,7 @@ try {
       writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
       // Compile the invocation examples against the shipped API.
       copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
-      const snippet = readFileSync('docs/providers.md', 'utf8')
+      const snippet = readFileSync('docs/providers/README.md', 'utf8')
         .split('## AI SDK')[1]
         .split('```ts\n')[1]
         .split('```')[0];
@@ -164,12 +164,12 @@ try {
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }
     if (name === 'shared') {
-      for (const dir of ['examples', 'test', 'packages/core/test']) mkdirSync(join(cwd, dir), { recursive: true });
+      for (const dir of ['examples/support', 'test', 'packages/core/test']) mkdirSync(join(cwd, dir), { recursive: true });
       for (const file of [
         'README.md',
         'test/shared.test.mjs',
         'packages/core/test/action-fixture.mjs',
-        ...['shared', 'staff-tools', 'screen', 'inventory', 'local-auth', 'local-provider'].map(
+        ...['shared', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
           (name) => 'examples/' + name + '.mjs',
         ),
       ])
@@ -196,7 +196,8 @@ try {
       continue;
     }
     const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';
-    for (const file of [example, 'inventory.mjs', ...(name === 'agent' ? ['local-provider.mjs', 'server.mjs'] : [])])
+    mkdirSync(join(cwd, 'support'), { recursive: true });
+    for (const file of [example, 'support/inventory.mjs', ...(name === 'agent' ? ['support/local-provider.mjs', 'server.mjs'] : [])])
       copyFileSync('examples/' + file, join(cwd, file));
     if (name === 'mcp') {
       execFileSync(
@@ -218,8 +219,8 @@ try {
           `
       import assert from 'node:assert/strict';
       import {inventoryAgent,handleInventory} from './server.mjs';
-      import {inventory} from './inventory.mjs';
-      import {localProvider} from './local-provider.mjs';
+      import {inventory} from './support/inventory.mjs';
+      import {localProvider} from './support/local-provider.mjs';
       const response=await handleInventory(inventoryAgent(localProvider),new Request('https://example.test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'red'})}),{tenantId:'shop',userId:'alice',inventory,allowedTools:['stock']},{});
       assert.equal((await response.json()).text,'red: 12 bottles');
     `,

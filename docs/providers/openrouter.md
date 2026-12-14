@@ -1,6 +1,6 @@
 # OpenRouter
 
-[Overview](../README.md) · [Cloudflare AI](cloudflare.md) · [Stock tool](inventory.mjs)
+[Overview](../../README.md) · [Cloudflare AI](cloudflare.md) · [Stock tool](../../examples/support/inventory.mjs)
 
 The [AI SDK provider](https://github.com/OpenRouterTeam/ai-sdk-provider)
 handles answer generation. The [Decisions client](https://openrouter.ai/typesafe/jev-1.14)
@@ -58,9 +58,9 @@ Only expose data authorized for both services.
 
 When OpenRouter reports costs for all samples, `usage.cost` sums them.
 For missing charges the default catalog supplies estimates for eligible models.
-Optional [rates](../docs/usage.md#usage-and-cost) cover gaps such as Jev.
+Optional [rates](../usage.md#usage-and-cost) cover gaps such as Jev.
 Set `openRouter(key, { pricing: false })` to skip catalog requests.
-Check [turn.finishReason](../docs/api.md#completion-and-recovery) and record observed usage even when generation fails.
+Check [turn.finishReason](../api.md#completion-and-recovery) and record observed usage even when generation fails.
 
 Using [Cloudflare AI Gateway for OpenRouter](https://developers.cloudflare.com/ai-gateway/usage/providers/openrouter/)?
 Set the chat provider's `baseURL` to the gateway's OpenRouter endpoint.

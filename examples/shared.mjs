@@ -1,9 +1,9 @@
 import { createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
-import { inventory } from './inventory.mjs';
-import { Permission, permissions, tools } from './staff-tools.mjs';
-import { connect, localAuth, principal } from './local-auth.mjs';
-import { localProvider as provider } from './local-provider.mjs';
+import { inventory } from './support/inventory.mjs';
+import { Permission, permissions, tools } from './support/staff-tools.mjs';
+import { connect, localAuth, principal } from './support/local-auth.mjs';
+import { localProvider as provider } from './support/local-provider.mjs';
 
 const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
   if (tenantId !== 'shop' || userId !== 'alice' || scopeId !== null) return null;

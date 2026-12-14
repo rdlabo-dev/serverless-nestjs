@@ -1,8 +1,8 @@
-import { printEvent } from './trace.mjs';
+import { printEvent } from './support/trace.mjs';
 // Real assistant, tools, history, routing and accounting. Only the model and
 // Jev responses are scripted. The assertions keep the walkthrough honest.
 import assert from 'node:assert/strict';
-import { scriptedProvider } from './scripted-provider.mjs';
+import { scriptedProvider } from './support/scripted-provider.mjs';
 import { z } from 'zod';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
 

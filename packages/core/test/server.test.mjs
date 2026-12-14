@@ -1,10 +1,10 @@
-import { lookup } from '../../../examples/inventory.mjs';
+import { lookup } from '../../../examples/support/inventory.mjs';
 import { handleAgent, handleInventory, inventoryAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { localProvider } from '../../../examples/local-provider.mjs';
+import { localProvider } from '../../../examples/support/local-provider.mjs';
 
 const post = (body = { message: 'red' }) =>
   new Request('https://example.test/', {
