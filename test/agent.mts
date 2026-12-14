@@ -262,3 +262,23 @@ export const catalog = createToolCatalog<{ id: string }, 'view'>({
 export const access = catalog.access({ id: 'test' });
 export const optionsFor = (id: string) => ({ ...catalog.access({ id }), scope: [id] as const });
 export const operations = catalog.tools;
+
+import type { AgentOf, AgentInput } from '@agent-inside/core';
+const injected: AgentOf<typeof options> = agent;
+declare const input: AgentInput;
+// @ts-expect-error The inferred agent still needs a principal.
+injected.run(input);
+injected.run(input, { principal });
+const recoverable = { ...plain, execution: checkpoints };
+const restored: AgentOf<typeof recoverable> = createAgent(recoverable);
+restored.startThread(owner).recover('run');
+// @ts-expect-error A checkpoint-only configuration cannot approve an action.
+restored.startThread(owner).resume(decision);
+
+// @ts-expect-error A transcript belongs to a request handler.
+createAgent({ provider, transcript: {} });
+// @ts-expect-error Misspelled ceilings must not silently disappear.
+createAgent({ provider, limits: { maxTokens: 2, maxStep: 1 } });
+createAgent<{ inventory: number }>({ ...plain }).startThread(owner).run('stock', {
+  context: { inventory: 1 }, output: z.string(),
+});

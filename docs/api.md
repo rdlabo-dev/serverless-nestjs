@@ -2,6 +2,19 @@
 
 [Quick start](../README.md#try-it-offline) · [Server example](http.md#share-one-agent) · [Developer guide](README.md)
 
+## Register once
+
+For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
+from `@agent-inside/core` for dependency injection. Use `satisfies` to
+check configuration literals without widening tool names or execution flags.
+`AgentInput` accepts text. Each call starts a run. A thread binds runs to
+one owner and conversation. A Turn reports the outcome of a run.
+
+For a [typed HTTP request](screen.md), import `createAgentHandler` from
+`@agent-inside/core/http`. It owns validation, preparation and reply delivery.
+Ordinary text agents can return `turn.toResponse()` directly. A completed
+[structured result](invocation.md#get-a-typed-result) requires a serializer.
+
 ## Create an agent
 
 Call `createAgent({ provider, tools, storage })` once for each configuration.

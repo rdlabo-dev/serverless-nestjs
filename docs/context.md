@@ -271,7 +271,7 @@ Keep the archive separate from scroll pagination.
 
 ### Follow up on a numbered list
 
-For typed requests, set `transcript: format` on `createAgent`. Core reads the
+For typed requests, set `transcript: format` on `createAgentHandler` from `@agent-inside/core/http`. Core reads the
 validated input once, rejects a blank or missing final user message before
 `prepare(input, question)`, and supplies the message and history automatically.
 Return authorized tool context from `prepare` and omit `message` and `history`.

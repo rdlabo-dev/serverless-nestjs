@@ -21,7 +21,7 @@ const consumers = {
     '/tools', '/context', '/context/schema', '/presentation', '/cloudflare', '/structured',
     '/experimental/structured', '/experimental/responses',
   ] },
-  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel', '/experimental/agent'] },
+  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/http', '/ai-sdk', '/vercel', '/experimental/agent'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
   agent: { entries: ['/openrouter'], packages: ['core'], peers: ['zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },

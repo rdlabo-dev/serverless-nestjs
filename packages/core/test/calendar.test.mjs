@@ -1,3 +1,4 @@
+import { createAgentHandler } from '@agent-inside/core/http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -55,7 +56,7 @@ test('nested dates preserve strictness and refinements. Literal fields stay lite
 });
 
 test('portable reads use the same calendar with screen guards', async () => {
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: { models: { routine: 'a', reasoning: 'b', advanced: 'c' } },
     tools,
     schema: z.object({}),

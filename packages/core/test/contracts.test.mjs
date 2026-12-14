@@ -1,3 +1,4 @@
+import { createAgentHandler } from '@agent-inside/core/http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, definePermissions, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -347,7 +348,7 @@ test('screen admission runs before prepare for class and plain configurations', 
   }
   for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
     let prepared = 0;
-    const screen = createAgent(
+    const screen = createAgentHandler(
       Object.assign(policy, {
         provider: workers(),
         schema: z.object({}),
@@ -415,7 +416,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
 test('screen isolation survives a class-based turn and reads the gate only once', async () => {
   let reads = 0;
-  const screen = createAgent({
+  const screen = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -480,7 +481,7 @@ test('screen plans filter portable reads on every request', async () => {
     execute: () => '12',
   });
   let permissions;
-  const screen = createAgent({
+  const screen = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: { stock },
@@ -662,7 +663,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 test('screen observes execution only after HTTP admission', async () => {
   const events = [];
-  const screen = createAgent({
+  const screen = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -1074,7 +1075,7 @@ test('custom requests share validation, admission, execution and safe delivery',
   const events = [];
   let calls = 0;
   let allowed = false;
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     tools: {},
     schema: z.strictObject({ message: z.string().trim().min(1) }),
@@ -1108,7 +1109,7 @@ test('custom requests share validation, admission, execution and safe delivery',
 
 test('run rejects misplaced authorization and limits before preparing a request', async () => {
   let prepared = 0;
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -1133,7 +1134,7 @@ test('run rejects misplaced authorization and limits before preparing a request'
   assert.equal((await agent.handle(new Request('https://test', { method: 'POST', body: '{}' }))).status, 400);
 });
 test('built-in replies use the host formatter and preserve verified proposals', async () => {
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -1152,7 +1153,7 @@ test('built-in replies use the host formatter and preserve verified proposals', 
 });
 
 test('host replies retain validated edits and clarification choices', async () => {
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},

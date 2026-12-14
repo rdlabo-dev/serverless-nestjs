@@ -4,7 +4,7 @@ export type { InvocationLimits } from './usage/invocation.js';
 export type { Confirmation } from './tools/confirmation.js';
 export type { AgentEvent } from './conversation/event-types.js';
 export { createAgent } from './agent/create.js';
-export type { AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
+export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
 export type {
   Agent,
@@ -20,8 +20,6 @@ export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from 
 export { summarizeTurn } from './usage/summary.js';
 export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
 export type { TurnContext, ToolPolicies } from './request/options.js';
-export type { RequestAgentOptions } from './request/register.js';
-export type { RequestAgent } from './request/handler.js';
 export type { ToolContext } from './tools/terminal.js';
 export type { DraftRead } from './tools/policies.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';

@@ -1,10 +1,5 @@
 import { stateStore } from '../conversation/thread-store.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
-import type { ConversationInput } from '../request/transcript.js';
-import { bindRequestAgent, type RequestAgentOptions } from '../request/register.js';
-import type { RequestAgent } from '../request/handler.js';
-import type { RequestTool } from '../tools/policies.js';
-import type { z } from 'zod';
 import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
 import {
   checkLimitPlacement,
@@ -89,95 +84,68 @@ export type AgentOptions<C extends object = object, Name extends string = string
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
 type Catalog = Record<string, ManagedEntry<never> | DirectEntry<never>>;
-type Services<T extends Catalog> = ToolServices<Record<string, Extract<T[keyof T], ToolOperation<never>>>>;
+type PortableEntry<T extends Catalog> = Extract<T[keyof T], ToolOperation<never>>;
+type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
+  ? object
+  : ToolServices<Record<string, PortableEntry<T>>>;
 type ProtectedTools = Record<string, ToolOperation<never, true>>;
 export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<AgentOptions<never>> & {
   tools: T;
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
-// TypeScript cannot infer trailing type arguments after an explicit context.
-type ExplicitOptions<C extends object, N extends string, E extends ExecutionConfig> = AgentOptions<C, N> & {
-  tools: Record<N, unknown>;
-  execution: E;
-};
+type Explicit<C extends object, N extends string, E extends ExecutionConfig> =
+  AgentOptions<C, N> & { tools: Record<N, unknown>; execution: E };
 type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
-type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
-// Contextually type prepare(input, question) even when the transcript arrives via an object spread.
-export function createAgent<
-  I extends object,
-  C extends object,
-  R extends object = import('../tools/controls.js').Step,
-  Facts extends object = object,
-  Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape = {},
-  Q extends ConversationInput = ConversationInput,
->(
-  options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
-): RequestAgent<I, R, Facts>;
-export function createAgent<
-  I extends object,
-  C extends object,
-  R extends object = import('../tools/controls.js').Step,
-  Facts extends object = object,
-  Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape = {},
-  Q extends ConversationInput = ConversationInput,
->(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
-/** Register the provider and tools once. Supply user services and permissions on each run. */
-export function createAgent<T extends Catalog, C extends object>(
-  options: AgentOptions<never> & { execution?: never; tools: T & OwnedCatalog<C> },
-): ScopedAgent<C & Services<T>, string, undefined>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { execution?: never; tools: OwnedCatalog<C> & Record<Name, unknown> },
-): ScopedAgent<C, Name, undefined>;
-export function createAgent<Name extends string>(
-  options: AgentOptions & LocalHistory & { execution?: never; tools: Record<Name, unknown> },
-): Agent<object, Name>;
-export function createAgent<T extends Catalog, const E extends ExecutionConfig>(
-  options: AgentOptions<never> & { tools: T; execution: E },
-): ScopedAgent<Services<T>, keyof T & string, E>;
-export function createAgent<T extends Catalog>(
-  options: AgentOptions<never> & LocalHistory & { tools: T; execution?: never },
-): Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
-  ? Agent<Services<T>, keyof T & string>
-  : ScopedAgent<Services<T>, keyof T & string, undefined>;
-export function createAgent(options: AgentOptions & LocalHistory & { execution?: never }): Agent;
-export function createAgent<T extends Catalog>(
-  options: AgentOptions<never> & { tools: T; execution?: never },
-): ScopedAgent<Services<T>, keyof T & string, undefined>;
-export function createAgent(options: AgentOptions & { execution?: never }): ScopedAgent<object, string, undefined>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: ExplicitOptions<C, Name, Both>,
-): ScopedAgent<C, Name, Both>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: ExplicitOptions<C, Name, Approval>,
-): ScopedAgent<C, Name, Approval>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: ExplicitOptions<C, Name, Recovery>,
-): ScopedAgent<C, Name, Recovery>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: ExplicitOptions<C, Name, ExecutionConfig>,
-): ScopedAgent<C, Name, ExecutionConfig>;
+type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
+type Local<O> = O extends { execution: ExecutionConfig } ? false
+  : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
+type ModeOf<O> = O extends { execution: infer E extends ExecutionConfig } ? E : undefined;
+type CatalogAgent<O, T extends Catalog, C extends object = Services<T>> =
+  Local<O> extends true
+    ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
+      ? Agent<C, keyof T & string>
+      : ScopedAgent<C, keyof T & string, undefined>
+    : ScopedAgent<C, keyof T & string, ModeOf<O>>;
+
+/** Infer the run contract from a concrete registration, including its authenticated principal. */
+export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
+  ? AuthenticatedAgent<P, ModeOf<O>>
+  : O extends { tools: infer T extends Catalog }
+    ? T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>> : CatalogAgent<O, T>
+    : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
+
+type Keys<T> = T extends unknown ? keyof T : never;
+type Registration<O> = O & Record<Exclude<keyof O, Keys<AgentOptions>>, never> &
+  (O extends { limits: infer L } ? { limits: Record<Exclude<keyof L, keyof InvocationLimits>, never> } : {});
+
+export function createAgent<const O extends AgentOptions>(options: Registration<O>): AgentOf<O>;
+export function createAgent<const O extends AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
+export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
+  options: AuthenticatedAgentOptions<T, P> & { execution?: E },
+): AuthenticatedAgent<P, E>;
+// With an explicit context TypeScript cannot infer later type arguments.
+// These signatures preserve the capabilities of literal execution settings.
+export function createAgent<C extends object, N extends string = string>(
+  options: Explicit<C, N, Both>,
+): ScopedAgent<C, N, Both>;
+export function createAgent<C extends object, N extends string = string>(
+  options: Explicit<C, N, Approval>,
+): ScopedAgent<C, N, Approval>;
+export function createAgent<C extends object, N extends string = string>(
+  options: Explicit<C, N, Recovery>,
+): ScopedAgent<C, N, Recovery>;
 export function createAgent<C extends object, Name extends string = string>(
   options: AgentOptions<C, Name> & LocalHistory & { tools: Record<Name, unknown>; execution?: never },
 ): C extends { readonly [requiresOwner]: true } ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
 export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { tools: Record<Name, unknown>; execution?: never },
+  options: AgentOptions<C, Name> & { execution?: never },
 ): ScopedAgent<C, Name, undefined>;
-export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
-  options: AuthenticatedAgentOptions<T, P> & { execution?: E },
-): AuthenticatedAgent<P, E>;
-// A forwarded configuration may enable persistence. Require a scope until narrowed.
 export function createAgent<C extends object = object, Name extends string = string>(
   options: AgentOptions<C, Name>,
 ): ScopedAgent<C, Name, ExecutionConfig>;
 export function createAgent(options: object): unknown {
-  if ('prepare' in options && 'schema' in options)
-    return bindRequestAgent(options as RequestAgentOptions<object, object, object>);
   return registerAgent(options as AgentOptions);
 }
 

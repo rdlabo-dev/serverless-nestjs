@@ -1,11 +1,12 @@
-import { createAgent, draftReply } from '@agent-inside/core';
+import { createAgentHandler } from '@agent-inside/core/http';
+import { draftReply } from '@agent-inside/core';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
 import { tools } from './support/staff-tools.mjs';
 
 // Build this handler for an authenticated request. The host supplies current grants.
 export function inventoryScreen(provider, authorize) {
-  return createAgent({
+  return createAgentHandler({
     provider,
     schema: z.strictObject({ message: z.string().trim().min(1) }),
     tools: { stock: draftReply(tools.stock, { instructions: 'Report the exact stock count and SKU.' }) },

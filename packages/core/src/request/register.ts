@@ -45,7 +45,7 @@ export type RequestAgentOptions<
     presentation?(input: NoInfer<I>, context: C | null): Record<string, RequestTool<object, R>> | undefined;
   };
 
-// Public inference lives on createAgent. The runtime receives one erased registration.
+// Public inference lives on createAgentHandler. The runtime receives one erased registration.
 export function bindRequestAgent(options: RequestAgentOptions<object, object, object>) {
   checkHostAccess(options);
   checkPlanLimits(options);

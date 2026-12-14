@@ -56,7 +56,7 @@ is never executed locally by the model session.
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
-| `createAgent` with a request schema | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgentHandler` from `/http` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
 
@@ -114,7 +114,7 @@ The [API reports](../test/api/) list the status of every entry point.
 | `/client`, `/errors` | Nothing |
 | `/context` | Zod 4 for TypeScript only |
 | `/tools`, `/context/schema`, `/presentation`, `/cloudflare`, `/structured`, `/experimental/structured`, `/experimental/responses` | Zod 4 |
-| Root, `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
+| Root, `/http`, `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 
 Before changing an exported type, run `npm run api:update` and review the

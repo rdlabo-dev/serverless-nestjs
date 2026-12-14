@@ -6,7 +6,8 @@ For a normal conversation with the protected `stock` tool below, pass `auth` to
 `createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
-import { createAgent, draftReply, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createAgentHandler } from '@agent-inside/core/http';
+import { draftReply, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
@@ -27,7 +28,7 @@ const stock = tool({
 type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
 
 export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
-  return createAgent({
+  return createAgentHandler({
     provider: workersProvider(ai, gateway),
     schema: z.object({ message: z.string().trim().min(1) }),
     tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
