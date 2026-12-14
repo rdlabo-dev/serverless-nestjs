@@ -165,7 +165,9 @@ is reserved when PAT storage is enabled.
 
 Enable this optional application endpoint only for clients that need it.
 Send a Bearer access token to `POST /mcp/tokens` with this JSON shape.
-Use Unix milliseconds for all expiry values.
+Use Unix milliseconds for expiry timestamps. A directly issued personal token may explicitly set `expiresAt: null` to remain valid until revoked or access is lost. OAuth delegation always requires a finite expiry within the parent grant.
+
+The workspace client accepts `issue(label, write, lifetime)`. Choose 7, 30 or 90 days (default 90). The additional `'never'` option requires `allowNonExpiringTokens: true` on the workspace server. Stores must keep null expiry records until removed.
 
 ```ts
 const body = { label: 'Stock reader', scopes: [Permission.InventoryRead], expiresAt: Date.now() + 60000 };

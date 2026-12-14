@@ -23,8 +23,8 @@ export interface TokenInput {
   principal: Principal;
   scopes: readonly string[];
   label: string;
-  /** Unix milliseconds. */
-  expiresAt: number;
+  /** Unix milliseconds, or explicit null for a personal token without time-based expiry. */
+  expiresAt: number | null;
 }
 
 export interface PersonalToken extends TokenInput {
@@ -51,8 +51,7 @@ const issuePermission = 'tokens.issue';
 function validRequest(input: TokenInput) {
   return (
     validId(input.label) &&
-    Number.isSafeInteger(input.expiresAt) &&
-    input.expiresAt > Date.now() &&
+    (input.expiresAt === null || (Number.isSafeInteger(input.expiresAt) && input.expiresAt > Date.now())) &&
     validScopes(input.scopes) &&
     input.scopes.length > 0 &&
     !input.scopes.includes(issuePermission)
@@ -118,10 +117,12 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         return;
       if (
         token.parent &&
-        (!ownsToken(token, token.parent.principal, resource) || !(await active(token.parent, token.scopes)))
+        (token.expiresAt === null ||
+          !ownsToken(token, token.parent.principal, resource) ||
+          !(await active(token.parent, token.scopes)))
       )
         return;
-      return token;
+      return { ...token, expiresAt: token.expiresAt ?? undefined };
     },
     /** A separate, opt-in credential management operation. Never registered as a model tool. */
     async delegate(

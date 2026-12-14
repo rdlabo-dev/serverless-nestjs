@@ -12,6 +12,7 @@ export interface WorkspaceOptions<C extends object> {
   resource: string;
   consentPage: string;
   managementPath: string;
+  allowNonExpiringTokens?: boolean;
   store: WorkspaceStore;
   authorize(
     principal: Principal,
@@ -109,6 +110,10 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
         typeof body.write !== 'boolean'
       )
         return invalid();
+      const lifetime = body.lifetime === undefined ? workspacePolicy.tokenDays : body.lifetime;
+      const days = workspacePolicy.tokenLifetimes.find((value) => value === lifetime);
+      if (days === undefined || (days === 'never' && options.allowNonExpiringTokens !== true))
+        return invalid();
       const requested = body.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
       if (![...requested, WorkspaceScope.Issue].every((s) => access.permissions.includes(s)))
         return forbidden();
@@ -117,7 +122,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
           principal,
           scopes: requested,
           label: body.label.trim(),
-          expiresAt: Date.now() + workspacePolicy.tokenDays * 86400000,
+          expiresAt: days === 'never' ? null : Date.now() + days * 86400000,
         }),
       );
     }

@@ -45,7 +45,7 @@ test('workspace serializes mutations, refreshes and clears a one-time secret', a
   assert.equal(v.state.secret, '');
   assert.deepEqual(v.calls, [
     null,
-    { action: 'issue', label: 'test', write: false },
+    { action: 'issue', label: 'test', write: false, lifetime: 90 },
     null,
     { action: 'approve', id: 'id' },
     null,

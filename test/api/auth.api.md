@@ -75,6 +75,12 @@ export declare const WorkspaceScope: {
 };
 export declare const workspacePolicy: Readonly<{
     tokenDays: 90;
+    tokenLifetimes: readonly [
+        7,
+        30,
+        90,
+        "never"
+    ];
     approvalMinutes: 5;
     labelLength: 80;
 }>;
@@ -91,7 +97,7 @@ export interface WorkspaceConnections {
     tokens: {
         id: string;
         label: string;
-        expiresAt: number;
+        expiresAt: number | null;
         scopes: string[];
     }[];
     grants: {
@@ -134,7 +140,7 @@ export declare function workspaceClient(session: WorkspaceSession): {
     hide(): void;
     open(fragment?: string): Promise<void | undefined>;
     decide(allow: boolean): Promise<string | undefined>;
-    issue(label: string, write?: boolean): Promise<void | undefined>;
+    issue(label: string, write?: boolean, lifetime?: (typeof workspacePolicy.tokenLifetimes)[number]): Promise<void | undefined>;
     update(...change: [
     ] | [
         WorkspaceChange,
@@ -281,7 +287,7 @@ export interface TokenInput {
     principal: Principal;
     scopes: readonly string[];
     label: string;
-    expiresAt: number;
+    expiresAt: number | null;
 }
 export interface PersonalToken extends TokenInput {
     credentialVersion: string;
@@ -302,7 +308,16 @@ export declare function personalTokens<C extends object>(options: TokenOptions, 
     }>;
     list(principal: Principal): Promise<PersonalToken[]>;
     revoke(principal: Principal, id: string): Promise<void>;
-    verify(secret: string): Promise<PersonalToken | undefined>;
+    verify(secret: string): Promise<{
+        expiresAt: number | undefined;
+        credentialVersion: string;
+        id: string;
+        resource: string;
+        parent?: Delegation;
+        principal: Principal;
+        scopes: readonly string[];
+        label: string;
+    } | undefined>;
     delegate(request: Request, identity: Identity, required?: readonly string[]): Promise<Response>;
 };
 
@@ -313,6 +328,7 @@ export interface WorkspaceOptions<C extends object> {
     resource: string;
     consentPage: string;
     managementPath: string;
+    allowNonExpiringTokens?: boolean;
     store: WorkspaceStore;
     authorize(principal: Principal): Promise<{
         context: C;

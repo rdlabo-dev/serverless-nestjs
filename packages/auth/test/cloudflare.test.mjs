@@ -168,6 +168,22 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
       headers: { 'test-session': 'alice', 'content-type': 'application/json' },
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
+  const issuePersonal = (lifetime) => manage({ action: 'issue', label: 'read', write: false, lifetime });
+  for (const invalid of [null, 0, 91, '7', false]) assert.equal((await issuePersonal(invalid)).status, 400);
+  for (const lifetime of [7, 30, 90, 'never']) {
+    const start = Date.now();
+    const token = await (await issuePersonal(lifetime)).json();
+    const record = (await (await manage()).json()).tokens.find((row) => row.id === token.id);
+    if (lifetime === 'never') assert.equal(record.expiresAt, null);
+    else
+      assert.ok(
+        record.expiresAt >= start + lifetime * 86400000 &&
+          record.expiresAt <= Date.now() + lifetime * 86400000,
+      );
+    assert.equal((await call(token.secret)).status, 200);
+    await manage({ action: 'revokeToken', id: token.id });
+    assert.notEqual((await call(token.secret)).status, 200);
+  }
   const { secret } = await (await manage({ action: 'issue', write: true, label: 'test' })).json();
   assert.ok(secret.startsWith('ai_pat_'));
   assert.equal((await fetch('/user/mcp', { headers: { authorization: 'Bearer ' + secret } })).status, 404);
@@ -181,7 +197,9 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   assert.deepEqual(changed.pending, []);
   assert.deepEqual(changed.tokens, []);
   const stale = await fetch('/user/mcp', {
-    method: 'POST', headers: rejoined, body: JSON.stringify({ action: 'approve', id: pending[0].id }),
+    method: 'POST',
+    headers: rejoined,
+    body: JSON.stringify({ action: 'approve', id: pending[0].id }),
   });
   assert.equal(stale.status, 403);
   assert.deepEqual(Object.keys(pending[0]).sort(), [

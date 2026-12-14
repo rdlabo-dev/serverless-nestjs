@@ -3,7 +3,12 @@ export const WorkspaceScope = {
   Write: 'workspace.write',
   Issue: 'tokens.issue',
 } as const;
-export const workspacePolicy = Object.freeze({ tokenDays: 90, approvalMinutes: 5, labelLength: 80 });
+export const workspacePolicy = Object.freeze({
+  tokenDays: 90 as const,
+  tokenLifetimes: Object.freeze([7, 30, 90, 'never'] as const),
+  approvalMinutes: 5,
+  labelLength: 80,
+});
 export function workspaceRoutes(resource: string) {
   const path = new URL(resource).pathname;
   return {
@@ -17,7 +22,7 @@ export function workspaceRoutes(resource: string) {
   };
 }
 export interface WorkspaceConnections {
-  tokens: { id: string; label: string; expiresAt: number; scopes: string[] }[];
+  tokens: { id: string; label: string; expiresAt: number | null; scopes: string[] }[];
   grants: { id: string; clientId: string; scope: string[] }[];
   pending: {
     id: string;
@@ -145,9 +150,18 @@ export function workspaceClient(session: WorkspaceSession) {
         return result.redirectTo;
       });
     },
-    issue(label: string, write = false) {
+    issue(
+      label: string,
+      write = false,
+      lifetime: (typeof workspacePolicy.tokenLifetimes)[number] = workspacePolicy.tokenDays,
+    ) {
       return perform(async () => {
-        const token = await request<{ secret: string }>({ action: 'issue', label: label.trim(), write });
+        const token = await request<{ secret: string }>({
+          action: 'issue',
+          label: label.trim(),
+          write,
+          lifetime,
+        });
         check();
         publish({ secret: token.secret });
         await refresh();

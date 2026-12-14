@@ -69,6 +69,7 @@ export function actionInbox(
     const key =
       'action:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
     const current = await store.get(key);
+    if (current && !('approved' in current)) throw new Error('Invalid approval record');
     if (!current || current.expiresAt <= Date.now()) {
       const created = await store.insert(key, owner, {
         id: crypto.randomUUID(),

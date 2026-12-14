@@ -5,6 +5,7 @@ let membership = '1';
 const principal = { userId: 'alice', tenantId: 'shop', scopeId: null };
 const workspace = createWorkersWorkspace({
   resource: 'https://shop.example/mcp/workspace',
+  allowNonExpiringTokens: true,
   managementPath: '/user/mcp',
   consentPage: 'https://app.example/connect',
   store: {
