@@ -38,13 +38,14 @@ const json = (body: unknown) => Response.json(body, { headers: { 'Cache-Control'
 
 /** The host supplies a principal only on its own authenticated management route. */
 export function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>) {
-  const { resource, store, managementPath } = options;
+  const { store, managementPath } = options;
   if (options.mcp.authorization !== 'catalog') throw new TypeError('Expected a workspace catalog');
   async function authorize(principal: Principal): Promise<Access<C> | null> {
     const access = await options.authorize(principal);
     return access && { ...access, accessVersion: access.credentialVersion };
   }
-  const target = new URL(resource);
+  const target = new URL(options.resource);
+  const resource = target.href;
   const consent = new URL(options.consentPage);
   if (target.protocol !== 'https:' || consent.protocol !== 'https:') throw new TypeError('HTTPS required');
   const audienceOf = ({ tenantId, scopeId }: Principal) => JSON.stringify([resource, tenantId, scopeId]);

@@ -1,3 +1,4 @@
+import { workspaceRoutes } from './workspace-policy.js';
 import OAuthProvider, {
   ExternalTokenError,
   getOAuthApi,
@@ -51,6 +52,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   if (mcp.authorization !== 'manual')
     throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
+  const routes = workspaceRoutes(resource.href);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
   const required = provider.requiredScopes ?? [];
@@ -85,7 +87,8 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
     );
   const config: OAuthProviderOptions<Env> = {
     ...provider,
-    apiRoute: resource.pathname,
+    resourceMetadata: { ...provider.resourceMetadata, resource: resource.href },
+    apiRoute: routes.resource,
     resolveExternalToken: configure
       ? async ({ token, env }) => {
           if (!token.startsWith('ai_pat_')) return null;
@@ -103,7 +106,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
     apiHandler: {
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
-        const issue = !!configure && url.pathname === resource.pathname.replace(/\/$/, '') + '/tokens';
+        const issue = !!configure && url.pathname === routes.issue;
         if (url.origin !== resource.origin || (!issue && url.pathname !== resource.pathname))
           return new Response(null, { status: 404 });
         const { auth, props } = ctx as typeof ctx & { auth: OAuthResourceAuth };

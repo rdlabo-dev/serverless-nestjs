@@ -16,7 +16,7 @@ export function workspaceRoutes(resource: string) {
     token: '/oauth/token',
     register: '/oauth/register',
     resource: path,
-    issue: path + '/tokens',
+    issue: path.replace(/\/$/, '') + '/tokens',
     serverMetadata: '/.well-known/oauth-authorization-server',
     resourceMetadata: '/.well-known/oauth-protected-resource' + path,
   };

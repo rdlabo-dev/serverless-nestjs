@@ -156,7 +156,7 @@ async function worker(t, entry) {
 
 test('the app owns consent and single-use approvals, bearer credentials cannot manage them', async (t) => {
   const { origin, fetch } = await worker(t, './workspace-worker.mjs');
-  const path = '/mcp/workspace',
+  const path = '/mcp/workspace/',
     resource = origin + path;
   const call = (secret, input) =>
     fetch(path, {
@@ -332,7 +332,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     approved: true,
   });
   assert.deepEqual(await (await call(next.access_token, selection)).json(), { approved: false });
-  const delegated = await fetch(path + '/tokens', {
+  const delegated = await fetch('/mcp/workspace/tokens', {
     method: 'POST',
     headers: { authorization: 'Bearer ' + next.access_token, 'content-type': 'application/json' },
     body: JSON.stringify({ label: 'delegated', expiresAt: Date.now() + 60000, scopes: ['workspace.read'] }),
