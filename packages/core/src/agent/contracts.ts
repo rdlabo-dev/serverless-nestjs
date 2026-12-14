@@ -1,3 +1,4 @@
+import type { AgentInput } from './transition.js';
 import type { NoStartupOptions } from './settings.js';
 import type { z } from 'zod';
 import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
@@ -20,14 +21,14 @@ type Runner<C, O, E extends Mode = undefined> = true extends (
   ? TextRunner<C, O>
   : StructuredRunner<O> & TextRunner<C, O>;
 interface StructuredRunner<O> {
-  run<S extends z.ZodType>(message: string, options: O & { output: S }): Promise<Turn<z.output<S>>>;
-  runStreamed<S extends z.ZodType>(message: string, options: O & { output: S }): StreamedTurn<z.output<S>>;
+  run<S extends z.ZodType>(message: AgentInput, options: O & { output: S }): Promise<Turn<z.output<S>>>;
+  runStreamed<S extends z.ZodType>(message: AgentInput, options: O & { output: S }): StreamedTurn<z.output<S>>;
 }
 interface TextRunner<C, O> {
   /** Execute one turn. Inspect finishReason before using text. */
-  run(message: string, ...args: Args<C, O & { output?: never }>): Promise<Turn>;
+  run(message: AgentInput, ...args: Args<C, O & { output?: never }>): Promise<Turn>;
   /** Observe progress and await the same Turn as run(). */
-  runStreamed(message: string, ...args: Args<C, O & { output?: never }>): StreamedTurn;
+  runStreamed(message: AgentInput, ...args: Args<C, O & { output?: never }>): StreamedTurn;
 }
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? {

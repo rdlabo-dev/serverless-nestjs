@@ -6,7 +6,11 @@ import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
 import { finishTurn, type Turn } from './turn.js';
 
-export type Command = string | InterruptDecision | { runId: string };
+export type AgentInput = string;
+export type RunCommand =
+  | { kind: 'start'; input: AgentInput }
+  | { kind: 'resume'; decision: InterruptDecision }
+  | { kind: 'recover'; runId: string };
 interface ReadyTurn {
   message: string;
   state?: ThreadState;
@@ -16,7 +20,7 @@ interface ReadyTurn {
 // Only a fresh question or a verified continuation can reach model inference.
 export async function prepareTurn(
   id: string,
-  message: Command,
+  command: RunCommand,
   session: AuthorizedThread,
   store: StateStore,
   execution: ExecutionServices | undefined,
@@ -25,23 +29,23 @@ export async function prepareTurn(
   const { key, context, allowedTools, signal, budgetScope } = session;
   let { state } = session;
   const policy = execution?.checkpoints;
-  if (typeof message !== 'string' && 'interruptId' in message && !execution?.interrupts)
+  if (command.kind === 'resume' && !execution?.interrupts)
     return finishTurn(id, undefined, { errorCode: 'invalid_request' });
   if (
-    typeof message !== 'string' &&
+    command.kind !== 'start' &&
     state &&
     execution &&
     (state.interrupt?.state === 'claimed' || state.execution?.write?.state === 'claimed')
   ) {
-    return execution.reconcile(id, key, state, message, allowedTools, context, signal, budgetScope);
+    const target = command.kind === 'resume' ? command.decision : { runId: command.runId };
+    return execution.reconcile(id, key, state, target, allowedTools, context, signal, budgetScope);
   }
-  let restored = false;
-  if (typeof message !== 'string' && 'runId' in message) {
+  if (command.kind === 'recover') {
     const row = state?.execution;
     if (
       !policy ||
       !row ||
-      row.runId !== message.runId ||
+      row.runId !== command.runId ||
       row.version !== policy.version ||
       !matchesBudget(row.budgetScope, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
@@ -51,16 +55,15 @@ export async function prepareTurn(
       state?.interrupt?.state === 'claimed'
     )
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
-    message = row.message;
-    restored = true;
+    return { message: row.message, state, restored: true };
   }
-  if (typeof message !== 'string') {
+  if (command.kind === 'resume') {
     if (!execution || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
     const resumed = await execution.resume(
       id,
       key,
       state,
-      message,
+      command.decision,
       allowedTools,
       context,
       signal,
@@ -69,12 +72,11 @@ export async function prepareTurn(
     );
     if (!('continuation' in resumed)) return resumed;
     state = resumed.continuation;
-    message = state.execution!.message;
-    restored = true;
     signal?.throwIfAborted();
+    return { message: state.execution!.message, state, restored: true };
   }
-  if (!restored && blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
-  if (!restored && state?.interrupt?.state === 'pending') {
+  if (blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+  if (state?.interrupt?.state === 'pending') {
     // A new run can replace a pending command only after its deadline.
     state = {
       ...state,
@@ -86,7 +88,7 @@ export async function prepareTurn(
     signal?.throwIfAborted();
   }
 
-  return { message, state, restored };
+  return { message: command.input, state, restored: false };
 }
 
 // The authorized thread owns both checkpoint transitions under the same lock.

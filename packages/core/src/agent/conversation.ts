@@ -6,7 +6,7 @@ import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observation } from '../conversation/observation.js';
 import type { Observer } from '../conversation/event-types.js';
-import { openCheckpoint, discardCheckpoint, prepareTurn, type Command } from './transition.js';
+import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand, type AgentInput } from './transition.js';
 import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
 import { memoryThreadStore, stateStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
@@ -67,12 +67,12 @@ export function bindAgent(
     if (options.requiresScope && !scope) throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
     threadKey(id, scope);
     async function submit(
-      command: Command,
+      command: RunCommand,
       settings: ExecutionOptions,
       emit?: (event: TurnEvent) => void,
       control?: Control,
     ): Promise<Turn> {
-      if (typeof command === 'string' && !command.trim())
+      if (command.kind === 'start' && (typeof command.input !== 'string' || !command.input.trim()))
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
@@ -83,7 +83,7 @@ export function bindAgent(
       if (
         request.limits?.maxOutputTokens !== undefined &&
         runtime.supportsMaxOutputTokens === false &&
-        (typeof command === 'string' || options.execution?.checkpoints)
+        (command.kind === 'start' || options.execution?.checkpoints)
       )
         throw new InvalidAdmission('This provider does not support maxOutputTokens');
       if (control) request.signal = control.bind(request.signal);
@@ -91,7 +91,7 @@ export function bindAgent(
       const lock = threadKey(id, scope, request.allowedTools);
       let result: ConversationResult | undefined;
       let settled: TurnError | undefined;
-      let originalId = typeof command !== 'string' && 'runId' in command ? command.runId : undefined;
+      let originalId = command.kind === 'recover' ? command.runId : undefined;
       async function execute(observation: Observation): Promise<Turn> {
         const session = await loadAuthorized(store, lock, authorize, request);
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
@@ -103,10 +103,9 @@ export function bindAgent(
         observation.maxParallelReads = request.limits?.maxParallelReads;
         const policy = options.execution?.checkpoints;
         if (
-          typeof command !== 'string' &&
+          command.kind === 'resume' &&
           session.state?.execution &&
-          'interruptId' in command &&
-          session.state.interrupt?.interruptId === command.interruptId
+          session.state.interrupt?.interruptId === command.decision.interruptId
         )
           originalId = session.state.execution.runId;
         const ready = await prepareTurn(id, command, session, store, options.execution, observation);
@@ -217,15 +216,14 @@ export function bindAgent(
     checkPlacement(identity, 'thread');
     const { submit, discard } = open(id, fresh, identity);
     async function run(
-      message: string,
+      message: AgentInput,
       settings: ThreadRunOptions = {},
       emit?: (event: TurnEvent) => void,
       control?: Control,
     ) {
       if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
         throw new TypeError('A thread already owns its ID and scope');
-      if (typeof message !== 'string') return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-      return submit(message, settings, emit, control);
+      return submit({ kind: 'start', input: message }, settings, emit, control);
     }
     return {
       id,
@@ -241,37 +239,35 @@ export function bindAgent(
             'output' in settings
           )
             throw new TypeError('Invalid recovery options');
-          return submit({ runId }, settings);
+          return submit({ kind: 'recover', runId }, settings);
         },
       }),
       ...(options.execution?.interrupts && {
         resume(input: InterruptDecision, settings: ThreadRunOptions = {}) {
           if ('threadId' in settings || 'scope' in settings || 'principal' in settings || 'output' in settings)
             throw new TypeError('Invalid resume options');
-          return submit(decision(input), settings);
+          return submit({ kind: 'resume', decision: decision(input) }, settings);
         },
       }),
-      run: (message: string, settings?: ThreadRunOptions) => run(message, settings),
-      runStreamed: (message: string, settings?: ThreadRunOptions) =>
+      run: (message: AgentInput, settings?: ThreadRunOptions) => run(message, settings),
+      runStreamed: (message: AgentInput, settings?: ThreadRunOptions) =>
         controlled<Turn>((emit, control) => run(message, settings, emit, control)),
     };
   }
 
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
-  async function run(message: string, settings: RunOptions = {}, emit?: (event: TurnEvent) => void, control?: Control) {
+  async function run(message: AgentInput, settings: RunOptions = {}, emit?: (event: TurnEvent) => void, control?: Control) {
     const { threadId } = settings;
     if (threadId !== undefined && !validThreadId(threadId))
       return finishTurn(crypto.randomUUID(), undefined, { errorCode: 'thread_not_found' });
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId === undefined, settings);
-    if (typeof message !== 'string')
-      return finishTurn(threadId ?? crypto.randomUUID(), undefined, { errorCode: 'invalid_request' });
-    return submit(message, settings, emit, control);
+    return submit({ kind: 'start', input: message }, settings, emit, control);
   }
   return {
     startThread: (options: ThreadOptions = {}) => thread(crypto.randomUUID(), true, options),
     resumeThread: (id: string, options: ThreadOptions = {}) => thread(id, false, options),
-    run: (message: string, settings?: RunOptions) => run(message, settings),
-    runStreamed: (message: string, settings?: RunOptions) =>
+    run: (message: AgentInput, settings?: RunOptions) => run(message, settings),
+    runStreamed: (message: AgentInput, settings?: RunOptions) =>
       controlled<Turn>((emit, control) => run(message, settings, emit, control)),
   };
 }

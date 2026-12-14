@@ -10,6 +10,7 @@ Public
 - AgentAuth
 - AgentErrorCode
 - AgentEvent
+- AgentInput
 - AgentOptions
 - AgentStorage
 - AgentTools
@@ -368,6 +369,7 @@ export interface AgentAuth<P, C extends object> {
 }
 
 // agent/contracts.d.ts
+import type { AgentInput } from './transition.js';
 import type { NoStartupOptions } from './settings.js';
 import type { z } from 'zod';
 import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
@@ -392,18 +394,18 @@ type Runner<C, O, E extends Mode = undefined> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
 } ? Enabled : false) ? TextRunner<C, O> : StructuredRunner<O> & TextRunner<C, O>;
 interface StructuredRunner<O> {
-    run<S extends z.ZodType>(message: string, options: O & {
+    run<S extends z.ZodType>(message: AgentInput, options: O & {
         output: S;
     }): Promise<Turn<z.output<S>>>;
-    runStreamed<S extends z.ZodType>(message: string, options: O & {
+    runStreamed<S extends z.ZodType>(message: AgentInput, options: O & {
         output: S;
     }): StreamedTurn<z.output<S>>;
 }
 interface TextRunner<C, O> {
-    run(message: string, ...args: Args<C, O & {
+    run(message: AgentInput, ...args: Args<C, O & {
         output?: never;
     }>): Promise<Turn>;
-    runStreamed(message: string, ...args: Args<C, O & {
+    runStreamed(message: AgentInput, ...args: Args<C, O & {
         output?: never;
     }>): StreamedTurn;
 }
@@ -1149,6 +1151,9 @@ export declare function createStructuredAssistant<Reply, Context extends object 
         denied?: undefined;
     }>;
 };
+
+// agent/transition.d.ts
+export type AgentInput = string;
 
 // agent/turn.d.ts
 import type { Interrupt } from '../tools/confirmation.js';
@@ -2049,6 +2054,7 @@ export { handleAssistant, structuredResponse, type AssistantHandlerOptions } fro
 export { groundedTools } from './tools/grounded.js';
 
 // index.d.ts
+export type { AgentInput } from './agent/transition.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { Confirmation } from './tools/confirmation.js';
