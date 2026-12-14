@@ -1,4 +1,4 @@
-import { workspacePolicy } from './client.js';
+import { workspacePolicy } from './workspace-policy.js';
 import type { PersonalToken } from './tokens.js';
 
 export interface PendingAction {

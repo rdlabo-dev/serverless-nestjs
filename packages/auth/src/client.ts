@@ -1,177 +1,123 @@
-export const WorkspaceScope = {
-  Read: 'workspace.read',
-  Write: 'workspace.write',
-  Issue: 'tokens.issue',
-} as const;
-export const workspacePolicy = Object.freeze({
-  tokenDays: 90 as const,
-  tokenLifetimes: Object.freeze([7, 30, 90, 'never'] as const),
-  approvalMinutes: 5,
-  labelLength: 80,
-});
-export function workspaceRoutes(resource: string) {
-  const path = new URL(resource).pathname;
-  return {
-    authorize: '/oauth/authorize',
-    token: '/oauth/token',
-    register: '/oauth/register',
-    resource: path,
-    issue: path + '/tokens',
-    serverMetadata: '/.well-known/oauth-authorization-server',
-    resourceMetadata: '/.well-known/oauth-protected-resource' + path,
-  };
+import { createSession } from './workspace-session.js';
+import { type TokenForm, type TokenOptions } from './workspace-policy.js';
+export {
+  WorkspaceScope,
+  workspacePolicy,
+  workspaceRoutes,
+  type TokenForm,
+  type TokenOptions,
+  type TokenLifetime,
+} from './workspace-policy.js';
+
+interface Capabilities {
+  canWrite: boolean;
+  canIssue: boolean;
+}
+export type WorkspaceConnection = Capabilities & { id: string; label: string } & (
+    { kind: 'grant' } | { kind: 'token'; expiresAt: number | null }
+  );
+export interface WorkspaceApproval {
+  id: string;
+  client: string;
+  name: string;
+  description: string;
+  input: unknown;
+  expiresAt: number;
 }
 export interface WorkspaceConnections {
-  tokens: { id: string; label: string; expiresAt: number | null; scopes: string[] }[];
-  grants: { id: string; clientId: string; scope: string[] }[];
-  pending: {
-    id: string;
-    client: string;
-    name: string;
-    input: unknown;
-    description: string;
-    expiresAt: number;
-  }[];
+  endpoint: string;
+  approvalMinutes: number;
+  tokenOptions: TokenOptions | null;
+  items: readonly WorkspaceConnection[];
+  pending: readonly WorkspaceApproval[];
 }
-
-export interface WorkspaceConsent {
+export interface WorkspaceConsent extends Capabilities {
   clientId: string;
   clientName: string;
   redirectUri: string;
-  scope: string[];
 }
-
-export type WorkspaceChange = 'revokeToken' | 'revokeGrant' | 'approve' | 'decline';
 export interface WorkspaceState {
+  account: string;
+  signedOut: boolean;
   connections: WorkspaceConnections | null;
   consent: WorkspaceConsent | null;
-  secret: string;
   busy: boolean;
   failed: boolean;
+  copied: 'url' | 'token' | null;
 }
-export interface WorkspaceSession {
+export interface WorkspaceClientOptions<User extends object> {
   url: string;
-  headers(): Promise<HeadersInit>;
-  isCurrent(): boolean;
+  authenticate(): Promise<User | null>;
+  headers(user: User): Promise<HeadersInit>;
+  isCurrent(user: User): boolean;
+  watch?(user: User, invalidate: () => void): () => void;
+  account?(user: User): string;
   onChange(state: Readonly<WorkspaceState>): void;
+  onClose?(): void;
+  writeClipboard?(value: string): Promise<void>;
   fetch?: typeof fetch;
 }
-
-/** One management view for a single signed-in user. Close on leave or sign-out. */
-export function workspaceClient(session: WorkspaceSession) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const initial: WorkspaceState = {
-    connections: null,
-    consent: null,
-    secret: '',
-    busy: false,
-    failed: false,
-  };
-  let state = initial;
-  let query = '';
-  function publish(change: Partial<WorkspaceState>) {
-    state = Object.freeze({ ...state, ...change });
-    session.onChange(state);
-  }
+export type TokenIssueState = Readonly<
+  Pick<WorkspaceState, 'account' | 'busy' | 'failed' | 'copied'> & { secret: string }
+>;
+export interface TokenIssuer {
+  /** Scoped to this dialog. Receives null when the session or dialog closes. */
+  subscribe(listener: (state: TokenIssueState | null) => void): () => void;
+  readonly options: TokenOptions;
+  issue(form: TokenForm): Promise<void>;
+  copy(): Promise<void>;
+  canDismiss(done: boolean): boolean;
+}
+export interface WorkspaceClient {
+  open(fragment?: string): Promise<void>;
+  close(): void;
+  refresh(): Promise<void>;
+  decide(allow: boolean): Promise<string | undefined>;
+  copyUrl(): Promise<void>;
+  withIssuer(show: (issuer: TokenIssuer) => Promise<unknown>): Promise<void>;
+  revoke(connection: WorkspaceConnection): Promise<void>;
+  approve(item: WorkspaceApproval): Promise<void>;
+  decline(item: WorkspaceApproval): Promise<void>;
+}
+/** One active login per client. Reopening invalidates all pending work and previous UI handles. */
+export function createWorkspaceClient<User extends object>(
+  options: WorkspaceClientOptions<User>,
+): WorkspaceClient {
+  let active: ReturnType<typeof createSession<User>> | undefined;
   function close() {
-    if (signal.aborted) return;
-    controller.abort();
-    query = '';
-    publish(initial);
-  }
-  function check() {
-    if (signal.aborted || !session.isCurrent()) {
-      close();
-      throw new Error('Session changed');
-    }
-  }
-  async function request<T>(body?: object): Promise<T> {
-    check();
-    const headers = new Headers(await session.headers());
-    headers.set('content-type', 'application/json');
-    check();
-    const init: RequestInit & { cache: 'no-store' } = {
-      method: body ? 'POST' : 'GET',
-      cache: 'no-store',
-      redirect: 'error',
-      signal,
-      headers,
-      ...(body && { body: JSON.stringify(body) }),
-    };
-    const response = await (session.fetch ?? fetch)(session.url, init);
-    if (!response.ok) throw new Error('Workspace request failed');
-    const data = await response.json();
-    check();
-    return data as T;
-  }
-  async function perform<T>(work: () => Promise<T>): Promise<T | undefined> {
-    if (signal.aborted || state.busy) return;
-    publish({ busy: true, failed: false, secret: '' });
-    try {
-      check();
-      const result = await work();
-      check();
-      return result;
-    } catch {
-      if (!signal.aborted && session.isCurrent()) publish({ failed: true });
-      else close();
-    } finally {
-      if (!signal.aborted) publish({ busy: false });
-    }
-  }
-  async function refresh() {
-    const connections = await request<WorkspaceConnections>();
-    check();
-    publish({ connections });
+    const previous = active;
+    active = undefined;
+    previous?.close();
   }
   return {
+    async open(fragment = '') {
+      close();
+      active = createSession(options);
+      await active.open(fragment);
+    },
     close,
-    hide() {
-      if (!signal.aborted) publish({ secret: '' });
+    async refresh() {
+      await active?.refresh();
     },
-    open(fragment = '') {
-      return perform(async () => {
-        query = '';
-        publish({ consent: null, connections: null });
-        if (!fragment) return refresh();
-        const candidate = decodeURIComponent(fragment.slice(1));
-        const consent = await request<WorkspaceConsent>({ action: 'describe', query: candidate });
-        check();
-        query = candidate;
-        publish({ consent });
-      });
+    async decide(allow) {
+      const session = active;
+      const url = await session?.decide(allow);
+      return active === session ? url : undefined;
     },
-    decide(allow: boolean) {
-      return perform(async () => {
-        if (!query || !state.consent) throw new Error('Missing consent');
-        const result = await request<{ redirectTo: string }>({ action: allow ? 'allow' : 'deny', query });
-        query = '';
-        return result.redirectTo;
-      });
+    async copyUrl() {
+      await active?.copyUrl();
     },
-    issue(
-      label: string,
-      write = false,
-      lifetime: (typeof workspacePolicy.tokenLifetimes)[number] = workspacePolicy.tokenDays,
-    ) {
-      return perform(async () => {
-        const token = await request<{ secret: string }>({
-          action: 'issue',
-          label: label.trim(),
-          write,
-          lifetime,
-        });
-        check();
-        publish({ secret: token.secret });
-        await refresh();
-      });
+    async withIssuer(show) {
+      await active?.withIssuer(show);
     },
-    update(...change: [] | [WorkspaceChange, string]) {
-      return perform(async () => {
-        if (change.length) await request({ action: change[0], id: change[1] });
-        await refresh();
-      });
+    async revoke(item) {
+      await active?.revoke(item);
+    },
+    async approve(item) {
+      await active?.resolve(item, true);
+    },
+    async decline(item) {
+      await active?.resolve(item, false);
     },
   };
 }

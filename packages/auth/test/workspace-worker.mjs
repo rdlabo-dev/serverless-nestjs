@@ -34,10 +34,14 @@ const workspace = createWorkersWorkspace({
       return false;
     },
   },
-  async authorize({ userId }) {
-    return userId === 'alice'
-      ? { context: { userId }, credentialVersion: membership, permissions: Object.values(WorkspaceScope) }
-      : null;
+  async authorize({ userId, scopeId }) {
+    const permissions =
+      scopeId === 'viewer'
+        ? [WorkspaceScope.Read]
+        : scopeId === 'reader'
+          ? [WorkspaceScope.Read, WorkspaceScope.Issue]
+          : Object.values(WorkspaceScope);
+    return userId === 'alice' ? { context: { userId }, credentialVersion: membership, permissions } : null;
   },
   mcp: {
     authorization: 'catalog',

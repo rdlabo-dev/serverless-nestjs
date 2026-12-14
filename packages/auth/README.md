@@ -167,7 +167,7 @@ Enable this optional application endpoint only for clients that need it.
 Send a Bearer access token to `POST /mcp/tokens` with this JSON shape.
 Use Unix milliseconds for expiry timestamps. A directly issued personal token may explicitly set `expiresAt: null` to remain valid until revoked or access is lost. OAuth delegation always requires a finite expiry within the parent grant.
 
-The workspace client accepts `issue(label, write, lifetime)`. Choose 7, 30 or 90 days (default 90). The additional `'never'` option requires `allowNonExpiringTokens: true` on the workspace server. Stores must keep null expiry records until removed.
+Use the lifetimes returned by the management endpoint. The standard choices are 7, 30 or 90 days (default 90). The additional `'never'` option requires `allowNonExpiringTokens: true` on the workspace server. Stores must keep null expiry records until removed.
 
 ```ts
 const body = { label: 'Stock reader', scopes: [Permission.InventoryRead], expiresAt: Date.now() + 60000 };
@@ -249,20 +249,47 @@ Use `createWorkersWorkspace` from `@agent-inside/auth/cloudflare` to connect
 the Workers OAuth provider, personal tokens and action approvals. Mount the
 paths returned by `workspaceRoutes(resource)` from `@agent-inside/auth/client`.
 Protect the separate management path with your own login and pass a server-derived
-principal there. Use `workspaceClient` with that authenticated session in the UI.
-Read the token lifetime, label length and approval window from `workspacePolicy`.
+principal there. The management response supplies the MCP endpoint, approval window and token policy for that principal.
 
 Pass a server created with `createMcpServer({ name, version, catalog })` as
 `mcp`. Return `{ context, permissions, credentialVersion }` from `authorize`.
 Change the credential version when a membership ends. Current roles belong
 in the request context. The server hides actions on read-only connections.
 
-On the client, create one `workspaceClient({ url, headers, isCurrent, onChange })`
-per signed-in view. Supply the application's authenticated headers and a check
-for the active session. Call `open(location.hash)` to show consent or connections,
-`issue(label, write)` to create a personal token, `hide()` to clear its secret
-and `close()` on sign-out or navigation. The client refreshes connections after
-each change. Keep the secret out of persistent application state.
+### Manage connections in a browser
+
+Create one client per management view. The host supplies login, display, and clipboard access.
+
+```ts
+import { createWorkspaceClient } from '@agent-inside/auth/client';
+
+const workspace = createWorkspaceClient({
+  url: '/user/mcp',
+  authenticate: () => auth.currentSession(),
+  isCurrent: user => auth.currentUser === user,
+  watch: (user, close) => auth.subscribe(current => {
+    if (current !== user) close();
+  }),
+  headers: user => user.headers(),
+  writeClipboard: value => navigator.clipboard.writeText(value),
+  onChange: render,
+});
+
+await workspace.open(location.hash);
+```
+
+Use `state.connections.endpoint` for setup and `workspace.copyUrl()` for the copy button.
+Render `connections.items` by kind, then pass the selected object to `workspace.revoke(item)`.
+Use `workspace.approve(item)` and `workspace.decline(item)` for pending requests.
+Objects from a previous login or refresh are ignored. For consent, navigate to the URL
+returned by `workspace.decide(allow)`. Call `workspace.close()` when leaving the view.
+
+Offer issuance only when `connections.tokenOptions` is present. Use
+`await workspace.withIssuer(issuer => showDialog(issuer))`, where the dialog promise
+settles **on dismissal**. Start with `issuer.options.defaults`, show only the provided
+lifetimes, and offer writes only when `canWrite` is true. Submit with `issuer.issue(form)`.
+Use `issuer.subscribe(renderDialog)` to observe the one-time secret only inside this dialog. A null value means the dialog must close. Use `issuer.copy()` to copy the secret and `issuer.canDismiss(done)` to guard dismissal.
+Keep state in memory. Closing the dialog clears the secret. The server checks current permissions again.
 
 The first request for a change creates a pending
 item. After approval, repeat the operation on the same connection within the
@@ -273,3 +300,26 @@ personal token cannot consume the receipt.
 Store live records on the primary database. Enforce unique keys and atomic
 conditional approval and deletion. Use the returned receipt ID as an idempotency
 key in the business transaction. Approval alone never performs the write.
+
+### MySQL 8 storage
+
+`@agent-inside/auth/mysql` exports `createMysqlWorkspaceStore`. Supply a binding SQL tag,
+a trusted table identifier, a primary executor and an atomic transaction callback.
+The executor returns the first mysql2 result (rows or a mutation header). For example, with Drizzle:
+
+```ts
+import { sql } from 'drizzle-orm';
+import { createMysqlWorkspaceStore } from '@agent-inside/auth/mysql';
+
+const store = createMysqlWorkspaceStore({
+  sql: sql<unknown>,
+  table: accessTable,
+  execute: async statement => (await db.execute(statement))[0],
+  transaction: work => db.transaction(tx => work(async statement => (await tx.execute(statement))[0])),
+});
+```
+
+Use an InnoDB table with unique `record_key` (80 characters) and `id` (64 characters),
+`user_id` matching your principal IDs, `expires_at BIGINT UNSIGNED`, `approved BOOLEAN DEFAULT FALSE`
+and `data JSON`. All columns are required. Index `(user_id, expires_at)` and `expires_at`.
+Use case-sensitive identifiers and strict SQL mode. Non-expiring tokens retain a null expiry in JSON.

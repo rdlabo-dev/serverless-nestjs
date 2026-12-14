@@ -168,6 +168,22 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
       headers: { 'test-session': 'alice', 'content-type': 'application/json' },
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
+  const settings = await (await manage()).json();
+  assert.equal(settings.endpoint, resource);
+  assert.deepEqual(settings.tokenOptions.lifetimes, [7, 30, 90, 'never']);
+  assert.equal(settings.tokenOptions.canWrite, true);
+  for (const scope of ['viewer', 'reader']) {
+    const headers = { 'test-session': 'alice', 'test-scope': scope, 'content-type': 'application/json' };
+    const { tokenOptions } = await (await fetch('/user/mcp', { headers })).json();
+    if (scope === 'viewer') assert.equal(tokenOptions, null);
+    else assert.equal(tokenOptions.canWrite, false);
+    const result = await fetch('/user/mcp', {
+      headers,
+      method: 'POST',
+      body: JSON.stringify({ action: 'issue', label: 'stale', write: scope === 'reader', lifetime: 30 }),
+    });
+    assert.equal(result.status, 403);
+  }
   const issuePersonal = (lifetime) => manage({ action: 'issue', label: 'read', write: false, lifetime });
   for (const invalid of [null, 0, 91, '7', false]) assert.equal((await issuePersonal(invalid)).status, 400);
   for (const lifetime of [7, 30, 90, 'never']) {

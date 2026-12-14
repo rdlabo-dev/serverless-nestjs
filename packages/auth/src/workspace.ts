@@ -4,7 +4,13 @@ import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from
 import { ownsToken, personalTokens } from './tokens.js';
 import { session, type Access, type Principal } from './policy.js';
 
-import { WorkspaceScope, workspacePolicy, workspaceRoutes } from './client.js';
+import {
+  WorkspaceScope,
+  workspacePolicy,
+  tokenOptions,
+  validToken,
+  workspaceRoutes,
+} from './workspace-policy.js';
 export { WorkspaceScope };
 const scopes = Object.values(WorkspaceScope);
 type Environment = { OAUTH_KV: KVNamespace; OAUTH_PROVIDER?: OAuthHelpers; principal?: Principal };
@@ -67,9 +73,13 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       } while (cursor);
       return grants;
     }
+    const policy = tokenOptions(access.permissions, options.allowNonExpiringTokens);
     if (request.method === 'GET') {
       const [records, grants] = await Promise.all([store.list(owner), listGrants()]);
       return json({
+        endpoint: resource,
+        approvalMinutes: workspacePolicy.approvalMinutes,
+        tokenOptions: policy,
         tokens: records.flatMap((r) =>
           'principal' in r &&
           ownsToken(r, principal, resource) &&
@@ -103,25 +113,21 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (!body) return invalid();
     const { action, id } = body;
     if (action === 'issue') {
-      if (
-        typeof body.label !== 'string' ||
-        !body.label.trim() ||
-        body.label.length > workspacePolicy.labelLength ||
-        typeof body.write !== 'boolean'
-      )
-        return invalid();
-      const lifetime = body.lifetime === undefined ? workspacePolicy.tokenDays : body.lifetime;
-      const days = workspacePolicy.tokenLifetimes.find((value) => value === lifetime);
-      if (days === undefined || (days === 'never' && options.allowNonExpiringTokens !== true))
-        return invalid();
-      const requested = body.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
-      if (![...requested, WorkspaceScope.Issue].every((s) => access.permissions.includes(s)))
-        return forbidden();
+      if (!policy) return forbidden();
+      const form = {
+        label: body.label,
+        write: body.write,
+        lifetime: body.lifetime === undefined ? policy.defaults.lifetime : body.lifetime,
+      };
+      if (!validToken(form, policy)) return invalid();
+      if (form.write && !policy.canWrite) return forbidden();
+      const days = form.lifetime;
+      const requested = form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
       return json(
         await tokens.issue({
           principal,
           scopes: requested,
-          label: body.label.trim(),
+          label: form.label.trim(),
           expiresAt: days === 'never' ? null : Date.now() + days * 86400000,
         }),
       );
