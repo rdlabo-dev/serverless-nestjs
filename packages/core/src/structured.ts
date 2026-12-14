@@ -21,3 +21,4 @@ export {
   type StructuredTurnEvent,
 } from './conversation/thread.js';
 export { mergeOutcomes, type Outcomes } from './routing/outcomes.js';
+export { createReservationStore, type TokenHold } from './usage/reservations.js';
