@@ -1,0 +1,285 @@
+import { bindGuard, type ReadGuard } from './guard.js';
+import { calendarAnchor, type CalendarOptions } from './calendar.js';
+import type { SchemaView } from './schema.js';
+import { dispatchCall } from './arguments.js';
+import { modelOutput, type ToolContext } from './terminal.js';
+import { checkBoundTool, checkNoPermissions } from './contract.js';
+import type { z } from 'zod';
+import { bindOperation, ToolKind, type Operation } from './define.js';
+
+// Keep the executable operation private until its name is known. An SDK
+// consumer must never see a raw action handler without its approval check.
+const bind = Symbol('bind operation');
+const readDefinition = Symbol('portable read');
+export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<
+  C,
+  Protected
+> {
+  readonly [readDefinition]: {
+    description: string;
+    inputSchema: z.ZodObject;
+    prepare?(
+      args: Record<string, unknown>,
+      context: C,
+      signal?: AbortSignal,
+    ): Promise<{ input: Record<string, unknown> } | { blocked: string }>;
+    execute(input: unknown, options: ToolContext<C>): R | Promise<R>;
+  };
+}
+
+export type GuardedReads<T, C extends object> = {
+  [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value, infer Protected>
+    ? PortableRead<Services & C, Value | string, Protected>
+    : never;
+};
+
+/** Apply a shared input check once, before registering reads with chat or MCP. */
+export function guardReads<
+  C extends object,
+  Fields extends z.ZodRawShape,
+  T extends Record<string, PortableRead<never, unknown>>,
+>(guard: ReadGuard<C, Fields>, tools: T): GuardedReads<T, C>;
+export function guardReads(
+  guard: ReadGuard<object, z.ZodRawShape>,
+  tools: Record<string, PortableRead<object, unknown>>,
+) {
+  return Object.fromEntries(
+    toolEntries(tools, 'input').map(({ name, entry, operation }) => {
+      const source = entry[readDefinition];
+      if (!source || !operation || !('read' in operation)) throw new TypeError('Only reads can be guarded: ' + name);
+      const bound = bindGuard(name, source.inputSchema, guard);
+      const prepare = async (args: Record<string, unknown>, context: object, signal?: AbortSignal) => {
+        const checked = await bound.prepare(args, context, signal);
+        if ('blocked' in checked) return checked;
+        return source.prepare ? source.prepare(checked.input, context, signal) : { input: checked.input };
+      };
+      // Chat runs prepare before reporting progress. Protocol callers use the same check inline.
+      const wrapped = register(
+        {
+          kind: ToolKind.Read,
+          description: source.description,
+          inputSchema: bound.schema,
+          async execute(args, request) {
+            const checked = await prepare(args, request.context as object, request.abortSignal);
+            if ('blocked' in checked) return checked.blocked;
+            return source.execute(checked.input, request as ToolContext<object>);
+          },
+        },
+        entry[required],
+      );
+      return [
+        name,
+        Object.freeze({
+          ...wrapped,
+          [readDefinition]: Object.freeze({ ...source, inputSchema: bound.schema, prepare }),
+        }),
+      ];
+    }),
+  );
+}
+
+export function portableRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
+  if (!(bind in entry)) return;
+  const operation = bindTool(name, entry, 'model');
+  if (!operation || !('read' in operation) || !(readDefinition in entry))
+    throw new TypeError('Screen tools must be reads');
+  const read = entry as PortableRead<C, R>;
+  return {
+    ...read[readDefinition],
+    permits: (permissions?: readonly string[]) => permits(read[required], permissions),
+  };
+}
+
+const required = Symbol('required permissions');
+
+function requirements(value: readonly string[]) {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    !Array.from(value).every((s) => typeof s === 'string' && s.trim() === s && s.length)
+  )
+    throw new TypeError('Expected a nonempty list of permissions');
+  return Object.freeze([...new Set<string>(value)]);
+}
+
+function permits(needed: readonly string[] | undefined, granted?: readonly string[]) {
+  return needed === undefined
+    ? granted === undefined
+    : Array.isArray(granted) && needed.every((permission) => granted.includes(permission));
+}
+
+// Both agent providers use this same catalog before offering tools to the model.
+export function agentPermissions(
+  tools: Record<string, object>,
+  authenticated: boolean,
+  known?: (value: string) => boolean,
+) {
+  if (!authenticated) {
+    if (Object.values(tools).some((entry) => (entry as ToolOperation)?.[required] !== undefined))
+      throw new TypeError('Tool permissions require auth');
+    return () => [];
+  }
+  const entries = Object.entries(tools).map(([name, entry]) => {
+    const needed = (entry as ToolOperation)[required];
+    if (!needed) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+    if (known && !needed.every((value) => known(value))) throw new TypeError('Unknown permission on tool: ' + name);
+    return { name, needed };
+  });
+  return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);
+}
+declare const requiresContext: unique symbol;
+export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> {
+  readonly [required]: Protected extends true ? readonly string[] : undefined;
+  readonly [requiresContext]?: (context: C) => void;
+  [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
+}
+
+// Handlers consume context contravariantly, so a catalog requires all
+// services used by any of its entries, while preserving its exact keys.
+export type PortableTools = Record<string, ToolOperation<never>>;
+export type ToolServices<T extends PortableTools> = T[keyof T] extends ToolOperation<infer C> ? C : never;
+
+type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
+  kind: ToolKind;
+  description: string;
+  inputSchema: S;
+  name?: never;
+  needsApproval?: never;
+  constraints?: never;
+};
+
+/** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
+export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; permissions?: never },
+): PortableRead<C extends object ? C : object, Result, false>;
+export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  options: Explicit<S, Result, C> & { permissions?: never },
+): ToolOperation<C extends object ? C : object, false>;
+export function tool(options: object): unknown {
+  checkNoPermissions(options);
+  if (!('kind' in options)) {
+    if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
+    return options;
+  }
+  return register(options as Explicit<z.ZodObject, unknown>);
+}
+
+function register(options: Explicit<z.ZodObject, unknown>, needed?: readonly string[]) {
+  if ('name' in options) throw new TypeError('The map key supplies the tool name');
+  const definition = { ...options };
+  if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
+  return Object.freeze({
+    ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
+    [required]: needed,
+    [bind](name: string, io: SchemaView) {
+      return bindOperation({ ...definition, name }, io);
+    },
+  } satisfies ToolOperation);
+}
+
+type Protected<S extends z.ZodObject, Result, C, P extends string> = Explicit<S, Result, C> & {
+  permissions: readonly [P, ...P[]];
+};
+
+export interface PermissionedTool<P extends string> {
+  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+    options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read },
+  ): PortableRead<C extends object ? C : object, Result, true>;
+  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+    options: Protected<S, Result, C, P>,
+  ): ToolOperation<C extends object ? C : object, true>;
+}
+
+export interface PermissionCatalog<P extends string> {
+  readonly tool: PermissionedTool<P>;
+  isPermission(value: string): value is P;
+}
+
+/** Use the same permission names when registering tools and resolving live grants. */
+export function definePermissions<const P extends Record<string, string>>(
+  permissions: P,
+): PermissionCatalog<P[keyof P]>;
+export function definePermissions(permissions: Record<string, string>): unknown {
+  const known = new Set(requirements(Object.values(permissions)));
+  function define(options: Protected<z.ZodObject, unknown, unknown, string>) {
+    const { permissions, ...definition } = options;
+    const needed = requirements(permissions);
+    if (!needed.every((name) => known.has(name)))
+      throw new TypeError('Expected permissions from the application catalog');
+    return register(definition, needed);
+  }
+  return Object.freeze({ tool: define, isPermission: (value: string) => known.has(value) });
+}
+
+function bindTool(name: string, entry: object, io: SchemaView) {
+  if (!(bind in entry)) return undefined;
+  checkBoundTool(entry);
+  if ('execute' in entry || typeof entry[bind] !== 'function')
+    throw new TypeError('Cannot override a registered operation');
+  return (entry as ToolOperation)[bind](name, io);
+}
+
+// Preserve the map's order for declaration and classify names consistently across providers.
+export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
+  if (!tools || typeof tools !== 'object' || Array.isArray(tools))
+    throw new TypeError('Use a tools map keyed by name with tool or defineTool');
+  return Object.entries(tools).map(([name, entry]) => {
+    if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
+      throw new TypeError('Invalid tool name or definition: ' + name);
+    const operation = bindTool(name, entry, io);
+    if (!operation && 'parameters' in entry && !('inputSchema' in entry)) {
+      checkBoundTool(entry);
+      if (!('name' in entry) || entry.name !== name || !('validate' in entry) || typeof entry.validate !== 'function')
+        throw new TypeError('Expected a validated tool with a matching name: ' + name);
+    }
+    return { name, entry, operation };
+  });
+}
+
+// A protocol adapter can expose the same definitions without loading the agent.
+// Every invocation parses arguments and uses the same action disclosure policy.
+export function bindTools<T extends PortableTools>(tools: T): ReturnType<typeof bindCatalog<ToolServices<T>>>;
+export function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>): ReturnType<typeof bindCatalog<C>>;
+export function bindTools(tools: PortableTools) {
+  return bindCatalog(tools);
+}
+
+function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) {
+  // Protocol clients supply input before defaults and transforms. Model catalogs also enforce provider constraints.
+  return toolEntries(tools, 'input').map(({ operation, entry }) => {
+    if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
+    const { name, description, parameters } = operation;
+    const needed = entry[required];
+    const kind =
+      'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
+    return {
+      name,
+      kind,
+      description,
+      parameters,
+      permissions: needed,
+      permits: (granted?: readonly string[]) => permits(needed, granted),
+      async execute(
+        args: unknown,
+        options: ToolContext<C> & {
+          calendar?: CalendarOptions;
+          permissions?: readonly string[];
+          onInvalidArguments?: (fields: string[]) => void;
+        },
+      ) {
+        if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
+        const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
+        const context = {
+          experimental_context: options.context,
+          abortSignal: options.abortSignal,
+          progress: options.progress,
+        };
+        options.abortSignal?.throwIfAborted();
+        if (!(await operation.validate(call, options.onInvalidArguments))) return undefined;
+        options.abortSignal?.throwIfAborted();
+        if ('read' in operation) return operation.read(call, context);
+        return modelOutput(operation, await operation.execute(call, context));
+      },
+    };
+  });
+}

@@ -1,0 +1,442 @@
+import { createModelAssistant } from './model-session.js';
+import { tool } from 'ai';
+import type { AssistantInfer } from './model-session.js';
+import type { ModelMessage } from 'ai';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { Inference } from '../loop/turn.js';
+
+beforeEach(() => vi.clearAllMocks());
+
+const search = vi.fn(async ({ q }: { q: string }) => `found:${q}`);
+const tools = {
+  searchWines: tool({ inputSchema: z.strictObject({ q: z.string() }), execute: search }),
+};
+
+// The embedded-app flow: configure model + tools once, open a session, send
+// utterances — the loop, feedback and history are the assistant's concern.
+it('runs the whole loop from a plain utterance', async () => {
+  const seen: ModelMessage[][] = [];
+  const infer = vi.fn(async ({ messages, step }: Parameters<AssistantInfer>[0]): Promise<Inference> => {
+    seen.push(messages);
+    return step === 0
+      ? {
+          status: 'calls',
+          tokens: 10,
+          calls: [{ name: 'searchWines', id: 'c1', args: { q: 'ブルゴーニュ' } }],
+        }
+      : { status: 'answer', tokens: 20, answer: '3件あります' };
+  });
+  const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
+  const session = assistant.open();
+
+  const reply = await session.send('ブルゴーニュの赤を探して');
+
+  expect(reply).toBe('3件あります');
+  expect(search.mock.calls).toEqual([[{ q: 'ブルゴーニュ' }, expect.anything()]]);
+  // Step 1 re-sends the dialogue plus the recorded call and its result.
+  expect(seen[1]).toEqual([
+    { role: 'user', content: 'ブルゴーニュの赤を探して' },
+    {
+      role: 'assistant',
+      content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'searchWines', input: { q: 'ブルゴーニュ' } }],
+    },
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'c1',
+          toolName: 'searchWines',
+          output: { type: 'json', value: 'found:ブルゴーニュ' },
+        },
+      ],
+    },
+  ]);
+  // User entry and encoded reply landed in the restorable state — the
+  // reply carries the turn's tool traffic as structured context.
+  expect(session.entries).toEqual([
+    'ブルゴーニュの赤を探して',
+    {
+      text: '3件あります',
+      context: {
+        role: 'assistant',
+        tools: [{ name: 'searchWines', args: { q: 'ブルゴーニュ' }, result: 'found:ブルゴーニュ' }],
+      },
+    },
+  ]);
+});
+
+// "2本目を詳しく" is only answerable if the previous turn's tool results
+// stay model-legible — the recorded context rides inside the assistant
+// message even after a state() round-trip.
+it('keeps previous tool results model-legible across sessions', async () => {
+  const seen: ModelMessage[][] = [];
+  const infer = vi.fn(async ({ messages, step }: Parameters<AssistantInfer>[0]): Promise<Inference> => {
+    seen.push(messages);
+    return step === 0
+      ? { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 'c1', args: { q: '赤' } }] }
+      : { status: 'answer', tokens: 1, answer: '2本あります' };
+  });
+  const assistant = createModelAssistant<{ role?: string; tools?: unknown[] }>({ tools, infer });
+  const first = assistant.open();
+  await first.send('ブルゴーニュの赤を探して');
+
+  const restored = assistant.open(first.state());
+  seen.length = 0;
+  infer.mockImplementation(async ({ messages }) => {
+    seen.push(messages);
+    return { status: 'answer', tokens: 1, answer: '2本目は○○です' };
+  });
+  await restored.send('2本目を詳しく');
+
+  expect(seen[0]).toEqual([
+    { role: 'user', content: 'ブルゴーニュの赤を探して' },
+    {
+      role: 'assistant',
+      content: JSON.stringify({
+        tools: [{ name: 'searchWines', args: { q: '赤' }, result: 'found:赤' }],
+        reply: '2本あります',
+      }),
+    },
+    { role: 'user', content: '2本目を詳しく' },
+  ]);
+});
+
+it('restores history across opens and keeps replying', async () => {
+  const infer = vi.fn<AssistantInfer>(async (): Promise<Inference> => ({ status: 'answer', tokens: 1, answer: 'ok' }));
+  const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
+  const first = assistant.open();
+  await first.send('こんにちは');
+  const restored = assistant.open(first.state());
+
+  const step1: ModelMessage[][] = [];
+  infer.mockImplementation(async ({ messages }) => {
+    step1.push(messages);
+    return { status: 'answer', tokens: 1, answer: '2本目を詳しく' };
+  });
+  await restored.send('2本目を詳しく');
+
+  expect(step1[0]).toEqual([
+    { role: 'user', content: 'こんにちは' },
+    { role: 'assistant', content: 'ok' },
+    { role: 'user', content: '2本目を詳しく' },
+  ]);
+});
+
+it('serializes sends, accumulates usage, and applies the defaults', async () => {
+  const usage = vi.fn();
+  const infer = vi.fn<AssistantInfer>(async (): Promise<Inference> => ({
+    status: 'answer',
+    tokens: 3,
+    answer: 'done',
+  }));
+  const assistant = createModelAssistant<{ role?: string }>({ infer, onUsage: usage });
+  const session = assistant.open();
+
+  await Promise.all([session.send('a'), session.send('b')]);
+
+  expect(session.entries.map((entry) => (typeof entry === 'string' ? entry : entry.text))).toEqual([
+    'a',
+    'done',
+    'b',
+    'done',
+  ]);
+  expect(usage.mock.calls).toEqual([[3], [3]]);
+});
+
+it('reports unavailable and exhaustion through the configurable fallbacks', async () => {
+  const assistant = createModelAssistant<{ role?: string }>({
+    infer: async () => ({ status: 'unavailable', tokens: 1 }),
+    unavailable: () => 'offline',
+    exhausted: () => 'stuck',
+  });
+  expect(await assistant.open().send('hi')).toBe('offline');
+});
+
+it('does not loop a tool the model cannot satisfy', async () => {
+  const infer = vi.fn<AssistantInfer>(async (): Promise<Inference> => ({
+    status: 'calls',
+    tokens: 1,
+    calls: [
+      { name: 'missing', id: 'c1', args: {} },
+      { name: 'searchWines', id: 'c2', args: { q: 1 } },
+    ],
+  }));
+  const assistant = createModelAssistant<{ role?: string }>({
+    tools,
+    infer,
+    maxSteps: 2,
+    dispatch: 'each',
+    exhausted: () => 'stuck',
+  });
+  const session = assistant.open();
+
+  expect(await session.send('x')).toBe('stuck');
+  expect(session.items.map((item) => (item.kind === 'output' ? item.error : item.kind))).toEqual([
+    'call',
+    'not_offered',
+    'call',
+    'invalid',
+    'call',
+    'not_offered',
+    'call',
+    'invalid',
+  ]);
+  expect(search).not.toHaveBeenCalled();
+});
+
+// 'single' is the default here too: a multi-call response runs nothing.
+it('marks every call invalid on a multi-call response by default', async () => {
+  const infer = vi.fn(async ({ step }): Promise<Inference> =>
+    step === 0
+      ? {
+          status: 'calls',
+          tokens: 1,
+          calls: [
+            { name: 'searchWines', id: 'c1', args: { q: 'a' } },
+            { name: 'searchWines', id: 'c2', args: { q: 'b' } },
+          ],
+        }
+      : { status: 'answer', tokens: 1, answer: 'once' },
+  );
+  const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
+  const session = assistant.open();
+
+  expect(await session.send('x')).toBe('once');
+  expect(session.items.filter((item) => item.kind === 'output').map((item) => item.error)).toEqual([
+    'invalid',
+    'invalid',
+  ]);
+  expect(search).not.toHaveBeenCalled();
+});
+
+// A byte budget compacts older turns inside send — the newest utterance
+// always survives and dropped turns free budget for the request.
+it('packs the conversation under the configured budget', async () => {
+  const seen: ModelMessage[][] = [];
+  const infer = vi.fn(async ({ messages }: Parameters<AssistantInfer>[0]): Promise<Inference> => {
+    seen.push(messages);
+    return { status: 'answer', tokens: 1, answer: 'ok' };
+  });
+  const assistant = createModelAssistant<{ role?: string }>({ infer, contextBytes: 200 });
+  const session = assistant.open();
+
+  await session.send('最初の長い発話で履歴を埋める'.repeat(10));
+  await session.send('最新の質問');
+
+  const last = seen[1]!;
+  expect(last.at(-1)).toEqual({ role: 'user', content: '最新の質問' });
+  expect(last.length).toBeLessThan(4);
+});
+
+// The inventory example: search returns three wines, the reply presents two,
+// "2本目を詳しく" must resolve the presented id — while the third wine and
+// internal references never reach the model.
+it('resolves "the second one" from retained facts without leaking the rest', async () => {
+  const wines = [
+    { id: 'w1', name: 'Morey-Saint-Denis', internalSku: 'SKU-001' },
+    { id: 'w2', name: 'Chambolle-Musigny', internalSku: 'SKU-002' },
+    { id: 'w3', name: 'Gevrey-Chambertin', internalSku: 'SKU-003' },
+  ];
+  const searchWines = tool({ inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
+  const details = vi.fn(async ({ id }: { id: string }) => `details:${id}`);
+  const getWineDetails = tool({ inputSchema: z.strictObject({ id: z.string() }), execute: details });
+  const seen: ModelMessage[][] = [];
+  // The mock model resolves "2本目" only from what it can read — it cannot
+  // reach the unshown third wine because it is never rendered.
+  const infer = vi.fn(async ({ messages, step }: Parameters<AssistantInfer>[0]): Promise<Inference> => {
+    seen.push(messages);
+    if (step > 0) {
+      return { status: 'answer', tokens: 1, answer: '回答' };
+    }
+    const latest = messages.at(-1);
+    if (latest?.role === 'user' && latest.content === '2本目を詳しく') {
+      const prior = messages.find(
+        (message) =>
+          message.role === 'assistant' && typeof message.content === 'string' && message.content.includes('tools'),
+      );
+      const presented = JSON.parse((prior as { content: string }).content).tools[0].result;
+      return {
+        status: 'calls',
+        tokens: 1,
+        calls: [{ name: 'getWineDetails', id: 'd1', args: { id: presented[1].id } }],
+      };
+    }
+    return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 's1', args: { q: 'ブルゴーニュ' } }] };
+  });
+  const assistant = createModelAssistant<{ role?: string }>({
+    tools: {
+      // Only the presented pair is retained for inference; internal SKUs
+      // are app-only references.
+      searchWines: {
+        tool: searchWines,
+        retain: (result) => (result as typeof wines).slice(0, 2).map(({ id, name }) => ({ id, name })),
+        references: (result) => (result as typeof wines).map(({ internalSku }) => internalSku),
+      },
+      getWineDetails,
+    },
+    infer,
+  });
+  const session = assistant.open();
+  await session.send('ブルゴーニュの赤を探して');
+
+  // The reply keeps the presented pair for inference and the SKUs for the app.
+  const replyEntry = session.entries.at(-1);
+  expect(replyEntry).toMatchObject({
+    context: {
+      role: 'assistant',
+      tools: [{ result: [{ id: 'w1' }, { id: 'w2' }] }],
+      references: [{ name: 'searchWines', value: ['SKU-001', 'SKU-002', 'SKU-003'] }],
+    },
+  });
+
+  const restored = assistant.open(session.state());
+  await restored.send('2本目を詳しく');
+
+  // The correct presented id executed; the unshown wine never reached the model.
+  expect(details.mock.calls).toEqual([[{ id: 'w2' }, expect.anything()]]);
+  const rendered = JSON.stringify(seen.at(-1));
+  expect(rendered).toContain('w2');
+  expect(rendered).not.toContain('w3');
+  expect(rendered).not.toContain('SKU-');
+});
+
+it('executes catalog tools declared with defineTool-style shapes', async () => {
+  const run = vi.fn(async (call: { args: unknown }) => `hit:${JSON.stringify(call.args)}`);
+  const assistant = createModelAssistant<{ role?: string }>({
+    tools: [
+      {
+        name: 'lookup',
+        description: 'lookup',
+        parameters: { type: 'object', properties: { id: { type: 'string' } } },
+        execute: run,
+      },
+    ],
+    infer: vi.fn(async ({ step }): Promise<Inference> =>
+      step === 0
+        ? { status: 'calls', tokens: 1, calls: [{ name: 'lookup', id: 'c1', args: { id: 'a' } }] }
+        : { status: 'answer', tokens: 1, answer: 'yes' },
+    ),
+  });
+
+  expect(await assistant.open().send('探して')).toBe('yes');
+  expect(run.mock.calls).toEqual([[{ name: 'lookup', id: 'c1', args: { id: 'a' } }, expect.anything()]]);
+});
+
+it('routes once per send and escalates failed steps only', async () => {
+  const usage = vi.fn();
+  const classify = vi.fn(async () => ({ choice: 'routine' as const, confidence: 1, tokens: 4 }));
+  const seen: unknown[] = [];
+  const session = createModelAssistant({
+    routing: { models: { routine: 'small', reasoning: 'medium', advanced: 'large' }, classify },
+    tools,
+    onUsage: usage,
+    infer: async ({ model, step }) => {
+      seen.push(model);
+      if (step === 0)
+        return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', args: { q: 'red' }, id: 'c1' }] };
+      if (step === 1) return { status: 'calls', tokens: 2, calls: [{ name: 'missing', args: {}, id: 'c2' }] };
+      return { status: 'answer', tokens: 3, answer: 'ok' };
+    },
+  }).open();
+  await Promise.all([session.send('wine'), session.send('訂正')]);
+  expect(seen).toEqual(['small', 'small', 'medium', 'small', 'small', 'medium']);
+  expect(classify.mock.calls).toEqual([
+    ['wine', false],
+    ['訂正', true],
+  ]);
+  expect(usage.mock.calls.flat()).toEqual([4, 1, 2, 3, 4, 1, 2, 3]);
+});
+
+it('recalls related snapshots together without modifying stored history', async () => {
+  const seen: string[][] = [];
+  for (const budget of [500, 105]) {
+    const session = createModelAssistant<{ role: string; key: string }>({
+      contextBytes: budget,
+      recall: {
+        activeBudget: 1,
+        searchable: (entry) => (typeof entry === 'string' ? entry : entry.text),
+        subjects: (entry) => (typeof entry === 'string' ? [] : [entry.context.key]),
+      },
+      infer: async ({ messages }) => {
+        seen.push(messages.map((m) => String(m.content)));
+        return { status: 'answer', answer: 'ok', tokens: 1 };
+      },
+    }).open([
+      'wine',
+      { text: 'old', context: { role: 'assistant', key: 'red' } },
+      'update',
+      { text: 'new', context: { role: 'assistant', key: 'red' } },
+      'unrelated',
+    ]);
+    await session.send('ＷＩＮＥ');
+    expect(session.state().messages).toContain('unrelated');
+  }
+  expect(seen[0]).toEqual([
+    'wine',
+    expect.stringContaining('old'),
+    'update',
+    expect.stringContaining('new'),
+    'ＷＩＮＥ',
+  ]);
+  expect(seen[1]).toEqual(['ＷＩＮＥ']);
+});
+
+it('never restores duplicate provider calls as successful evidence', async () => {
+  const prompts: ModelMessage[][] = [];
+  const assistant = createModelAssistant<{ role?: string }>({
+    tools,
+    contextBytes: 4096,
+    infer: async ({ messages }) => {
+      prompts.push(messages);
+      if (prompts.length === 1)
+        return {
+          status: 'calls',
+          tokens: 1,
+          calls: ['a', 'b'].map((q) => ({
+            id: 'x',
+            name: 'searchWines',
+            args: { q },
+            providerExecuted: true,
+            result: 'ambiguous-result',
+          })),
+        };
+      return { status: 'answer', tokens: 1, answer: 'done' };
+    },
+  });
+  const session = assistant.open();
+  await session.send('first');
+  const saved = session.state();
+  expect(JSON.stringify(saved)).not.toContain('ambiguous-result');
+  await assistant.open(saved).send('second');
+  expect(prompts).toHaveLength(3);
+  expect(JSON.stringify(prompts)).not.toContain('ambiguous-result');
+  expect(search).not.toHaveBeenCalled();
+});
+
+it('keeps reused IDs distinct when retention omits the first result', async () => {
+  const assistant = createModelAssistant<{ role?: string }>({
+    tools: {
+      searchWines: { tool: tools.searchWines, retain: (value) => (value === 'found:first' ? undefined : value) },
+    },
+    infer: async ({ step }) =>
+      step < 2
+        ? {
+            status: 'calls',
+            tokens: 1,
+            calls: [{ name: 'searchWines', id: 'same', args: { q: step === 0 ? 'first' : 'second' } }],
+          }
+        : { status: 'answer', tokens: 1, answer: 'done' },
+  });
+  const session = assistant.open();
+  await session.send('search');
+  expect(session.entries.at(-1)).toMatchObject({
+    context: {
+      tools: [
+        { args: { q: 'first' }, result: undefined },
+        { args: { q: 'second' }, result: 'found:second' },
+      ],
+    },
+  });
+});

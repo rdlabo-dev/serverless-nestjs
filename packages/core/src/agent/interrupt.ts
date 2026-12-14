@@ -1,0 +1,262 @@
+import { checkpointPolicy } from '../conversation/checkpoint.js';
+import { restore, snapshot, type Conversation } from '../context/conversation.js';
+import type { ThreadStore, ThreadState, Receipt } from '../conversation/thread-store.js';
+import type { Observation } from '../conversation/observation.js';
+import {
+  reconcilers,
+  resumable,
+  type Pause,
+  type ExecutionConfig,
+  type InterruptDecision,
+} from '../tools/confirmation.js';
+import type { Runtime } from './conversation.js';
+import type { TurnAccounting } from '../usage/budget.js';
+import { finishTurn } from './turn.js';
+
+export function decision(input: InterruptDecision): InterruptDecision {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    Reflect.ownKeys(input).length !== 2 ||
+    !Object.hasOwn(input, 'approved') ||
+    !Object.hasOwn(input, 'interruptId')
+  )
+    throw new TypeError('Expected only interruptId and approved');
+  const { interruptId, approved } = input;
+  if (typeof interruptId !== 'string' || !interruptId.trim() || typeof approved !== 'boolean')
+    throw new TypeError('Invalid interrupt decision');
+  return { interruptId, approved };
+}
+
+function append(count: number, state: Conversation | undefined, message: string, reply: string) {
+  const history = restore(state) ?? { messages: [], observations: [] };
+  const messages = [...history.messages, message, reply];
+  return snapshot({ ...history, messages }, count, state?.checkpoint);
+}
+
+export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
+export function executionFor(
+  settings: ExecutionConfig | undefined,
+  { catalog, names, recentCount }: Runtime,
+  store?: ThreadStore,
+) {
+  if (settings === undefined) return;
+  if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
+    throw new TypeError('Durable execution requires a durable conversation store with withLock');
+  const { version, ttlMs = 300000, interrupts = false, checkpoints: enabled = false } = settings;
+  if (typeof interrupts !== 'boolean' || typeof enabled !== 'boolean' || !(interrupts || enabled))
+    throw new TypeError('Enable execution.checkpoints or execution.interrupts');
+  if (
+    typeof version !== 'string' ||
+    !version.trim() ||
+    !Number.isSafeInteger(ttlMs) ||
+    ttlMs < 1 ||
+    !Number.isSafeInteger(Date.now() + ttlMs)
+  )
+    throw new TypeError('Expected execution.version and a positive ttlMs');
+  const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
+  for (const operation of catalog) {
+    const handler = resumable.get(operation);
+    if (handler) handlers.set(operation.name, handler);
+  }
+  const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
+  if (!names.length) throw new TypeError('Durable execution requires tools');
+  if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
+  return {
+    checkpoints,
+    interrupts,
+    async reconcile(
+      id: string,
+      key: string,
+      state: ThreadState,
+      input: InterruptDecision | { runId: string },
+      allowed: readonly string[] | undefined,
+      context: object | undefined,
+      signal?: AbortSignal,
+      budgetScope?: string,
+    ) {
+      const conflict = () => finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+      const row = state.execution,
+        receipt = state.interrupt;
+      const pending = receipt?.state === 'claimed' ? receipt : undefined;
+      const write = row?.write;
+      if (
+        'runId' in input
+          ? !row || row.runId !== input.runId
+          : !pending || pending.interruptId !== input.interruptId || !input.approved
+      )
+        return conflict();
+      if (
+        row &&
+        (!checkpoints || row.version !== version || row.budgetScope !== budgetScope || write?.state !== 'claimed')
+      )
+        return conflict();
+      if (
+        receipt &&
+        (!pending ||
+          pending.version !== version ||
+          (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
+      )
+        return conflict();
+      const name = write?.name ?? pending?.name;
+      const idempotencyKey = write?.key ?? pending?.interruptId;
+      if (!name || !idempotencyKey || (allowed && !allowed.includes(name))) return conflict();
+      const action = catalog.find((t) => t.name === name);
+      const reconcile = action && reconcilers.get(action);
+      if (!reconcile) return conflict();
+      signal?.throwIfAborted();
+      const outcome = await reconcile({ idempotencyKey, context, abortSignal: signal });
+      signal?.throwIfAborted();
+      if (outcome !== 'completed' && outcome !== 'not_executed') return conflict();
+      const text =
+        outcome === 'completed' ? 'Action completed.' : 'Action was not executed. Submit a new request to proceed.';
+      await store.save(key, {
+        ...append(recentCount, state, row?.message ?? 'Confirmed.', text),
+        ...(pending && {
+          interrupt: { interruptId: pending.interruptId, state: outcome === 'completed' ? 'completed' : 'invalidated' },
+        }),
+      });
+      return finishTurn(id, undefined, { text });
+    },
+    async pause(
+      id: string,
+      key: string,
+      state: ThreadState | undefined,
+      message: string,
+      pause: Pause,
+      accounting: TurnAccounting,
+      journal?: import('../conversation/checkpoint.js').Journal,
+    ) {
+      const { nameOfTool: name, input, args, confirmation } = pause;
+      if (!handlers.has(name)) throw new TypeError('Unknown interrupt action');
+      const interrupt = {
+        interruptId: crypto.randomUUID(),
+        summary: confirmation.summary,
+        expiresAt: Date.now() + ttlMs,
+      };
+      const next: ThreadState = {
+        ...(journal
+          ? (state ?? snapshot({ messages: [] }, recentCount))
+          : append(recentCount, state, message, 'Awaiting confirmation. No action taken.')),
+        execution: journal && {
+          ...journal.row,
+          totalTokens: journal.total(accounting.usage.totalTokens),
+          expiresAt: interrupt.expiresAt,
+        },
+        interrupt: {
+          ...interrupt,
+          state: 'pending',
+          version,
+          resourceVersion: confirmation.version,
+          name,
+          input,
+          args,
+        },
+      };
+      await store.save(key, next);
+      return finishTurn(id, accounting, { interrupt });
+    },
+    async resume(
+      id: string,
+      key: string,
+      state: ThreadState,
+      answer: InterruptDecision,
+      allowed: readonly string[] | undefined,
+      context: object | undefined,
+      signal: AbortSignal | undefined,
+      observation: Observation,
+      budgetScope?: string,
+    ) {
+      const command = state.interrupt;
+      const { interruptId, approved } = answer;
+      const fail = (errorCode: 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled') =>
+        finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.entries }, { errorCode });
+      if (!command || command.interruptId !== interruptId) return fail('invalid_request');
+      const done = (text: string) =>
+        finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.entries }, { text });
+      const completed = 'Action completed.',
+        declined = 'Action declined. No action taken.';
+      if (command.state === 'completed' && approved) return done(completed);
+      if (command.state === 'declined' && !approved) return done(declined);
+      if (command.state !== 'pending') return fail('thread_conflict');
+      let resolved = false;
+      const save = async (status: Receipt['state'], text?: string) => {
+        const row = state.execution;
+        const continuing = row && (status === 'claimed' || status === 'completed');
+        const next: ThreadState = {
+          ...(text && !continuing
+            ? append(recentCount, state, row?.message ?? (approved ? 'Confirmed.' : 'Declined.'), text)
+            : state),
+          execution: continuing
+            ? {
+                ...row,
+                write: { name: command.name, key: interruptId, state: status === 'claimed' ? 'claimed' : 'completed' },
+              }
+            : undefined,
+          interrupt:
+            status === 'claimed'
+              ? { interruptId, state: status, name: command.name, version }
+              : { interruptId, state: status },
+        };
+        await store.save(key, next);
+        if (!resolved && status !== 'completed') {
+          resolved = true;
+          observation.notify({
+            type: 'interrupt.resolved',
+            runId: observation.runId,
+            resolution: status === 'claimed' ? 'approved' : status,
+          });
+        }
+        return next;
+      };
+      if (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now()) {
+        await save('expired');
+        return fail('thread_conflict');
+      }
+      if (!approved) {
+        await save('declined', declined);
+        return done(declined);
+      }
+      if (
+        state.execution &&
+        (!checkpoints ||
+          state.execution.budgetScope !== budgetScope ||
+          state.execution.version !== version ||
+          state.execution.write)
+      )
+        return fail('thread_conflict');
+      const handler = handlers.get(command.name);
+      if (!handler || version !== command.version || (allowed && !allowed.includes(command.name))) {
+        await save('invalidated');
+        return fail('forbidden');
+      }
+      // Persist the claim before crossing the external write boundary. Never replay
+      // an indeterminate result, even if the worker dies before saving the receipt.
+      try {
+        const executed = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
+          const accepted = await handler(command, { context, abortSignal: signal }, async () => {
+            if (Date.now() >= command.expiresAt) throw new Expired();
+            await save('claimed');
+            if (Date.now() >= command.expiresAt) throw new Expired();
+          });
+          return accepted ? true : undefined;
+        });
+        if (!executed) {
+          await save('invalidated');
+          return fail(signal?.aborted ? 'cancelled' : 'forbidden');
+        }
+        const next = await save('completed', completed);
+        if (next.execution) return { continuation: next };
+        return done(completed);
+      } catch (error) {
+        if (error instanceof Expired) {
+          await save('expired');
+          return fail('thread_conflict');
+        }
+        return fail(signal?.aborted ? 'cancelled' : 'internal_error');
+      }
+    },
+  };
+}
+class Expired extends Error {}

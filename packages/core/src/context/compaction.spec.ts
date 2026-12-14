@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import { planCompaction, fitMemory, memoryReserveBytes } from './index.js';
+
+const batch = { through: '2', ids: ['1', '2'], turns: ['old', 'new'] };
+
+it('restores an oversized batch without repeating visible turns', () => {
+  expect(fitMemory({ batch }, new Set(['1']), 32)).toEqual({ pending: [{ id: '2', text: 'new' }] });
+});
+
+it('keeps the checkpoint and signals a gap when no whole turn fits', () => {
+  const checkpoint = { through: '0', summary: 'earlier' };
+  expect(fitMemory({ batch, checkpoint }, new Set(), 0)).toEqual({ checkpoint, incomplete: true });
+});
+
+it('omits empty memory when all pending turns are visible', () => {
+  expect(fitMemory({ pending: [{ id: '1', text: 'old' }] }, new Set(['1']), 0)).toBeUndefined();
+});
+
+it('budgets for the checkpoint, escaped text and gap marker in a JSON request', () => {
+  const request = { messages: ['質問'] };
+  const checkpoint = { through: '0', summary: '要約' };
+  const pending = [{ text: '古い'.repeat(100) }, { text: '直近の"回答"' }];
+  const memory = { checkpoint, pending };
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+  const limit = bytes(request) + memoryReserveBytes(memory) + bytes(pending[1]) + 1;
+  const fitted = fitMemory(memory, new Set(), limit - bytes(request) - memoryReserveBytes(memory));
+  expect(fitted).toEqual({ checkpoint, pending: pending.slice(1), incomplete: true });
+  expect(bytes({ ...request, memory: fitted })).toBeLessThanOrEqual(limit);
+  expect(memoryReserveBytes(undefined)).toBe(0);
+});
+
+it('waits for the configured backlog even when it exceeds one batch', () => {
+  const turns = Array.from({ length: 12 }, (_, i) => ({ id: String(i), text: 'x' }));
+  const plan = (n: number, bytes: number) =>
+    planCompaction(turns.slice(0, n), undefined, { recentTurns: 0, compaction: { turns: 12, bytes } });
+  expect(plan(11, 45).batch).toBeUndefined();
+  expect(plan(12, 100).batch?.turns).toHaveLength(8);
+  expect(plan(11, 44).batch?.turns).toHaveLength(8);
+  expect(plan(11, 44).pending).toEqual(turns.slice(8, 11));
+});
+
+it('counts UTF-8 and JSON escaping only outside the protected tail', () => {
+  const turns = [
+    { id: '1', text: 'あ\n' },
+    { id: '2', text: 'z'.repeat(5000) },
+  ];
+  expect(planCompaction(turns, undefined, { recentTurns: 1, compaction: { bytes: 9 } }).batch).toBeUndefined();
+  expect(planCompaction(turns, undefined, { recentTurns: 1, compaction: { bytes: 8 } }).batch?.through).toBe('1');
+  expect(
+    planCompaction(turns, undefined, { recentTurns: 1, canCompact: false, compaction: { turns: 1 } }).batch,
+  ).toBeUndefined();
+});
+
+it.each([0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects invalid thresholds (%s)', (value) => {
+  for (const key of ['turns', 'bytes'])
+    expect(() => planCompaction([], undefined, { compaction: { [key]: value } })).toThrow('compaction.' + key);
+});
+
+it('never bypasses a caller veto when switching to named options', () => {
+  const turns = [{ id: 'a', text: 'older' }];
+  expect(planCompaction(turns, undefined, { recentTurns: 0, compaction: { turns: 1 } }, false).batch).toBeUndefined();
+  expect(planCompaction(turns, undefined, 0, false).incomplete).toBe(true);
+});

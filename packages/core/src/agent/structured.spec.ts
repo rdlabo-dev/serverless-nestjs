@@ -1,0 +1,90 @@
+import { it, expect, vi } from 'vitest';
+import { createStructuredAssistant, estimateStructuredTokens } from '../experimental-structured.js';
+import { planCompaction, resumeMemory } from '../context/index.js';
+import type { StructuredStep, StructuredTransport, JevDecision } from '../experimental-structured.js';
+
+async function draftTurn(maxTurnTokens?: number) {
+  const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
+  const verdicts = ['accept', 'retry', 'accept'];
+  const jev: JevDecision = async ({ questions }) => {
+    const key = questions.difficulty ? 'difficulty' : 'review';
+    return {
+      tokens: 2,
+      answers: {
+        [key]: { type: 'choice', choice: key === 'difficulty' ? 'routine' : verdicts.shift(), confidence: 1 },
+      },
+    };
+  };
+  const draft = { name: 'draft', description: 'write', parameters: {} };
+  const execute = vi.fn(async (_call: unknown, { compose }: StructuredStep) => compose([{ stock: 3 }], draft, String));
+  const transport: StructuredTransport = async ({ model, tools }) => ({
+    status: 'calls',
+    tokens: 10,
+    calls: [{ name: tools[0]!.name, args: model === 'small' ? '5' : '3' }],
+  });
+  const settle = vi.fn();
+  const result = await createStructuredAssistant<string>({
+    models,
+    maxTurnTokens,
+    transport,
+    jev,
+    context: {},
+    prepare: () => ({ tools: [{ name: 'stock', description: 'lookup', parameters: {}, execute }], input: [] }),
+    exhausted: () => '',
+    unavailable: () => '',
+    settle,
+  }).ask('stock?');
+  return { result, execute, settle };
+}
+
+it('regenerates prose against the same evidence without replaying the tool', async () => {
+  const { result, execute, settle } = await draftTurn();
+  expect(result.reply).toBe('3');
+  expect(execute).toHaveBeenCalledOnce();
+  expect(result.usage.totalTokens).toBe(38);
+  expect(settle.mock.calls).toEqual([[result.usage]]);
+  expect(result.usage.calls.filter((s) => s.stage === 'generate').map((s) => s.model)).toEqual([
+    'small',
+    'small',
+    'medium',
+  ]);
+});
+
+it('stops after a nested draft crosses the limit and settles all its tokens', async () => {
+  const { result, execute, settle } = await draftTurn(15);
+  expect(result.reply).toBe('');
+  expect(result.usage).toMatchObject({ totalTokens: 24, budgetStopped: true });
+  expect(execute).toHaveBeenCalledOnce();
+  expect(settle.mock.calls).toEqual([[result.usage]]);
+});
+
+it('never advances a missing boundary and only folds complete turns before the tail', () => {
+  const turns = Array.from({ length: 12 }, (_, i) => ({ id: String(i), text: 'turn ' + i }));
+  const checkpoint = { through: '2', summary: 'updated' };
+  const plan = planCompaction(turns, checkpoint);
+  expect(plan.batch).toEqual({
+    through: '8',
+    ids: turns.slice(3, 9).map((t) => t.id),
+    turns: turns.slice(3, 9).map((t) => t.text),
+  });
+  expect(plan.pending).toEqual(turns.slice(9));
+  expect(planCompaction(turns.slice(3), checkpoint)).toEqual({ pending: turns.slice(-3), incomplete: true });
+  const retry = resumeMemory(plan);
+  expect(retry.batch).toBeUndefined();
+  expect(retry.pending).toEqual(turns.slice(3));
+  expect(retry.checkpoint).toEqual(checkpoint);
+  expect(retry.pending?.map((row) => row.text)).toEqual(turns.slice(3).map((row) => row.text));
+  expect(resumeMemory(retry)).toEqual(retry);
+  const accepted = resumeMemory(plan, { through: '8', summary: 'accepted' });
+  expect(accepted.pending).toEqual(turns.slice(9));
+});
+
+it('reserves for the configured step limit and only includes compaction when a batch is planned', () => {
+  const first = { input: ['確認'], tools: [] };
+  const options = { maxOutputTokens: 100 };
+  const estimate = estimateStructuredTokens(first, options);
+  expect(estimate).toBe(2 * estimateStructuredTokens(first, { ...options, maxSteps: 1 }));
+  const memory = { batch: { through: '1', turns: ['older'] } };
+  expect(estimateStructuredTokens(first, { ...options, memory })).toBeGreaterThan(estimate);
+  expect(() => estimateStructuredTokens(first, { ...options, maxSteps: 0 })).toThrow(RangeError);
+});

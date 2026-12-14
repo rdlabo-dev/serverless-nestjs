@@ -1,0 +1,86 @@
+# Run options
+
+[API reference](api.md) · [Type-checked example](invocation.mts) · [Confirmation](confirmation.md)
+
+## Set ceilings once, narrow them for a request
+
+```ts
+const agent = createAgent({
+  provider,
+  tools,
+  limits: { maxSteps: 5, maxTokens: 10000, maxRetries: 1, timeoutMs: 30000 },
+});
+
+const turn = await agent.run(message, {
+  limits: { maxSteps: 3, maxOutputTokens: 800 },
+  budget: { accountId, limitTokens, usedTokens },
+  signal: request.signal,
+});
+```
+
+`limits` applies to one invocation. Each field uses the tighter configured
+value. `budget` owns a cumulative account, reservations and settlement.
+`signal` allows external cancellation. Never copy untrusted JSON into
+these options. Derive the account and ceilings on the server.
+
+| Limit | What it counts |
+| --- | --- |
+| `maxSteps` | Generation attempts including drafts, corrections and transport retries. |
+| `maxTokens` | Admission across classification, generation, review and compaction. Zero disables model work. The last in-flight response may cross the threshold and is billed in full. |
+| `maxOutputTokens` | Per-generation provider cap, including summary generation. Custom direct transports must declare and implement support. |
+| `maxRetries` | Recovery attempts across retryable generation failures, default one. Zero disables transport recovery. Review corrections still count against steps. |
+| `timeoutMs` | Cooperative deadline starting before queueing. The first deadline or caller cancellation wins. |
+
+Steps, output caps and timeouts are positive safe integers. Timeouts must
+fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. Other limits allow zero. Use `limits.maxSteps` and `limits.maxTokens` at startup or per request. Misplaced limits are rejected before inference. A limit never
+increases a smaller reservation. Cancellation cannot roll back a write.
+The runtime waits for outstanding work and settlement, even when a handler
+ignores the signal. Pass the signal to downstream operations. Unrelated
+model requests inside application tools are outside the runtime meter.
+
+## Get a typed result
+
+```ts
+const output = z.object({
+  wines: z.array(z.object({ name: z.string(), remaining: z.number() })),
+});
+
+const turn = await agent.run('Which wines are low?', { output });
+if (turn.finishReason === 'completed') {
+  for (const wine of turn.output.wines) console.log(wine.name, wine.remaining);
+}
+```
+
+The same schema works with `thread.run` and both `runStreamed` methods.
+Checkpointed runs accept text only. Approval alone supports typed output.
+Use a trusted Zod schema with JSON-representable input. The runtime supplies
+the schema to the model, validates the JSON before review and only returns
+the accepted parsed value. Invalid candidates consume generation attempts.
+There is no partial output on failure. Zod transforms run before review,
+so keep them free of side effects. Semantic review checks the model's
+candidate against the evidence. Your application owns any transformation.
+
+A typed Turn retains the original JSON text on the server. Its default
+HTTP response omits `output` and sends empty text. Project only approved
+fields into your own response. Ordinary text calls keep `text` alone.
+For application-defined terminal operations use [structured replies](structured.md).
+A paused action ends the run. By default, resuming returns a deterministic text receipt.
+With [checkpoints](execution.md), approval can start a separately metered
+answer. Supply the original budget account and updated balances.
+
+## Observe one lifecycle
+
+`stage.completed` reports each model attempt. `tool.completed.status`
+distinguishes failure and confirmation. A pause ends with one
+`turn.completed` event whose status is `interrupted`. Only the trusted
+Turn and its HTTP projection contain the interrupt. See [events](api.md#observing-a-run).
+
+### Pre-dispatch decisions
+
+Server-side `onEvent` receives `tool.rejected` once per rejected proposal
+batch, with a run ID and a reason only. Reasons include unavailable tools,
+invalid arguments, multiple calls, a rejected review and exhausted budget.
+No names or inputs are exposed to clients. A failure after dispatch uses
+`tool.completed` instead. A failed attempt with no reliable count has
+`usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count contributes
+zero to the total without implying a free request. Totals include retries and explicit adapter estimates. See [usage and cost sources](usage.md#read-the-provenance-of-a-charge).

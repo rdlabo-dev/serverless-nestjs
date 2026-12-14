@@ -1,0 +1,55 @@
+{
+  "name": "@agent-inside/auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Authorize MCP tools with personal access tokens or OAuth.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rdlabo-dev/agent-inside.git",
+    "directory": "packages/auth"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./cloudflare": {
+      "types": "./dist/cloudflare.d.ts",
+      "default": "./dist/cloudflare.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.2",
+    "@cloudflare/workers-types": "^4.20260501.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && tsc -p test/tsconfig.json && node --test test/*.test.mjs",
+    "verify": "npm run typecheck && npm test",
+    "prepack": "npm run build"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-oauth-provider": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,198 @@
+import { precedingReads } from '../loop/parallel.js';
+import { writeBoundary } from '../tools/confirmation.js';
+import type { Journal } from './checkpoint.js';
+import type { Sample, TraceEntry } from '../usage/accounting.js';
+import type { Tier } from '../routing/route-model.js';
+import { toolOutcomes, type ToolCall } from '../tools/arguments.js';
+
+import type { AgentEvent, Observer, ProgressEvent, StageStatus, Step, ToolStatus, TraceTiming } from './event-types.js';
+function clock() {
+  const start = performance.now();
+  return () => Math.max(0, performance.now() - start);
+}
+
+export class Observation {
+  readonly runId = crypto.randomUUID();
+  readonly startedAt = Date.now();
+  readonly elapsed = clock();
+  private sequence = 0;
+  private parent?: number;
+  private active?: { step: Step; stage: Sample['stage']; elapsed: () => number };
+  private target?: { remaining: number; sample: Sample; entry: Sample & TraceTiming };
+  private review?: { step: Step; entry: TraceTiming };
+  readonly entries: TraceEntry[] = [];
+  ephemeral?: { role: 'user'; content: string };
+  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
+  maxParallelReads?: number;
+  journal?: Journal;
+  control?: import('./control.js').Control;
+  tokens = 0;
+  budgetStopped = false;
+  rejected = (reason: import('./event-types.js').Rejection) =>
+    this.notify({
+      type: 'tool.rejected',
+      runId: this.runId,
+      reason: reason === 'review_rejected' && this.budgetStopped ? 'budget_exceeded' : reason,
+    });
+  // A host may render a domain reply even when execution failed.
+  failure?: 'unavailable' | 'cancelled' | 'budget_exceeded' | 'exhausted';
+  maxStepsReached = false;
+  constructor(
+    private readonly observer?: Observer,
+    private readonly stream?: (event: ProgressEvent) => void,
+  ) {}
+  notify(event: AgentEvent) {
+    const observer = this.observer;
+    if (!observer) return;
+    try {
+      void Promise.resolve(observer(Object.freeze(event))).catch(() => {});
+    } catch {
+      /* Observers never control execution. */
+    }
+  }
+  private publish(event: ProgressEvent) {
+    this.notify(event);
+    this.stream?.(event);
+  }
+  private step(): Step {
+    return {
+      runId: this.runId,
+      stepId: ++this.sequence,
+      startedAt: Date.now(),
+      ...(this.parent && { parentStepId: this.parent }),
+    };
+  }
+  route(difficulty: Tier, selected: Tier, confidence?: number) {
+    const step = this.step();
+    this.entries.push({
+      ...step,
+      stage: 'route',
+      difficulty,
+      selected,
+      confidence,
+      status: 'completed',
+      durationMs: 0,
+    });
+    this.publish({ ...step, type: 'route.selected', difficulty, selected });
+  }
+  instant(): TraceTiming {
+    return { ...this.step(), durationMs: 0, status: 'completed' };
+  }
+  // Complete unmetered failures before settlement snapshots the trace.
+  async stage<T>(stage: Sample['stage'], signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
+    this.start(stage);
+    try {
+      return await work();
+    } finally {
+      if (this.active) {
+        this.stop(signal?.aborted ? 'cancelled' : 'failed');
+      }
+    }
+  }
+  private start(stage: Sample['stage']) {
+    this.stop('failed');
+    const step = this.step();
+    this.active = { step, stage, elapsed: clock() };
+    this.publish({ ...step, type: 'stage.started', stage });
+  }
+  private stop(status: 'failed' | 'cancelled') {
+    if (this.active) this.record({ stage: this.active.stage, tokens: 0 }, status);
+  }
+  record(sample: Sample, status: StageStatus = sample.failure ? 'failed' : 'completed') {
+    const { stage, tokens, model } = sample;
+    if (this.active?.stage !== stage) this.start(stage);
+    const { step, elapsed } = this.active!;
+    this.active = undefined;
+    this.tokens += tokens;
+    const timing = { ...step, durationMs: elapsed(), status };
+    const entry = { ...sample, ...timing };
+    this.entries.push(entry);
+    if (stage === 'generate' || stage === 'compact') this.target = { sample, entry, remaining: 1 };
+    if (stage === 'review') this.review = { step, entry };
+    this.publish({ ...timing, type: 'stage.completed', stage, tokens, ...(typeof model === 'string' && { model }) });
+  }
+  expectReviews(count: number) {
+    if (this.target && count > 1) this.target.remaining = count;
+  }
+  reviewed(verdict?: Sample['verdict']) {
+    if (!this.target || !this.review) return;
+    const { sample, entry } = this.target;
+    if (this.review.entry.status !== 'completed') verdict = undefined;
+    // A partial approval must never count as a successful generation.
+    this.target.remaining--;
+    const complete = verdict !== 'accept' || this.target.remaining === 0;
+    if (complete && verdict) {
+      sample.verdict = verdict;
+      entry.verdict = verdict;
+    }
+    this.review.entry.targetStepId = entry.stepId;
+    this.publish({
+      ...this.review.step,
+      type: 'review.completed',
+      targetStepId: entry.stepId,
+      verdict: verdict ?? 'unavailable',
+    });
+    this.review = undefined;
+    if (complete) this.target = undefined;
+  }
+  instrument<C, R, T extends { execute(call: ToolCall, ctx: C): Promise<R> }>(
+    tool: T,
+    signal: AbortSignal | undefined,
+    onSuccess?: (call: ToolCall) => void,
+  ): T {
+    // Both live and restored reads advance the turn. Only live reads produce new evidence.
+    return {
+      ...tool,
+      execute: async (call: ToolCall, ctx: C) => {
+        const value = await this.dispatch(call, signal, () => tool.execute(call, ctx));
+        if (value !== undefined) onSuccess?.(call);
+        return value;
+      },
+    };
+  }
+  async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>) {
+    const { name } = call;
+    const step = this.step(),
+      elapsed = clock();
+    const entry: TraceEntry = { ...step, stage: 'tool', name, durationMs: 0, status: 'failed' };
+    this.entries.push(entry);
+    const parent = this.parent;
+    const before = precedingReads(call);
+    if (!before) this.parent = step.stepId;
+    const end = (status: ToolStatus) => {
+      if (!toolOutcomes.delete(call)) return;
+      entry.durationMs = elapsed();
+      entry.status = status;
+      this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, name, status });
+    };
+    toolOutcomes.set(call, end);
+    try {
+      this.publish({ ...step, type: 'tool.started', name });
+      signal?.throwIfAborted();
+      const journal = this.journal;
+      if (journal) {
+        const prior = journal.lookup(call);
+        if (prior) {
+          end('completed');
+          return structuredClone(prior.result) as R;
+        }
+        if (journal.policy.writes.has(name))
+          writeBoundary.set(call, {
+            expiresAt: journal.row.expiresAt,
+            release: () => journal.release(),
+            claim: () => journal.claim(name, this.tokens),
+            complete: () => journal.complete(this.tokens),
+          });
+      }
+      const value = await execute();
+      if (before) await before;
+      if (journal) await journal.read(call, value, this.tokens);
+      end(value === undefined ? (signal?.aborted ? 'cancelled' : 'rejected') : 'completed');
+      return value;
+    } finally {
+      end(signal?.aborted ? 'cancelled' : 'failed');
+      writeBoundary.delete(call);
+      if (!before) this.parent = parent;
+    }
+  }
+}

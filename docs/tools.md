@@ -1,0 +1,169 @@
+# Define tools that share a scope
+
+[Developer guide](../GUIDE.md)
+
+For a normal conversation with the protected `stock` tool below, pass `auth` to
+`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+
+```ts
+import { createAgent, draftReply, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
+import { z } from 'zod';
+
+const Permission = { InventoryRead: 'inventory.read' } as const;
+const { tool, isPermission } = definePermissions(Permission);
+type Shop = { name: string; count(item: string): Promise<number> };
+const stock = tool({
+  kind: ToolKind.Read,
+  permissions: [Permission.InventoryRead],
+  description: 'Count an item at the selected shop.',
+  inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
+  async execute({ item }, { context }: ToolContext<Shop>) {
+    return { stock: await context.count(item) };
+  },
+});
+
+// Resolve access from the trusted request context on every turn.
+type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
+
+export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
+  return createAgent({
+    provider: workersProvider(ai, gateway),
+    schema: z.object({ message: z.string().trim().min(1) }),
+    tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
+    async prepare({ message }) {
+      const access = await currentAccess();
+      if (!access) return new Response('Forbidden', { status: 403 });
+      return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
+    },
+    reply: (message, details) => ({ message, fields: [], action: null, ...details }),
+    guard: {
+      fields: { shop: z.string().nullable() },
+      check: ({ shop: requested }, current: Shop) => {
+        if (requested !== null && requested !== current.name) return 'Select that shop first.';
+      },
+    },
+  });
+}
+```
+
+The shared `stock` tool returns only public facts such as `{ stock: 12 }`.
+Register it directly with MCP or an agent. On a screen, `draftReply` passes those
+facts to a reviewed draft and formats the accepted text with `reply`. Set
+`includeQuestion: false` to omit the latest question from the draft input.
+The screen guard runs before the read. A guard refusal skips drafting.
+Use `fromEvidence` directly only in screen-specific or structured handlers.
+Evidence cannot be serialized as a tool result.
+
+Return current server permissions from `prepare` for protected portable reads.
+Every declared permission is required before routing. Omitting permissions selects
+only unmarked portable reads. An empty list hides all portable reads. SDK tools still require their own `policies.enabled` to restrict access.
+Portable actions and proposals cannot run on this read-only path.
+
+Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
+
+Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
+
+## Built-in reads
+
+Core resolves relative dates in `z.iso.date()` fields automatically using the
+configured calendar. No date tool is required. Trading days and closures depend
+on the app's business rules.
+
+For data that depends on the current request, opt in explicitly.
+
+```ts
+import { currentSelection, previousRead } from '@agent-inside/core/tools';
+
+type Context = { shop: string | null; counts: ReadonlyMap<number, { total: number }> };
+const tools = {
+  selectedShop: currentSelection((ctx: Context) => ctx.shop),
+  explainCount: previousRead({
+    description: 'Explain a count from a past reply.',
+    history: (ctx: Context) => ctx.counts,
+    project: row => row ? String(row.total) : 'Count unavailable.',
+  }),
+};
+```
+
+Supply only observations authorized for this request. An unknown `readTurn` index or explicit null passes `undefined` to
+`project`. Omitting the field fails validation. No other turn is substituted.
+These are unpermissioned reads. Keep private history in chat and use
+`permissions.tool` for catalogs that require declared permissions.
+
+## Portable tools
+
+Use `@agent-inside/core/tools` for shared business operations. It loads Zod
+without the AI SDK, providers or agent loop. Use `tool` for a named map.
+For a structured list, import `defineTool` from `@agent-inside/core/structured` and supply the name in the declaration.
+Both use the same schema and confirmation checks.
+
+```ts
+import { bindTools, tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { z } from 'zod';
+
+type Services = { inventory: { count(sku: string): Promise<number> } };
+const inventory = tool({
+  kind: ToolKind.Read,
+  description: 'Look up current stock by SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
+});
+
+export const tools = { inventory };
+export const operations = bindTools(tools);
+```
+
+For [Agent Inside Auth](../packages/auth/README.md), register every protected
+tool with `definePermissions(Permission).tool` as in the screen example above.
+All listed permissions are required. Multiple tools can share them.
+Plain `tool()` rejects permission declarations.
+Raw `bindTools` adapters should filter using `operation.permits(permissions)`
+and pass the same `permissions` with `context` to `operation.execute`.
+The operation checks again before validation, approval or execution.
+
+Pass `tools` directly to `createAgent({ provider, tools })` or `createMcpServer({ name, version, tools })`.
+A shared map must avoid the agent's reserved names `other`, `ask_user`, `answer_question`
+and `explain_blocker`. MCP-only maps do not reserve these names.
+
+Use `ToolContext<Services>` to declare each handler's dependencies. For a map with
+inventory and pricing handlers, TypeScript requires both services on the execution
+context and limits `allowedTools` to keys of that map. Both paths describe the
+input before Zod transforms and validate it once per invocation. Strict model
+schemas can require explicit values where MCP clients may rely on defaults.
+
+Adapter authors
+can instead use `operations` to access each operation's name, `kind`, description,
+JSON Schema in `parameters`, and `execute(args, { context, abortSignal })`.
+Invalid arguments return `undefined` without invoking the handler. Pass an optional
+`onInvalidArguments(fields)` in the execution options to distinguish this case from
+a handler returning `undefined`. The callback receives only declared top-level field
+names and can receive an empty array for an object-level error. Actions
+enforce approval and the [same output policy](conversations.md#actions-and-existing-tools).
+Adapters must authenticate callers and select authorized tools themselves.
+For Streamable HTTP, pass the same map to [createMcpServer](../packages/mcp/README.md).
+The MCP adapter leaves model execution and accounting to the external client.
+
+For existing AI SDK tools and screen helpers use `@agent-inside/core/ai-sdk`.
+An unmarked SDK tool retains its own output semantics. Declare writes with
+`ToolKind.Action` to use Core's confirmation and disclosure rules.
+
+## Dates in portable tools
+
+Set `timeZone: 'Asia/Tokyo'` on the agent or MCP server. Keep using
+`z.iso.date()` in the tool. The caller can send an ISO date, `today`,
+`yesterday`, `tomorrow`, `month_start`, `month_end`, a day such as
+`{ dayOfMonth: 31, direction: 'next' }` or a period boundary such as
+`{ period: 'last_week', edge: 'from' }`. Both directions include today and
+skip months without that day. Handlers and approval checks receive ISO dates.
+Use `z.iso.date().meta({ relative: false })` for literal dates such as a
+birthday. The original Zod schema outside the tool is unchanged.
+Relative dates work in object properties, including nested objects, arrays,
+optional and nullable fields, and unions. For tuples, records and recursive
+schemas, provide literal ISO dates.
+
+The default is UTC and weeks start Monday. For a different trading day, pass
+`calendar: { today, timeZone, weekStartsOn: 0 }` from trusted application
+state at invocation. A saved confirmation retains its original date.
+Opening days and holidays belong to the business. Bump the execution version
+when changing the date contract of durable operations.

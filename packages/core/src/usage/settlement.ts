@@ -1,0 +1,50 @@
+import { InvalidUsage, type usageLedger } from './accounting.js';
+import type { TokenBudget, TokenGrant, TurnAccounting } from './budget.js';
+
+type Ledger = ReturnType<typeof usageLedger>;
+
+/** Keep observed work attached to a failed turn, even when settlement itself fails. */
+export class TurnError extends Error implements TurnAccounting {
+  constructor(
+    cause: unknown,
+    readonly usage: TurnAccounting['usage'],
+    readonly trace: TurnAccounting['trace'] = [],
+    readonly budget?: TokenBudget,
+  ) {
+    super('Assistant turn failed', { cause });
+    this.name = 'TurnError';
+  }
+}
+
+// Execute and settle exactly once. Both transports report the same paid work on failure.
+export async function withSettlement<T>(
+  ledger: Ledger,
+  settle: TokenGrant['settle'] | undefined,
+  work: () => Promise<T>,
+  unavailable: () => T,
+) {
+  let outcome: { value: T } | { cause: unknown };
+  try {
+    outcome = { value: await work() };
+  } catch (cause) {
+    outcome = { cause };
+  }
+  const usage = ledger.total();
+  let budget: TokenBudget | void;
+  try {
+    budget = await settle?.(usage);
+  } catch (cause) {
+    throw new TurnError(cause, usage, ledger.trace());
+  }
+  if ('cause' in outcome) {
+    if (!(outcome.cause instanceof InvalidUsage))
+      throw new TurnError(outcome.cause, usage, ledger.trace(), budget || undefined);
+    return { value: unavailable(), budget };
+  }
+  return { value: outcome.value, budget };
+}
+
+// Lower-level structured handlers receive the original exception for their own error mapping.
+export function rethrowCause(error: unknown): never {
+  throw error instanceof TurnError ? error.cause : error;
+}

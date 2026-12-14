@@ -1,0 +1,214 @@
+# Usage and cost
+
+[Developer guide](../GUIDE.md)
+
+Both managed `createAgent` and structured `createStructuredAgent` accept
+`budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to
+12,000 tokens or the remaining balance, whichever is smaller.
+Set `maxTurnTokens` inside the budget to change this ceiling. Each new call
+checks the grant. A call already underway may exceed it. All reported tokens
+are charged. A depleted allowance returns HTTP 429 before inference.
+If a structured turn reaches the ceiling before the next step, the default
+handler returns 429 or sends an error event for an open stream. A custom
+`exhausted(reason)` handler receives `'budget'` in this case.
+
+`limitTokens` has no calendar reset. The default counter lives on one
+assistant and covers all its threads. Optional `usedTokens` starts it at
+the amount already spent.
+
+The default in-memory account store lives as long as the agent. It retains one row per account and billing period, including previous months. Expiring a reservation does not delete the balance. For long-lived services, use a transactional store with a retention policy that accounts for late settlements. See the [server example](http.md#share-one-agent) and supply `storage.usage` at startup.
+
+Register your implementation of `BudgetStore` once. The server determines the account ID from the authenticated session for each request.
+
+```ts
+const agent = createAgent({ provider, tools, storage: { usage: transactionalStore } });
+const turn = await agent.run(message, {
+  scope: [tenantId, userId],
+  budget: { accountId: tenantId, monthlyTokens: 500_000 },
+});
+```
+
+For a [shared server](http.md#share-one-agent), pass the budget in
+`agent.run(message, { scope, context, budget })` instead of setting a fixed
+budget. Each owner scope has one balance across threads. Specify
+`budget.accountId` explicitly to charge multiple users to one organization.
+Named accounts use a separate key from owner scopes, even when the ID contains
+a JSON representation of a scope. Use the same account ID and store at startup
+or on a run to share a balance across agents. Store keys are opaque.
+
+Only the transactional account settles usage. The optional `modelHistory.record`
+callback feeds future routing. If that callback fails, the settled turn retains
+its answer, trace and usage. Report statistics failures inside your callback.
+Use a stable, unique billing key and expose the totals only to authorized
+users. Configure `storage.usage` with a transactional store across processes.
+The greater of stored usage and `usedTokens` wins. Starting a chat does
+not reset spending.
+
+For example, after a 300-token turn starting at
+120,000, the public fields are
+
+```json
+{
+  "usage": { "totalTokens": 300 },
+  "budget": { "limitTokens": 500000, "usedTokens": 120300, "remainingTokens": 379700 }
+}
+```
+
+`agent.run()`, `thread.run()` and the completed stream turn return the same
+balance alongside detailed usage. The remaining balance is the limit minus
+settled usage, floored at zero. Pending reservations affect admission only.
+
+For one-shot `handleAssistant` or `structuredResponse`, supply a trusted
+current `usedTokens` (including zero) on each request or use a shared
+transactional `store`. A snapshot alone cannot coordinate concurrent
+requests or persist charges after errors. For multiple workers use the
+store with an authenticated `scope`. The larger of stored and supplied
+usage wins. Change scope to start a new allowance. Keep conversation
+memory scoped to the authorized conversation.
+
+For UTC calendar months, `{ monthlyTokens: 500_000 }` retains automatic
+rollover. An opening balance applies only to the initial month. The two
+options use separate store keys. Use `monthlyBudget` for full-size
+reservations or a dollar limit.
+
+```js
+import { monthlyBudget } from '@agent-inside/core';
+import { modelHistory } from '@agent-inside/core/experimental/agent';
+
+const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
+const history = modelHistory();
+const agent = createAgent({ provider, tools, budget, modelHistory: history });
+```
+
+Reuse these objects across turns within the same scope. The default store
+is in memory. For shared quotas, implement atomic `BudgetStore.update`.
+Accounting uses UTC months.
+Dollar admission requires both `monthlyUSD` and a positive `reserveUSD`.
+Actual charges can exceed the reservation. Unpriced usage blocks further
+dollar admissions for that period.
+
+## Abandoned reservations
+
+Built-in allowances and `monthlyBudget` reserve capacity for 15 minutes
+by default. Set `holdTtlMs` to a positive integer longer than the longest
+expected turn. Each hold records `createdAt` and `expiresAt` in Unix
+milliseconds alongside the token and dollar amounts. Use synchronized clocks.
+The next reservation or snapshot of the account removes expired holds
+atomically. No background job is needed.
+
+Expiry releases capacity. It does not cancel work. A late settlement still
+charges actual usage to the original account and period, even if the
+capacity has been reused. Repeated calls to the same grant's `settle`
+share one promise. Late work can take usage above the limit. Reconcile
+provider records if a worker dies before reporting usage or settlement fails.
+External reservation adapters manage their own expiry and deduplication.
+
+## Routing history
+
+The default assistant remembers reviewed generations in memory. For
+shared storage, pass `storage: { conversations, usage }` with a scoped
+`ThreadStore` and an atomic `BudgetStore`, plus a budget with `limitTokens`.
+A reservation can return `outcomes` (initially `{}`) to `reservedTokens`.
+Its store then receives a fifth settlement argument with only this turn’s
+statistics. Use `mergeOutcomes` once inside the same transaction as usage.
+
+The router compares spend per accepted generation for the same difficulty after
+ten reviewed generations per pair. Persist `history.snapshot()` and pass it
+back to `modelHistory(snapshot)` to restore it. Acceptance is a proxy for
+quality. Measure task success separately. With no comparable prices the
+router can compare tokens per acceptance when both models are unpriced.
+It never selects below the required tier. The OpenRouter catalog
+is cached for one hour per provider and excludes fixed request fees and
+models without tool support. It also reads the cache price when available.
+
+Every returned classifier, generation, compaction and review sample contributes to
+`usage.totalTokens`. Here is one illustrative question:
+
+| Stage                | Outcome                                    | Tokens | Running total |
+| -------------------- | ------------------------------------------ | -----: | ------------: |
+| Classification       | Start on routine                           |     40 |            40 |
+| Routine generation   | Two local proposals rejected before review |    120 |           160 |
+| Reasoning generation | One lookup proposed                        |    180 |           340 |
+| Action review        | Accept and execute once                    |     50 |           390 |
+| Reasoning generation | Draft “12 bottles”                         |     90 |           480 |
+| Answer review        | Accept                                     |     40 |       **520** |
+
+`usage.calls` lists stage, model, tokens and available cost details.
+Each call uses the reported USD cost first, including zero. The AI SDK path reads
+gateway and provider metadata and raw usage. Workers AI can also look up a
+charge using the log ID on that response. When the amount is unavailable,
+the runtime estimates it from the OpenRouter catalog, then falls back to
+optional `rates` keyed by model ID. To use only your own estimates, disable
+catalog pricing. Set `input` and `output` in USD per million tokens. Include Jev's model ID. Set `cachedInput` for discounted cache reads. Only valid cache hits within the reported input count receive this rate.
+If any sample lacks both a cost and enough data to compute it, the whole
+turn's `usage.cost` is `null`. Known sample costs remain visible.
+
+When rates are available, the router compares models at or above the
+difficulty selected by Jev. It moves up if neither unit price increases
+and at least one decreases. An optional `successRate` per model (0 to 1,
+default 1) divides both prices for this comparison. Supply it from your
+own evaluation results. Zero means no observed successes. Missing prices
+or a tradeoff between input and output costs preserve the starting choice.
+Retries can still escalate. Reported charges never use this adjustment.
+
+```js
+const agent = createAgent({
+  provider,
+  tools,
+  budget: {
+    maxTurnTokens: 8000,
+    reserve: (tokens) => account.reserve(tokens),
+  },
+});
+```
+
+For a managed conversation, `reserve` returns either `{ reply: Response }`
+to decline or `{ settle: async usage => ... }` to admit. A denial skips
+inference and history updates. `turn.toResponse()` forwards that host-supplied response, so keep its contents safe for clients. The smaller of the two turn limits applies
+if `limits.maxTokens` is also set. The runtime settles observed
+usage once even on failure or cancellation. Use `contextBytes` for the byte limit on conversation history. Numeric `budget` values are rejected.
+
+For text agents, tool exceptions and storage failures return a failed
+[Turn](api.md#completion-and-recovery). The result retains observed usage and
+the balance if settlement returned one. A failed settlement leaves the balance
+unknown. Reconcile with the account before retrying. A transport
+that fails before reporting usage may leave some charges unknown. The host
+owns quota reservations, persistence and settlement.
+
+For structured turns, `estimateStructuredTokens(firstQuery, { memory, maxOutputTokens, maxSteps })`
+estimates a temporary allowance for concurrent requests. It uses the configured
+step limit and accounts for a planned summary. Use the reported `usage` in
+`settle` for actual charges. The estimate does not enforce a hard token cap.
+
+For a transactional store, choose the reservation helper that matches the turn type.
+The root entry requires `reservedTokens({ store, scope, period, limitTokens, maxTurnTokens })`.
+The managed assistant reserves the per-turn ceiling. With `reservedResponseTokens` from `/structured`,
+`maxOutputTokens` defaults to 2,400, matching `workersProvider`. The runtime estimates
+each turn using the prompt, tools and output limit. Both APIs bind
+`store.reserve(scope, period, estimate, limit)` and
+`store.settle(scope, period, id, tokens)` to the same reservation.
+The store returns a reserved ID or a busy or limit status. Return
+`{ usedTokens }` from `settle` with the cumulative total from the same
+transaction to include the token report in the response. Returning
+`void` keeps the balance private. The host
+owns the calendar, transaction safety and expiry of abandoned holds.
+
+### Read the provenance of a charge
+
+Inspect each server-side entry in `turn.usage.calls`. A token count and
+its dollar price have independent sources.
+
+| Field | reported | estimated | unknown |
+| --- | --- | --- | --- |
+| `usageStatus` | Provider count | Explicit adapter estimate | Incomplete or absent count |
+| `costStatus` | Supplied charge | Rate calculation | No usable price |
+
+An explicit zero is valid. An incomplete token report contributes only
+the known portion to the total. An adapter with a defensible estimate can
+mark its token count as estimated. Supply only actual charges in `cost`. A supplied charge stays reported even when the token count is estimated. The runtime never converts characters
+to a guessed token count. Both reported and estimated counts consume limits.
+If any charge is unknown, the turn cost is null. The monthly store keeps
+known charges and increments `unpriced`. A dollar-limited account then
+blocks further reservations until the host reconciles the missing charge.
+A token-only account still uses the available counts. Keep a provider-side
+quota for a hard billing ceiling.

@@ -1,0 +1,108 @@
+import { bindTools, ToolKind, type PortableTools, type ToolServices } from '@agent-inside/core/tools';
+import type {
+  AuthenticatedMcpServer,
+  AuthenticatedMcpServerOptions,
+  McpAuth,
+  McpRequestOptions,
+  McpServer,
+  McpServerOptions,
+  ProtectedTools,
+  ServerOptions,
+} from './contracts.js';
+import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type Tool } from '@modelcontextprotocol/server';
+import { bounded, failure, result } from './result.js';
+
+export function createMcpServer<T extends ProtectedTools>(
+  options: AuthenticatedMcpServerOptions<T>,
+): AuthenticatedMcpServer;
+export function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
+export function createMcpServer<T extends PortableTools>(
+  options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
+) {
+  const { auth, timeZone } = options;
+  if ('auth' in options && typeof auth?.authenticate !== 'function') throw new TypeError('Invalid MCP auth');
+  const { name, version, maxResultBytes = 1048576 } = options;
+  if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < 256)
+    throw new RangeError('maxResultBytes must be at least 256');
+  const origins = new Set(options.allowedOrigins);
+  const catalog = bindTools(options.tools).map(
+    ({ name, description, kind, parameters, execute, permits, permissions }) => {
+      if (auth && !permissions) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+      if (auth?.isPermission && permissions?.some((value) => !auth.isPermission!(value)))
+        throw new TypeError('Unknown permission on tool: ' + name);
+      const hints = options.annotations?.[name as keyof T & string];
+      const tool: Tool = {
+        name,
+        description,
+        inputSchema: parameters as Tool['inputSchema'],
+        annotations: { ...hints, readOnlyHint: kind !== ToolKind.Action },
+      };
+      return { tool, execute, permits, kind };
+    },
+  );
+
+  const authorization = auth ? ('bearer' as const) : ('manual' as const);
+  return {
+    authorization,
+    async handle(request: Request, supplied?: McpRequestOptions<T>): Promise<Response> {
+      const origin = request.headers.get('origin');
+      if (origin !== null && !origins.has(origin)) return new Response('Forbidden', { status: 403 });
+      // When configured, only the authenticator may supply a grant.
+      const access = auth ? await auth.authenticate(request) : supplied;
+      if (access instanceof Response) return access;
+      if (!access) return new Response('Forbidden', { status: 403 });
+      const { context } = access;
+      const calendar = { timeZone, ...access.calendar };
+      const permissions = access.permissions;
+      const names = 'allowedTools' in access ? access.allowedTools : undefined;
+      if (
+        !context ||
+        typeof context !== 'object' ||
+        (permissions === undefined ? auth || !Array.isArray(names) : !Array.isArray(permissions) || names !== undefined)
+      )
+        return new Response('Forbidden', { status: 403 });
+      const grants = permissions && [...permissions];
+      const visible = catalog.filter(
+        ({ tool, permits }) => permits(grants) && (!names || names.some((name: string) => name === tool.name)),
+      );
+      return createMcpHandler(() => {
+        const server = new Server({ name, version }, { capabilities: { tools: {} } });
+        server.setRequestHandler('tools/list', () => ({ tools: visible.map(({ tool }) => tool) }));
+        server.setRequestHandler('tools/call', async ({ params }, { mcpReq }) => {
+          // Never trust a prior listing. Only this authenticated request's catalog exists here.
+          const operation = visible.find(({ tool }) => tool.name === params.name);
+          if (!operation) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
+          const abortSignal = AbortSignal.any([request.signal, mcpReq.signal]);
+          let invalid: string[] | undefined;
+          try {
+            const value = await operation.execute(params.arguments ?? {}, {
+              calendar,
+              context,
+              permissions: grants,
+              abortSignal,
+              onInvalidArguments: (fields) => {
+                invalid = fields;
+              },
+            });
+            abortSignal.throwIfAborted();
+            const output = invalid
+              ? failure(
+                  invalid.length
+                    ? 'Invalid arguments. Check ' + invalid.join(', ') + '.'
+                    : 'Invalid arguments. Check the tool input schema.',
+                )
+              : result(value);
+            return bounded(
+              server.projectCallToolResult(output, undefined),
+              maxResultBytes,
+              operation.kind === ToolKind.Action,
+            );
+          } catch {
+            return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
+          }
+        });
+        return server;
+      }).fetch(request);
+    },
+  };
+}

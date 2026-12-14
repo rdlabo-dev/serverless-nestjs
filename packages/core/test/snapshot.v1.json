@@ -1,0 +1,1 @@
+{"schemaVersion":1,"state":{"history":{"messages":["red","12"],"observations":[{"turn":1,"tools":[{"name":"stock","args":{"sku":"red"},"result":12}]}]},"recent":["red","12"],"checkpoint":{"through":"1","summary":"Red stock is 12."}}}

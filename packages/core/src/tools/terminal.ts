@@ -1,0 +1,319 @@
+import { reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { bindSchema, calendarFactory } from './calendar-schema.js';
+import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
+import { toolSchema, type SchemaView } from './schema.js';
+import { checkNoPermissions, type BoundOptions } from './contract.js';
+import { acceptArguments, parsedArguments } from './arguments.js';
+import { z } from 'zod';
+import type { ToolCall } from './arguments.js';
+
+// A catalog tool defined from a zod schema. The definition is provider-neutral:
+// name, description, and parameters as JSON Schema; each protocol adapter
+// serializes it onto its own wire shape. Structurally assignable to TurnTool.
+export interface ToolDefinition<Context, Reply> extends BoundOptions {
+  name: string;
+  description: string;
+  parameters: object;
+  strict: boolean;
+  // Schema check run when the step's verdicts are fixed — a failing call is
+  // recorded 'invalid' before any sibling executes.
+  validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+  execute: (call: ToolCall, context: Context) => Promise<Reply | undefined>;
+}
+
+// A definition without a handler — declaration only, not executable.
+export interface ToolDeclaration extends BoundOptions {
+  name: string;
+  description: string;
+  parameters: object;
+  strict: boolean;
+  execute?: undefined;
+}
+
+// The optional handler receives validated input; an executable definition is a
+// TurnTool with the same execute(call, context) contract as runTurn, where
+// undefined rejects the call for a retry. Handlers may be sync or async.
+interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string> {
+  name: Name;
+  description: string;
+  inputSchema: S;
+  permissions?: never;
+  kind?: never;
+  approve?: never;
+  needsApproval?: never;
+  // Checked on validated arguments immediately before execution. A returned
+  // explanation terminates the call without running the handler.
+  constraints?: readonly ((args: z.output<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
+  execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>;
+  strict?: boolean;
+}
+export function defineTerminalTool<
+  S extends z.ZodObject,
+  Context = unknown,
+  Reply = never,
+  Name extends string = string,
+>(options: GuardedTool<S, Context, Reply, Name>): ToolDefinition<Context, Reply> & { name: Name };
+export function defineTerminalTool<
+  S extends z.ZodObject,
+  Context = unknown,
+  Reply = never,
+  Name extends string = string,
+>(
+  name: Name,
+  description: string,
+  schema: S,
+  execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
+  strict?: boolean,
+  io?: SchemaView,
+): ToolDefinition<Context, Reply> & { name: Name };
+export function defineTerminalTool<S extends z.ZodObject, Name extends string = string>(
+  name: Name,
+  description: string,
+  schema: S,
+  execute?: undefined,
+  strict?: boolean,
+): ToolDeclaration & { name: Name };
+export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Reply = never>(
+  input: string | GuardedTool<S, Context, Reply, string>,
+  description?: string,
+  schema?: S,
+  execute?: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
+  strict?: boolean,
+  io: SchemaView = 'model',
+): ToolDefinition<Context, Reply> | ToolDeclaration {
+  if (typeof input !== 'string') {
+    checkNoPermissions(input);
+    if ('kind' in input || 'approve' in input || 'needsApproval' in input)
+      throw new TypeError('Use defineTool with kind "action" and approve for an operation requiring confirmation');
+    if (typeof input.execute !== 'function') throw new TypeError('A terminal tool needs an execute handler');
+    return defineTerminalTool(
+      input.name,
+      input.description,
+      input.inputSchema,
+      async (args, context: Context) => {
+        const signal = (context as { abortSignal?: AbortSignal } | undefined)?.abortSignal;
+        signal?.throwIfAborted();
+        for (const check of input.constraints ?? []) {
+          const blocked = await check(args, context);
+          signal?.throwIfAborted();
+          if (blocked !== undefined) return blocked;
+        }
+        return input.execute(args, context);
+      },
+      input.strict,
+    );
+  }
+  if (!schema || description === undefined) throw new TypeError('Missing tool definition');
+  const name = input;
+  const declaration = { name, description, ...toolSchema(bindSchema(schema), io, strict) };
+  return execute
+    ? {
+        ...declaration,
+        async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
+          const parsed = await bindSchema(schema, callCalendar(call)).safeParseAsync(call.args);
+          if (parsed.success) return acceptArguments(call, schema, parsed.data);
+          // Never forward argument values, custom messages or client-supplied keys.
+          if (invalid) {
+            const fields = parsed.error.issues.map(({ path }) => path[0]);
+            invalid(Object.keys(schema.shape).filter((key) => fields.includes(key)));
+          }
+          return false;
+        },
+        execute: async (call: ToolCall, context: Context) => {
+          const parsed =
+            parsedArguments<z.output<S>>(call, schema) ??
+            (await bindSchema(schema, callCalendar(call)).safeParseAsync(call.args));
+          return parsed.success ? execute(parsed.data, context) : undefined;
+        },
+      }
+    : declaration;
+}
+
+export interface ToolContext<C> {
+  /** Private server services. Never included in a model prompt. */
+  readonly context: C;
+  /** Optional screen progress channel. Use only display-safe stage and detail values. */
+  readonly progress?: (stage: string, detail?: string) => Promise<void>;
+  /** On confirmed writes, pass this key to the business API for idempotency. */
+  readonly idempotencyKey?: string;
+  readonly expectedVersion?: string;
+  readonly abortSignal?: AbortSignal;
+}
+
+function executionContext(ctx: unknown): ToolContext<unknown> {
+  const source = ctx && typeof ctx === 'object' ? ctx : {};
+  return {
+    context: 'experimental_context' in source ? source.experimental_context : undefined,
+    ...('progress' in source &&
+      typeof source.progress === 'function' && { progress: source.progress as ToolContext<unknown>['progress'] }),
+    abortSignal: 'abortSignal' in source && source.abortSignal instanceof AbortSignal ? source.abortSignal : undefined,
+  };
+}
+
+// A read supplies model-visible evidence. It is never a terminal HTTP reply.
+export interface ReadTool extends ToolDeclaration {
+  validate: ToolDefinition<unknown, unknown>['validate'];
+  read(call: ToolCall, context?: unknown): Promise<unknown>;
+}
+
+export function defineRead<S extends z.ZodObject, Name extends string, Facts>(
+  name: Name,
+  description: string,
+  schema: S,
+  lookup: (args: z.output<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
+  io: SchemaView = 'model',
+): ReadTool & { name: Name } {
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, undefined, io);
+  return { ...definition, read: (call, ctx) => execute(call, executionContext(ctx)) };
+}
+
+export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
+const project = Symbol('public action fields');
+const fields = z.record(z.string(), z.json());
+
+// Host-facing terminal replies can contain private results. Every model adapter must
+// cross this boundary before preparing evidence or recording observations.
+export async function modelOutput(tool: object, outcome: unknown) {
+  if (
+    !('confirmation' in tool && tool.confirmation === true) &&
+    !('presentation' in tool && tool.presentation === true)
+  )
+    return outcome;
+  if (!outcome || typeof outcome !== 'object' || !('status' in outcome)) return undefined;
+  const { status } = outcome;
+  if (status === 'confirmation_required' || status === 'proposed') return { status };
+  if (status !== 'completed') return undefined;
+  if (project in outcome && typeof outcome[project] === 'function') {
+    try {
+      const parsed = fields.safeParse(await outcome[project]());
+      if (parsed.success) return { ...parsed.data, status };
+    } catch {
+      // The write already succeeded. Never retry it or expose a projection error.
+    }
+  }
+  return { status };
+}
+
+// The model may propose arguments. Only the host can approve a mutation.
+// Authorization, confirmation receipts and idempotency keys belong to the host.
+// Keep the operation outcome even if a later projection or draft fails.
+function tracked<T extends { status: 'completed' | 'proposed' | 'confirmation_required' }>(
+  execute: (call: ToolCall, ctx: unknown) => Promise<T | undefined>,
+) {
+  return async (call: ToolCall, ctx: unknown) => {
+    const value = await execute(call, ctx);
+    if (value) toolOutcomes.get(call)?.(value.status);
+    return value;
+  };
+}
+export function defineAction<S extends z.ZodObject, Name extends string, Result>(
+  name: Name,
+  description: string,
+  schema: S,
+  options: {
+    permissions?: never;
+    reconcile?: import('./confirmation.js').Reconcile<unknown>;
+    toModelOutput?: ActionProjection<Result>;
+    approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
+    execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
+  },
+  io: SchemaView = 'model',
+) {
+  checkNoPermissions(options);
+  const boundary = Symbol();
+  const waiting = new WeakMap<object, Confirmation>();
+  const tool = defineTerminalTool(
+    name,
+    description,
+    schema,
+    async (args, ctx: unknown) => {
+      const request = executionContext(ctx);
+      const approved = await options.approve(structuredClone(args), request);
+      request.abortSignal?.throwIfAborted();
+      if (approved !== true) {
+        const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
+        if (approved && typeof approved === 'object') waiting.set(outcome, confirm(approved));
+        return outcome;
+      }
+      const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
+      const key = journal ? await journal.claim() : undefined;
+      if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
+        await journal.release();
+        throw new Error('Cancelled or expired before dispatch');
+      }
+      request.abortSignal?.throwIfAborted();
+      const result = await options.execute(args, key ? { ...request, idempotencyKey: key } : request);
+      await journal?.complete();
+      const outcome = { status: 'completed' as const, result };
+      const projectResult = options.toModelOutput;
+      if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
+      return outcome;
+    },
+    undefined,
+    io,
+  );
+  const execute = tracked(tool.execute);
+  const action = {
+    ...tool,
+    confirmation: true as const,
+    async execute(call: ToolCall, ctx: unknown) {
+      const input = agentInput(call);
+      const journal = writeBoundary.get(call);
+      const result = await execute(call, journal ? { ...(ctx as object), [boundary]: journal } : ctx);
+      const confirmation = result && waiting.get(result);
+      if (input !== undefined && confirmation) {
+        const stored = calendarFactory(schema) ? { input, calendar: callCalendar(call) } : input;
+        throw new Pause(name, encode(stored), encode(call.args), confirmation);
+      }
+      return result;
+    },
+  };
+  if (options.reconcile) reconcilers.set(action, options.reconcile);
+  resumable.set(action, async (command, request, claim) => {
+    const saved = JSON.parse(command.input);
+    if (calendarFactory(schema) && !saved?.calendar?.today) return false;
+    const parsed = calendarFactory(schema)
+      ? await bindSchema(schema, saved.calendar).safeParseAsync(saved.input)
+      : await schema.safeParseAsync(saved);
+    request.abortSignal?.throwIfAborted();
+    if (!parsed.success || encode(parsed.data) !== command.args) return false;
+    const approved = await options.approve(structuredClone(parsed.data), request);
+    if (
+      !approved ||
+      typeof approved !== 'object' ||
+      approved.version !== command.resourceVersion ||
+      approved.summary !== command.summary
+    )
+      return false;
+    request.abortSignal?.throwIfAborted();
+    await claim();
+    if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
+    await options.execute(parsed.data, {
+      ...request,
+      idempotencyKey: command.interruptId,
+      expectedVersion: command.resourceVersion,
+    });
+    return true;
+  });
+  return action;
+}
+
+export function defineProposal<S extends z.ZodObject, Name extends string>(
+  name: Name,
+  description: string,
+  schema: S,
+  io: SchemaView = 'model',
+) {
+  const tool = defineTerminalTool(
+    name,
+    description,
+    schema,
+    (args) => ({
+      status: 'proposed' as const,
+      proposal: { name, args },
+    }),
+    undefined,
+    io,
+  );
+  return { ...tool, presentation: true as const, execute: tracked(tool.execute) };
+}

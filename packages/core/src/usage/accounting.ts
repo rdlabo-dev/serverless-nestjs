@@ -1,0 +1,150 @@
+import { Observation } from '../conversation/observation.js';
+import type { TraceTiming } from '../conversation/event-types.js';
+import type { FailureReason } from '../providers/failure.js';
+import { reportedCost, validRate, tokenCount } from './cost.js';
+import type { Tier } from '../routing/route-model.js';
+import type { Repair } from '../loop/repair.js';
+export type UsageStatus = 'reported' | 'estimated' | 'unknown';
+/** One metered operation inside a turn. */
+export interface Sample {
+  /** Which stage performed the work. */
+  stage: 'classify' | 'generate' | 'review' | 'compact';
+  /** Provider-reported model id when known. */
+  model?: string;
+  /** Classified difficulty of the call. */
+  difficulty?: Tier;
+  /** Provider failure, without transport details. */
+  failure?: FailureReason;
+  /** Review outcome for proposed work. */
+  verdict?: 'accept' | Repair;
+  /** Unknown means no reliable token count, even when the numeric placeholder is zero. */
+  usageStatus?: UsageStatus;
+  /** Prices derived from rates are estimates, even with exact counts. */
+  costStatus?: UsageStatus;
+  /** Total reported tokens for the call. */
+  tokens: number;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  /** Provider-reported or priced cost for the call. */
+  cost?: number;
+}
+
+export type TraceEntry = TraceTiming &
+  (
+    | { stage: 'route'; difficulty: Tier; selected: Tier; confidence?: number }
+    | { stage: 'tool' | 'constraint'; name: string }
+    | (Readonly<Sample> & {
+        readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
+      })
+  );
+
+export interface TurnUsage {
+  /** Whole-turn reported tokens, including classification, review and rejected attempts. */
+  totalTokens: number;
+  /** Whole-turn cost; `null` when any charge is unpriced rather than a misleading partial total. */
+  cost: number | null;
+  /** Every metered operation in order. */
+  calls: readonly Sample[];
+  /** The turn stopped on its token budget. */
+  budgetStopped?: true;
+}
+
+// Optional observed success per attempt affects selection only. Settlement
+// always uses the original prices and actual tokens.
+export type Rates = Record<string, { input: number; cachedInput?: number; output: number; successRate?: number }>;
+
+export class InvalidGrant extends RangeError {}
+export class InvalidUsage extends RangeError {}
+
+// Rates are per million tokens. Provider-reported cost takes precedence.
+// Unknown costs must not turn into a misleading zero or partial total.
+export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation = new Observation()) {
+  if (maxTurnTokens !== undefined && (!Number.isSafeInteger(maxTurnTokens) || maxTurnTokens < 0))
+    throw new RangeError('maxTurnTokens must be a nonnegative integer');
+  let tokens = 0;
+
+  // Admission only. Always account for the complete response that crossed
+  // the threshold, including work completed during cancellation.
+  function canStart() {
+    if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
+    return !observation.budgetStopped;
+  }
+  let difficulty: Tier | undefined;
+  const samples: Sample[] = [];
+  const trace = observation.entries;
+  function add(sample: Sample, status?: 'failed' | 'cancelled') {
+    if (sample.stage === 'generate' && difficulty) sample = { ...sample, difficulty };
+    // Reject invalid increments before they can reduce spend or poison settlement.
+    if (!Number.isSafeInteger(sample.tokens) || sample.tokens < 0 || !Number.isSafeInteger(tokens + sample.tokens)) {
+      const invalid = {
+        stage: sample.stage,
+        model: sample.model,
+        tokens: 0,
+        usageStatus: 'unknown' as const,
+        cost: reportedCost(sample.cost),
+        costStatus: reportedCost(sample.cost) === undefined ? ('unknown' as const) : ('reported' as const),
+      };
+      samples.push(invalid);
+      observation.record(invalid, 'failed');
+      throw new InvalidUsage('Invalid token count');
+    }
+    tokens += sample.tokens;
+    const rate = sample.model && rates?.[sample.model];
+    const billed = reportedCost(sample.cost);
+    let cost = billed;
+    if (
+      cost === undefined &&
+      rate &&
+      validRate(rate.input) &&
+      validRate(rate.output) &&
+      (rate.cachedInput === undefined || validRate(rate.cachedInput)) &&
+      sample.inputTokens !== undefined &&
+      sample.outputTokens !== undefined &&
+      tokenCount(sample.inputTokens) !== undefined &&
+      tokenCount(sample.outputTokens) !== undefined
+    ) {
+      const hit = sample.cachedInputTokens ?? 0;
+      const cached = Number.isSafeInteger(hit) && hit >= 0 && hit <= sample.inputTokens ? hit : 0;
+      cost =
+        ((sample.inputTokens - cached) * rate.input +
+          cached * (rate.cachedInput ?? rate.input) +
+          sample.outputTokens * rate.output) /
+        1_000_000;
+    }
+    const usageStatus = sample.usageStatus ?? 'reported';
+    cost = reportedCost(cost);
+    const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
+    samples.push({ ...sample, usageStatus, costStatus, cost });
+    observation.record(samples.at(-1)!, status);
+  }
+  function total(): TurnUsage {
+    return {
+      calls: samples,
+      totalTokens: tokens,
+      ...(observation.budgetStopped && { budgetStopped: true as const }),
+      cost: samples.reduce<number | null>((sum, s) => (sum === null || s.cost === undefined ? null : sum + s.cost), 0),
+    };
+  }
+  return {
+    add,
+    observation,
+    limit(tokens: number) {
+      if (!Number.isSafeInteger(tokens) || tokens < 0) throw new InvalidGrant('Invalid turn grant');
+      maxTurnTokens = Math.min(tokens, maxTurnTokens ?? Infinity);
+    },
+    total,
+    canStart,
+    trace: (): TraceEntry[] => trace.map((entry) => ({ ...entry })),
+    constraint(name: string) {
+      trace.push({ ...observation.instant(), stage: 'constraint', name });
+    },
+    route(tier: Tier, selected: Tier = tier, confidence?: number) {
+      observation.route(tier, selected, confidence);
+      difficulty = tier;
+    },
+    reviewed(verdict?: Sample['verdict']) {
+      observation.reviewed(verdict);
+    },
+  };
+}
