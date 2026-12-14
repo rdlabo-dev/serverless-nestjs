@@ -3206,7 +3206,7 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 };
 
 // tools/collection.d.ts
-import { z } from 'zod';
+import type { z } from 'zod';
 import { type ToolOperation } from './registry.js';
 import { type ActionProjection } from './terminal.js';
 export declare const requiresOwner: unique symbol;
@@ -3506,7 +3506,7 @@ export declare function groundedTools<T extends NamedTool>(options: {
 }): GroundedCatalog<T>;
 
 // tools/guard.d.ts
-import type { z } from 'zod';
+import { z } from 'zod';
 export type ReadGuard<C, Fields extends z.ZodRawShape, R = string> = {
     fields: Fields;
     check(fields: z.output<z.ZodObject<Fields>>, context: C): R | undefined | Promise<R | undefined>;
@@ -3570,6 +3570,7 @@ export declare function approvedAction<T extends object, R, I extends object = o
 };
 
 // tools/registry.d.ts
+import { pageToolResult } from './result-page.js';
 import { type ReadGuard } from './guard.js';
 import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
@@ -3603,7 +3604,13 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 }
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
-type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
+type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & ({
+    kind: 'read';
+    paginate?: boolean;
+} | {
+    kind: 'proposal' | 'action';
+    paginate?: never;
+}) & {
     kind: ToolKind;
     description: string;
     inputSchema: S;
@@ -3613,8 +3620,14 @@ type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result,
 };
 export declare function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
     kind: typeof ToolKind.Read;
+    paginate?: false;
     permissions?: never;
 }): PortableRead<C extends object ? C : object, Result, false>;
+export declare function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+    kind: typeof ToolKind.Read;
+    paginate: boolean;
+    permissions?: never;
+}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, false>;
 export declare function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
@@ -3627,7 +3640,12 @@ type Protected<S extends z.ZodObject, Result, C, P extends string> = Explicit<S,
 export interface PermissionedTool<P extends string> {
     <S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
         kind: typeof ToolKind.Read;
+        paginate?: false;
     }): PortableRead<C extends object ? C : object, Result, true>;
+    <S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
+        kind: typeof ToolKind.Read;
+        paginate: boolean;
+    }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, true>;
     <S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P>): ToolOperation<C extends object ? C : object, true>;
 }
 export interface PermissionCatalog<P extends string> {

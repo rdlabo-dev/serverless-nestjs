@@ -86,9 +86,11 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
   const controller = new AbortController();
   const execute = vi.fn(() => 'unsafe');
   const stock = tool({
-    inputSchema: inputSchema.refine(async () => {
-      if (phase === 'validation') controller.abort();
-      return true;
+    inputSchema: inputSchema.extend({
+      item: inputSchema.shape.item.refine(async () => {
+        if (phase === 'validation') controller.abort();
+        return true;
+      }),
     }),
     execute,
   });
