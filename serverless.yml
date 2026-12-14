@@ -6,14 +6,19 @@ provider:
   runtime: nodejs26.x
   region: us-east-1
 
-# Compile with tsc to keep decorator metadata.
+# Compile with Nest CLI to keep decorator metadata.
 build:
   esbuild: false
 
 package:
   patterns:
     - '!src/**'
-    - '!*.json'
+    - '!tsconfig*.json'
+    - '!nest-cli.json'
+    - '!package-lock.json'
+    - '!**/*.tsbuildinfo'
+    - '!dist/**/*.map'
+    - '!dist/**/*.d.ts'
     - '!README.md'
     - '!dist/main.js'
     - '!.env*'

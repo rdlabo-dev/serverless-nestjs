@@ -1,14 +1,23 @@
 {
   "compilerOptions": {
-    "target": "ES2023",
-    "types": ["node"],
-    "module": "NodeNext",
-    "rootDir": "src",
-    "outDir": "dist",
-    "experimentalDecorators": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolvePackageJsonExports": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "importHelpers": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2023",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "incremental": true,
+    "skipLibCheck": true,
     "strict": true,
-    "skipLibCheck": true
-  },
-  "include": ["src"]
+    "strictPropertyInitialization": false,
+    "types": ["node"]
+  }
 }
