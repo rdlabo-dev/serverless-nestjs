@@ -57,7 +57,13 @@ export function connect(
 Choose models by capability and your actual rates. Place the cheapest
 suitable model in `routine`. OpenRouter reads the model catalog by default. Pass `openRouter(key, { pricing: false })` to skip the catalog request.
 If the catalog is unavailable or takes longer than one second, the runtime uses any manual rates and otherwise keeps the configured order.
-If you bring your own Jev connection, it receives `{ state, questions }`
+If you already have a model that supports structured output, use
+`jev: aiSdkDecisions(model)` from `@agent-inside/core/ai-sdk`. The adapter
+asks for confidence on routing decisions. A missing score cannot select
+the routine tier or force a particular read. Reviews remain categorical.
+
+A custom Jev connection receives `{ state, questions }` and an optional
+`AbortSignal` as its second argument
 and returns `{ answers, tokens }` with optional model, input/output counts
 and cost. See the linked provider examples for working configurations.
 

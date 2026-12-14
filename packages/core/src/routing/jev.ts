@@ -32,7 +32,7 @@ export interface DecisionInput {
   questions: Record<string, ChoiceQuestion>;
 }
 
-export type JevDecision = (input: DecisionInput) => Promise<
+export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<
   | {
       answers: unknown;
       tokens: number;

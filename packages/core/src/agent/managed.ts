@@ -174,7 +174,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     } = decisions(
       question,
       {
-        jev: (input) => options.jev(input),
+        jev: options.jev.bind(options),
         rates,
         maxTurnTokens,
       },
@@ -374,7 +374,7 @@ export function managedRuntime(options: AssistantOptions): Runtime {
     {
       ...rest,
       instructions,
-      jev: (input) => provider.jev(input),
+      jev: provider.jev.bind(provider),
       models: {
         routine: select('routine'),
         reasoning: select('reasoning'),

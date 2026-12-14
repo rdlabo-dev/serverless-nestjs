@@ -13,11 +13,12 @@ function record(value: unknown): value is Record<string, unknown> {
 // AI SDK 6 handles generation. Gateway's Decisions API accepts named choices
 // in one batch and bills even refused answers.
 function decisions(apiKey: string): JevDecision {
-  return async ({ state, questions }) => {
+  return async ({ state, questions }, signal) => {
+    signal?.throwIfAborted();
     const response = await fetch('https://ai-gateway.vercel.sh/v1/decisions', {
       method: 'POST',
       headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(5000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
       body: JSON.stringify({
         model,
         input: JSON.stringify(state),
