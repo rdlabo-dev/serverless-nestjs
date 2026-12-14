@@ -2,17 +2,7 @@
 
 **Build AI chat and an MCP server from the same tools.**
 
-> **Looking for Serverless NestJS?** [Run the original Lambda example](examples/serverless-nestjs/).
-> It still serves `GET /` without AI dependencies. [Add chat and MCP](examples/serverless-nestjs/#inventory-demo)
-> using the [NestJS module](packages/nestjs/).
->
-> This repository began as Serverless NestJS in 2018. Agent Inside was developed separately
-> in 2026. Stars and forks from before the integration reflect the NestJS project.
-> The adapter and the Lambda example share CI. We maintain the standalone example
-> and the optional inventory integration here. Report problems in this repository.
-> The [standalone snapshot](https://github.com/rdlabo-dev/serverless-nestjs/tree/serverless-nestjs-standalone)
-> preserves the last version before integration. The imported 2026 development history
-> omits private repository references. Original commit IDs and signatures changed as a result.
+> This repository began as [Serverless NestJS](examples/serverless-nestjs/) in 2018. Agent Inside joined in 2026.
 
 Define your business logic and permissions once. Your app can answer questions
 in chat and let external AI clients call the same operations over MCP.
@@ -118,7 +108,7 @@ Use Node.js 22 (22.19.0 or later) and npm from the repository root. This preview
 These commands need no API key and send no model requests.
 
 ```sh
-git clone https://github.com/rdlabo-dev/serverless-nestjs.git agent-inside
+git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 npm ci
 npm run example:shared
