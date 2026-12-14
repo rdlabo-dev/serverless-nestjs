@@ -127,6 +127,13 @@ Chat: red: 12 bottles
 MCP: red: 12 bottles
 ```
 
+Try a second read with `npm run example:shared -- shortage`. Both paths
+return `{"sku":"red","missing":8}` for a target of 20 bottles.
+To try your own lookup, add a read beside `shortage` in
+[staff-tools.mjs](examples/support/staff-tools.mjs) and pass its name after `--`.
+The offline model sends `{ sku: 'red' }` to the selected read. Both reads require
+`inventory.read`. The MCP token grants only that permission.
+
 Run the standalone examples with `npm run example` for chat or
 `npm run example:mcp` for MCP. [The chat example](examples/example.mjs) prints `red: 12 bottles`. Change 12 to 24
 in [inventory.mjs](examples/support/inventory.mjs) and run it again. The answer comes

@@ -28,6 +28,15 @@ test('the authenticated offline example prints both results documented in the RE
   assert.equal(output.trim(), expected);
 });
 
+test('a second permissioned read works offline without changing the model or MCP handler', () => {
+  const output = execFileSync(process.execPath, ['examples/shared.mjs', 'shortage'], {
+    cwd: new URL('../', import.meta.url),
+    encoding: 'utf8',
+  });
+  const expected = JSON.stringify({ sku: 'red', missing: 8 });
+  assert.equal(output.trim(), 'Chat: ' + expected + '\nMCP: ' + expected);
+});
+
 async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
   const permissions = definePermissions({ Write: 'stock.write', Issue: 'tokens.issue' });
   const writes = [],
