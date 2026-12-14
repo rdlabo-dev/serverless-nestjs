@@ -291,6 +291,26 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
   expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
 });
 
+it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', async (maxSteps) => {
+  const execute = vi.fn(() => 'stock');
+  const read = defineTerminalTool('inventory', 'Stock', z.object({ day: z.number() }), execute);
+  const transport = vi
+    .fn<StructuredTransport>()
+    .mockResolvedValueOnce(call('inventory', { day: 1 }))
+    .mockResolvedValueOnce(call('inventory', { day: 2 }));
+  const decide = vi
+    .fn<JevDecision>()
+    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('inventory') } })
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
+    .mockResolvedValueOnce({ tokens: 1, answers: {} });
+  const agent = createStructuredAssistant<string>({
+    ...common, maxSteps, transport, jev: decide, directReads: { tools: [read] },
+  });
+  expect((await agent.ask('Stock on day 2?')).reply).toBe('offline');
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(execute).not.toHaveBeenCalled();
+});
+
 it('never executes rejected parameters repeated with reordered keys', async () => {
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({ day: z.number(), sku: z.string() }), read);

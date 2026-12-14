@@ -29,6 +29,39 @@ const generate: StructuredTransport = async () => ({
   tokens: 7,
 });
 
+it.each([undefined, 2])('restricts repeated rejected reads to a reviewed question within maxSteps=%s', async (maxSteps) => {
+  const execute = vi.fn(() => ({ message: 'private', fields: [], action: null }));
+  const read = defineTerminalTool('stock', 'Current quantity', z.strictObject({}), execute);
+  const jev = vi
+    .fn(decide)
+    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
+  const transport = vi
+    .fn<StructuredTransport>(async () => ({
+      status: 'calls',
+      tokens: 1,
+      calls: [{ name: ReplyTool.Ask, args: { message: 'Which product?' } }],
+    }))
+    .mockImplementationOnce(generate)
+    .mockImplementationOnce(generate);
+  const agent = createStructuredAgent({
+    models,
+    maxSteps,
+    provider: { jev, transport },
+    ...requestPlan({ reads: [read] }),
+  });
+  const result = await agent.ask('Stock?');
+  expect(execute).not.toHaveBeenCalled();
+  if (maxSteps === 2) {
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(jev).toHaveBeenCalledTimes(2);
+    return;
+  }
+  expect(transport.mock.calls[2]?.[0].tools.map((t) => t.name)).toEqual([ReplyTool.Ask]);
+  expect(jev).toHaveBeenCalledTimes(3);
+  expect(result.reply).toMatchObject({ message: 'Which product?' });
+});
+
 it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing only %s', async (name) => {
   const jev = vi
     .fn<JevDecision>()

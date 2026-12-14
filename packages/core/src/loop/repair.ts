@@ -16,7 +16,7 @@ export type Repair = keyof typeof repairs;
 export type ReviewKind = 'operation' | 'answer' | 'question' | 'limitation';
 const accepted: Record<ReviewKind, string> = {
   operation:
-    'The proposed tool and each value match the requested field, subject, unit and time period. A read may still need to fetch the answer. Allow optional defaults and equivalent representations.',
+    'The proposed tool and each value match the requested field, full subject, unit and time period. Respect negation, corrections and the difference between actual values, hypothetical values, bounds and exact totals. A read may still need to fetch the answer. An optional null field makes no factual claim. Accept it when the value is denied, uncertain or missing. Allow optional defaults and equivalent representations.',
   answer: 'The response follows the request and evidence, including a justified question or refusal.',
   question:
     'The proposed question asks for missing information needed to proceed without guessing or claiming success.',
@@ -34,7 +34,7 @@ export function reviewQuestion(kind: ReviewKind) {
       retry: 'The proposal misunderstands the requested task or ignores a correction.',
       ...(kind === 'operation' && {
         arguments:
-          'A specific argument contradicts a known value in the request or context. This includes swapping values between fields or reusing one value for different purposes without support. The correct value is available.',
+          'A specific argument contradicts a known value in the request or context. This includes swapping values between fields or reusing one value for different purposes without support. A quoted number is insufficient if its meaning differs. Use only when a specific correction is supported. Do not require a denied or uncertain value in an optional field.',
       }),
       lookup: 'The wrong record or evidence source was chosen, or a factual claim requires an authorized lookup.',
       clarify:

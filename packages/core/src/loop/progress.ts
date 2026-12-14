@@ -16,6 +16,7 @@ function nextStep(outcome: Outcome, call?: ToolCall) {
     case 'arguments':
       return { status: 'repair', reason: outcome, target: 'same', call } as const;
     case 'clarify':
+      return { status: 'repair', reason: outcome, target: 'reply', call } as const;
     case 'blocked':
       return { status: 'repair', reason: outcome, target: 'reply' } as const;
     case 'lookup':
@@ -84,6 +85,9 @@ export function turnProgress() {
     },
     get stopped() {
       return next.status === 'stop' ? next.reason : undefined;
+    },
+    get clarifyingRejectedCall() {
+      return next.status === 'repair' && next.reason === 'clarify' && !!next.call && rejected.has(signature(next.call));
     },
     repeated(call: ToolCall) {
       return rejected.has(signature(call));

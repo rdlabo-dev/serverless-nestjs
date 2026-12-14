@@ -155,6 +155,18 @@ export function structuredTools<Context extends object, Reply>(options: {
         ? { answer: call.args.message }
         : proposal;
     const tool = queryInput.tools.find((tool) => tool.name === call?.name);
+    // A repeated rejected read cannot run. If this plan supports a trusted
+    // question, spend the remaining step on clarification only.
+    if (
+      call &&
+      'calls' in proposal &&
+      proposal.calls.length === 1 &&
+      progress.repeated(call) &&
+      plan?.replyForRead(ReplyTool.Ask, call.name)
+    ) {
+      plan.reconsiderRead(call.name);
+      return progress.record('clarify', call);
+    }
     const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description);
     const reason = progress.repair?.reason;
     if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)

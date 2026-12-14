@@ -360,8 +360,9 @@ export function structuredRuntime<Reply, Context extends object>(
           signal,
         });
         return runTurn<Context & AnswerStep, Reply, ReturnType<typeof selection.query>>({
-          maxSteps,
-
+          // The final draft slot may instead carry a reviewed clarification.
+          // It cannot authorize another read or action. Explicit limits still win.
+          maxSteps: plan ? generations : maxSteps,
           signal,
           control: observation.control,
           onRejected: observation?.rejected,
@@ -372,6 +373,7 @@ export function structuredRuntime<Reply, Context extends object>(
             if (control?.begin()) {
               progress.redirect();
             }
+            if (step >= maxSteps && !progress.stopped && !progress.clarifyingRejectedCall) progress.record('exhausted');
             return draft.started ? { tools: [], input: [], required: undefined } : selection.query(step);
           },
           async infer(query, step) {

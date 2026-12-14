@@ -168,13 +168,11 @@ state at invocation. A saved confirmation retains its original date.
 Opening days and holidays belong to the business. Bump the execution version
 when changing the date contract of durable operations.
 
-### Verify quoted quantities
+### Ground user-supplied values
 
-Use \`matchQuantities(text, proposal, unit)\` from \`@agent-inside/core/tools\`
-to verify a nonnegative decimal or ordered list before prefilling a field.
-For example, \`matchQuantities('3, 4, 5 kg', '3,4,5', 'kg')\` returns
-\`values\` of \`['3', '4', '5']\`. Pass its masked \`remaining\` text into the next
-check to prevent reusing the same number. A mismatch returns \`undefined\`.
-The helper uses a dot for decimals and commas, 、 or と for lists. It skips
-fractions and thousands groups. A literal match alone cannot establish
-which product, period or field the user meant. Confirm ambiguous inputs.
+Describe each field and when to leave it empty in the tool schema. For example,
+distinguish actual stock from a target or a proposed change. The operation
+review checks the proposed values against the conversation before execution.
+For sensitive inputs ask for the source excerpt too. Validate that it occurs
+in the request and verify the record, unit and business constraints in the tool.
+A matching number alone does not establish what the user meant.
