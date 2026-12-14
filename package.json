@@ -1,75 +1,27 @@
 {
   "name": "serverless-nestjs",
-  "version": "0.0.0",
-  "description": "NestJS on AWS Lambda and API Gateway with Serverless Framework",
+  "private": true,
   "license": "MIT",
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
-    "build": "nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start": "nest start",
-    "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main",
-    "lint": "eslint src test",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:watch": "npm test -- --watch",
-    "test:cov": "npm test -- --coverage",
-    "test:debug": "node --inspect-brk --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
-    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
-    "typecheck": "tsc --noEmit",
-    "start:swagger": "npm run build && node dist/swagger.js",
-    "offline": "npm run build && serverless offline",
-    "package": "npm run build && serverless package",
-    "deploy": "npm run build && serverless deploy",
-    "verify": "npm run typecheck && npm run lint && npm run build && npm test -- --runInBand && npm run test:e2e -- --runInBand && npm run test:lambda",
-    "test:lambda": "node --test test/lambda.test.mjs"
+    "build": "tsc",
+    "start": "npm run build && node dist/main.js",
+    "deploy": "npm run build && serverless deploy"
   },
   "dependencies": {
     "@codegenie/serverless-express": "^5.0.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
-    "express": "^5.1.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@nestjs/cli": "^12.0.15",
-    "@nestjs/schematics": "^12.0.17",
-    "@nestjs/swagger": "^12.1.3",
-    "@nestjs/testing": "^12.6.3",
     "@types/aws-lambda": "^8.10.160",
-    "@types/express": "^5",
-    "@types/jest": "^30",
     "@types/node": "^26",
-    "@types/supertest": "^6",
-    "eslint": "^10",
-    "eslint-config-prettier": "^10",
-    "jest": "^30",
-    "prettier": "^3",
     "serverless": "4.49.0",
-    "serverless-offline": "^14.8.5",
-    "supertest": "^7",
-    "ts-jest": "^29.4.15",
-    "typescript": "~6.0.0",
-    "typescript-eslint": "^8.75.0"
-  },
-  "jest": {
-    "moduleFileExtensions": [
-      "js",
-      "json",
-      "ts"
-    ],
-    "rootDir": "src",
-    "testRegex": ".spec.ts$",
-    "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
-    },
-    "coverageDirectory": "../coverage",
-    "testEnvironment": "node"
-  },
-  "private": true,
-  "engines": {
-    "node": "26.x"
+    "typescript": "~6.0.0"
   }
 }

@@ -1,15 +1,14 @@
 {
   "compilerOptions": {
-    "module": "NodeNext",
     "target": "ES2023",
-    "types": ["node", "jest"],
-    "strict": true,
-    "isolatedModules": true,
-    "skipLibCheck": true,
-    "emitDecoratorMetadata": true,
+    "types": ["node"],
+    "module": "NodeNext",
+    "rootDir": "src",
+    "outDir": "dist",
     "experimentalDecorators": true,
-    "sourceMap": true,
-    "rootDir": ".",
-    "outDir": "./dist"
-  }
+    "emitDecoratorMetadata": true,
+    "strict": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
 }

@@ -6,24 +6,16 @@ provider:
   runtime: nodejs26.x
   region: us-east-1
 
-# Compile with Nest's TypeScript compiler to keep decorator metadata.
+# Compile with tsc to keep decorator metadata.
 build:
   esbuild: false
-
-plugins:
-  - serverless-offline
 
 package:
   patterns:
     - '!src/**'
-    - '!test/**'
-    - '!.github/**'
     - '!*.json'
-    - '!*.mjs'
     - '!README.md'
-    - '!dist/**/*.map'
     - '!dist/main.js'
-    - '!dist/swagger.js'
     - '!.env*'
 
 functions:
