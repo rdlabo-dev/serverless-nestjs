@@ -230,3 +230,18 @@ test('a JSON-shaped explicit account cannot consume an owner balance, but named 
   for (const accountId of ['', null, 17])
     await assert.rejects(agent.run('red', { budget: { limitTokens, accountId } }), TypeError);
 });
+
+test('each direction requires complete metering across generation and decision calls', async () => {
+  const partial = await createAgent({ provider, tools }).run('red');
+  assert.equal(partial.usage.inputTokens, null);
+  assert.equal(partial.usage.outputTokens, null);
+  const metered = {
+    ...provider,
+    async jev(request) {
+      return { ...(await provider.jev(request)), inputTokens: 1, outputTokens: 0 };
+    },
+  };
+  const { usage } = await createAgent({ provider: metered, tools }).run('red');
+  assert.ok(usage.inputTokens > 0 && usage.outputTokens > 0);
+  assert.equal(usage.inputTokens + usage.outputTokens, usage.totalTokens);
+});

@@ -39,6 +39,16 @@ export type TraceEntry = TraceTiming &
       })
   );
 
+export function tokenTotal(calls: readonly Sample[], field: 'inputTokens' | 'outputTokens'): number | null {
+  let total = 0;
+  for (const call of calls) {
+    const count = tokenCount(call[field]);
+    if (count === undefined || !Number.isSafeInteger(total + count)) return null;
+    total += count;
+  }
+  return total;
+}
+
 export interface TurnUsage {
   /** Whole-turn reported tokens, including classification, review and rejected attempts. */
   totalTokens: number;

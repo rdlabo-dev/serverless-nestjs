@@ -2,7 +2,7 @@ import type { TurnResponse } from '../transport/wire.js';
 export type { TurnResponse } from '../transport/wire.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
-import type { TurnUsage, TraceEntry } from '../usage/accounting.js';
+import { tokenTotal, type TurnUsage, type TraceEntry } from '../usage/accounting.js';
 import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
 
 export const FinishReason = Object.freeze({
@@ -15,7 +15,12 @@ export const FinishReason = Object.freeze({
 } as const);
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
-export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'>;
+export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'> & {
+  /** Null if any call omitted its input count. */
+  inputTokens: number | null;
+  /** Null if any call omitted its output count. */
+  outputTokens: number | null;
+};
 export type Budget = TokenBudget;
 export type Trace = readonly TraceEntry[];
 
@@ -57,11 +62,18 @@ export function finishTurn(
     usedTokens: budget.usedTokens,
     remainingTokens: budget.remainingTokens,
   };
+  const calls = usage?.calls ?? [];
   const details = {
     runId: crypto.randomUUID(),
     threadId,
     trace,
-    usage: { totalTokens: usage?.totalTokens ?? 0, cost: usage ? usage.cost : 0, calls: usage?.calls ?? [] },
+    usage: {
+      totalTokens: usage?.totalTokens ?? 0,
+      inputTokens: tokenTotal(calls, 'inputTokens'),
+      outputTokens: tokenTotal(calls, 'outputTokens'),
+      cost: usage ? usage.cost : 0,
+      calls,
+    },
     ...(balance && { budget: balance }),
   };
   if ('errorCode' in outcome) {

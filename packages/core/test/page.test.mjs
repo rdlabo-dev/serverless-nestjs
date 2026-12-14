@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { textPage } from '@agent-inside/core/context';
+
+test('pages preserve Unicode and keep the entire JSON envelope within the byte limit', () => {
+  const source = '𠮷🍷"\n\\\0é赤'.repeat(200);
+  let offset = 0;
+  let restored = '';
+  do {
+    const page = textPage(source, offset, 128);
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 128);
+    assert.ok(page.text.length > 0 && page.text.isWellFormed());
+    assert.ok(page.nextOffset === null || page.nextOffset > offset);
+    restored += page.text;
+    offset = page.nextOffset;
+  } while (offset !== null);
+  assert.equal(restored, source);
+  assert.deepEqual(textPage(''), { text: '', nextOffset: null });
+  for (const invalid of [1, -1, 0.5, NaN, source.length + 1])
+    assert.throws(() => textPage(source, invalid), RangeError);
+});
