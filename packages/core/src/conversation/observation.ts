@@ -180,7 +180,7 @@ export class Observation {
           writeBoundary.set(call, {
             expiresAt: journal.row.expiresAt,
             release: () => journal.release(),
-            claim: () => journal.claim(name, this.tokens),
+            claim: key => journal.claim(name, this.tokens, key),
             complete: () => journal.complete(this.tokens),
           });
       }

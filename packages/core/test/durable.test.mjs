@@ -321,3 +321,29 @@ for (const recentCount of [0, 2, undefined])
       assert.equal([...store.rows.values()][0].history.messages.length, 4);
     });
   }
+
+test('recover looks up the business receipt after a committed action loses its response', async () => {
+  const { approvedAction } = await import('@agent-inside/core/tools');
+  const writes = [], lookups = [];
+  const reserve = tool({
+    kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+    ...approvedAction(async () => 'receipt-1', async (_, key, request) => {
+      writes.push([key, request.idempotencyKey]);
+      throw Error('response lost');
+    }),
+    async reconcile({ idempotencyKey }) {
+      lookups.push(idempotencyKey);
+      return writes.some(([key]) => key === idempotencyKey) ? 'completed' : 'unknown';
+    },
+  });
+  const store = lockedStore();
+  const connect = () => createAgent({
+    provider: actionSdk([]), tools: { reserve }, execution: { version: '1', checkpoints: true },
+    storage: { conversations: store },
+  });
+  const first = await connect().run('reserve', { scope });
+  const resumed = await connect().resumeThread(first.threadId, { scope }).recover(first.runId);
+  assert.equal(resumed.finishReason, 'completed');
+  assert.deepEqual(writes, [['receipt-1', 'receipt-1']]);
+  assert.deepEqual(lookups, ['receipt-1']);
+});

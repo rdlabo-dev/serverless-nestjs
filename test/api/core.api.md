@@ -3199,7 +3199,7 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 // tools/collection.d.ts
 import { z } from 'zod';
 import { type ToolOperation } from './registry.js';
-import type { ActionProjection } from './terminal.js';
+import { type ActionProjection } from './terminal.js';
 export declare const requiresOwner: unique symbol;
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
     readonly [requiresOwner]: true;
@@ -3639,6 +3639,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
         calendar?: CalendarOptions;
         permissions?: readonly string[];
         onInvalidArguments?: (fields: string[]) => void;
+        onActionStart?: () => void;
     }): Promise<unknown>;
 }[];
 

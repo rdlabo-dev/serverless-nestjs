@@ -494,3 +494,63 @@ test('a catalog read over 1 MiB remains accessible only while authorized', async
   assert.equal(page.structuredContent.restarted, true);
   assert.deepEqual(JSON.parse(page.structuredContent.text), { data });
 });
+
+test('lost action responses are distinct from failed approvals', async t => {
+  let writes = 0;
+  const reserve = tool({
+    kind: ToolKind.Action, inputSchema, description: 'Reserve',
+    approve({ wine }) { if (wine === 'blue') throw Error('private'); return true; },
+    execute() { writes++; throw Error('private'); },
+  });
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools: { reserve } }), { context: {}, allowedTools: ['reserve'] });
+  const blocked = await call(client, 'reserve', { wine: 'blue' });
+  assert.equal(blocked.content[0].text, 'Tool execution failed.');
+  const lost = await call(client, 'reserve');
+  assert.equal(lost.isError, true);
+  assert.deepEqual(lost.structuredContent, { status: 'outcome_unknown' });
+  assert.match(lost.content[0].text, /outcome unknown.*before retrying/);
+  assert.doesNotMatch(lost.content[0].text, /private/);
+  assert.equal(writes, 1);
+});
+
+test('losing permission after approval stops before dispatch', async (t) => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  let allowed = true;
+  let writes = 0;
+  const catalog = createToolCatalog({
+    register: [add => add({
+      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
+      async execute() { writes++; },
+    })],
+    visible: () => true,
+    async authorize() { if (!allowed) throw Error('denied'); },
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', catalog });
+  const client = await connect(t, {
+    handle: (req, ctx) => server.handle(req, ctx, async () => { allowed = false; return 'receipt'; }),
+  }, {});
+  const blocked = await call(client, 'reserve');
+  assert.equal(blocked.content[0].text, 'Tool execution failed.');
+  assert.equal(blocked.structuredContent, undefined);
+  assert.equal(writes, 0);
+});
+
+test('a catalog write that loses its response reports an unknown outcome', async (t) => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const keys = [];
+  const catalog = createToolCatalog({
+    register: [add => add({
+      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
+      async execute(input, ctx, key) { keys.push(key); throw Error('lost response'); },
+    })],
+    visible: () => true,
+    async authorize() {},
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', catalog });
+  const client = await connect(t, {
+    handle: (req, ctx) => server.handle(req, ctx, async () => 'receipt'),
+  }, {});
+  const result = await call(client, 'reserve');
+  assert.deepEqual(result.structuredContent, { status: 'outcome_unknown' });
+  assert.deepEqual(keys, ['receipt']);
+});

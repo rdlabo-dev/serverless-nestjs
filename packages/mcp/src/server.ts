@@ -113,12 +113,14 @@ function buildServer<T extends PortableTools>(
           if (!operation) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
           const abortSignal = AbortSignal.any([request.signal, mcpReq.signal]);
           let invalid: string[] | undefined;
+          let dispatched = false;
           try {
             const value = await operation.execute(params.arguments ?? {}, {
               calendar,
               context,
               permissions: grants,
               abortSignal,
+              onActionStart: () => { dispatched = true; },
               onInvalidArguments: (fields) => {
                 invalid = fields;
               },
@@ -137,6 +139,10 @@ function buildServer<T extends PortableTools>(
               operation.kind === ToolKind.Action,
             );
           } catch {
+            if (dispatched) return {
+              ...failure('Action outcome unknown. Check the operation status before retrying.'),
+              structuredContent: { status: 'outcome_unknown' },
+            };
             return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
           }
         });

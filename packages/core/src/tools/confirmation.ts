@@ -13,7 +13,7 @@ export interface InterruptDecision {
 }
 export const writeBoundary = new WeakMap<
   object,
-  { expiresAt: number; release(): Promise<void>; claim(): Promise<string>; complete(): Promise<void> }
+  { expiresAt: number; release(): Promise<void>; claim(key?: string): Promise<string>; complete(): Promise<void> }
 >();
 /** Enable at least one durable capability with a shared version and lifetime. */
 export type ExecutionConfig = (

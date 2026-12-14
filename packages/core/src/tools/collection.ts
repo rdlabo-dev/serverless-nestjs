@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
-import type { ToolContext, ActionProjection } from './terminal.js';
+import { deferredStart, type ToolContext, type ActionProjection } from './terminal.js';
 
 export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
@@ -145,12 +145,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
         async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
           return scope(request.context.services, async () => {
             await prepare(structuredClone(input), request);
+            deferredStart.set(request, {});
             return request.context.approve?.(name, input, description);
           });
         },
         async (input, key, request) => {
           return scope(request.context.services, async () => {
             const write = await prepare(input, request);
+            deferredStart.get(request)?.notify?.();
+            request.abortSignal?.throwIfAborted();
             return write(key);
           });
         },
