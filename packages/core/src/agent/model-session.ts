@@ -149,7 +149,7 @@ export function createModelAssistant<T extends object>(options: AiAssistantOptio
 
 export function modelAssistant<T extends object>(
   options: AiAssistantOptions<T>,
-  progress?: { generation(): number; redirect(): void; observed(call: ToolCall): void },
+  progress?: { generation(): number; redirect(): void; observed(call: ToolCall, value: unknown): void },
   observation?: RunObservation,
   historyStart = 0,
 ) {

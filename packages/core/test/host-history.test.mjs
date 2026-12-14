@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { messageHistory } from '@agent-inside/core/context';
+import { messageHistory, textPage } from '@agent-inside/core/context';
 import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { MockLanguageModelV3 } from 'ai/test';
 
@@ -54,4 +54,86 @@ test('model decisions keep usage for both valid and invalid choices', async () =
     assert.equal(result.tokens, 7);
     assert.equal(result.answers?.review.choice, choice === 'accept' ? choice : undefined);
   }
+});
+
+import { createAgent, ToolKind, tool } from '@agent-inside/core';
+import { pageToolResult } from '@agent-inside/core/tools';
+import { z } from 'zod';
+
+function completion(part) {
+  return {
+    content: [part],
+    finishReason: { unified: part.type === 'text' ? 'stop' : 'tool-calls' },
+    usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
+    warnings: [],
+  };
+}
+
+test('routing honors confidence and allows a selected read to finish paging without forcing another call', async () => {
+  for (const [confidence, stable] of [[1, false], [1, true], [0.3, false], [null, false]]) {
+    const jev = aiSdkDecisions(new MockLanguageModelV3({
+      modelId: 'judge',
+      doGenerate: async ({ responseFormat }) => completion({
+        type: 'text',
+        text: JSON.stringify(responseFormat.schema.properties.difficulty
+          ? { difficulty: { choice: 'routine', confidence }, read: { choice: 'stock', confidence } }
+          : { review: 'accept' }),
+      }),
+    }));
+    const seen = [];
+    let cursor = null;
+    let count = 0;
+    const model = modelId => new MockLanguageModelV3({
+      modelId,
+      doGenerate: async ({ tools, toolChoice }) => {
+        seen.push({ modelId, names: tools?.map(t => t.name) ?? [], choice: toolChoice?.type });
+        return completion(count === 2 || !tools?.length ? { type: 'text', text: 'done' } : {
+          type: 'tool-call', toolName: 'stock', toolCallId: crypto.randomUUID(), input: JSON.stringify({ cursor }),
+        });
+      },
+    });
+    const stock = tool({
+      kind: ToolKind.Read,
+      description: 'Look up stock',
+      inputSchema: z.object({ cursor: (stable ? z.number() : z.string()).nullable() }),
+      async execute(input) {
+        count++;
+        const page = stable
+          ? textPage('a'.repeat(9500), input.cursor ?? 0)
+          : await pageToolResult(['a'.repeat(9500)], input.cursor);
+        cursor = stable ? page.nextOffset : page.nextCursor;
+        return page;
+      },
+    });
+    const agent = createAgent({
+      provider: { models: { routine: model('cheap'), reasoning: model('mid'), advanced: model('top') }, jev },
+      tools: { stock },
+    });
+    const turn = await agent.run('list stock');
+    assert.equal(turn.finishReason, 'completed');
+    assert.equal(seen[0].modelId, confidence === 1 ? 'cheap' : 'mid');
+    assert.equal(count, 2);
+    assert.deepEqual(seen[1].names, ['stock']);
+    assert.notEqual(seen[1].choice, 'required');
+    if (confidence === 1) assert.deepEqual(seen[2].names, []);
+  }
+});
+
+test('aborting a turn cancels the decision request before any generation', async () => {
+  const controller = new AbortController();
+  let generated = 0;
+  let cancelled = false;
+  const jev = aiSdkDecisions(new MockLanguageModelV3({
+    modelId: 'judge',
+    doGenerate: async ({ abortSignal }) => {
+      controller.abort();
+      cancelled = abortSignal?.aborted;
+      throw controller.signal.reason;
+    },
+  }));
+  const model = new MockLanguageModelV3({ doGenerate: async () => { generated++; throw new Error(); } });
+  const agent = createAgent({ provider: { models: { routine: model, reasoning: model, advanced: model }, jev } });
+  await agent.run('hello', { signal: controller.signal });
+  assert.equal(cancelled, true);
+  assert.equal(generated, 0);
 });

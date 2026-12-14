@@ -2692,6 +2692,8 @@ export declare function openRouterJev(decisions: {
         decisionsRequest: DecisionInput & {
             model: string;
         };
+    }, options?: {
+        signal: AbortSignal;
     }): Promise<{
         answers: unknown;
         usage: {
@@ -2945,7 +2947,7 @@ export interface DecisionInput {
     state: Record<string, unknown>;
     questions: Record<string, ChoiceQuestion>;
 }
-export type JevDecision = (input: DecisionInput) => Promise<{
+export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<{
     answers: unknown;
     tokens: number;
     usageStatus?: import('../usage/accounting.js').UsageStatus;

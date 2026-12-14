@@ -24,7 +24,8 @@ export function workersJev(ai: JevBinding, gatewayId: string): JevDecision {
 
 function connectJev(ai: JevBinding, gatewayId: string, deadline = Infinity): JevDecision {
   const model = 'typesafe/jev-1.14.0';
-  return async ({ state, questions }) => {
+  return async ({ state, questions }, signal) => {
+    signal?.throwIfAborted();
     const requestTimeoutMs = Math.min(1800, deadline - Date.now());
     if (requestTimeoutMs < 1000) return new FailedDecision(new Error('Deadline exceeded'), model);
     const usage = gatewayUsage(ai, gatewayId, deadline);

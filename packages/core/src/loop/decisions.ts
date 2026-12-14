@@ -27,7 +27,7 @@ export function decisions(
         if (turnSignal?.aborted) return undefined;
         let result;
         try {
-          result = await options.jev(input);
+          result = await (turnSignal ? options.jev(input, turnSignal) : options.jev(input));
         } catch (error) {
           ledger.add({ stage, ...failureUsage(error) }, turnSignal?.aborted ? 'cancelled' : 'failed');
           throw error;
