@@ -16,6 +16,11 @@ interface CatalogRequest<C> {
   approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
 }
 
+export interface CatalogAccess<C> {
+  context: Readonly<CatalogRequest<C>>;
+  allowedTools: string[];
+}
+
 interface Rule<P> {
   name: string;
   kind: 'read' | 'action';
@@ -155,7 +160,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       { [requiresOwner]: (_context: CatalogRequest<C>) => {} },
     )),
     rules: Object.freeze(rules),
-    access(services: C, approve?: CatalogRequest<C>['approve']) {
+    access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C> {
       const context = Object.freeze({ services, approve, [requiresOwner]: true as const });
       return {
         context,
