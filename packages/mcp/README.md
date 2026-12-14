@@ -96,3 +96,8 @@ narrower query. Expose a cursor and page size on your Read tool and
 authorize each page. Bound database work before serialization. A completed
 Action retains its completed status with `outputOmitted: true`. Never
 resubmit a write to retrieve additional details. Use a separate Read.
+
+If an action throws after dispatch, check for `isError` and
+`structuredContent.status === 'outcome_unknown'`. Check the business operation
+before retrying, including when a connection drops without a response.
+Approval failures before dispatch do not carry this status.

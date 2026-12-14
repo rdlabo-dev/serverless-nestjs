@@ -53,6 +53,9 @@ until its TTL expires.
   idempotency key in your API. A completed receipt allows answer generation
   with no tools. An uncertain claim blocks recovery and new messages until
   the host reconciles it under the lock.
+  With `approvedAction`, return a unique, non-secret business key from the approval
+  callback. The journal stores it for reconciliation. Resolve outstanding claims
+  from older versions manually if the journal key differs from the business key.
 - The first checkpoint is written at a tool boundary. Recovery cannot restart
   arbitrary JavaScript, replay a model stream or recover before that point.
   An expired or incompatible checkpoint cannot be resumed. Change the version

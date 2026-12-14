@@ -1,3 +1,4 @@
+import { receiptKeys } from './receipt.js';
 import { reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { bindSchema, calendarFactory } from './calendar-schema.js';
 import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
@@ -194,6 +195,11 @@ export async function modelOutput(tool: object, outcome: unknown) {
   return { status };
 }
 
+// Protocol adapters can distinguish preflight errors from uncertain writes.
+export const actionStart = Symbol('action start');
+// Catalog operations reauthorize inside execute, so they signal at the actual write.
+export const deferredStart = new WeakMap<object, { notify?: () => void }>();
+
 // The model may propose arguments. Only the host can approve a mutation.
 // Authorization, confirmation receipts and idempotency keys belong to the host.
 // Keep the operation outcome even if a later projection or draft fails.
@@ -236,7 +242,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
         return outcome;
       }
       const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
-      const key = journal ? await journal.claim() : undefined;
+      const key = journal ? await journal.claim(receiptKeys.get(request)) : undefined;
       if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
         await journal.release();
         throw new Error('Cancelled or expired before dispatch');
@@ -244,6 +250,11 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
       request.abortSignal?.throwIfAborted();
       // Approval and dispatch share one private invocation, including checkpointed writes.
       if (key) Object.assign(request, { idempotencyKey: key });
+      const notify = (ctx as { [actionStart]?: () => void } | undefined)?.[actionStart];
+      const deferred = deferredStart.get(request);
+      if (deferred) deferred.notify = notify;
+      else notify?.();
+      request.abortSignal?.throwIfAborted();
       const result = await options.execute(args, request);
       await journal?.complete();
       const outcome = { status: 'completed' as const, result };

@@ -2,7 +2,7 @@ import { bindGuard, type ReadGuard } from './guard.js';
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall } from './arguments.js';
-import { modelOutput, type ToolContext } from './terminal.js';
+import { actionStart, modelOutput, type ToolContext } from './terminal.js';
 import { checkBoundTool, checkNoPermissions } from './contract.js';
 import type { z } from 'zod';
 import { bindOperation, ToolKind, type Operation } from './define.js';
@@ -265,12 +265,14 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) 
           calendar?: CalendarOptions;
           permissions?: readonly string[];
           onInvalidArguments?: (fields: string[]) => void;
+          onActionStart?: () => void;
         },
       ) {
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         const context = {
           experimental_context: options.context,
+          [actionStart]: options.onActionStart,
           abortSignal: options.abortSignal,
           progress: options.progress,
         };

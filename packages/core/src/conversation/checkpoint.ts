@@ -100,10 +100,10 @@ export class Journal {
     this.row.facts.push(JSON.parse(encode({ name: call.name, args: call.args, result: value })));
     await this.save(tokens);
   }
-  async claim(name: string, tokens: number) {
+  async claim(name: string, tokens: number, receipt?: string) {
     if (!this.policy.writes.has(name) || this.row.write || Date.now() >= this.row.expiresAt)
       throw new Error('Invalid execution claim');
-    const key = crypto.randomUUID();
+    const key = receipt ?? crypto.randomUUID();
     this.row.write = { name, key, state: 'claimed' };
     await this.save(tokens);
     return key;

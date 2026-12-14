@@ -3639,6 +3639,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
         calendar?: CalendarOptions;
         permissions?: readonly string[];
         onInvalidArguments?: (fields: string[]) => void;
+        onActionStart?: () => void;
     }): Promise<unknown>;
 }[];
 
