@@ -19,3 +19,10 @@ test('pages preserve Unicode and keep the entire JSON envelope within the byte l
   for (const invalid of [1, -1, 0.5, NaN, source.length + 1])
     assert.throws(() => textPage(source, invalid), RangeError);
 });
+
+test('a null cursor also fits when the numeric offset uses fewer than four digits', () => {
+  const source = 'a'.repeat(100);
+  const first = textPage(source, 0, 128);
+  assert.ok(Buffer.byteLength(JSON.stringify(first)) <= 128);
+  assert.equal(first.text + textPage(source, first.nextOffset, 128).text, source);
+});
