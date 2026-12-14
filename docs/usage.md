@@ -235,3 +235,22 @@ A token-only account still uses the available counts. Keep a provider-side
 quota for a hard billing ceiling.
 
 During a rolling upgrade, keep holds without `createdAt` inline for old workers. Expiry still releases capacity. Drain writers before rolling back to a version that cannot read archived receipts.
+
+### Test a registered read
+
+For a request agent, use `const plan = await agent.plan(input)` with trusted
+test input. Handle an immediate `Response` first. Then
+`await plan.read('inventory', { sku: 'red' })` runs the scoped read with
+its guards and formatter, without a model call. The read can access real
+services. Use test dependencies. This inspection path skips HTTP admission,
+rate limits and billing. Never expose it as a public dispatch endpoint.
+
+### Coordinate replies across devices
+
+Use one `createReplySession(onActive)` from `@agent-inside/core/context` per
+open transcript. Call `run({ question, id }, { acquire, answer, release })`
+on that session with the question ID and a fresh reply ID. The host must
+claim the pair atomically and persist the reply against the same pair.
+Return false from `answer` only for a known cancellation. Keep ambiguous
+writes in the outbox and reconcile them by ID. Call `close()` on scope
+change. The host still owns encryption, expiry and cross-device locking.

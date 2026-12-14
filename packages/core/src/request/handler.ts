@@ -72,6 +72,8 @@ export interface AuthorizedTurn<Reply extends object, Context extends object = o
 
 /** The resolved plan `assistant.plan(input)` returns for server-side inspection. */
 export type PreparedRequest<Reply extends object, Context extends object> = RequestPlan<Reply> & {
+  /** Exercise one enabled application read in a server test. No inference, billing or presentation. */
+  read(name: string, args: unknown): ReturnType<BoundRead<Reply>['execute']>;
   /** Facts visible to the classifier for this turn. */
   classification: { context: (Context & { selectedRecord?: string }) | undefined };
 };
@@ -134,7 +136,7 @@ export function bindRequestHandler<
   const { provider, schema, rates } = options;
   const gate = options.allow;
   const allow = typeof gate === 'function' ? gate.bind(options) : gate;
-  async function plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response> {
+  async function resolve(input: Input & RequestInput) {
     if (!provider) return agentError('unavailable');
     const turn = await options.tools(input);
     if (turn instanceof Response) return turn;
@@ -156,7 +158,7 @@ export function bindRequestHandler<
     checkBudget(budget);
     if (acknowledgement && constraints && Object.hasOwn(constraints, 'thanks'))
       throw new TypeError('Duplicate acknowledgement constraint');
-    return {
+    const settings: Omit<PreparedRequest<Reply, Context>, 'read'> = {
       message,
       onEvent: options.onEvent,
       models: resolveModels(provider, options.models),
@@ -182,9 +184,33 @@ export function bindRequestHandler<
       }),
       ...conversationContext({ history, context, selected, isolated, source: input }),
     };
+    return { settings, sources };
+  }
+  async function plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response> {
+    const resolved = await resolve(input);
+    if (resolved instanceof Response) return resolved;
+    const { settings, sources } = resolved;
+    return {
+      ...settings,
+      async read(name, args) {
+        const tool = sources.find((source) => source.name === name && !source.presentation);
+        if (!tool) throw new TypeError('Unavailable read: ' + name);
+        const call = { name, args };
+        if (tool.validate && !(await tool.validate(call))) return;
+        return tool.execute(call, {});
+      },
+    };
   }
   async function prepare(body: unknown) {
-    const request = await admitRequest<Input & RequestInput, Reply>(body, { schema, provider, allow, configure: plan });
+    const request = await admitRequest<Input & RequestInput, Reply>(body, {
+      schema,
+      provider,
+      allow,
+      async configure(input) {
+        const resolved = await resolve(input);
+        return resolved instanceof Response ? resolved : resolved.settings;
+      },
+    });
     if (request instanceof Response) return request;
     const { message, settings } = request;
     if (isTextPlan(settings)) throw new TypeError('Expected a reply tool');

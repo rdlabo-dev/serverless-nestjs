@@ -290,3 +290,28 @@ test('reject duplicate observations before calling the host or a provider', asyn
   assert.equal(result.status, 400);
   assert.equal((await result.json()).code, 'invalid_request');
 });
+
+test('inspect an authorized read without depending on routing or calling the provider', async () => {
+  let calls = 0;
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Available stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }, { context }) {
+      calls++;
+      return { message: context.label + sku };
+    },
+  });
+  const agent = createAgent({
+    ...base,
+    tools: { stock },
+    policies: { stock: { routing: 'model' } },
+    prepare: ({ active }) => ({ message: 'stock', context: active ? { label: 'our ' } : null }),
+  });
+  const plan = await agent.plan({ active: true });
+  assert.equal(await plan.read('stock', { sku: 2 }), undefined);
+  assert.deepEqual(await plan.read('stock', { sku: 'red' }), { message: 'our red' });
+  const denied = await agent.plan({ active: false });
+  await assert.rejects(denied.read('stock', { sku: 'red' }), /Unavailable read/);
+  assert.equal(calls, 1);
+});

@@ -15,3 +15,4 @@ export { ToolKind } from './tools/define.js';
 export type { ToolContext, ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
+export { matchQuantities } from './tools/quantities.js';
