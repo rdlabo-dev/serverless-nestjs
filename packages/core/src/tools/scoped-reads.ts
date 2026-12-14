@@ -6,13 +6,13 @@ type StepContext = {
   abortSignal?: AbortSignal;
 };
 
-export interface ScreenLookup {
+export interface LookupPolicy {
   key: string;
   instructions?: string;
   data?: object;
 }
 
-export interface ScreenOperation<Reply extends object> {
+export interface BoundRead<Reply extends object> {
   name: string;
   description: string;
   parameters: object;
@@ -24,16 +24,16 @@ export interface ScreenOperation<Reply extends object> {
   // is never a substitute for a record when the classifier cannot decide.
   read?: boolean | 'reference';
   topic?: string;
-  lookup?: ScreenLookup;
+  lookup?: LookupPolicy;
   instructions?: string;
 }
 
 export interface ScopedRead<Context extends object, Reply extends object> extends Omit<
-  ScreenOperation<Reply>,
+  BoundRead<Reply>,
   'execute' | 'instructions' | 'lookup'
 > {
   enabled?(context: Context): boolean;
-  lookup?: ScreenLookup | ((context: Context) => ScreenLookup);
+  lookup?: LookupPolicy | ((context: Context) => LookupPolicy);
   instructions?: string | ((context: Context) => string);
   execute(call: ToolCall, context: Context, step: StepContext): Promise<Reply | Evidence<Reply> | null | undefined>;
 }
@@ -43,7 +43,7 @@ export interface ScopedRead<Context extends object, Reply extends object> extend
 export function bindReads<Context extends object, Reply extends object>(
   reads: readonly ScopedRead<Context, Reply>[],
   options: { context: Context; onError?(error: unknown, name: string): Reply | Promise<Reply> },
-): ScreenOperation<Reply>[] {
+): BoundRead<Reply>[] {
   return reads
     .filter((tool) => {
       if (tool.enabled === undefined) return true;

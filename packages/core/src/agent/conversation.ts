@@ -49,6 +49,7 @@ export interface Runtime {
 export function bindAgent(
   runtime: Runtime,
   options: {
+    timeZone?: string;
     onEvent?: Observer;
     limits?: InvocationLimits;
     execution?: ExecutionServices;
@@ -110,6 +111,7 @@ export function bindAgent(
         const ready = await prepareTurn(id, command, session, store, options.execution, observation);
         if ('finishReason' in ready) return ready;
         const { state, message, restored } = ready;
+        observation.calendar = (restored && state?.execution?.calendar) || request.calendar;
         signal?.throwIfAborted();
         if (policy) {
           observation.journal = Journal.open(
@@ -125,6 +127,7 @@ export function bindAgent(
             },
           );
         }
+        if (observation.journal) observation.journal.row.calendar = observation.calendar;
         if (control && observation.journal) {
           const original = message;
           const journal = observation.journal;
@@ -208,7 +211,7 @@ export function bindAgent(
       const policy = options.execution?.checkpoints;
       if (!scope || !policy || !runId || typeof runId !== 'string') return false;
       if (
-        ['threadId', 'scope', 'principal', 'permissions', 'context', 'ephemeral', 'limits', 'output'].some(
+        ['threadId', 'scope', 'principal', 'permissions', 'context', 'calendar', 'ephemeral', 'limits', 'output'].some(
           (key) => key in settings,
         )
       )

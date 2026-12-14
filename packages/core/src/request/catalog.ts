@@ -1,12 +1,9 @@
-import type { ScreenLookup, ScreenOperation } from '../tools/scoped-reads.js';
+import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
 
 // Only the active primary can supply the scope of a restricted lookup.
-export function resolveScreenTools<Reply extends object>(
-  tools: readonly ScreenOperation<Reply>[],
-  configured?: ScreenLookup,
-) {
-  const groups = new Map<string, ScreenLookup & { tools: ScreenOperation<Reply>[] }>();
-  function register(lookup: ScreenLookup) {
+export function resolveReads<Reply extends object>(tools: readonly BoundRead<Reply>[], configured?: LookupPolicy) {
+  const groups = new Map<string, LookupPolicy & { tools: BoundRead<Reply>[] }>();
+  function register(lookup: LookupPolicy) {
     if (!lookup || typeof lookup.key !== 'string' || !lookup.key.trim() || groups.has(lookup.key))
       throw new TypeError('Expected one primary lookup tool per key');
     groups.set(lookup.key, { ...lookup, tools: [] });
@@ -18,9 +15,9 @@ export function resolveScreenTools<Reply extends object>(
       throw new TypeError('Expected one primary lookup tool: ' + tool.name);
     register(tool.lookup);
   }
-  const reads: { tool: ScreenOperation<Reply>; instructions?: string; related?: string; fallback: boolean }[] = [];
+  const reads: { tool: BoundRead<Reply>; instructions?: string; related?: string; fallback: boolean }[] = [];
 
-  const extra: ScreenOperation<Reply>[] = [];
+  const extra: BoundRead<Reply>[] = [];
   for (const tool of tools) {
     const key = tool.lookup?.key ?? tool.topic;
     const member = key === undefined ? undefined : groups.get(key);

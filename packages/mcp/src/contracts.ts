@@ -1,9 +1,10 @@
-import type { PortableTools, ToolOperation, ToolServices } from '@agent-inside/core/tools';
+import type { CalendarOptions, PortableTools, ToolOperation, ToolServices } from '@agent-inside/core/tools';
 
 export type ProtectedTools = Record<string, ToolOperation<never, true>>;
 export interface ServerOptions<T extends PortableTools> {
   name: string;
   version: string;
+  timeZone?: string;
   /** UTF-8 bytes of a single serialized CallToolResult. Minimum 256. */
   maxResultBytes?: number;
   tools: T;
@@ -17,7 +18,9 @@ export interface ServerOptions<T extends PortableTools> {
 export type McpServerOptions<T extends PortableTools> = ServerOptions<T> & { auth?: never };
 export interface McpAuth<C extends object> {
   isPermission?(value: string): boolean;
-  authenticate(request: Request): Promise<{ context: C; permissions: readonly string[] } | Response>;
+  authenticate(
+    request: Request,
+  ): Promise<{ calendar?: CalendarOptions; context: C; permissions: readonly string[] } | Response>;
 }
 export type AuthenticatedMcpServerOptions<T extends ProtectedTools> = ServerOptions<T> & {
   auth: McpAuth<ToolServices<NoInfer<T>>>;
@@ -28,7 +31,7 @@ type ManualNames<T> = {
   [K in keyof T]: T[K] extends ToolOperation<never, false> ? K : never;
 }[keyof T] &
   string;
-export type McpRequestOptions<T extends PortableTools> = { context: ToolServices<T> } & (
+export type McpRequestOptions<T extends PortableTools> = { calendar?: CalendarOptions; context: ToolServices<T> } & (
   | (keyof T extends never
       ? { allowedTools: readonly never[]; permissions?: never }
       : T extends ProtectedTools

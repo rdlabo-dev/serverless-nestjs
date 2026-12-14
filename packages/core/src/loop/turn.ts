@@ -77,6 +77,7 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
   onRejected?: (reason: import('../conversation/event-types.js').Rejection) => void;
+  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   control?: { readonly stale: boolean; apply(): Promise<void>; seal(): void };
   /** Maximum infer→dispatch iterations. */
@@ -190,7 +191,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : reply;
     }
-    result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent')) };
+    result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent', options.calendar)) };
     // 'single' counts every proposed call — provider-executed calls are the
     // exception: they were never proposed for local dispatch.
     const parallel =

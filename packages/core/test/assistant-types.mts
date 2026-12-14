@@ -325,16 +325,21 @@ const misplacedAuth = { auth, scope: ['shop'] };
 agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.
 agent.run(req, misplacedAuth);
-import { createScreenAgent, type ScreenAgentOptions } from '@agent-inside/core';
-declare const screenOptions: ScreenAgentOptions<{ message: string }, object, { message: string }>;
-createScreenAgent(screenOptions);
-const invalidScreenOptions = { ...screenOptions, auth };
+import { createAgent, type RequestAgentOptions } from '@agent-inside/core';
+declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
+const custom = createAgent(screenOptions);
+const requestResult = await custom.run({message:'test'});
+if (!(requestResult instanceof Response) && requestResult.finishReason==='completed') requestResult.output.message.toUpperCase();
+const invalidRun = {signal:new AbortController().signal, allowedTools:[]};
+// @ts-expect-error The host determines access during prepare.
+custom.run({message:'test'},invalidRun);
+const invalidRequestPlanOptions = { ...screenOptions, auth };
 // @ts-expect-error Screen authorization belongs to prepare.
-createScreenAgent(invalidScreenOptions);
+createAgent(invalidRequestPlanOptions);
 
 const prepared = { message: 'red', context: {}, allowedTools: [] };
 // @ts-expect-error Only permissions are supported by prepare.
-createScreenAgent({ ...screenOptions, prepare: () => prepared });
+createAgent({ ...screenOptions, prepare: () => prepared });
 const misplacedData = { provider: preset, ephemeral: { screen: 'home' } };
 // @ts-expect-error temporary data belongs to one invocation
 connect(misplacedData);

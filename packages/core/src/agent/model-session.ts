@@ -266,6 +266,7 @@ export function modelAssistant<T extends object>(
               maxSteps: sendOptions?.maxSteps ?? options.maxSteps ?? 3,
               control: observation?.control,
               onRejected: observation?.rejected,
+              calendar: observation?.calendar,
               maxParallelReads: observation?.maxParallelReads,
               onTool: options.onTool,
               dispatch: options.dispatch ?? 'single',

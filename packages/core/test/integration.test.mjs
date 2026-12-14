@@ -1,4 +1,4 @@
-import { conversationContext } from '@agent-inside/core/screen';
+import { conversationContext } from '../dist/request/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';

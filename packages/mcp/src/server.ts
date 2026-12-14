@@ -19,7 +19,7 @@ export function createMcpServer<T extends PortableTools>(options: McpServerOptio
 export function createMcpServer<T extends PortableTools>(
   options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
 ) {
-  const { auth } = options;
+  const { auth, timeZone } = options;
   if ('auth' in options && typeof auth?.authenticate !== 'function') throw new TypeError('Invalid MCP auth');
   const { name, version, maxResultBytes = 1048576 } = options;
   if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < 256)
@@ -52,6 +52,7 @@ export function createMcpServer<T extends PortableTools>(
       if (access instanceof Response) return access;
       if (!access) return new Response('Forbidden', { status: 403 });
       const { context } = access;
+      const calendar = { timeZone, ...access.calendar };
       const permissions = access.permissions;
       const names = 'allowedTools' in access ? access.allowedTools : undefined;
       if (
@@ -75,6 +76,7 @@ export function createMcpServer<T extends PortableTools>(
           let invalid: string[] | undefined;
           try {
             const value = await operation.execute(params.arguments ?? {}, {
+              calendar,
               context,
               permissions: grants,
               abortSignal,

@@ -39,7 +39,7 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
         recover(runId: string, ...args: Args<C, O>): Promise<Turn>;
         discard(
           runId: string,
-          options?: Omit<O, 'context'> & { context?: never; limits?: never; ephemeral?: never },
+          options?: Omit<O, 'context'> & { context?: never; limits?: never; calendar?: never; ephemeral?: never },
         ): Promise<boolean>;
       }
     : {});
@@ -66,7 +66,7 @@ export type ScopedAgent<C extends object, Name extends string, E extends Executi
 };
 type ProtectedRun = NoStartupOptions &
   NoTopLevelLimits &
-  Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'ephemeral' | 'output'> & {
+  Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral' | 'output'> & {
     scope?: never;
     context?: never;
     allowedTools?: never;

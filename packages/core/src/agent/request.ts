@@ -1,3 +1,4 @@
+import { calendarAnchor, type CalendarOptions } from '../tools/calendar.js';
 import { checkNoStartupOptions, type NoStartupOptions } from './settings.js';
 import { encode } from '../tools/confirmation.js';
 import {
@@ -45,6 +46,7 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
   permissions?: never;
   principal?: never;
   threadId?: never;
+  calendar?: never;
   ephemeral?: never;
   limits?: never;
   output?: never;
@@ -54,7 +56,7 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
   context?: never;
   allowedTools?: never;
 }
-const runOnly = ['ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
+const runOnly = ['calendar', 'ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
 const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
 const threadForbidden = ['interrupts', 'limits', 'output', ...runOnly, 'budget', 'permissions'];
 export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
@@ -78,6 +80,7 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     interrupts?: never;
     budget?: BudgetOptions | undefined;
     limits?: InvocationLimits;
+    calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
     output?: z.ZodType;
     signal?: AbortSignal;
@@ -103,6 +106,7 @@ function temporary(value: ExecutionOptions['ephemeral']) {
   };
 }
 export interface ResolvedRequest {
+  calendar?: Required<CalendarOptions>;
   ephemeral?: ReturnType<typeof temporary>;
   budgetScope?: string;
   limits?: InvocationLimits;
@@ -124,7 +128,7 @@ export function owner(options: OwnerOptions) {
 }
 
 export function requestScope(
-  options: { limits?: InvocationLimits; storage?: AssistantStorage; budget?: unknown },
+  options: { timeZone?: string; limits?: InvocationLimits; storage?: AssistantStorage; budget?: unknown },
   registered: readonly string[],
 ) {
   const accounts = memoryBudgetStore();
@@ -173,6 +177,7 @@ export function requestScope(
     const output = session.output;
     return {
       context,
+      calendar: calendarAnchor(session.calendar, options.timeZone),
       ephemeral: temporary(session.ephemeral),
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
       allowedTools,

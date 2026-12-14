@@ -62,8 +62,9 @@ export function taggedDialogue(tags: Format) {
         .map(({ turn, ...facts }) => [turn, facts]),
     );
     // Skip UI events, never skip a conversational turn with missing evidence.
-    const previousReply = replies.get(previousTurn);
-    return { turns, latest, previousTurn, previousReply, prior: messages[previousTurn], events, replies };
+    const replyAt = (turn?: number | null) => replies.get(turn ?? previousTurn);
+    const previousReply = replyAt();
+    return { turns, latest, previousTurn, previousReply, prior: messages[previousTurn], events, replies, replyAt };
   }
   function parse(text: string) {
     if (isEvent(text)) return;

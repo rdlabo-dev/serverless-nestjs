@@ -1,6 +1,6 @@
 # How the restaurant app connects an assistant
 
-[Developer guide](../GUIDE.md) · [Screen API](screen.md)
+[Developer guide](../GUIDE.md) · [Custom requests](screen.md)
 
 ## Try the integration locally
 
@@ -9,7 +9,7 @@ The [chat and MCP example](../examples/shared.mjs) uses one [permissioned invent
 for both entry points. Both clients return the count for the same SKU.
 
 For a custom screen, [inventoryScreen](../examples/screen.mjs) uses the same lookup.
-`forScreen` supplies drafting instructions without changing the data returned to MCP.
+`draftReply` supplies drafting instructions without changing the data returned to MCP.
 Use a structured provider such as [Workers AI](../examples/cloudflare.md).
 The offline chat fixture uses AI SDK models and cannot run this screen handler.
 
@@ -55,7 +55,7 @@ count as orders.
    answers, records usage and handles JSON or streaming delivery. The restaurant app
    owns encrypted transcript storage, the billing period and final UI.
 
-The restaurant app uses the [screen integration](screen.md)
+The restaurant app uses [custom requests](screen.md#custom-requests)
 because a selected booking and an action card carry application-specific
 meaning. For a chat that needs only text and conversation history, start
 with the [inventory server](../examples/server.mjs).

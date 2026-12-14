@@ -1,11 +1,12 @@
-import type { ScreenTurn } from './assistant.js';
+import type { AuthorizedTurn } from './handler.js';
 import type { ScopedRead } from '../tools/scoped-reads.js';
 
 // There is no implicit path from private tool services to public model input.
-export type AppScreen<C extends object, R extends object, Facts extends object = object> = Omit<
-  ScreenTurn<R, Facts>,
+export type TurnContext<C extends object, R extends object, Facts extends object = object> = Omit<
+  AuthorizedTurn<R, Facts>,
   'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'
 > & {
+  calendar?: import('../tools/calendar.js').CalendarOptions;
   /** Null disables scoped access. Only explicitly supplied presentation tools remain. */
   context: C | null;
   /** Current server grants for permissioned portable reads. */

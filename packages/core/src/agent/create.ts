@@ -1,3 +1,7 @@
+import { bindRequestAgent, type RequestAgentOptions } from '../request/register.js';
+import type { RequestAgent } from '../request/handler.js';
+import type { RequestTool } from '../tools/policies.js';
+import type { z } from 'zod';
 import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
 import {
   checkLimitPlacement,
@@ -55,6 +59,8 @@ type Config<O, C extends object, N extends string> = O extends Connection
         limits?: InvocationLimits;
         onUsage?: never;
         interrupts?: never;
+        timeZone?: string;
+        calendar?: never;
         ephemeral?: never;
         output?: never;
         onEvent?: import('../conversation/event-types.js').Observer;
@@ -92,6 +98,15 @@ type ExplicitOptions<C extends object, N extends string, E extends ExecutionConf
 type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
+export function createAgent<
+  I extends object,
+  C extends object,
+  R extends object,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  Fields extends z.ZodRawShape = {},
+>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields>): RequestAgent<I, R, Facts>;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
 export function createAgent<Name extends string>(
   options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
@@ -125,7 +140,13 @@ export function createAgent<T extends ProtectedTools, P, const E extends Executi
 export function createAgent<C extends object = object, Name extends string = string>(
   options: AgentOptions<C, Name>,
 ): ScopedAgent<C, Name, ExecutionConfig>;
-export function createAgent(
+export function createAgent(options: object): unknown {
+  if ('prepare' in options && 'schema' in options)
+    return bindRequestAgent(options as RequestAgentOptions<object, object, object>);
+  return registerAgent(options as AgentOptions);
+}
+
+function registerAgent(
   options:
     | AgentOptions
     | AgentOptions<never>
@@ -137,9 +158,9 @@ export function createAgent(
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
   if (options.prepare !== undefined || options.reply !== undefined || options.presentation !== undefined)
-    throw new TypeError('Use createScreenAgent for screen policies and a request schema');
+    throw new TypeError('Supply schema, prepare and reply together');
   const snapshot = snapshotOptions(options, registrationKeys);
-  const { auth, onEvent, limits, execution, ...config } = snapshot;
+  const { auth, onEvent, limits, execution, timeZone, ...config } = snapshot;
   if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
@@ -160,6 +181,7 @@ export function createAgent(
   if (services?.checkpoints && account && 'reserve' in account)
     throw new TypeError('Checkpoints require an identifiable token allowance');
   return bindAgent(runtime, {
+    timeZone,
     storage,
     budget: account,
     onEvent,

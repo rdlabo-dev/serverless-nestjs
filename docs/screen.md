@@ -24,56 +24,42 @@ Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `
   in a server test. It runs the application callback, including any database
   reads. It skips HTTP validation and rate limiting. Keep the plan private.
 
-### Lower-level request plans
+## Custom requests
 
-For an SDK-free screen endpoint use `createScreenHandler` from `@agent-inside/core/screen`. For apps with their own request schema, `handleAssistant` validates the
-body, checks provider availability and applies an optional `allow` callback
-before resolving the plan. Keep authentication and body limits on the route.
-For a separate configuration function, annotate its return as
-`Promise<RequestPlan<MyReply> | Response>` from `@agent-inside/core/structured`.
-Return a plan for inference or a ready HTTP response for an immediate reply.
-Use `TextRequestPlan` for plain text with optional evidence reads.
+Use `createAgent({ provider, tools })` for text and managed threads. For an
+app with its own authorized transcript and reply format, register `schema`,
+`prepare` and `reply` together on `createAgent`. This mode uses a structured
+provider. It accepts a typed request object, and the host owns authorization
+and history. Do not supply `auth`, server thread storage or durable execution
+in this mode.
 
 ```ts
-import { screenPlan } from '@agent-inside/core/screen';
-import { defineTerminalTool } from '@agent-inside/core/structured';
-import { handleAssistant } from '@agent-inside/core/experimental/structured';
-import { z } from 'zod';
-
-return handleAssistant(request, {
-  provider,
-  schema: z.object({ question: z.string().trim().min(1) }),
-  async configure({ question }) {
-    const controls = await visibleControlsFor(user);
-    const stock = defineTerminalTool(
-      'stock',
-      'Current count by SKU',
-      z.strictObject({ sku: z.string() }),
-      async ({ sku }) => ({
-        message: String(await inventory.count(user, sku)),
-        fields: [],
-        action: null,
-      }),
-    );
-    return { message: question, models, ...screenPlan({ controls, reads: [stock] }) };
-  },
-});
+const turn = await agent.run({ message: 'How much stock is left?' });
+if (turn instanceof Response) return turn;
+if (turn.finishReason === 'completed') console.log(turn.output);
+return turn.toResponse();
 ```
 
-Register each authorized lookup once in `reads`. Jev sees its description
-and can select it directly. Use `tools` for additional general-purpose
-tools. For a restricted topic, add `lookup: { tools: [countOrders] }`.
-The group also includes the clarification tool. A read can opt into that
-group with `{ tool: preparation, related: true }`. When classification
-fails, the group and direct reads stay available. To exclude a read from
-that fallback use `{ tool: guide, fallback: false }`. Read-specific
-`instructions` override `readInstructions` for a direct selection.
-See the [screen plan tests](../packages/core/src/screen/plan.spec.ts) for the full path.
+Validation, admission or the host can return a Response before inference.
+For JSON or SSE delivery, use `agent.handle(request)`. Both paths validate the
+same input and use the same authorized tools, budget and reviewed reply.
+A request without controls needs no UI configuration.
+
+## Optional controls
+
+The second argument of `reply` carries validated proposals and clarification
+choices. Preserve those fields if your app renders them. The callback also
+formats plain text returned by a read, where the second argument is absent.
+
+```ts
+reply: (message, details) => ({ message, fields: [], action: null, ...details }),
+```
+
 
 Supply visible controls with unique nonnegative integer IDs, a `kind`
 (`input`, `open`, `press` or `manual`) and model-safe labels. This adds
-answer, clarification and blocker tools, plus `ScreenTool.Choose` and
-`ScreenTool.Fill` when applicable. The model can propose a single action
+answer, clarification and blocker tools, plus `choose_control` and
+`fill_form` when applicable. The model can propose a single action
 or edits to distinct inputs. The UI confirms proposals and enforces
 authorization on submission. The `screenStep()` schema from
 `@agent-inside/core/context/schema` describes the reply shape.

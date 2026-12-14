@@ -55,7 +55,7 @@ if (!(stock instanceof Response)) {
   stock.count;
 }
 
-import { createScreenHandler, screenPlan } from '@agent-inside/core/screen';
+import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
 import { defineTool, defineTerminalTool } from '@agent-inside/core/structured';
 import { handleAssistant } from '@agent-inside/core/experimental/structured';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
@@ -64,11 +64,11 @@ const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), (
   action: null,
   fields: [],
 }));
-createStructuredAgent({ provider, models, ...screenPlan({}) });
+createStructuredAgent({ provider, models, ...requestPlan({}) });
 const metered = createStructuredAgent({
   provider,
   models,
-  ...screenPlan({ reads: [count] }),
+  ...requestPlan({ reads: [count] }),
   budget: { limitTokens: 500_000, usedTokens: 120_000 },
 });
 const meteredTurn = await metered.startThread().run('Stock?');
@@ -77,13 +77,13 @@ meteredTurn.budget?.usedTokens.toFixed();
 meteredTurn.budget?.limitTokens.toFixed();
 // @ts-expect-error Choose a single reset policy.
 createStructuredAgent({ provider, models, budget: { limitTokens: 500_000, monthlyTokens: 100 } });
-createStructuredAgent({ provider, models, ...screenPlan({ lookup: { tools: [count] } }) });
+createStructuredAgent({ provider, models, ...requestPlan({ lookup: { tools: [count] } }) });
 declare const request: Request;
 handleAssistant(request, {
   provider,
   schema: z.object({ question: z.string() }),
   async configure({ question }) {
-    return { message: question, models, ...screenPlan({ controls: [], reads: [count] }) };
+    return { message: question, models, ...requestPlan({ controls: [], reads: [count] }) };
   },
 });
 
@@ -107,19 +107,19 @@ const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
   schema: z.object({ question: z.string() }),
   async configure({ question }): Promise<RequestPlan<ScreenReply> | Response> {
     if (!question) return new Response(null, { status: 400 });
-    return { message: question, models, ...screenPlan({ reads: [count] }) };
+    return { message: question, models, ...requestPlan({ reads: [count] }) };
   },
 };
 const delivered: Response = await handleAssistant(request, handler);
 const screen: StructuredAgent<ScreenReply> = createStructuredAgent<ScreenReply>({
   provider,
   models,
-  ...screenPlan({ reads: [count] }),
+  ...requestPlan({ reads: [count] }),
 });
 const screenResult: StructuredResult<ScreenReply> = await screen.ask('stock?');
 if (!(screenResult.reply instanceof Response)) screenResult.reply.fields.map((field) => field.id);
 // @ts-expect-error The provider is supplied by the handler, not the per-request plan.
-const invalidPlan: RequestPlan<ScreenReply> = { message: 'stock?', models, provider, ...screenPlan({}) };
+const invalidPlan: RequestPlan<ScreenReply> = { message: 'stock?', models, provider, ...requestPlan({}) };
 
 import { workersProvider, type JevBinding, type ResponsesBinding } from '@agent-inside/core/cloudflare';
 declare const binding: JevBinding & ResponsesBinding;
@@ -128,7 +128,7 @@ createStructuredAgent({ provider: preset, tools: [count] }).startThread();
 createStructuredAgent({ provider: preset, models: { advanced: 'other' } }).ask('hello');
 // @ts-expect-error A bare connection does not know its tier names.
 createStructuredAgent({ provider, tools: [count] });
-const endpoint = createScreenHandler({
+const endpoint = bindRequestHandler({
   provider: preset,
   schema: z.object({ message: z.string() }),
   tools({ message }) {
@@ -141,7 +141,7 @@ const deliveredScreen: Response = await endpoint.handle(request);
 // @ts-expect-error Preview input follows the validated schema.
 endpoint.plan({ message: 3 });
 
-const customBody = createScreenHandler({
+const customBody = bindRequestHandler({
   provider: preset,
   schema: z.object({ question: z.string() }),
   tools: ({ question }) => ({ message: question, tools: [count] }),
@@ -164,7 +164,7 @@ defineTerminalTool(actionOptions);
 
 const withAuth = { provider: preset, auth: {}, schema: z.object({ message: z.string() }), tools: () => new Response() };
 // @ts-expect-error Auth belongs to createAgent, even when supplied via a variable.
-createScreenHandler(withAuth);
+bindRequestHandler(withAuth);
 const structuredAccess = { provider: preset, auth: {} };
 // @ts-expect-error A structured agent cannot enforce an agent session policy.
 createStructuredAgent(structuredAccess);
@@ -181,7 +181,7 @@ endpoint.handle(request, misplacedDelivery);
 const invalidTurn = { message: 'red', tools: [], auth: {} };
 const invalidHandler = { provider: preset, schema: z.object({ message: z.string() }), tools: () => invalidTurn };
 // @ts-expect-error A raw handler receives an already authorized catalog.
-createScreenHandler(invalidHandler);
+bindRequestHandler(invalidHandler);
 
 const invalidCeiling = { scope: ['user'], limits: { maxTokens: 0 } };
 // @ts-expect-error Structured plans own invocation ceilings.

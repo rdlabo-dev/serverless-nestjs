@@ -4,7 +4,7 @@ import { tool as portable } from './registry.js';
 import { tool } from 'ai';
 import { Evidence } from './evidence.js';
 import { bindTools, definePermissions } from './registry.js';
-import { forScreen, prepareScreenTools, toolContext } from './policies.js';
+import { draftReply, prepareReads, toolContext } from './policies.js';
 
 const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };
@@ -27,7 +27,7 @@ function fixture() {
       return query(toolContext<Shop>(sdk).shop, item);
     },
   });
-  const bind = prepareScreenTools({
+  const bind = prepareReads({
     reply,
     tools: { stock },
     guard: { fields, check },
@@ -73,11 +73,11 @@ it.each([{ item: 'a' }, { shop: 'north', item: ' ' }, { shop: 'north', item: 'a'
 
 it('rejects shadowed scope fields and misspelled policy keys on registration', () => {
   const stock = tool({ inputSchema: z.object({ shop: z.number() }), execute: () => '' });
-  expect(() => prepareScreenTools({ tools: { stock }, reply, guard: { fields, check: () => undefined } })).toThrow(
+  expect(() => prepareReads({ tools: { stock }, reply, guard: { fields, check: () => undefined } })).toThrow(
     'Duplicate scoped input',
   );
   // @ts-expect-error A typo must not silently discard an availability rule.
-  expect(() => prepareScreenTools({ tools: { stock }, reply, policies: { stcok: { enabled: () => false } } })).toThrow(
+  expect(() => prepareReads({ tools: { stock }, reply, policies: { stcok: { enabled: () => false } } })).toThrow(
     'Unknown tool policy',
   );
 });
@@ -93,7 +93,7 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
     execute,
   });
   const onToolError = vi.fn(() => reply('error'));
-  const bind = prepareScreenTools({
+  const bind = prepareReads({
     tools: { stock },
     reply,
     onToolError,
@@ -127,7 +127,7 @@ it('preserves structured replies and retry signals', async () => {
     inputSchema: z.object({}),
     execute: (_, sdk) => (toolContext<Shop>(sdk).allowed ? reply('available') : null),
   });
-  const bind = prepareScreenTools({ tools: { stock }, reply });
+  const bind = prepareReads({ tools: { stock }, reply });
   for (const allowed of [true, false]) {
     const [op] = await bind({ ...context, allowed });
     expect(await op!.execute(call, {})).toEqual(allowed ? reply('available') : undefined);
@@ -144,7 +144,7 @@ it('enforces server-only checks and separates same-named SDK messages from permi
       return 'ok';
     },
   });
-  const bind = prepareScreenTools({
+  const bind = prepareReads({
     tools: { stock },
     reply,
     guard: { fields: {}, check: (_, ctx: Account) => (ctx.messages.allow ? undefined : 'denied') },
@@ -164,7 +164,7 @@ it('enforces server-only checks and separates same-named SDK messages from permi
 it('rejects async availability predicates', async () => {
   const stock = tool({ inputSchema, execute: () => '' });
   // @ts-expect-error JavaScript callers can accidentally return a promise.
-  const bind = prepareScreenTools({ tools: { stock }, reply, policies: { stock: { enabled: async () => false } } });
+  const bind = prepareReads({ tools: { stock }, reply, policies: { stock: { enabled: async () => false } } });
   await expect(bind(context)).rejects.toThrow('synchronous boolean');
 });
 
@@ -173,7 +173,7 @@ it('forwards SDK execution options', async () => {
   const signal = new AbortController().signal;
   const execute = vi.fn(async ({ item }: { item: string }) => item);
   const stock = tool({ inputSchema, execute });
-  const [op] = await prepareScreenTools({ tools: { stock }, reply })(context, messages);
+  const [op] = await prepareReads({ tools: { stock }, reply })(context, messages);
   expect(
     await op!.execute({ name: 'stock', id: 'call-7', args: { item: ' apple ' } }, { abortSignal: signal }),
   ).toEqual(reply('apple'));
@@ -192,7 +192,7 @@ it('never bypasses SDK approval when adding scope or progress', () => {
   const execute = vi.fn(() => 'unsafe');
   const stock = tool({ inputSchema, needsApproval: true, execute });
   expect(() =>
-    prepareScreenTools({
+    prepareReads({
       tools: { stock },
       reply,
       guard: { fields, check: () => undefined },
@@ -206,7 +206,7 @@ it('applies defaults to new tools with explicit exceptions', async () => {
   const check = vi.fn(() => 'wrong shop');
   const execute = vi.fn(() => 'ok');
   const stock = tool({ inputSchema, execute });
-  const bind = prepareScreenTools({
+  const bind = prepareReads({
     reply,
     tools: { stock, price: stock, help: stock },
     guard: { fields, check },
@@ -241,7 +241,7 @@ it('preserves private fields and authorization getters even when service names o
       return toolContext<ShopService>(sdk).count();
     },
   });
-  const bind = prepareScreenTools({
+  const bind = prepareReads({
     tools: { stock },
     reply,
     guard: { fields: {}, check: (_, ctx: ShopService) => (ctx.denied ? 'denied' : undefined) },
@@ -261,7 +261,7 @@ it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { c
   (policy) => {
     const stock = { inputSchema, execute: () => 'unsafe', ...policy };
     // @ts-expect-error Raw definitions must also be rejected through variables.
-    expect(() => prepareScreenTools({ tools: { stock }, reply })).toThrow('SDK read tool');
+    expect(() => prepareReads({ tools: { stock }, reply })).toThrow('SDK read tool');
   },
 );
 
@@ -274,7 +274,7 @@ it('filters portable reads before routing and retains the screen guard and input
     inputSchema,
     execute,
   });
-  const bind = prepareScreenTools({
+  const bind = prepareReads({
     tools: { stock },
     reply,
     guard: {
@@ -302,7 +302,7 @@ it('rejects portable actions even when passed from JavaScript', () => {
     execute: () => 'ok',
   });
   // @ts-expect-error Actions are not screen reads.
-  expect(() => prepareScreenTools({ tools: { stock }, reply })).toThrow('Screen tools must be reads');
+  expect(() => prepareReads({ tools: { stock }, reply })).toThrow('Screen tools must be reads');
 });
 
 it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s', (mode) => {
@@ -311,14 +311,14 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
   else Object.setPrototypeOf(stock, { permissions: ['secret'] });
   const options =
     mode === 'guard' ? { guard: { fields, check: () => undefined } } : { policies: { stock: { progress: 'Reading' } } };
-  expect(() => prepareScreenTools({ tools: { stock }, reply, ...options })).toThrow('Declare permissions');
+  expect(() => prepareReads({ tools: { stock }, reply, ...options })).toThrow('Declare permissions');
 });
 
 it('drafts only on screen and preserves the public read, guard and permissions', async () => {
   const execute = vi.fn(async () => ({ stock: 12 }));
   const stock = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
-  const bind = prepareScreenTools({
-    tools: { stock: forScreen(stock, { instructions: 'Explain stock', includeQuestion: false }) },
+  const bind = prepareReads({
+    tools: { stock: draftReply(stock, { instructions: 'Explain stock', includeQuestion: false }) },
     reply: (text) => ({ text }),
     guard: { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
   });

@@ -365,6 +365,7 @@ export function structuredRuntime<Reply, Context extends object>(
           signal,
           control: observation.control,
           onRejected: observation?.rejected,
+          calendar: observation.calendar,
           maxParallelReads: observation.maxParallelReads,
           query: (step) => {
             const control = observation.control;

@@ -263,3 +263,26 @@ Before a turn, call `await archive.extend(load)`. Return up to one page per load
 The archive loads up to two pages, stops at gaps or repeated cursors and retains the cursor on a failed request.
 Pass the contiguous chronological head to `archive.history(head)`, then use `archive.canCompact(rows)` on that result.
 Keep the archive separate from scroll pagination.
+
+### Follow up on a numbered list
+
+Use `history.replyAt(turn)` on the result of `transcriptFormat(...).inspect(request)`.
+An absent turn number selects the previous reply across UI events. A missing
+explicit reference returns `undefined`. Ask for clarification in that case.
+
+Resolve a user's selection against the original list before reading live data.
+
+```ts
+import { resolveChoices } from '@agent-inside/core/context';
+
+const offers = [{ id: 'sizes', options: ['small', 'large'] }];
+const selection = resolveChoices(
+  offers,
+  [{ key: 'sizes', numbers: [2] }],
+  group => ({ key: group.id, items: group.options }),
+);
+```
+
+The result contains `resolved` groups with the selected items and `pending`
+groups in display order. Invalid positions and ambiguous groups reject the
+whole selection. Use authorized offers and recheck permissions before acting.

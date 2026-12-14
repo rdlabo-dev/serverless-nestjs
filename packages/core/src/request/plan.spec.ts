@@ -1,5 +1,5 @@
-import { bindReads, screenPlan, createScreenHandler } from './index.js';
-import { tool, createScreenAgent as appAssistant } from '../index.js';
+import { bindReads, requestPlan, bindRequestHandler } from './index.js';
+import { tool, createAgent as appAssistant } from '../index.js';
 import { tool as portable } from '../tools/registry.js';
 import { toolContext } from '../ai-sdk.js';
 import { preparePlan } from '../agent/structured-plan.js';
@@ -45,7 +45,7 @@ it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing
     id,
     kind: name === 'choose_control' ? ('press' as const) : ('input' as const),
   }));
-  const assistant = createStructuredAgent({ models, provider: { jev, transport }, ...screenPlan({ controls }) });
+  const assistant = createStructuredAgent({ models, provider: { jev, transport }, ...requestPlan({ controls }) });
   const result = await assistant.ask('En français');
   expect(result.reply).toMatchObject({ message: 'Proposition' });
   expect(transport.mock.calls[1]![0].tools.map((tool) => tool.name)).toEqual([name]);
@@ -60,7 +60,7 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   const assistant = createStructuredAgent({
     models,
     provider: { jev, transport },
-    ...screenPlan({ controls: [privateControl], reads: [stock] }),
+    ...requestPlan({ controls: [privateControl], reads: [stock] }),
     budget: { limitTokens: 10 },
   });
   const first = await assistant.ask('Stock?');
@@ -83,7 +83,7 @@ it('builds lookup, fallback and general choices from one registration per tool',
   const price = read('price'),
     guide = read('guide'),
     extra = read('extra');
-  const plan = screenPlan({
+  const plan = requestPlan({
     reads: [
       { tool: price, related: true },
       { tool: read('bookings') },
@@ -106,7 +106,7 @@ it('builds lookup, fallback and general choices from one registration per tool',
   expect(retry.required).toBeUndefined();
   expect(names(retry.tools)).toEqual(['price', 'stock', ReplyTool.Ask]);
   expect(plan.directReads.instructions?.('guide')).toContain('public');
-  expect(() => screenPlan({ reads: [price], tools: [price] })).toThrow(TypeError);
+  expect(() => requestPlan({ reads: [price], tools: [price] })).toThrow(TypeError);
 });
 
 it('shares the token allowance across HTTP requests and keeps tenant scopes separate', async () => {
@@ -120,7 +120,7 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
       configure: async () => ({
         models,
         message: 'Stock?',
-        ...screenPlan({ reads: [stock] }),
+        ...requestPlan({ reads: [stock] }),
         budget: { scope, limitTokens: 10, usedTokens, store: shared ? store : undefined },
       }),
     });
@@ -143,9 +143,9 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
 
 it('offers a proposal only as a general tool and never as a grounded read', () => {
   const draft = defineProposal('draft', 'Propose changes', z.strictObject({}));
-  expect(() => screenPlan({ reads: [draft] })).toThrow(TypeError);
-  expect(() => screenPlan({ lookup: { tools: [draft] } })).toThrow(TypeError);
-  const plan = screenPlan({ lookup: { tools: [stock] }, tools: [draft] });
+  expect(() => requestPlan({ reads: [draft] })).toThrow(TypeError);
+  expect(() => requestPlan({ lookup: { tools: [draft] } })).toThrow(TypeError);
+  const plan = requestPlan({ lookup: { tools: [stock] }, tools: [draft] });
   expect(plan.tools).not.toContain(draft);
   expect(plan.branches?.lookup?.choices.other!.tools).toContain(draft);
 });
@@ -157,7 +157,7 @@ it('derives reads, screen actions, models and accounting from a validated reques
     tools: [{ ...stock, read: true }],
     budget: { limitTokens: 100, usedTokens: 4 },
   }));
-  const assistant = createScreenHandler({
+  const assistant = bindRequestHandler({
     provider: { models, jev: decide, transport },
     models: { routine: 'override' },
     schema: z.object({ message: z.string().min(1) }),
@@ -187,7 +187,7 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
     message: z.string(),
     controls: z.array(z.object({ id: z.number(), kind: z.literal('press') })),
   });
-  const assistant = createScreenHandler({
+  const assistant = bindRequestHandler({
     provider: { models, jev: decide, transport: generate },
     schema,
     tools: ({ message }) => ({
@@ -225,7 +225,7 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
 
 it('stops before collecting domain tools when access is denied', async () => {
   const tools = vi.fn(() => ({ message: 'blocked', tools: [] }));
-  const assistant = createScreenHandler({
+  const assistant = bindRequestHandler({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
     tools,
@@ -261,7 +261,7 @@ it('keeps scoped services private, forwards progress and preserves errors and ca
 });
 
 it('rejects a lookup with no supporting record instead of offering unrelated tools', async () => {
-  const assistant = createScreenHandler({
+  const assistant = bindRequestHandler({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({ message: z.string() }),
     tools: ({ message }) => ({ message, lookup: { key: 'stock' }, tools: [{ ...stock, topic: 'typo' }] }),
@@ -339,7 +339,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
 });
 
 it('rejects competing primary lookups before inference', async () => {
-  const assistant = createScreenHandler({
+  const assistant = bindRequestHandler({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
     tools: () => ({
@@ -413,7 +413,7 @@ it('offers only explicit renderers without scope and rejects collisions even wit
 it('keeps a partial classification and a rejected read within the safe fallback', () => {
   const guide = { ...stock, name: 'guide' };
   const bookings = { ...stock, name: 'bookings' };
-  const plan = screenPlan({ reads: [{ tool: guide, fallback: false }, bookings], lookup: { tools: [stock] } });
+  const plan = requestPlan({ reads: [{ tool: guide, fallback: false }, bookings], lookup: { tools: [stock] } });
   const prepared = preparePlan(plan, 'how many?');
   expect(prepared.prepare(0, { read: 'guide', lookup: 'other' }).required).toBe('guide');
   expect(prepared.prepare(0, { read: 'guide' }).tools).toEqual(plan.tools);
@@ -424,7 +424,7 @@ it('keeps a partial classification and a rejected read within the safe fallback'
 });
 
 it('asks a single question for independent lookups and keeps evidence and helpers separate', async () => {
-  const assistant = createScreenHandler({
+  const assistant = bindRequestHandler({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
     tools: () => ({

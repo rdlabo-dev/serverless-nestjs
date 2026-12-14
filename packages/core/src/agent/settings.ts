@@ -21,6 +21,7 @@ export const registrationKeys = [
   'limits',
   'execution',
   'onEvent',
+  'timeZone',
   'auth',
   'provider',
   'models',

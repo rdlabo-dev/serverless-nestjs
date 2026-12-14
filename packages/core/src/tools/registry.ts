@@ -1,3 +1,4 @@
+import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall } from './arguments.js';
 import { modelOutput, type ToolContext } from './terminal.js';
@@ -20,7 +21,7 @@ export interface PortableRead<C extends object, R, Protected extends boolean = b
   };
 }
 
-export function screenRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
+export function portableRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
   if (!(bind in entry)) return;
   const operation = bindTool(name, entry, 'model');
   if (!operation || !('read' in operation) || !(readDefinition in entry))
@@ -203,10 +204,14 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) 
       permits: (granted?: readonly string[]) => permits(needed, granted),
       async execute(
         args: unknown,
-        options: ToolContext<C> & { permissions?: readonly string[]; onInvalidArguments?: (fields: string[]) => void },
+        options: ToolContext<C> & {
+          calendar?: CalendarOptions;
+          permissions?: readonly string[];
+          onInvalidArguments?: (fields: string[]) => void;
+        },
       ) {
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
-        const call = dispatchCall({ name, args });
+        const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         const context = {
           experimental_context: options.context,
           abortSignal: options.abortSignal,

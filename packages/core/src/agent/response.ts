@@ -99,7 +99,7 @@ export interface StructuredAgent<Reply extends object> extends ThreadAccess<Repl
   handle(request: Request, options?: Omit<Delivery, 'signal'> & { message?: string }): Promise<Response>;
 }
 
-function isTextPlan<R extends object>(plan: ResponsePlan<R> | TextPlan): plan is TextPlan {
+export function isTextPlan<R extends object>(plan: ResponsePlan<R> | TextPlan): plan is TextPlan {
   if (plan.tools === undefined) return true;
   if (!plan.tools.length && plan.memory && 'load' in plan.memory) return true;
   if (!plan.tools.some(isRead)) return false;
@@ -247,18 +247,19 @@ export function responseRunner<Reply extends object>(
     }
     return { result };
   }
-  return { plan, run, runWithState, recentCount: count };
+  const invoke = (message: string, signal?: AbortSignal, request: Execution = {}) =>
+    observeRun(settings.onEvent, signal, async (observation) => ({
+      ...(await run(message, signal, { ...request, observation })),
+      runId: observation.runId,
+    })).catch(rethrowCause);
+  return { plan, invoke, runWithState, recentCount: count };
 }
 
 function bindPlan<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
 ): StructuredAgent<Reply> {
-  const { plan, run: execute, runWithState } = responseRunner(settings, store);
-  const run = (message: string, signal?: AbortSignal, request: Parameters<typeof execute>[2] = {}) =>
-    observeRun(settings.onEvent, signal, (observation) => execute(message, signal, { ...request, observation })).catch(
-      rethrowCause,
-    );
+  const { plan, invoke: run, runWithState } = responseRunner(settings, store);
   const enqueue = conversationQueue(store);
   return {
     ...threadMethods<Reply>(
@@ -362,6 +363,34 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
   configure(input: Input): Promise<Response | RequestPlan<Reply> | TextRequestPlan>;
 }
 
+export async function requestBody(request: Request, invalid?: string): Promise<unknown> {
+  if (request.method !== 'POST') return agentError('method_not_allowed');
+  try {
+    return await request.json();
+  } catch {
+    return agentError('invalid_request', invalid);
+  }
+}
+
+export async function admitRequest<Input, Reply extends object>(
+  body: unknown,
+  options: AssistantHandlerOptions<Input, Reply>,
+): Promise<Response | { message: string; settings: ResponsePlan<Reply> | TextPlan }> {
+  const { schema, provider, allow, errors, configure } = options;
+  const unavailable = () => agentError('unavailable', errors?.unavailable);
+  const result = schema.safeParse(body);
+  if (!result.success) return agentError('invalid_request', errors?.invalid);
+  if (!provider) return unavailable();
+  if (allow !== undefined && (typeof allow !== 'function' || (await allow.call(options)) !== true))
+    return agentError('rate_limited', errors?.limited);
+  const config = await configure.call(options, result.data);
+  if (config instanceof Response) return config;
+  const { message, ...plan } = snapshotPlan(config);
+  if (typeof message !== 'string' || !message.trim()) return agentError('invalid_request', errors?.invalid);
+  checkRequestBudget(plan);
+  return { message, settings: { unavailable, ...plan, provider } };
+}
+
 // Bind an application's wire schema and authenticated configuration to the
 // same delivery path as createStructuredAgent. Never spread a request into a plan.
 /** Serve a `POST` request against `AssistantHandlerOptions` — validates the body, applies `allow`, then runs the configured plan. */
@@ -371,22 +400,9 @@ export async function handleAssistant<Input, Reply extends object = object>(
 ): Promise<Response> {
   checkDelivery(options);
   const { schema, provider, allow, errors, configure, ...delivery } = options;
-  const unavailable = () => agentError('unavailable', errors?.unavailable);
-  if (request.method !== 'POST') return agentError('method_not_allowed');
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return agentError('invalid_request', errors?.invalid);
-  }
-  const result = schema.safeParse(body);
-  if (!result.success) return agentError('invalid_request', errors?.invalid);
-  if (!provider) return unavailable();
-  if (allow !== undefined && (typeof allow !== 'function' || (await allow.call(options)) !== true))
-    return agentError('rate_limited', errors?.limited);
-  const config = await configure.call(options, result.data);
-  if (config instanceof Response) return config;
-  const { message, ...plan } = snapshotPlan(config);
-  checkRequestBudget(plan);
-  return resolveResponse<Reply>({ unavailable, ...plan, provider }).handle(request, { ...delivery, message });
+  const body = await requestBody(request, errors?.invalid);
+  if (body instanceof Response) return body;
+  const admitted = await admitRequest(body, options);
+  if (admitted instanceof Response) return admitted;
+  return resolveResponse<Reply>(admitted.settings).handle(request, { ...delivery, message: admitted.message });
 }

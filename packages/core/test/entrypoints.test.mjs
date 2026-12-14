@@ -58,15 +58,15 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
   const portable = import.meta.resolve('@agent-inside/core/tools');
   await visit(portable);
   await visit(portable.replace(/\.js$/, '.d.ts'));
-  for (const url of visited) assert.doesNotMatch(url, /\/dist\/(agent|loop|providers|conversation|screen)\//);
+  for (const url of visited) assert.doesNotMatch(url, /\/dist\/(agent|loop|providers|conversation|request)\//);
   const entry = import.meta.resolve('@agent-inside/core/structured');
   await visit(entry);
   await visit(entry.replace(/\.js$/, '.d.ts'));
   assert.ok(
-    [...visited].every((url) => !url.includes('/dist/screen/')),
+    [...visited].every((url) => !url.includes('/dist/request/')),
     'Structured text must not load screen planning',
   );
-  const screen = import.meta.resolve('@agent-inside/core/screen');
+  const screen = import.meta.resolve('../dist/request/index.js');
   await visit(screen);
   await visit(screen.replace(/\.js$/, '.d.ts'));
   const { createStructuredAssistant, estimateStructuredTokens } =
@@ -129,7 +129,7 @@ test('the README first conversation type-checks as a strict Node ESM module', as
   const screenExample = (await readFile(new URL('../../../docs/tools.md', import.meta.url), 'utf8'))
     .split('```ts\n')[1]
     ?.split('```')[0];
-  assert.ok(screenExample?.includes('forScreen(stock,'));
+  assert.ok(screenExample?.includes('draftReply(stock,'));
   const examples = new Map([
     [file, source],
     [endpoint, http],
@@ -139,7 +139,7 @@ test('the README first conversation type-checks as a strict Node ESM module', as
       screenExample +
         `
 export { tool, stock };
-export const draft = forScreen(stock, { instructions: 'Count' });`,
+export const draft = draftReply(stock, { instructions: 'Count' });`,
     ],
   ]);
   const read = host.readFile;

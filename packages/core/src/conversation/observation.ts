@@ -22,6 +22,7 @@ export class Observation {
   private review?: { step: Step; entry: TraceTiming };
   readonly entries: TraceEntry[] = [];
   ephemeral?: { role: 'user'; content: string };
+  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   journal?: Journal;
   control?: import('./control.js').Control;

@@ -8,7 +8,7 @@ It runs without an AI SDK, agent, provider or conversation store.
 ## Share a read with a screen
 
 Return only fields the external client may see, for example `{ stock: 12 }`.
-Register the original read with MCP. Use [`forScreen`](../../docs/tools.md) in
+Register the original read with MCP. Use [`draftReply`](../../docs/tools.md) in
 the screen configuration to draft a reply from those fields. Returning
 `fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
 

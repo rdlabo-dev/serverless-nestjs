@@ -379,7 +379,7 @@ it('validates and admits custom requests before resolving tools and never trusts
 });
 
 it('offers only visible controls and validates field ids before dispatch', async () => {
-  const { screenTools, ScreenTool } = await import('../screen/index.js');
+  const { screenTools, ScreenTool } = await import('../request/index.js');
   const field = { id: 3, kind: 'input' as const };
   expect(() => screenTools([field, field])).toThrow();
   const { tools } = screenTools([field], { maxValueLength: 2 });

@@ -1,5 +1,6 @@
 import { reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
-import { agentInput, toolOutcomes } from './arguments.js';
+import { bindSchema, calendarFactory } from './calendar-schema.js';
+import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
@@ -104,12 +105,12 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   }
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
-  const declaration = { name, description, ...toolSchema(schema, io, strict) };
+  const declaration = { name, description, ...toolSchema(bindSchema(schema), io, strict) };
   return execute
     ? {
         ...declaration,
         async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
-          const parsed = await schema.safeParseAsync(call.args);
+          const parsed = await bindSchema(schema, callCalendar(call)).safeParseAsync(call.args);
           if (parsed.success) return acceptArguments(call, schema, parsed.data);
           // Never forward argument values, custom messages or client-supplied keys.
           if (invalid) {
@@ -119,7 +120,9 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
           return false;
         },
         execute: async (call: ToolCall, context: Context) => {
-          const parsed = parsedArguments<z.output<S>>(call, schema) ?? (await schema.safeParseAsync(call.args));
+          const parsed =
+            parsedArguments<z.output<S>>(call, schema) ??
+            (await bindSchema(schema, callCalendar(call)).safeParseAsync(call.args));
           return parsed.success ? execute(parsed.data, context) : undefined;
         },
       }
@@ -258,13 +261,20 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
       const journal = writeBoundary.get(call);
       const result = await execute(call, journal ? { ...(ctx as object), [boundary]: journal } : ctx);
       const confirmation = result && waiting.get(result);
-      if (input !== undefined && confirmation) throw new Pause(name, encode(input), encode(call.args), confirmation);
+      if (input !== undefined && confirmation) {
+        const stored = calendarFactory(schema) ? { input, calendar: callCalendar(call) } : input;
+        throw new Pause(name, encode(stored), encode(call.args), confirmation);
+      }
       return result;
     },
   };
   if (options.reconcile) reconcilers.set(action, options.reconcile);
   resumable.set(action, async (command, request, claim) => {
-    const parsed = await schema.safeParseAsync(JSON.parse(command.input));
+    const saved = JSON.parse(command.input);
+    if (calendarFactory(schema) && !saved?.calendar?.today) return false;
+    const parsed = calendarFactory(schema)
+      ? await bindSchema(schema, saved.calendar).safeParseAsync(saved.input)
+      : await schema.safeParseAsync(saved);
     request.abortSignal?.throwIfAborted();
     if (!parsed.success || encode(parsed.data) !== command.args) return false;
     const approved = await options.approve(structuredClone(parsed.data), request);

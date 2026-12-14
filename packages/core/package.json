@@ -73,10 +73,6 @@
     "./vercel": {
       "types": "./dist/providers/vercel/preset.d.ts",
       "default": "./dist/providers/vercel/preset.js"
-    },
-    "./screen": {
-      "types": "./dist/screen/index.d.ts",
-      "default": "./dist/screen/index.js"
     }
   },
   "types": "./dist/index.d.ts",

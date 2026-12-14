@@ -42,6 +42,9 @@ const execution = z.strictObject({
   expiresAt: count,
   totalTokens: count,
   budgetScope: text.optional(),
+  calendar: z
+    .strictObject({ today: z.iso.date(), timeZone: text, weekStartsOn: z.union([z.literal(0), z.literal(1)]) })
+    .optional(),
   facts: z.array(z.strictObject({ ...fact, result: json })),
   write: z.strictObject({ name: text, key: text, state: z.enum(['claimed', 'completed']) }).optional(),
 });

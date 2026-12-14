@@ -51,7 +51,7 @@ export interface ManagedOptions
   system?: never;
   /** Guidance prepended to every turn. */
   instructions?: string;
-  /* Screen policies belong to createScreenAgent. */
+  /* Screen policies belong to createAgent. */
   prepare?: never;
   presentation?: never;
   reply?: never;

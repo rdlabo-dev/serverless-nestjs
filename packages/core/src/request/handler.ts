@@ -2,28 +2,38 @@ import type { NoRunLimits } from '../usage/invocation.js';
 import { checkDelivery, type Delivery as DeliveryOptions } from '../transport/delivery.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
-import { handleAssistant, type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
-import { acknowledgementTool, screenPlan, conversationContext, type ScreenOptions } from './plan.js';
+import { finishTurn, type Turn } from '../agent/turn.js';
+import { deliveredReply, acceptsEvents, deliver, type Progress } from '../transport/delivery.js';
+import { responseCode } from '../transport/errors.js';
+import {
+  requestBody,
+  responseRunner,
+  admitRequest,
+  isTextPlan,
+  type AssistantHandlerOptions,
+  type RequestPlan,
+} from '../agent/response.js';
+import { acknowledgementTool, requestPlan, conversationContext, type RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
 import type { Tier } from '../routing/route-model.js';
 import { resolveModels } from '../agent/response.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
-import { resolveScreenTools } from './catalog.js';
-import type { ScreenLookup, ScreenOperation } from '../tools/scoped-reads.js';
+import { resolveReads } from './catalog.js';
+import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
 import { checkBudget } from '../usage/limits.js';
 import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
 import type { Rates } from '../usage/accounting.js';
 import { agentError } from '../transport/errors.js';
 import type { Memory } from '../context/compaction.js';
 
-export interface ScreenCatalog<Reply extends object, Context extends object = object> extends Pick<
-  ScreenOptions<ScreenOperation<Reply>>,
+export interface RequestCatalog<Reply extends object, Context extends object = object> extends Pick<
+  RequestPlanOptions<BoundRead<Reply>>,
   'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'descriptions' | 'instructions' | 'readInstructions'
 > {
   /** Tools offered this turn: reads, proposals and reply tools. */
-  tools: readonly ScreenOperation<Reply>[];
+  tools: readonly BoundRead<Reply>[];
   /** Shared lookup configuration across `tools` (topic key, guidance). */
-  lookup?: ScreenLookup;
+  lookup?: LookupPolicy;
   /** Localized reply for a standalone thank-you, without generation. */
   acknowledgement?: Reply;
   /** Fixed explanatory replies the classifier may select without generation. */
@@ -38,15 +48,15 @@ export interface ScreenCatalog<Reply extends object, Context extends object = ob
   isolated?: boolean;
 }
 
-type ScreenInput = {
-  controls?: ScreenOptions<never>['controls'];
+type RequestInput = {
+  controls?: RequestPlanOptions<never>['controls'];
   memory?: Memory;
   observations?: readonly { origin?: { id: string } }[];
 };
 
 /** One authorized turn: the catalog plus the user message and optional admission budget. */
-export interface ScreenTurn<Reply extends object, Context extends object = object, Scope = string>
-  extends ScreenCatalog<Reply, Context>, HostAuthorized, NoRunLimits {
+export interface AuthorizedTurn<Reply extends object, Context extends object = object, Scope = string>
+  extends RequestCatalog<Reply, Context>, HostAuthorized, NoRunLimits {
   /** The user's message for this turn. */
   message: string;
   /** Per-turn admission: `{ limitTokens, usedTokens? }` or atomic reservation options. */
@@ -54,16 +64,16 @@ export interface ScreenTurn<Reply extends object, Context extends object = objec
 }
 
 /** The resolved plan `assistant.plan(input)` returns for server-side inspection. */
-export type ScreenPlan<Reply extends object, Context extends object> = RequestPlan<Reply> & {
+export type PreparedRequest<Reply extends object, Context extends object> = RequestPlan<Reply> & {
   /** Facts visible to the classifier for this turn. */
   classification: { context: Context | undefined };
 };
 
-/** Wire schema, admission gate and provider for a screen assistant. */
-export type ScreenConnection<Input extends object, Reply extends object> = HostAuthorized &
+/** Wire schema, admission gate and provider for a custom request. */
+export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized &
   NoRunLimits & {
     onEvent?: import('../conversation/event-types.js').Observer;
-  } & Pick<AssistantHandlerOptions<Input & ScreenInput, Reply>, 'schema' | 'allow'> &
+  } & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> &
   (
     | { provider: StructuredPreset | undefined; models?: Partial<Record<Tier, string>> }
     | { provider: StructuredProvider; models: Record<Tier, string> }
@@ -74,44 +84,50 @@ export type ScreenConnection<Input extends object, Reply extends object> = HostA
     modelInputBytes?: Readonly<Record<string, number>>;
   };
 
-export type ScreenHandlerOptions<
+export type RequestHandlerOptions<
   Input extends object,
   Reply extends object,
   Context extends object = object,
   Scope = string,
-> = ScreenConnection<Input, Reply> & {
+> = RequestConnection<Input, Reply> & {
   budget?: never;
+  format?: (value: import('../tools/controls.js').Step) => Reply;
   /**
    * Build the authorized turn from validated input — never spread the request into it.
    * Return a ready `Response` for an immediate reply.
    */
   tools(
     input: Input,
-  ): Promise<ScreenTurn<Reply, Context, Scope> | Response> | ScreenTurn<Reply, Context, Scope> | Response;
+  ): Promise<AuthorizedTurn<Reply, Context, Scope> | Response> | AuthorizedTurn<Reply, Context, Scope> | Response;
 };
 
 type Delivery = Omit<DeliveryOptions, 'signal'> & { onEvent?: never };
-export interface ScreenHandler<Input, Reply extends object, Context extends object = object> {
+export interface RequestAgent<Input, Reply extends object, Context extends object = object> {
+  /** Validate and authorize a host request. Immediate HTTP replies skip inference. */
+  run(
+    input: Input,
+    options?: HostAuthorized & NoRunLimits & { signal?: AbortSignal; budget?: never; context?: never; onEvent?: never },
+  ): Promise<Turn<Reply> | Response>;
   /** Serve a `POST` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
   handle(request: Request, delivery?: Delivery): Promise<Response>;
   /**
    * Resolve the plan without inference — runs `tools(input)` including any database reads.
    * For server-side tests; keep the result private.
    */
-  plan(input: Input & ScreenInput): Promise<ScreenPlan<Reply, Context> | Response>;
+  plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response>;
 }
 
-export function createScreenHandler<
+export function bindRequestHandler<
   Input extends object,
   Reply extends object,
   Context extends object = object,
   Scope = string,
->(options: ScreenHandlerOptions<Input, Reply, Context, Scope>): ScreenHandler<Input, Reply, Context> {
+>(options: RequestHandlerOptions<Input, Reply, Context, Scope>): RequestAgent<Input, Reply, Context> {
   checkDelivery(options);
   const { provider, schema, rates } = options;
   const gate = options.allow;
   const allow = typeof gate === 'function' ? gate.bind(options) : gate;
-  async function plan(input: Input & ScreenInput): Promise<ScreenPlan<Reply, Context> | Response> {
+  async function plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response> {
     if (!provider) return agentError('unavailable');
     const turn = await options.tools(input);
     if (turn instanceof Response) return turn;
@@ -150,27 +166,77 @@ export function createScreenHandler<
           }
         : constraints,
       budget: budget && 'period' in budget ? reservedResponseTokens(budget) : budget,
-      ...screenPlan({
+      ...requestPlan({
         ...screen,
         controls: input.controls,
+        format: options.format,
         closing: acknowledgement && history.length > 1 ? acknowledgementTool(acknowledgement) : undefined,
-        ...resolveScreenTools(sources, configured),
+        ...resolveReads(sources, configured),
       }),
       ...conversationContext({ history, context, selected, isolated, source: input }),
     };
   }
+  async function prepare(body: unknown) {
+    const request = await admitRequest<Input & RequestInput, Reply>(body, { schema, provider, allow, configure: plan });
+    if (request instanceof Response) return request;
+    const { message, settings } = request;
+    if (isTextPlan(settings)) throw new TypeError('Expected a reply tool');
+    const { invoke } = responseRunner<Reply>(settings);
+    return (signal?: AbortSignal, progress?: Progress) => invoke(message, signal, { progress });
+  }
   return {
     plan,
+    async run(input, options = {}) {
+      checkDelivery(options);
+      for (const key of [
+        'context',
+        'calendar',
+        'threadId',
+        'onEvent',
+        'ephemeral',
+        'output',
+        'storage',
+        'execution',
+        'timeZone',
+      ])
+        if (key in options) throw new TypeError('Unsupported request setting: ' + key);
+      const { signal } = options;
+      if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
+        throw new TypeError('Expected an AbortSignal');
+      if (signal?.aborted) return agentError('cancelled');
+      const execute = await prepare(input);
+      if (execute instanceof Response) return execute;
+      const result = await execute(signal);
+      const { reply, runId } = result;
+      const id = crypto.randomUUID();
+      if (reply instanceof Response) {
+        const errorCode = signal?.aborted ? 'cancelled' : responseCode(reply);
+        return {
+          ...finishTurn(id, result, { errorCode, maxStepsReached: result.maxStepsReached, denial: reply }),
+          runId,
+        } as Turn<Reply>;
+      }
+      const text = 'message' in reply && typeof reply.message === 'string' ? reply.message : '';
+      const turn = finishTurn(id, result, { text, structured: { data: reply } });
+      turn.runId = runId;
+      turn.toResponse = () => deliveredReply(result);
+      return turn as Turn<Reply>;
+    },
     handle(request, delivery = {}) {
       checkDelivery(delivery);
-      if ('onEvent' in delivery) throw new TypeError('Register onEvent on the screen agent');
-      return handleAssistant<Input & ScreenInput, Reply>(request, {
-        ...delivery,
-        provider,
-        schema,
-        allow,
-        configure: plan,
-      });
+      if ('onEvent' in delivery) throw new TypeError('Register onEvent on the agent');
+      return serve(request, delivery);
     },
   };
+  async function serve(request: Request, delivery: Delivery) {
+    const input = await requestBody(request);
+    if (input instanceof Response) return input;
+    const execute = await prepare(input);
+    if (execute instanceof Response) return execute;
+    return deliver(
+      execute,
+      { ...delivery, signal: request.signal, stream: delivery.stream ?? acceptsEvents(request) },
+      false,
+    );
+  }
 }

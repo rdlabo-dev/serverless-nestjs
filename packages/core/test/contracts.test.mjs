@@ -338,7 +338,6 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 
 test('screen admission runs before prepare for class and plain configurations', async () => {
-  const { createScreenAgent } = await import('@agent-inside/core');
   class Policy {
     enabled = false;
     allow() {
@@ -347,7 +346,7 @@ test('screen admission runs before prepare for class and plain configurations', 
   }
   for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
     let prepared = 0;
-    const screen = createScreenAgent(
+    const screen = createAgent(
       Object.assign(policy, {
         provider: workers(),
         schema: z.object({}),
@@ -414,9 +413,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 
 test('screen isolation survives a class-based turn and reads the gate only once', async () => {
-  const { createScreenAgent } = await import('@agent-inside/core');
   let reads = 0;
-  const screen = createScreenAgent({
+  const screen = createAgent({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -473,7 +471,6 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 
 test('screen plans filter portable reads on every request', async () => {
-  const { createScreenAgent } = await import('@agent-inside/core');
   const stock = definePermissions({ Stock: 'stock.read' }).tool({
     kind: ToolKind.Read,
     permissions: ['stock.read'],
@@ -482,7 +479,7 @@ test('screen plans filter portable reads on every request', async () => {
     execute: () => '12',
   });
   let permissions;
-  const screen = createScreenAgent({
+  const screen = createAgent({
     provider: workers(),
     schema: z.object({}),
     tools: { stock },
@@ -663,9 +660,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
   });
 }
 test('screen observes execution only after HTTP admission', async () => {
-  const { createScreenAgent } = await import('@agent-inside/core');
   const events = [];
-  const screen = createScreenAgent({
+  const screen = createAgent({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -1068,3 +1064,102 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     assert.equal(reservations, 0);
   });
 }
+
+test('custom requests share validation, admission, execution and safe delivery', async () => {
+  const events = [];
+  let calls = 0;
+  let allowed = false;
+  const agent = createAgent({
+    provider: workers(),
+    tools: {},
+    schema: z.strictObject({ message: z.string().trim().min(1) }),
+    allow: async () => allowed,
+    reply: (message) => ({ message }),
+    prepare({ message }) {
+      calls++;
+      return { message, context: { secret: 'hidden' }, budget: { limitTokens: 1000, usedTokens: 2 } };
+    },
+    onEvent: (event) => events.push(event),
+  });
+  const input = { message: 'hello' };
+  const post = (body) =>
+    agent.handle(new Request('https://example.test/', { method: 'POST', body: JSON.stringify(body) }));
+  for (const send of [post, (body) => agent.run(body)]) {
+    assert.equal((await send({ ...input, permissions: ['all'] })).status, 400);
+    assert.equal((await send(input)).status, 429);
+  }
+  assert.equal(calls, 0);
+  assert.equal(events.length, 0);
+  allowed = true;
+  const turn = await agent.run(input);
+  assert.equal(turn.finishReason, 'completed');
+  assert.equal(turn.runId, events[0].runId);
+  assert.equal(turn.text, turn.output.message);
+  const json = await turn.toResponse().json();
+  assert.deepEqual(await (await post(input)).json(), json);
+  assert.doesNotMatch(JSON.stringify(json), /hidden|runId|trace/);
+  assert.equal(calls, 2);
+});
+
+test('run rejects misplaced authorization and limits before preparing a request', async () => {
+  let prepared = 0;
+  const agent = createAgent({
+    provider: workers(),
+    schema: z.object({}),
+    tools: {},
+    reply: (message) => ({ message }),
+    prepare: () => {
+      prepared++;
+      return { message: '  ', context: {} };
+    },
+  });
+  for (const bad of [
+    { allowedTools: [] },
+    { permissions: [] },
+    { limits: { maxTokens: 5 } },
+    { context: {} },
+    { budget: { limitTokens: 0 } },
+  ]) {
+    await assert.rejects(agent.run({}, bad), TypeError);
+    await assert.rejects(agent.run({}, Object.create(bad)), TypeError);
+  }
+  assert.equal(prepared, 0);
+  assert.equal((await agent.run({})).status, 400);
+  assert.equal((await agent.handle(new Request('https://test', { method: 'POST', body: '{}' }))).status, 400);
+});
+test('built-in replies use the host formatter and preserve verified proposals', async () => {
+  const agent = createAgent({
+    provider: workers(),
+    schema: z.object({}),
+    tools: {},
+    reply: (message) => ({ custom: message }),
+    prepare: () => ({ message: 'hello', context: {} }),
+  });
+  const turn = await agent.run({});
+  assert.deepEqual(turn.output, { custom: 'done' });
+  assert.deepEqual(await turn.toResponse().json(), turn.output);
+  const plan = await agent.plan({ controls: [{ id: 1, kind: 'open' }] });
+  const choose = plan.tools.find((t) => t.name === 'choose_control');
+  assert.deepEqual(await choose.execute({ name: choose.name, args: { action: 1, message: 'open' } }, {}), {
+    custom: 'open',
+  });
+  assert.equal(await choose.execute({ name: choose.name, args: { action: 2, message: 'open' } }, {}), undefined);
+});
+
+test('host replies retain validated edits and clarification choices', async () => {
+  const agent = createAgent({
+    provider: workers(),
+    schema: z.object({}),
+    tools: {},
+    reply: (message, details) => ({ message, ...details }),
+    prepare: () => ({ message: 'hello', context: {} }),
+  });
+  const plan = await agent.plan({ controls: [{ id: 1, kind: 'input' }] });
+  const execute = (name, args) => plan.tools.find((t) => t.name === name).execute({ name, args }, {});
+  const fields = [{ id: 1, value: '12' }];
+  assert.deepEqual(await execute('fill_form', { message: 'fill', fields }), { message: 'fill', fields, action: null });
+  const message = 'Red or blue?';
+  const options = ['Red', 'blue'];
+  const reply = await execute('ask_user', { message, options, clarification: 'none' });
+  assert.deepEqual(reply.replyOptions, options);
+});

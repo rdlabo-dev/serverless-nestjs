@@ -54,7 +54,7 @@ is never executed locally by the model session.
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](docs/providers.md) |
-| `createScreenAgent`       | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgent` with a request schema | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
 

@@ -7,6 +7,7 @@ import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth, principal } from '../examples/local-auth.mjs';
+import { Permission, permissions, tools } from '../examples/staff-tools.mjs';
 import { inventoryScreen, history } from '../examples/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
@@ -249,7 +250,7 @@ test('the screen example checks access before exposing a read and projects only 
   assert.doesNotMatch(JSON.stringify(packed), /private|internalId/);
 });
 
-test('the screen HTTP example reads the authorized inventory exactly once before drafting', async () => {
+test('screen and MCP share the same read and honor permission removal on the next request', async (t) => {
   const reads = [];
   const inventory = { count(sku) { reads.push(sku); return 12; } };
   const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
@@ -270,7 +271,14 @@ test('the screen HTTP example reads the authorized inventory exactly once before
       };
     },
   }, 'offline');
-  const screen = inventoryScreen(provider, () => ({ context: { inventory }, permissions: ['inventory.read'] }));
+  let allowed = true;
+  const access = () => ({
+    context: { inventory },
+    permissions: allowed ? [Permission.Read, Permission.Issue] : [Permission.Issue],
+    accessVersion: allowed ? '1' : '2',
+    credentialVersion: 'member',
+  });
+  const screen = inventoryScreen(provider, access);
   const response = await screen.handle(new Request('https://example.test/screen', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -279,4 +287,35 @@ test('the screen HTTP example reads the authorized inventory exactly once before
   assert.equal(response.status, 200);
   assert.deepEqual(reads, ['red']);
   assert.deepEqual(await response.json(), { message: 'red: 12 bottles', action: null, fields: [] });
+
+  const auth = localAuth(permissions, async () => access());
+  const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
+  const client = await connect(mcp, auth, [Permission.Read]);
+  t.after(() => client.close());
+  const call = () => client.callTool({ name: 'stock', arguments: { sku: 'red' } });
+  assert.deepEqual((await call()).structuredContent, { sku: 'red', count: 12 });
+  assert.deepEqual(reads, ['red', 'red']);
+
+  allowed = false;
+  const plan = await screen.plan({ message: 'Check again' });
+  assert.equal(plan.tools.some((tool) => tool.name === 'stock'), false);
+  await assert.rejects(call());
+  assert.deepEqual(reads, ['red', 'red']);
+});
+
+test('MCP advertises the date inputs it can resolve in the configured time zone', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
+  const auth = localAuth(permissions, async () => ({
+    context: {}, permissions: [Permission.Read, Permission.Issue], accessVersion: '1',
+  }));
+  const stock = permissions.tool({
+    kind: ToolKind.Read, description: 'Read stock', permissions: [Permission.Read],
+    inputSchema: z.strictObject({ date: z.iso.date() }), execute: ({ date }) => ({ date }),
+  });
+  const mcp = createMcpServer({ name: 'shop', version: '1', tools: { stock }, auth, timeZone: 'Asia/Tokyo' });
+  const client = await connect(mcp, auth, [Permission.Read]);
+  t.after(() => client.close());
+  assert.match(JSON.stringify((await client.listTools()).tools[0].inputSchema), /tomorrow/);
+  const result = await client.callTool({ name: 'stock', arguments: { date: 'today' } });
+  assert.deepEqual(result.structuredContent, { date: '2027-01-01' });
 });

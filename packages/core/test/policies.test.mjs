@@ -32,7 +32,7 @@ test('model sessions reject unbound action policies in every catalog shape', () 
     assert.throws(() => createModelAssistant({ infer: unexpected, ...options }), TypeError);
 });
 
-test('request admission cannot silently disappear on a non-screen assistant', () => {
+test('request admission cannot silently disappear on a non-custom request', () => {
   for (const policy of [{ guard: {} }, { policies: {} }, { onToolError: unexpected }]) {
     assert.throws(() => createAgent({ provider, ...policy }), /schema/);
     assert.throws(() => createStructuredAgent({ provider: structured, ...policy }), /schema/);

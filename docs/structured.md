@@ -4,8 +4,7 @@
 
 Import `createStructuredAgent` and `defineTerminalTool` from `@agent-inside/core/structured` for typed replies and guarded handlers.
 
-Authorize tools in your host before building the plan. The structured and
-screen entry points reject agent-level `auth` settings. With `createScreenAgent`,
+Authorize tools in your host before building the plan. Structured plans and custom request schemas reject agent-level `auth` settings. With a custom request,
 return the current grants from `prepare` for permissioned reads.
 
 Use `agent.thread({ scope })` to start a scoped conversation and

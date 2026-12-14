@@ -23,11 +23,17 @@ export interface ToolCall {
 
 // Only a dispatch-local copy can carry parsed arguments between validation,
 // review and execution. Direct execute() callers must still pass validation.
-const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown; agentInput?: unknown }>();
+type Anchor = Required<import('./calendar.js').CalendarOptions>;
+export const callCalendar = (call: ToolCall) => prepared.get(call)?.calendar;
+const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown; agentInput?: unknown; calendar?: Anchor }>();
 
-export function dispatchCall(source: ToolCall, origin: 'agent' | 'standalone' = 'standalone'): ToolCall {
+export function dispatchCall(
+  source: ToolCall,
+  origin: 'agent' | 'standalone' = 'standalone',
+  calendar?: Anchor,
+): ToolCall {
   const call = { ...source };
-  prepared.set(call, origin === 'agent' ? { agentInput: call.args } : {});
+  prepared.set(call, origin === 'agent' ? { agentInput: call.args, calendar } : { calendar });
   return call;
 }
 

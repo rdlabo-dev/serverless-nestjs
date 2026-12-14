@@ -151,8 +151,7 @@ Never forward the full final event to the browser because it includes server dia
 
 ## Observing a run
 
-Pass `onEvent(event)` to `createAgent`, `createStructuredAgent` or
-`createScreenAgent`. Import the readonly discriminated union `AgentEvent`
+Pass `onEvent(event)` to `createAgent` or `createStructuredAgent`. Import the readonly discriminated union `AgentEvent`
 from the same entry point. Each accepted run has a random `runId`. Concurrent
 runs on a shared agent can interleave. Use the pair `(runId, stepId)` to
 correlate progress with `turn.trace`. IDs are diagnostic, never credentials.

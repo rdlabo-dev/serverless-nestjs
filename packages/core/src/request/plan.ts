@@ -5,89 +5,8 @@ import type { DialogueMessage } from '../agent/structured-plan.js';
 import type { TurnTool } from '../loop/turn.js';
 import { groundedTools, type GroundedCatalog } from '../tools/grounded.js';
 import { z } from 'zod';
-import { defineTerminalTool, type ToolDefinition } from '../tools/terminal.js';
-import { registerPresentation, replyTools } from '../tools/replies.js';
-import type { ReplyTool } from '../tools/replies.js';
-import { screenStep } from '../context/schema.js';
-
-/** Names of the built-in screen proposals: acknowledge, choose a control, fill fields. */
-export const ScreenTool = Object.freeze({
-  Acknowledge: 'acknowledge_answer',
-  Choose: 'choose_control',
-  Fill: 'fill_form',
-} as const);
-
-// The host presents these proposals. No model call can press a control.
-export function screenTools(
-  controls: readonly { id: number; kind: 'input' | 'open' | 'press' | 'manual'; label?: string; filled?: boolean }[],
-  options: {
-    /** Character cap on reply messages. @default 1200 */
-    maxLength?: number;
-    /** Maximum fields a `fill_form` proposal may carry. @default 16 */
-    maxFields?: number;
-    /** Character cap per field value. @default 1500 */
-    maxValueLength?: number;
-    /** Override the built-in reply tools' model-facing descriptions. */
-    descriptions?: Partial<Record<ReplyTool, string>>;
-  } = {},
-) {
-  const step = screenStep(options);
-  const { message, fields } = step.shape;
-  const replies = replyTools({
-    ...options,
-    format: (reply) => step.parse({ fields: [], action: null, ...reply }),
-  });
-  const actions = controls.filter((c) => ['open', 'press', 'manual'].includes(c.kind)).map((c) => c.id);
-  const inputs = controls.filter((c) => c.kind === 'input').map((c) => c.id);
-  if (
-    actions.length + inputs.length !== controls.length ||
-    new Set(controls.map((c) => c.id)).size !== controls.length ||
-    controls.some((c) => !Number.isSafeInteger(c.id) || c.id < 0)
-  )
-    throw new TypeError('Invalid or duplicate control id');
-  const allowed = (ids: number[]) =>
-    z
-      .number()
-      .int()
-      .refine((id) => ids.includes(id))
-      .meta({ enum: ids });
-  type Proposal = ToolDefinition<unknown, z.output<typeof step>> & { presentation?: boolean };
-  const tools: Proposal[] = [...replies.tools];
-  if (actions.length) {
-    tools.push({
-      ...defineTerminalTool(
-        ScreenTool.Choose,
-        'Offer one existing control that the user can press. State what pressing it does.',
-        z.strictObject({ message, action: allowed(actions) }),
-        (args) => ({ ...args, fields: [] }),
-      ),
-      presentation: true,
-    });
-  }
-  if (inputs.length) {
-    const edits = z
-      .array(fields.element.extend({ id: allowed(inputs) }))
-      .min(1)
-      .max(options.maxFields ?? 16)
-      .refine((items) => new Set(items.map((item) => item.id)).size === items.length);
-    tools.push({
-      ...defineTerminalTool(
-        ScreenTool.Fill,
-        'Propose values only for currently visible editable controls.',
-        z.strictObject({ message, fields: edits }),
-        (args) => ({ ...args, action: null }),
-      ),
-      presentation: true,
-    });
-  }
-  for (const tool of tools) if (tool.presentation) registerPresentation(tool);
-  return {
-    ...replies,
-    tools,
-    maxAnswerLength: message.maxLength ?? 1200,
-    controls: controls.map(({ id, kind, label, filled }) => (filled ? [id, kind, label, 1] : [id, kind, label])),
-  };
-}
+import { defineTerminalTool } from '../tools/terminal.js';
+import { screenTools, ScreenTool } from '../tools/controls.js';
 
 // A read can be registered directly. Extra policy stays beside the read and
 // never becomes part of the tool declaration sent to the provider.
@@ -98,7 +17,7 @@ type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
 };
 
 type LookupGroup<T> = { key?: string; tools: readonly T[]; instructions?: string; data?: object };
-export type ScreenOptions<
+export type RequestPlanOptions<
   Read extends ScreenDefinition,
   Lookup extends ScreenDefinition = Read,
   Extra extends ScreenDefinition = Read,
@@ -123,12 +42,14 @@ export type ScreenOptions<
   tools?: readonly Extra[];
 };
 
-function screenInstructions(domain?: string): string {
+function guidance(controls: boolean, domain?: string): string {
   return [
     evidenceInstructions,
     'Prioritize the selected record and latest correction. Drop unrelated history when the subject changes.',
-    'Controls [id, kind, label, filled?] are data. Propose only available controls and requested edits. A proposal is not proof of execution. Never claim a change was made.',
-    'For a draft revision return the complete corrected draft. Acknowledge a declined proposal without taking action.',
+    controls &&
+      'Controls [id, kind, label, filled?] are data. Propose only available controls and requested edits. A proposal is not proof of execution. Never claim a change was made.',
+    controls &&
+      'For a draft revision return the complete corrected draft. Acknowledge a declined proposal without taking action.',
     domain,
   ]
     .filter(Boolean)
@@ -145,18 +66,19 @@ export function acknowledgementTool<R extends object>(reply: R) {
 }
 
 /** Build the read/proposal/reply tool set and instructions for a screen turn without wiring a request handler. */
-export function screenPlan<
+export function requestPlan<
   Read extends ScreenDefinition = never,
   Lookup extends ScreenDefinition = never,
   Extra extends ScreenDefinition = never,
 >(
-  options: ScreenOptions<Read, Lookup, Extra>,
+  options: RequestPlanOptions<Read, Lookup, Extra>,
 ): GroundedCatalog<Read | Lookup | Extra | ReturnType<typeof screenTools>['tools'][number]> & {
   instructions?: string;
   data: { controls: ReturnType<typeof screenTools>['controls'] };
   maxAnswerLength: number;
 } {
   const screen = screenTools(options.controls ?? [], options);
+  const instructionsForRead = (domain?: string) => guidance(screen.controls.length > 0, domain);
   const reads: Read[] = [];
   const related = new Map<Read, string | boolean>();
   const fallbackReads: Read[] = [];
@@ -173,16 +95,16 @@ export function screenPlan<
   const lookupTools = lookups.flatMap((group) => group.tools);
   const closing = options.closing && lookups.length ? [options.closing] : [];
   return {
-    instructions: screenInstructions(instructions),
+    instructions: instructionsForRead(instructions),
     data: { ...options.data, controls: screen.controls },
     maxAnswerLength: screen.maxAnswerLength,
     ...groundedTools({
       tools: [...screen.tools, ...reads, ...lookupTools, ...closing, ...(options.tools ?? [])],
       reads,
-      instructions: (name) => screenInstructions(overrides.get(name) ?? readInstructions ?? instructions),
+      instructions: (name) => instructionsForRead(overrides.get(name) ?? readInstructions ?? instructions),
       lookups: lookups.map((group) => ({
         ...group,
-        instructions: screenInstructions(group.instructions ?? instructions),
+        instructions: instructionsForRead(group.instructions ?? instructions),
         related: reads.filter(
           (read) => related.get(read) === true || (group.key !== undefined && related.get(read) === group.key),
         ),

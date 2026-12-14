@@ -11,6 +11,7 @@ export interface ExecutionCheckpoint {
   message: string;
   expiresAt: number;
   totalTokens: number;
+  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   budgetScope?: string;
   facts: Fact[];
   write?: { name: string; key: string; state: 'claimed' | 'completed' };

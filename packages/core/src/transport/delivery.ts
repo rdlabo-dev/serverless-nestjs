@@ -39,6 +39,20 @@ export function acceptsEvents(request: Request) {
   return !json || events.q > json.q || (events.q === json.q && events.index < json.index);
 }
 
+export function deliveredReply(
+  result: { reply: object; checkpoint?: Checkpoint } & TurnAccounting,
+  privateMemory = false,
+): Response {
+  const { reply } = result;
+  if (reply instanceof Response) return reply;
+  if (privateMemory) return replyResponse(reply, result);
+  // A private statement retained by server history is not a public reply field.
+  const checkpoint = result.checkpoint && { through: result.checkpoint.through, summary: result.checkpoint.summary };
+  const body =
+    reply && typeof reply === 'object' && !Array.isArray(reply) ? { ...reply, checkpoint } : { reply, checkpoint };
+  return replyResponse(body, result);
+}
+
 export async function deliver(
   run: (
     signal?: AbortSignal,
@@ -49,14 +63,7 @@ export async function deliver(
 ) {
   async function complete(signal?: AbortSignal, progress?: Progress) {
     const result = await run(signal, progress);
-    const { reply } = result;
-    if (reply instanceof Response) return reply;
-    if (privateMemory) return replyResponse(reply, result);
-    // A private statement retained by server history is not a public reply field.
-    const checkpoint = result.checkpoint && { through: result.checkpoint.through, summary: result.checkpoint.summary };
-    const body =
-      reply && typeof reply === 'object' && !Array.isArray(reply) ? { ...reply, checkpoint } : { reply, checkpoint };
-    return replyResponse(body, result);
+    return deliveredReply(result, privateMemory);
   }
   if (!delivery.stream) return complete(delivery.signal);
   const abort = new AbortController();

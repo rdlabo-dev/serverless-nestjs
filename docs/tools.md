@@ -6,7 +6,7 @@ For a normal conversation with the protected `stock` tool below, pass `auth` to
 `createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
-import { createScreenAgent, forScreen, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createAgent, draftReply, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
@@ -27,16 +27,16 @@ const stock = tool({
 type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
 
 export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
-  return createScreenAgent({
+  return createAgent({
     provider: workersProvider(ai, gateway),
     schema: z.object({ message: z.string().trim().min(1) }),
-    tools: { stock: forScreen(stock, { instructions: 'Explain the current stock.' }) },
+    tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
     async prepare({ message }) {
       const access = await currentAccess();
       if (!access) return new Response('Forbidden', { status: 403 });
       return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
     },
-    reply: (message) => ({ message, fields: [], action: null }),
+    reply: (message, details) => ({ message, fields: [], action: null, ...details }),
     guard: {
       fields: { shop: z.string().nullable() },
       check: ({ shop: requested }, current: Shop) => {
@@ -48,7 +48,7 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, currentAc
 ```
 
 The shared `stock` tool returns only public facts such as `{ stock: 12 }`.
-Register it directly with MCP or an agent. On a screen, `forScreen` passes those
+Register it directly with MCP or an agent. On a screen, `draftReply` passes those
 facts to a reviewed draft and formats the accepted text with `reply`. Set
 `includeQuestion: false` to omit the latest question from the draft input.
 The screen guard runs before the read. A guard refusal skips drafting.
@@ -62,7 +62,7 @@ Portable actions and proposals cannot run on this read-only path.
 
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
 
-Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For SDK-free structured operations see the [lower-level request plans](screen.md#lower-level-request-plans).
+Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
 
 ## Portable tools
 
@@ -120,3 +120,23 @@ The MCP adapter leaves model execution and accounting to the external client.
 For existing AI SDK tools and screen helpers use `@agent-inside/core/ai-sdk`.
 An unmarked SDK tool retains its own output semantics. Declare writes with
 `ToolKind.Action` to use Core's confirmation and disclosure rules.
+
+## Dates in portable tools
+
+Set `timeZone: 'Asia/Tokyo'` on the agent or MCP server. Keep using
+`z.iso.date()` in the tool. The caller can send an ISO date, `today`,
+`yesterday`, `tomorrow`, `month_start`, `month_end`, a day such as
+`{ dayOfMonth: 31, direction: 'next' }` or a period boundary such as
+`{ period: 'last_week', edge: 'from' }`. Both directions include today and
+skip months without that day. Handlers and approval checks receive ISO dates.
+Use `z.iso.date().meta({ relative: false })` for literal dates such as a
+birthday. The original Zod schema outside the tool is unchanged.
+Relative dates work in object properties, including nested objects, arrays,
+optional and nullable fields, and unions. For tuples, records and recursive
+schemas, provide literal ISO dates.
+
+The default is UTC and weeks start Monday. For a different trading day, pass
+`calendar: { today, timeZone, weekStartsOn: 0 }` from trusted application
+state at invocation. A saved confirmation retains its original date.
+Opening days and holidays belong to the business. Bump the execution version
+when changing the date contract of durable operations.
