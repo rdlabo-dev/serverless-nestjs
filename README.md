@@ -9,47 +9,63 @@
 Define your business logic and permissions once. Your app can answer questions
 in chat and let external AI clients call the same operations over MCP.
 
-```ts
-import { createAgent } from '@agent-inside/core';
-import { createMcpServer } from '@agent-inside/mcp';
-import { createAuth } from '@agent-inside/auth';
+[Set up the offline examples](#try-it-offline) once, then choose a starting point.
+These commands need no API key.
 
-const auth = createAuth({ permissions, authorize, resource, storage: tokenStore });
-const agent = createAgent({ provider, tools, auth });
-const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
-```
-
-[Try both offline](#try-it-offline) · [Shared example](examples/shared.mjs) · [Define tools and permissions](packages/auth/README.md#define-your-policy)
+| Start with | Run from the repository root | What to look for |
+| --- | --- | --- |
+| [Chat only](examples/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
+| [MCP only](examples/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
+| [Chat and MCP with shared tools](examples/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
+| [Chat and MCP with shared permissions](examples/shared.mjs) | `npm run example:shared` | A signed-in user and a scoped token use the same inventory policy. |
 
 ## One stock lookup, two ways to use it
 
-Register the tools and policy above once at startup. For chat, your app
-identifies the user from its login session. For MCP, the server authenticates
-a personal token against the HTTPS endpoint (`resource`) and token store
-(`tokenStore`). For durable chat history and quotas, pass `storage: { conversations, usage }` separately to `createAgent`. Both paths call `authorize` to resolve current access and
-request-scoped services. A token can only narrow that access.
+Here is the complete [authenticated example](examples/shared.mjs). Run it as
+`node examples/shared.mjs` after setup. The [demo setup](examples/support/staff.mjs)
+provides the offline model and the policy for the [staff tools](examples/support/staff-tools.mjs).
+The [connection helper](examples/support/local-auth.mjs) issues a read-only token
+and sends MCP requests directly to the handler in memory.
 
-```ts
-// Chat handler. Derive principal from the session and validate the message first.
-const turn = await agent.run(message, { principal, threadId });
-return turn.toResponse();
+```js
+import { createAgent } from '@agent-inside/core';
+import { createMcpServer } from '@agent-inside/mcp';
+import { auth, tools, Permission, principal, offlineRead } from './support/staff.mjs';
+import { connect } from './support/local-auth.mjs';
+
+const name = process.argv[2] ?? 'stock';
+const { provider, format } = offlineRead(name);
+
+const agent = createAgent({ provider, tools, auth });
+const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
+
+const turn = await agent.run('red', { principal });
+if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
+console.log('Chat:', turn.text);
+
+const client = await connect(mcp, auth, [Permission.Read]);
+try {
+  const result = await client.callTool({ name, arguments: { sku: 'red' } });
+  if (result.isError) throw new Error(result.content[0].text);
+  console.log('MCP:', format(result.structuredContent ?? result.content[0].text));
+} finally {
+  await client.close();
+}
 ```
 
-```ts
-// MCP handler. Forward the original HTTP request including its bearer token.
-return mcp.handle(request);
-```
+In your app, register the agent and MCP server once. Derive `principal` from
+your login session and validate the message before calling `agent.run`.
+Forward the original HTTP request with its bearer token to `mcp.handle(request)`.
+[Configure Auth](packages/auth/README.md#define-your-policy) with your HTTPS
+endpoint and durable token store. Both paths call `authorize` for current
+permissions and services. A token can only narrow access. For chat history and
+quotas, pass `storage: { conversations, usage }` separately to `createAgent`.
 
-Use either entry point independently. [Core](packages/core/README.md) runs the
-chat model, reviews tool calls and manages conversations. With [MCP](packages/mcp/README.md)
-the external client runs the model. No agent or provider is needed on the server.
-See [Auth](packages/auth/README.md) for OAuth, personal tokens and Cloudflare Workers.
-
-The standalone examples use tools without declared permissions. An agent
-without `auth` allows all such tools by default. For [manual MCP authorization](packages/mcp/README.md),
-the server supplies `context` and one grant per request. Use `allowedTools`
-for tools without permission declarations or `permissions` for protected tools.
-Each mode exposes only its own group.
+The first three examples use public sample data. Without `auth`, [Core](packages/core/README.md)
+allows all tools without declared permissions by default. For [manual MCP authorization](packages/mcp/README.md),
+supply `context` and one grant per request. Use `allowedTools` for tools without
+permission declarations or `permissions` for protected tools. Each mode exposes
+only its own group.
 
 ## What the in-app agent handles
 
@@ -114,13 +130,9 @@ git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 npm ci
 npm run example:shared
-npm run example
-npm run example:mcp
-npm run playground
 ```
 
-[The shared example](examples/shared.mjs) runs a session and a personal token
-against the same inventory. The official MCP client connects in memory.
+The [authenticated example](#one-stock-lookup-two-ways-to-use-it) prints the following counts.
 
 ```text
 Chat: red: 12 bottles
@@ -143,7 +155,7 @@ For a separate project, install the [provider dependencies](docs/providers/READM
 Run the standalone examples with `npm run example` for chat or
 `npm run example:mcp` for MCP. [The chat example](examples/example.mjs) prints `red: 12 bottles`. Change 12 to 24
 in [inventory.mjs](examples/support/inventory.mjs) and run it again. The answer comes
-from the tool. In the playground enter `red` or `blue`, then `/new` to start
+from the tool. Run `npm run playground` and enter `red` or `blue`, then `/new` to start
 over or `/exit` to quit. The [offline fixture](examples/support/local-provider.mjs)
 accepts literal SKUs, always approves and simulates token counts.
 
@@ -154,18 +166,25 @@ These modes **make paid requests**. Try “How many red bottles?” followed by
 
 ### Install in another project
 
-This source preview is unpublished. Run `npm pack --workspaces` after
-`npm ci` and install the resulting tarballs in your project. Choose the packages you need.
+This source preview is unpublished. Run `npm ci` and `npm run preview` in this repository.
+The command builds the packages, installs them in isolated projects and prints
+the directory containing the tested tarballs. Install the files you need by path.
 
-| Entry point | Install alongside the tarballs |
-| --- | --- |
-| Chat and authenticated MCP | Core, MCP and Auth with `ai@6` and `zod@4` |
-| Shared demo | Copy `examples/shared.mjs`, `examples/playground.mjs` and `examples/support/`. Install the three tarballs above and `npm install ai@6 zod@4 @modelcontextprotocol/client@2.5.0`. Run `node examples/shared.mjs shortage`. |
-| In-app agent | Core with `ai@6` and `zod@4` |
-| External MCP service | MCP and Core with `zod@4`. Import tools from `@agent-inside/core/tools`. No AI SDK is needed. |
-| Structured replies without the AI SDK | Core with `zod@4`. Import from `@agent-inside/core/structured`. |
+| Entry point | Tarballs | npm dependencies |
+| --- | --- | --- |
+| Chat only | Core | `ai@6 zod@4` |
+| MCP only | Core, MCP | `zod@4` (import tools from `@agent-inside/core/tools`) |
+| Chat and MCP | Core, MCP | `ai@6 zod@4` |
+| Chat and MCP with shared permissions | Core, MCP, Auth | `ai@6 zod@4` |
+| Structured replies without the AI SDK | Core | `zod@4` (import from `@agent-inside/core/structured`) |
 
-Add Auth for the permissioned examples above. Check [provider dependencies](docs/providers/README.md)
+To run the authenticated example in another project, copy `examples/shared.mjs`
+and `examples/support/` into the same paths there. Alongside the three tarballs,
+run `npm install ai@6 zod@4 @modelcontextprotocol/client@2.5.0` followed by
+`node examples/shared.mjs shortage`. The MCP client is a demo dependency.
+Copy `examples/playground.mjs` as well for `node examples/playground.mjs --shared shortage`.
+
+Check [provider dependencies](docs/providers/README.md)
 when selecting a model connection. See the [public API boundary](docs/README.md#public-api-boundary)
 before choosing a lower-level entry point.
 
@@ -314,7 +333,7 @@ if (turn.finishReason === 'completed') console.log(turn.text);
 ## Serve a request
 
 This example uses manual authorization for chat only. For a shared policy, use
-[the authenticated handlers](#one-stock-lookup-two-ways-to-use-it) above.
+[the authenticated example](#one-stock-lookup-two-ways-to-use-it) above.
 
 **Once at server startup**, define the tools and connect storage. Handlers
 receive their private services at execution time.

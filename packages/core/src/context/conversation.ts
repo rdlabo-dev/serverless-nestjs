@@ -1,3 +1,4 @@
+import { signature } from '../tools/arguments.js';
 import { batchSources } from './retention.js';
 import { liveHistory } from './live-history.js';
 import { planCompaction, fitPending } from './compaction.js';
@@ -84,7 +85,7 @@ export function subjectKeys(row: Entry<Observation>) {
   if (typeof row === 'string') return [];
   return (row.context.tools ?? [])
     .filter((call) => call.result !== undefined)
-    .map((call) => JSON.stringify([call.name, call.args]));
+    .map(signature);
 }
 
 export function prepareConversation(

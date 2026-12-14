@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+// Check the installed manifest and the files npm actually included.
+export function checkPackage(pkg, cwd, coreVersion) {
+  const base = join(cwd, 'node_modules', pkg.name);
+  const manifest = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'));
+  assert.equal(manifest.name, pkg.name);
+  assert.equal(manifest.version, pkg.version);
+  if (['@agent-inside/mcp', '@agent-inside/nestjs'].includes(pkg.name)) {
+    assert.equal(manifest.peerDependencies['@agent-inside/core'], coreVersion, pkg.name + ' requires a matching Core peer');
+  }
+  const files = new Set(pkg.files.map(entry => entry.path));
+  const requireFile = path => assert.ok(files.has(posix.normalize(path)), pkg.name + ' missing ' + path);
+  requireFile('LICENSE');
+  requireFile('README.md');
+  for (const entry of Object.values(manifest.exports)) {
+    requireFile(entry.types);
+    requireFile(entry.default);
+  }
+  for (const file of files) {
+    if (!file.endsWith('.map')) continue;
+    const map = JSON.parse(readFileSync(join(base, file), 'utf8'));
+    for (const source of map.sources) requireFile(posix.join(posix.dirname(file), source));
+  }
+}

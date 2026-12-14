@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { prepareConversation, restore, snapshot } from './conversation.js';
+import { prepareDialogue } from '../conversation/store.js';
+import { prepareConversation, restore, snapshot, subjectKeys } from './conversation.js';
 
 it('round-trips pending originals and a verbatim tail across a checkpoint without a model', () => {
   const messages = Array.from({ length: 6 }, (_, i) => String(i) + '🍷'.repeat(600));
@@ -15,4 +16,23 @@ it('round-trips pending originals and a verbatim tail across a checkpoint withou
   expect(prefix).toContain(messages[2]);
   expect(prefix).not.toContain(messages[4]);
   expect(prefix).toContain('reviewed');
+});
+
+it('recalls competing stock observations after a store reorders nested keys', () => {
+  const lookup = (args: unknown, result: string) => ({ name: 'stock', args, result });
+  const first = lookup({ filter: { sku: 'red', bins: [1, 2] } }, 'original');
+  const changed = lookup({ filter: { bins: [1, 2], sku: 'red' } }, 'updated');
+  const other = lookup({ filter: { bins: [2, 1], sku: 'red' } }, 'different');
+  const saved = snapshot({
+    messages: ['initial', 'ok', 'elsewhere', 'ok', 'recount', 'ok', 'latest', 'ok'],
+    observations: [first, other, changed, lookup({}, 'x'.repeat(4100))].map((call, i) => ({
+      turn: 2 * i + 1, tools: [call],
+    })),
+  }, 6);
+  const { dialogue } = prepareDialogue(saved, 'recount', 6);
+  const { pastObservations } = JSON.parse(dialogue[0]!.content);
+  expect(pastObservations.map((row: { historicalEvidence: { turn: number } }) => row.historicalEvidence.turn)).toEqual([1, 5, 7]);
+  const keys = (call: typeof first) => subjectKeys({ text: '', context: { tools: [call] } });
+  expect(keys(first)).toEqual(keys(changed));
+  expect(keys(first)).not.toEqual(keys(other));
 });
