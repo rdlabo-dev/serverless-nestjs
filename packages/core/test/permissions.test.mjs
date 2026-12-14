@@ -297,3 +297,20 @@ test('structured threads and HTTP delivery cannot silently drop ceilings', async
       assert.throws(() => handler.handle(new Request('https://example.test'), bad), /limit|budget/i);
   }
 });
+
+test('a custom session owns the validity of a numeric principal', async () => {
+  const seen = [];
+  const auth = { session(value) {
+    seen.push(value);
+    return { scope: ['member'], billingScope: ['team'], authorize: async () => null };
+  } };
+  const agent = createAgent({ provider, tools: { stock }, auth });
+  assert.equal((await agent.run('red', { principal: 0 })).errorCode, 'forbidden');
+  for (const missing of [null, undefined]) await assert.rejects(agent.run('red', { principal: missing }), TypeError);
+  assert.deepEqual(seen, [0]);
+});
+
+test('structured definitions reject unsupported paging on registration', () => {
+  const options = { name: 'stock', description: 'Stock', inputSchema: z.object({}), paginate: true, execute: () => 1 };
+  for (const register of [defineTool, defineTerminalTool]) assert.throws(() => register(options), /pagination/);
+});

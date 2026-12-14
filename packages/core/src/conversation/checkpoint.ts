@@ -31,6 +31,16 @@ export function checkpointPolicy(
     throw new TypeError('Checkpoints require portable reads and actions');
   return { reads, writes, version, ttlMs };
 }
+// Named accounts belong to the same ledger wherever they were configured.
+// Keep the v1 scope encoding so existing claims remain recoverable.
+export function matchesBudget(saved?: string, current?: string): boolean {
+  if (saved === current) return true;
+  if (!saved || !current) return false;
+  const [source, monthly, scope] = JSON.parse(current);
+  if (typeof scope !== 'string' || !scope.startsWith('{')) return false;
+  return saved === JSON.stringify([source === 'run' ? 'agent' : 'run', monthly, scope]);
+}
+
 export type Policy = ReturnType<typeof checkpointPolicy>;
 export class Journal {
   private readonly snapshots = new Map<string, Fact>();

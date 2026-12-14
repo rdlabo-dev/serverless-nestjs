@@ -1,3 +1,4 @@
+import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type ReadGuard } from './guard.js';
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
@@ -165,6 +166,7 @@ export function tool<S extends z.ZodObject, Result, C extends object | undefined
 export function tool(options: object): unknown {
   checkNoPermissions(options);
   if (!('kind' in options)) {
+    if ('paginate' in options) throw new TypeError('Pagination requires kind "read"');
     if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
     return options;
   }
@@ -187,7 +189,7 @@ function register(options: Explicit<z.ZodObject, unknown>, needed?: readonly str
       },
     }, needed);
   }
-  const definition = { ...options };
+  const { paginate: _paginate, ...definition } = options;
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
   return Object.freeze({
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
@@ -289,6 +291,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) 
           calendar?: CalendarOptions;
           permissions?: readonly string[];
           onInvalidArguments?: (fields: string[]) => void;
+          /** Best-effort dispatch notification. Use approve for admission decisions. */
           onActionStart?: () => void;
         },
       ) {
@@ -296,7 +299,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) 
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         const context = {
           experimental_context: options.context,
-          [actionStart]: options.onActionStart,
+          [actionStart]: () => observe(() => options.onActionStart?.()),
           abortSignal: options.abortSignal,
           progress: options.progress,
         };

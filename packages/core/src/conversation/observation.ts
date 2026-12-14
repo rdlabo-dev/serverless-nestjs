@@ -1,3 +1,4 @@
+import { observe } from '../observe.js';
 import { precedingReads } from '../loop/parallel.js';
 import { writeBoundary } from '../tools/confirmation.js';
 import type { Journal } from './checkpoint.js';
@@ -42,13 +43,7 @@ export class Observation {
     private readonly stream?: (event: ProgressEvent) => void,
   ) {}
   notify(event: AgentEvent) {
-    const observer = this.observer;
-    if (!observer) return;
-    try {
-      void Promise.resolve(observer(Object.freeze(event))).catch(() => {});
-    } catch {
-      /* Observers never control execution. */
-    }
+    observe(this.observer, Object.freeze(event));
   }
   private publish(event: ProgressEvent) {
     this.notify(event);

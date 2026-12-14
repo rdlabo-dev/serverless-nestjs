@@ -33,7 +33,9 @@ The public HTTP response excludes the execution ID.
 
 Cancellation stops work but preserves saved evidence. After cancellation or
 disconnect, call `await thread.discard(turn.runId)` to abandon a read-only
-checkpoint. Supply the same tool restrictions and budget account as for
+checkpoint. A named budget can move between agent and run configuration
+when the account ID, period type and backing store stay the same. The host
+must keep the store consistent. Supply the same tool restrictions and budget account as for
 recovery. It returns true only when the matching checkpoint was removed.
 It preserves conversation history and settled charges. A stale ID, different
 owner, approval or write receipt prevents removal. Store failures reject.

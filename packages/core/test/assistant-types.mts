@@ -517,3 +517,14 @@ portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpp
 portableOperation({ ...pageConfig, kind: 'action', approve: () => true, execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
 definePermissions({ Read: 'read' }).tool({ ...pageConfig, permissions: ['read'], kind: 'proposal' });
+
+import { tool as sdkDefinition } from '@agent-inside/core/ai-sdk';
+// @ts-expect-error A portable paged read requires a kind, including when options are spread.
+sdkDefinition({ ...pageConfig, execute: () => 1 });
+
+import { defineTerminalTool } from '@agent-inside/core/structured';
+const pagedTerminal = { ...pageConfig, name: 'stock', execute: () => 1 };
+// @ts-expect-error Only portable reads support automatic pagination.
+tool(pagedTerminal);
+// @ts-expect-error A terminal reply cannot be paged.
+defineTerminalTool(pagedTerminal);

@@ -1,3 +1,4 @@
+import type { CalendarOptions } from './calendar.js';
 import type { z } from 'zod';
 import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
@@ -17,6 +18,7 @@ export interface CatalogRequest<C> {
 }
 
 export interface CatalogAccess<C> {
+  calendar?: CalendarOptions;
   context: Readonly<CatalogRequest<C>>;
   allowedTools: string[];
 }
@@ -72,6 +74,8 @@ export interface ToolCatalog<C, P> {
 
 /** Bind schemas once. Visibility is a discovery filter, authorization runs again on the validated target. */
 export function createToolCatalog<C extends object, P extends string>(options: {
+  /** Resolve the business calendar from the current host context on each request. */
+  calendar?(services: C): CalendarOptions;
   register: readonly ((add: RegisterTool<C, P>) => void)[];
   /** Request-local transaction or consistent read context for validation and business execution. */
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
@@ -96,7 +100,8 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     type Input = z.output<typeof inputSchema>;
     const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
       if (!visible(rule, request.context)) throw new Error('Operation not permitted');
-      await options.authorize(rule, structuredClone(input), request.context.services);
+      const decision = await options.authorize(rule, structuredClone(input), request.context.services);
+      if (decision !== undefined) throw new TypeError('authorize must throw on denial and return nothing on success');
       request.abortSignal?.throwIfAborted();
     };
     if (definition.kind === 'read') {
@@ -114,7 +119,11 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       let bound: ReturnType<typeof bindRead> | undefined;
       reads.set(definition, async (args, services, abortSignal) => {
         bound ??= bindRead();
-        const result = await bound.execute(args, { context: { services, approve: undefined, [requiresOwner]: true }, abortSignal });
+        const result = await bound.execute(args, {
+          context: { services, approve: undefined, [requiresOwner]: true },
+          calendar: options.calendar?.(services),
+          abortSignal,
+        });
         if (result === undefined) throw new TypeError('Invalid tool arguments');
         return result;
       });
@@ -186,6 +195,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       const context = Object.freeze({ services, approve, [requiresOwner]: true as const });
       return {
         context,
+        ...(options.calendar && { calendar: options.calendar(services) }),
         allowedTools: rules.filter((rule) => visible(rule, context)).map((rule) => rule.name),
       };
     },

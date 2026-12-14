@@ -3206,6 +3206,7 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 };
 
 // tools/collection.d.ts
+import type { CalendarOptions } from './calendar.js';
 import type { z } from 'zod';
 import { type ToolOperation } from './registry.js';
 import { type ActionProjection } from './terminal.js';
@@ -3222,6 +3223,7 @@ export interface CatalogRequest<C> {
     approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
 }
 export interface CatalogAccess<C> {
+    calendar?: CalendarOptions;
     context: Readonly<CatalogRequest<C>>;
     allowedTools: string[];
 }
@@ -3259,6 +3261,7 @@ export interface ToolCatalog<C, P> {
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
 }
 export declare function createToolCatalog<C extends object, P extends string>(options: {
+    calendar?(services: C): CalendarOptions;
     register: readonly ((add: RegisterTool<C, P>) => void)[];
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
     visible(rule: Readonly<Rule<P>>, context: C): boolean;
@@ -3303,6 +3306,7 @@ export type Reconcile<C> = (request: {
 export type SdkOptions = {
     permissions?: never;
     kind?: never;
+    paginate?: never;
     approve?: never;
     constraints?: never;
 };
@@ -3387,6 +3391,7 @@ type Definition<S extends z.ZodObject, Name extends string> = {
     description: string;
     inputSchema: S;
     permissions?: never;
+    paginate?: never;
     needsApproval?: never;
     constraints?: never;
 };
@@ -3415,6 +3420,7 @@ export declare function bindOperation<S extends z.ZodObject, Name extends string
     validate: (call: import("./arguments.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
+    paginate?: never;
     approve?: never;
     constraints?: never;
     needsApproval?: never;
@@ -3437,6 +3443,7 @@ export declare function bindOperation<S extends z.ZodObject, Name extends string
     validate: (call: import("./arguments.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
+    paginate?: never;
     approve?: never;
     constraints?: never;
     needsApproval?: never;
@@ -3788,6 +3795,7 @@ interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string
     inputSchema: S;
     permissions?: never;
     kind?: never;
+    paginate?: never;
     approve?: never;
     needsApproval?: never;
     constraints?: readonly ((args: z.output<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
@@ -3843,6 +3851,7 @@ export declare function defineAction<S extends z.ZodObject, Name extends string,
     validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
+    paginate?: never;
     approve?: never;
     constraints?: never;
     needsApproval?: never;
@@ -3863,6 +3872,7 @@ export declare function defineProposal<S extends z.ZodObject, Name extends strin
     validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
+    paginate?: never;
     approve?: never;
     constraints?: never;
     needsApproval?: never;

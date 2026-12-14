@@ -1,5 +1,5 @@
 // These policies must be bound by a builder before a handler can be dispatched.
-export type SdkOptions = { permissions?: never; kind?: never; approve?: never; constraints?: never };
+export type SdkOptions = { permissions?: never; kind?: never; paginate?: never; approve?: never; constraints?: never };
 export type BoundOptions = SdkOptions & { needsApproval?: never };
 
 export function checkNoPermissions(options: object) {
@@ -8,7 +8,7 @@ export function checkNoPermissions(options: object) {
 
 export function checkSdkOptions(tool: object) {
   checkNoPermissions(tool);
-  if ('kind' in tool || 'approve' in tool || 'constraints' in tool)
+  if ('kind' in tool || 'paginate' in tool || 'approve' in tool || 'constraints' in tool)
     throw new TypeError('Register operations with tool or defineTool');
 }
 

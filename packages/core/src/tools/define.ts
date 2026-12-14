@@ -26,6 +26,7 @@ export type Operation<S extends z.ZodObject, T, C = unknown> =
 // Never silently discard policies when an SDK tool is spread into a catalog.
 function checkToolOptions(options: object) {
   checkNoPermissions(options);
+  if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
   if ('needsApproval' in options)
     throw new TypeError('Pass AI SDK tools through the tools map or use kind "action" with approve');
   if ('constraints' in options)
@@ -39,6 +40,7 @@ type Definition<S extends z.ZodObject, Name extends string> = {
   description: string;
   inputSchema: S;
   permissions?: never;
+  paginate?: never;
   needsApproval?: never;
   constraints?: never;
 };
