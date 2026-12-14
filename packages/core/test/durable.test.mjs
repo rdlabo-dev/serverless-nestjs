@@ -216,7 +216,7 @@ for (const route of ['sdk', 'workers'])
       'recent',
       'value',
     ];
-    await store.save(threadId, {
+    await store.save(JSON.stringify(['local', threadId]), {
       history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
       recent: messages.slice(-6),
     });
@@ -282,7 +282,7 @@ for (const route of ['sdk', 'workers'])
         },
         storage: { conversations: store },
       });
-      const turn = await agent.run('continue ' + i, { threadId });
+      const turn = await agent.run('continue ' + i, { scope: ['local'], threadId });
       assert.equal(turn.finishReason, 'completed');
       const entry = turn.trace.find((t) => t.stage === 'compact');
       assert.equal(entry.compaction.accepted, true);
@@ -290,7 +290,7 @@ for (const route of ['sdk', 'workers'])
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
     }
     assert.equal(models.length, 4);
-    const state = await store.load(threadId);
+    const state = await store.load(JSON.stringify(['local', threadId]));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
     assert.deepEqual(state.history.observations.find((r) => r.turn === 1).references, [{ id: 'internal-7' }]);
     assert.match(JSON.stringify(seen.at(-1)), /Italy only/);

@@ -1,3 +1,4 @@
+import { currentPages, pageBudget } from '../context/page-evidence.js';
 import { lookup, isRead } from '../tools/reads.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import { type Observation as RunObservation } from '../conversation/observation.js';
@@ -195,7 +196,7 @@ export function modelAssistant<T extends object>(
                 // the retained projection (and app-only references) as
                 // structured context rather than only the prose the model
                 // happened to write.
-                ...recordedTools(observation?.journal?.items(session.items, 'history') ?? session.items, projections),
+                ...recordedTools(currentPages(observation?.journal?.items(session.items, 'history') ?? session.items), projections),
               } as T,
             })),
         },
@@ -286,8 +287,9 @@ export function modelAssistant<T extends object>(
                   retries++;
                 }
                 cursor = items.length;
-                const evidence = observation?.journal?.items(items, 'prompt') ?? items;
-                const messages: ModelMessage[] = [...history, ...toModelMessages(evidence, options.maxToolOutputBytes)];
+                const evidence = currentPages(observation?.journal?.items(items, 'prompt') ?? items);
+                const cap = options.maxToolOutputBytes ?? (observation ? pageBudget(evidence) : undefined);
+                const messages: ModelMessage[] = [...history, ...toModelMessages(evidence, cap)];
                 if (observation?.ephemeral) messages.splice(Math.max(0, history.length - 1), 0, observation.ephemeral);
                 for (const message of messages.slice(history.length)) {
                   if (message.role !== 'tool' || message.content.length !== 1) continue;

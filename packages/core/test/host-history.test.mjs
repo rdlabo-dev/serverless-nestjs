@@ -137,3 +137,47 @@ test('aborting a turn cancels the decision request before any generation', async
   assert.equal(cancelled, true);
   assert.equal(generated, 0);
 });
+
+test('a comparison uses all three current pages and no superseded records', async () => {
+  for (const changed of [false, true]) {
+    const records = Array.from({ length: 100 }, (_, id) => ({
+      id, label: 'x'.repeat(150), price: id === 0 ? 1 : id === 99 ? 99 : 50,
+    }));
+    let count = 0;
+    const prompts = [];
+    const model = new MockLanguageModelV3({
+      modelId: 'inventory',
+      doGenerate: async ({ prompt }) => {
+        prompts.push(JSON.stringify(prompt));
+        const pages = prompt.filter(m => m.role === 'tool').flatMap(m => m.content.map(p => p.output.value));
+        const cursor = pages.at(-1)?.nextCursor ?? null;
+        if (!pages.length || cursor) return completion({
+          type: 'tool-call', toolName: 'stock', toolCallId: crypto.randomUUID(), input: JSON.stringify({ cursor }),
+        });
+        const rows = JSON.parse(pages.map(p => p.text).join(''));
+        return completion({ type: 'text', text: [rows.length, rows[0].price, rows.at(-1).price].join('/') });
+      },
+    });
+    const stock = tool({
+      kind: ToolKind.Read, description: 'Look up stock',
+      inputSchema: z.object({ cursor: z.string().nullable() }),
+      async execute({ cursor }) {
+        count++;
+        return pageToolResult(changed && count === 1 ? ['obsolete', ...records] : records, cursor);
+      },
+    });
+    const jev = async ({ questions }) => ({ tokens: 1, answers: Object.fromEntries(
+      Object.keys(questions).map(key => [key, {
+        type: 'choice', choice: key === 'difficulty' ? 'routine' : key === 'read' ? 'stock' : 'accept', confidence: 1,
+      }]),
+    ) });
+    const agent = createAgent({
+      provider: { models: { routine: model, reasoning: model, advanced: model }, jev }, tools: { stock },
+      ...(changed && { limits: { maxSteps: 5 } }),
+    });
+    const turn = await agent.run('Compare the first and last prices');
+    assert.equal(turn.text, '100/1/99');
+    assert.equal(count, changed ? 4 : 3);
+    assert.doesNotMatch(prompts.at(-1), /obsolete|outputOmitted/);
+  }
+});

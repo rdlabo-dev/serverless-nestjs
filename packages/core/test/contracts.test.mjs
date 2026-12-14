@@ -44,7 +44,8 @@ function workers() {
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   for (const mode of ['agent', 'thread', 'agent stream', 'thread stream']) {
     async function run(agent, options) {
-      const runner = mode.startsWith('thread') ? agent.startThread() : agent;
+      const runner = mode.startsWith('thread') ? agent.startThread({ scope: ['local'] }) : agent;
+      if (runner === agent) options = Object.assign(Object.create(options), { scope: ['local'] });
       if (!mode.endsWith('stream')) return runner.run('red', options);
       const { events, result } = runner.runStreamed('red', options);
       let last;
@@ -402,12 +403,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         },
         budget: { maxTurnTokens: 100, maxOutputTokens: 100, reserve: async () => ({ reply }) },
       });
-    const turn = await create(denial).run('red');
+    const turn = await create(denial).run('red', { scope: ['local'] });
     assert.equal(turn.errorCode, 'forbidden');
     assert.equal(turn.usage.totalTokens, 0);
     assert.equal(turn.toResponse().headers.get('x-reason'), 'paused');
     assert.equal(await turn.toResponse().text(), await denial.text());
-    await assert.rejects(create({ message: 'not admitted' }).run('red'), /Response/);
+    await assert.rejects(create({ message: 'not admitted' }).run('red', { scope: ['local'] }), /Response/);
     assert.equal(saves, 0);
   });
 }
@@ -641,9 +642,9 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       },
     });
     const turns = [
-      await agent.run('red'),
-      await agent.run('red', { budget: { limitTokens: 0 } }),
-      await agent.run('red', { signal: AbortSignal.abort() }),
+      await agent.run('red', { scope: ['local'] }),
+      await agent.run('red', { scope: ['local'], budget: { limitTokens: 0 } }),
+      await agent.run('red', { scope: ['local'], signal: AbortSignal.abort() }),
     ];
     const ends = events.filter((e) => e.type === 'turn.completed');
     assert.deepEqual(

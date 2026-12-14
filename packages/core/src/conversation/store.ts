@@ -1,3 +1,4 @@
+import { currentFacts } from '../context/page-evidence.js';
 import { checkBudgetStore, type BudgetStore, type TokenAllowance } from '../usage/budget.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
@@ -81,7 +82,7 @@ export function prepareDialogue(
     memory: batch ? { ...pending, batch } : pending,
     next(message: string, checkpoint?: Checkpoint, tools: Fact[] = []) {
       const observations = [...(restored?.observations ?? [])];
-      if (tools.length) observations.push({ role: 'assistant', turn: messages.length + 1, tools });
+      if (tools.length) observations.push({ role: 'assistant', turn: messages.length + 1, tools: currentFacts(tools) });
       return snapshot({ observations, messages: [...messages, question, message] }, count, checkpoint);
     },
   };

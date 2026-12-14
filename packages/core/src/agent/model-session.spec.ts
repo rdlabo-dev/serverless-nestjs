@@ -440,3 +440,23 @@ it('keeps reused IDs distinct when retention omits the first result', async () =
     },
   });
 });
+
+it('standalone model sessions only cap tool output when explicitly requested', async () => {
+  const value = 'x'.repeat(17000);
+  for (const cap of [undefined, 16384]) {
+    search.mockResolvedValueOnce(value);
+    let prompt = '';
+    const assistant = createModelAssistant({
+      tools,
+      maxToolOutputBytes: cap,
+      async infer({ step, messages }) {
+        if (!step) return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 'a', args: { q: 'red' } }] };
+        prompt = JSON.stringify(messages);
+        return { status: 'answer', tokens: 1, answer: 'done' };
+      },
+    });
+    await assistant.open().send('search');
+    expect(prompt.includes(value)).toBe(cap === undefined);
+    expect(prompt.includes('outputOmitted')).toBe(cap !== undefined);
+  }
+});

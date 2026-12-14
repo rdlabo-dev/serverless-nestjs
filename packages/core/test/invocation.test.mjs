@@ -196,7 +196,7 @@ for (const kind of ['sdk', 'workers']) {
         },
       },
     });
-    const turn = await agent.run('quantity', { output: z.object({ count: z.number() }), limits: { maxSteps: 1 } });
+    const turn = await agent.run('quantity', { scope: ['local'], output: z.object({ count: z.number() }), limits: { maxSteps: 1 } });
     assert.notEqual(turn.finishReason, 'completed');
     assert.equal(requests.length, 1);
     assert.equal(saves, 0);
@@ -218,7 +218,7 @@ for (const kind of ['sdk', 'workers']) {
         },
       },
     });
-    const turn = await agent.run('quantity', { limits: { timeoutMs: 1000 } });
+    const turn = await agent.run('quantity', { scope: ['local'], limits: { timeoutMs: 1000 } });
     assert.equal(turn.finishReason, 'cancelled');
     assert.equal(requests.length, 0);
   });
@@ -280,11 +280,11 @@ test('registration settings cannot silently disappear on threads or runs', async
   for (const key of ['storage', 'instructions', 'recentCount', 'tools', 'provider']) {
     const options = Object.create({ [key]: {} });
     assert.throws(() => agent.startThread(options), new RegExp(key));
-    await assert.rejects(agent.run('hi', options), new RegExp(key));
-    await assert.rejects(agent.startThread().runStreamed('hi', options).result, new RegExp(key));
+    await assert.rejects(agent.run('hi', Object.assign(Object.create(options), { scope: ['local'] })), new RegExp(key));
+    await assert.rejects(agent.startThread({ scope: ['local'] }).runStreamed('hi', options).result, new RegExp(key));
   }
   assert.equal(requests.length, 0);
-  await agent.run('hi');
+  await agent.run('hi', { scope: ['local'] });
   assert.equal(reads, 1);
   assert.equal(saves, 1);
 });

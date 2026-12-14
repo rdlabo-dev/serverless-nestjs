@@ -238,7 +238,7 @@ For an app that already owns its chat transcript, load authorized rows in chrono
 ```ts
 const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core/context
 const agent = createAgent({ provider, tools, storage: { conversations: history.conversations } })
-const turn = await agent.run(message, { threadId: history.threadId })
+const turn = await agent.run(message, { threadId: history.threadId, scope: [session.tenantId, session.userId] })
 if (turn.finishReason === 'completed') {
   await appendPair(message, turn.text, history.checkpoint())
 }
@@ -267,6 +267,13 @@ results pass through. Larger ones return a JSON excerpt in `text` and an opaque
 `nextCursor`. Tell the model to keep the filters fixed, discard earlier excerpts
 when `restarted` is true, and stop at a null cursor. Use deterministic ordering.
 The cursor detects content changes and grants no access.
+
+Use the input name `cursor` for automatic restart handling. Within a turn,
+a restart replaces earlier pages of the same tool and filters in model input
+and saved conversation evidence. The execution journal still records each read.
+The default managed loop can read three 8 KiB pages and answer in four steps.
+For larger comparisons, return a compact projection or aggregate from the tool.
+A missing page cannot support a complete total.
 
 For a catalog read returning a large JSON value, set `paginate: true` on
 its definition. Chat and MCP tools then accept an optional `cursor` and
