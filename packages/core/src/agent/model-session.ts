@@ -288,7 +288,7 @@ export function modelAssistant<T extends object>(
                 }
                 cursor = items.length;
                 const evidence = currentPages(observation?.journal?.items(items, 'prompt') ?? items);
-                const cap = options.maxToolOutputBytes ?? pageBudget(evidence);
+                const cap = options.maxToolOutputBytes ?? (observation ? pageBudget(evidence) : undefined);
                 const messages: ModelMessage[] = [...history, ...toModelMessages(evidence, cap)];
                 if (observation?.ephemeral) messages.splice(Math.max(0, history.length - 1), 0, observation.ephemeral);
                 for (const message of messages.slice(history.length)) {
