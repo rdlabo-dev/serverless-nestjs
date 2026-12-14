@@ -47,7 +47,7 @@ test('all four execution paths serialize through the same scoped history', async
     assert.ok(turn.trace.length > 0);
   }
   assert.equal(rows.size, 1);
-  assert.deepEqual([...rows.values()][0].recent, ['blue', next.text, 'red', third.text, 'blue', last.text]);
+  assert.deepEqual(JSON.parse([...rows.values()][0]).state.recent, ['blue', next.text, 'red', third.text, 'blue', last.text]);
   for (const settings of [
     { ...options, scope: ['other'] },
     { ...options, allowedTools: [] },
@@ -192,7 +192,7 @@ test('separate store instances lock the entire turn under the opaque conversatio
     b.resumeThread(threadId, { scope }).runStreamed('blue').result,
   ]);
   assert.equal(acquired, 3);
-  assert.deepEqual([...rows.values()][0].recent, ['initial', first.text, 'red', second.text, 'blue', third.text]);
+  assert.deepEqual(JSON.parse([...rows.values()][0]).state.recent, ['initial', first.text, 'red', second.text, 'blue', third.text]);
 });
 
 test('a lock failure cannot replay tools or discard billed usage', async () => {

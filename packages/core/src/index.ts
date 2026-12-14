@@ -39,7 +39,6 @@ export { ToolKind } from './tools/define.js';
 export { monthlyBudget, memoryBudgetStore, reservedTurnTokens as reservedTokens } from './usage/budget.js';
 export type { BudgetStore, MonthlyAccount } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
-export type { ThreadState } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 
 export { AgentErrorCode, agentError } from './transport/errors.js';
@@ -47,5 +46,5 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
 export { defineReads } from './tools/catalog.js';
 export { draftReply, formatReply } from './tools/policies.js';
-export { threadSnapshot } from './context/snapshot.js';
 export { type CalendarOptions } from './tools/calendar.js';
+export { messageHistory } from './context/messages.js';

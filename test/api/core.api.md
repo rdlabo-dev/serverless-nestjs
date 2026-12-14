@@ -46,7 +46,6 @@ Public
 - Thread
 - ThreadOptions
 - ThreadRunOptions
-- ThreadState
 - ThreadStore
 - ToolContext
 - ToolKind
@@ -67,10 +66,10 @@ Public
 - formatReply
 - memoryBudgetStore
 - memoryThreadStore
+- messageHistory
 - monthlyBudget
 - reservedTokens
 - summarizeTurn
-- threadSnapshot
 - tool
 
 ## @agent-inside/core/presentation
@@ -138,7 +137,6 @@ Experimental
 - hasCheckpointBoundary
 - matchChoices
 - memoryReserveBytes
-- messageHistory
 - openTranscript
 - packEntries
 - packTurns
@@ -1671,7 +1669,6 @@ export type { TranscriptMessage } from './format.js';
 export { createTranscriptArchive } from './archive.js';
 export { matchChoices, resolveChoices } from './choices.js';
 export { createReplySession, type ReplyClaim } from './reply-session.js';
-export { messageHistory } from './messages.js';
 export { textPage } from './page.js';
 
 // context/live-history.d.ts
@@ -1819,14 +1816,6 @@ export declare function readSelection<const F extends z.ZodRawShape, C extends z
     }, z.core.$strict>
 ]>>;
 
-// context/snapshot.d.ts
-import type { ThreadState } from '../conversation/thread-store.js';
-export declare const threadSnapshot: {
-    schema(): Record<string, unknown>;
-    encode(state: ThreadState): string;
-    decode(data: string): ThreadState;
-};
-
 // context/transcript.d.ts
 import type { Checkpoint, TranscriptThresholds, Memory } from './compaction.js';
 export interface Transcript {
@@ -1847,24 +1836,6 @@ export declare function openTranscript<Row extends TranscriptRow>(rows: readonly
     canCompact?: boolean;
     compaction?: TranscriptThresholds;
 }): Transcript;
-
-// conversation/checkpoint.d.ts
-import { type Fact } from '../tools/reads.js';
-export interface ExecutionCheckpoint {
-    runId: string;
-    version: string;
-    message: string;
-    expiresAt: number;
-    totalTokens: number;
-    calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
-    budgetScope?: string;
-    facts: Fact[];
-    write?: {
-        name: string;
-        key: string;
-        state: 'claimed' | 'completed';
-    };
-}
 
 // conversation/encrypted-store.d.ts
 import type { ConversationStore } from './store.js';
@@ -2014,28 +1985,12 @@ export declare class StructuredThreadError extends Error {
 }
 
 // conversation/thread-store.d.ts
-import type { Conversation } from '../context/conversation.js';
-import type { Pending } from '../tools/confirmation.js';
-export type Receipt = {
-    interruptId: string;
-    state: 'claimed';
-    name: string;
-    version: string;
-} | {
-    interruptId: string;
-    state: 'completed' | 'declined' | 'expired' | 'invalidated';
-};
-export interface ThreadState extends Conversation {
-    execution?: import('./checkpoint.js').ExecutionCheckpoint;
-    interrupt?: (Pending & {
-        state: 'pending';
-    }) | Receipt;
-}
-export interface ThreadStore {
+interface Store<T> {
     withLock?<T>(key: string, work: () => Promise<T>): Promise<T>;
-    load(key: string): Promise<ThreadState | undefined>;
-    save(key: string, state: ThreadState): Promise<void>;
+    load(key: string): Promise<T | undefined>;
+    save(key: string, snapshot: T): Promise<void>;
 }
+export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // conversation/thread.d.ts
@@ -2119,14 +2074,13 @@ export { ToolKind } from './tools/define.js';
 export { monthlyBudget, memoryBudgetStore, reservedTurnTokens as reservedTokens } from './usage/budget.js';
 export type { BudgetStore, MonthlyAccount } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
-export type { ThreadState } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
 export { defineReads } from './tools/catalog.js';
 export { draftReply, formatReply } from './tools/policies.js';
-export { threadSnapshot } from './context/snapshot.js';
 export { type CalendarOptions } from './tools/calendar.js';
+export { messageHistory } from './context/messages.js';
 
 // loop/repair.d.ts
 export declare const repairs: {
@@ -3317,7 +3271,6 @@ export declare function createToolCatalog<C extends object, P extends string>(op
 }): ToolCatalog<C, P>;
 
 // tools/confirmation.d.ts
-import type { Interrupt } from '../transport/wire.js';
 export interface Confirmation {
     readonly summary: string;
     readonly version: string;
@@ -3336,13 +3289,6 @@ export type ExecutionConfig = ({
     readonly version: string;
     readonly ttlMs?: number;
 };
-export interface Pending extends Interrupt {
-    name: string;
-    version: string;
-    resourceVersion: string;
-    input: string;
-    args: string;
-}
 type Resolution = 'completed' | 'not_executed' | 'unknown';
 export type Reconcile<C> = (request: {
     idempotencyKey: string;

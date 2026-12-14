@@ -1,7 +1,9 @@
+import { threadSnapshot } from '../dist/context/snapshot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memorySchemas, storedCheckpoint } from '@agent-inside/core/context/schema';
-import { messageHistory, textPage } from '@agent-inside/core/context';
+import { messageHistory } from '@agent-inside/core';
+import { textPage } from '@agent-inside/core/context';
 import { aiSdk, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { MockLanguageModelV3 } from 'ai/test';
 
@@ -23,18 +25,18 @@ const rows = [
 ];
 test('message history binds one request and translates checkpoints only at complete reply boundaries', async () => {
   const history = messageHistory(rows, { through: 'c', summary: 'earlier' });
-  const state = await history.conversations.load('one');
+  const state = threadSnapshot.decode(await history.conversations.load('one'));
   assert.deepEqual(state.history.messages, ['first', 'reply', 'next', 'answer']);
   assert.equal(state.checkpoint.through, '1');
   await assert.rejects(history.conversations.load('other'));
   await assert.rejects(history.conversations.save('other', state));
-  await history.conversations.save('one', {
+  await history.conversations.save('one', threadSnapshot.encode({
     ...state,
     checkpoint: { through: '3', summary: 'updated' },
-  });
+  }));
   assert.deepEqual(history.checkpoint(), { through: 'e', summary: 'updated' });
   const missing = messageHistory(rows, { through: 'gone', summary: 'stale' });
-  assert.equal((await missing.conversations.load('one')).checkpoint, undefined);
+  assert.equal(threadSnapshot.decode(await missing.conversations.load('one')).checkpoint, undefined);
   assert.throws(() => messageHistory([...rows, ...rows]));
 });
 
@@ -191,4 +193,16 @@ test('a comparison uses all three current pages and no superseded records', asyn
     assert.equal(count, changed ? 4 : 3);
     assert.doesNotMatch(prompts.at(-1), /obsolete|outputOmitted/);
   }
+});
+
+test('host history preserves long pending and recent messages across the reply cursor', async () => {
+  const text = '🍷'.repeat(513);
+  const transcript = Array.from({ length: 10 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user', id: String(i), content: text + i,
+  }));
+  const history = messageHistory(transcript, { through: '1', summary: 'old' });
+  const state = threadSnapshot.decode(await history.conversations.load('key'));
+  assert.equal(state.checkpoint.through, '1');
+  assert.deepEqual([...state.pending, ...state.recent], transcript.slice(2).map(row => row.content));
+  assert.equal(Array.from(state.history.messages.at(-1)).length, 512);
 });

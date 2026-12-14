@@ -30,10 +30,10 @@ function repository() {
   return {
     rows,
     async load(id) {
-      return rows.get(id);
+      return rows.has(id) ? JSON.stringify({ schemaVersion: 1, state: rows.get(id) }) : undefined;
     },
     async save(id, state) {
-      rows.set(id, state);
+      rows.set(id, JSON.parse(state).state);
     },
   };
 }

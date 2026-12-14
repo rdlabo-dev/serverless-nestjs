@@ -1,4 +1,4 @@
-import type { ThreadStore, ThreadState } from '../conversation/thread-store.js';
+import type { StateStore, ThreadState } from '../conversation/thread-store.js';
 import type { ResolvedRequest } from './request.js';
 import { owner } from './request.js';
 
@@ -71,7 +71,7 @@ export interface AuthorizedThread extends Pick<ResolvedRequest, 'signal' | 'budg
 
 // Call inside serialize. The queue identity stays stable while membership may change.
 export async function loadAuthorized(
-  store: ThreadStore,
+  store: StateStore,
   lock: string,
   authorize: ReturnType<typeof bindIdentity>['authorize'],
   request: ResolvedRequest,

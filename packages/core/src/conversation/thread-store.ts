@@ -1,3 +1,4 @@
+import { threadSnapshot } from '../context/snapshot.js';
 import type { Conversation } from '../context/conversation.js';
 import type { Pending } from '../tools/confirmation.js';
 export type Receipt =
@@ -25,17 +26,39 @@ export function blocksNewRun(state?: ThreadState) {
 }
 
 /** Preserve the complete opaque key. A thread ID alone never authorizes access. */
-export interface ThreadStore {
+interface Store<T> {
   /** Hold a shared, exclusive lock for the entire read, execution and commit. Run work exactly once. */
   withLock?<T>(key: string, work: () => Promise<T>): Promise<T>;
-  load(key: string): Promise<ThreadState | undefined>;
-  save(key: string, state: ThreadState): Promise<void>;
+  load(key: string): Promise<T | undefined>;
+  save(key: string, snapshot: T): Promise<void>;
+}
+
+export type ThreadStore = Store<string>;
+export type StateStore = Store<ThreadState>;
+
+// Reuse the same queue across agents sharing one storage connection.
+const adapters = new WeakMap<ThreadStore, StateStore>();
+export function stateStore(storage: ThreadStore): StateStore {
+  const existing = adapters.get(storage);
+  if (existing) return existing;
+  const store: StateStore = {
+    async load(key) {
+      const data = await storage.load(key);
+      return data === undefined ? undefined : threadSnapshot.decode(data);
+    },
+    async save(key, state) {
+      await storage.save(key, threadSnapshot.encode(state));
+    },
+    ...(storage.withLock && { withLock: storage.withLock.bind(storage) }),
+  };
+  adapters.set(storage, store);
+  return store;
 }
 
 // Evict the least recently saved conversation. Reads and failed turns do not renew it.
 export function memoryThreadStore(maxThreads = 100): ThreadStore {
   if (!Number.isSafeInteger(maxThreads) || maxThreads < 1) throw new RangeError('Expected a positive thread capacity');
-  const rows = new Map<string, ThreadState>();
+  const rows = new Map<string, string>();
   return {
     async load(id) {
       return rows.get(id);
@@ -50,12 +73,12 @@ export function memoryThreadStore(maxThreads = 100): ThreadStore {
 
 // Handles returned independently by resumeThread must wait for the same
 // durable write. Drop idle queue keys, including after a failed turn.
-const queues = new WeakMap<ThreadStore, Map<string, Promise<void>>>();
-export function serialize<T>(store: ThreadStore, id: string, task: () => Promise<T>) {
+const queues = new WeakMap<StateStore, Map<string, Promise<void>>>();
+export function serialize<T>(store: StateStore, id: string, task: () => Promise<T>) {
   return enqueue(store, id, () => withThreadLock(store, id, task));
 }
 
-export function withThreadLock<T>(store: ThreadStore, id: string, task: () => Promise<T>) {
+export function withThreadLock<T>(store: StateStore, id: string, task: () => Promise<T>) {
   if (!store.withLock) return task();
   // Lock implementations must never replay a turn containing an external write.
   let started = false;
@@ -67,7 +90,7 @@ export function withThreadLock<T>(store: ThreadStore, id: string, task: () => Pr
 }
 
 // Queue parsing too, so a later in-process submission cannot overtake a request body.
-export function enqueue<T>(store: ThreadStore, id: string, task: () => Promise<T>) {
+export function enqueue<T>(store: StateStore, id: string, task: () => Promise<T>) {
   let queue = queues.get(store);
   if (!queue) queues.set(store, (queue = new Map()));
   const result = (queue.get(id) ?? Promise.resolve()).then(task);

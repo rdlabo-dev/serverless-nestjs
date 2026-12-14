@@ -80,7 +80,7 @@ or original command appears in the browser response or observer events.
 ## Storage and failure recovery
 
 Use a persistent `ThreadStore` with `withLock`. Store the complete
-`ThreadState`, including the private interrupt record, under its opaque key.
+snapshot string, including the private interrupt record, under its opaque key.
 Protect this record like the original data. Hold a cross-worker exclusive
 lock through load, claim, business execution, and receipt save. Each save
 must be durable when its promise resolves. A transaction that can roll back

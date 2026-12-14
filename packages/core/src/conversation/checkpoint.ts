@@ -3,7 +3,7 @@ import { snapshot } from '../context/conversation.js';
 import { encode, resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';
 import { signature, type ToolCall } from '../tools/arguments.js';
-import type { ThreadState, ThreadStore } from './thread-store.js';
+import type { ThreadState, StateStore } from './thread-store.js';
 
 export interface ExecutionCheckpoint {
   runId: string;
@@ -68,7 +68,7 @@ export class Journal {
   }
   static open(
     policy: Policy,
-    store: ThreadStore,
+    store: StateStore,
     key: string,
     state: ThreadState | undefined,
     message: string,

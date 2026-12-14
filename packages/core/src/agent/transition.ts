@@ -1,5 +1,5 @@
 import { Journal, matchesBudget, type Policy } from '../conversation/checkpoint.js';
-import { blocksNewRun, type ThreadStore, type ThreadState } from '../conversation/thread-store.js';
+import { blocksNewRun, type StateStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
 import type { ExecutionServices } from './interrupt.js';
@@ -18,7 +18,7 @@ export async function prepareTurn(
   id: string,
   message: Command,
   session: AuthorizedThread,
-  store: ThreadStore,
+  store: StateStore,
   execution: ExecutionServices | undefined,
   observation: Observation,
 ): Promise<ReadyTurn | Turn> {
@@ -92,7 +92,7 @@ export async function prepareTurn(
 // The authorized thread owns both checkpoint transitions under the same lock.
 export function openCheckpoint(
   policy: Policy,
-  store: ThreadStore,
+  store: StateStore,
   session: AuthorizedThread,
   { message, state, restored }: ReadyTurn,
   observation: Observation,
@@ -115,7 +115,7 @@ export function openCheckpoint(
 }
 
 export async function discardCheckpoint(
-  policy: Policy, store: ThreadStore, session: AuthorizedThread, runId: string,
+  policy: Policy, store: StateStore, session: AuthorizedThread, runId: string,
 ) {
   const { state, key, budgetScope, signal } = session;
   const row = state?.execution;

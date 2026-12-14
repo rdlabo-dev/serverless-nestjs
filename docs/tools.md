@@ -248,7 +248,7 @@ Use `aiSdkDecisions(model)` from `@agent-inside/core/ai-sdk` when the provider s
 For an app that already owns its chat transcript, load authorized rows in chronological order. Create one adapter per request. Each row has a unique string ID, a user or assistant role, and text content.
 
 ```ts
-const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core/context
+const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core
 const agent = createAgent({ provider, tools, storage: { conversations: history.conversations } })
 const turn = await agent.run(message, { threadId: history.threadId, scope: [session.tenantId, session.userId] })
 if (turn.finishReason === 'completed') {

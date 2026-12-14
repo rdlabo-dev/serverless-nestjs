@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { threadSnapshot as codec } from '@agent-inside/core';
+import { threadSnapshot as codec } from '../dist/context/snapshot.js';
 const fixture = readFileSync(new URL('./snapshot.v1.json', import.meta.url), 'utf8');
 test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite numbers and conflicting receipts', () => {
   const state = codec.decode(fixture);
@@ -216,10 +216,10 @@ for (const route of ['sdk', 'workers'])
       'recent',
       'value',
     ];
-    await store.save(JSON.stringify(['local', threadId]), {
+    await store.save(JSON.stringify(['local', threadId]), codec.encode({
       history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
       recent: messages.slice(-6),
-    });
+    }));
     const seen = [],
       models = [];
     const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
@@ -290,7 +290,7 @@ for (const route of ['sdk', 'workers'])
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
     }
     assert.equal(models.length, 4);
-    const state = await store.load(JSON.stringify(['local', threadId]));
+    const state = codec.decode(await store.load(JSON.stringify(['local', threadId])));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
     assert.deepEqual(state.history.observations.find((r) => r.turn === 1).references, [{ id: 'internal-7' }]);
     assert.match(JSON.stringify(seen.at(-1)), /Italy only/);

@@ -9,7 +9,7 @@ import type { Observer } from '../conversation/event-types.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type Command } from './transition.js';
 import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
-import { memoryThreadStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
+import { memoryThreadStore, stateStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
 
 import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
@@ -59,7 +59,7 @@ export function bindAgent(
     select: (permissions: readonly string[]) => string[];
   },
 ) {
-  const store = options.storage?.conversations ?? memoryThreadStore();
+  const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
   const resolve = requestScope(options, runtime.names);
 
   function open(id: string, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {

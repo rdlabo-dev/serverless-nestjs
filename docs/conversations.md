@@ -35,7 +35,7 @@ An evicted ID returns `thread_not_found` before inference.
 
 For persistence set
 `storage.conversations` to a `ThreadStore` with `load(key)` and
-`save(key, state)`. Treat the key as opaque and persist the entire state,
+`save(key, snapshot)`. Treat the key as opaque and persist the opaque string,
 including checkpoints. Runs sharing a store object and key serialize in
 one isolate. Across workers, implement `ThreadStore.withLock` on every
 instance sharing the same backing store. For example, a store backed by
@@ -44,7 +44,7 @@ a service with a keyed exclusive lock can delegate to it.
 ```ts
 const conversations: ThreadStore = {
   load: (key) => db.load(key),
-  save: (key, state) => db.save(key, state),
+  save: (key, snapshot) => db.save(key, snapshot),
   withLock: (key, work) => locks.exclusive(key, work),
 };
 ```
@@ -84,7 +84,7 @@ try {
 ```
 
 Expect `completed true`. The [Node file store](../examples/file-threads.mjs)
-uses atomic file replacement with one writer and JSON-compatible state.
+uses atomic file replacement with one writer and a versioned snapshot string.
 It stores plaintext. For production, control retention, protect stored data
 and coordinate writers across processes. Persist [usage](usage.md) separately.
 
