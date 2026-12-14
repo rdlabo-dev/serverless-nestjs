@@ -22,7 +22,10 @@ it('releases at expiry even on denial and only charges a late receipt once', asy
     expect(await store.reserve('shop', 'jan', 1, 10, 'background')).toEqual({ status: 'busy' });
     expect(row.reservations).toEqual([]);
     expect(pending.has(hold.id)).toBe(true);
+    row.reservations.push({ id: 'old', tokens: 100, expiresAt: 1 });
     expect((await reserve()).status).toBe('reserved');
+    expect(row.reservations[0].id).toBe('old');
+    expect(await store.settle('shop', 'jan', 'old', 0)).toEqual({ usedTokens: 9 });
     expect(() => store.settle('shop', 'jan', hold.id, NaN)).toThrow(RangeError);
     expect(await store.settle('shop', 'jan', hold.id, 3)).toEqual({ usedTokens: 12 });
     expect(await store.settle('shop', 'jan', hold.id, 3)).toBeUndefined();

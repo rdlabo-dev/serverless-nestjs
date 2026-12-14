@@ -227,3 +227,5 @@ known charges and increments `unpriced`. A dollar-limited account then
 blocks further reservations until the host reconciles the missing charge.
 A token-only account still uses the available counts. Keep a provider-side
 quota for a hard billing ceiling.
+
+During a rolling upgrade, keep holds without `createdAt` inline for old workers. Expiry still releases capacity. Drain writers before rolling back to a version that cannot read archived receipts.

@@ -3942,6 +3942,7 @@ import { type Outcomes } from '../routing/outcomes.js';
 export interface TokenHold {
     id: string;
     tokens: number;
+    createdAt?: number;
     expiresAt: number;
 }
 interface Account {

@@ -4,6 +4,8 @@ import type { ReservationOptions } from './budget.js';
 export interface TokenHold {
   id: string;
   tokens: number;
+  /** Holds issued before archival support stay inline for rolling upgrades. */
+  createdAt?: number;
   expiresAt: number;
 }
 
@@ -44,20 +46,20 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
           quantity(hold.tokens);
           if (!Number.isSafeInteger(hold.expiresAt)) throw new RangeError('Invalid reservation expiry');
         }
-        const expired = row.reservations.filter((r) => r.expiresAt <= now);
+        const expired = row.reservations.filter((r) => r.createdAt !== undefined && r.expiresAt <= now);
         if (expired.length) {
           await late.save(expired);
-          row.reservations = row.reservations.filter((r) => r.expiresAt > now);
+          row.reservations = row.reservations.filter((r) => r.createdAt === undefined || r.expiresAt > now);
         }
         if (row.tokens >= limit) return { status: 'limit' } as const;
-        const held = row.reservations.reduce((sum, r) => sum + r.tokens, 0);
+        const held = row.reservations.reduce((sum, r) => sum + (r.expiresAt > now ? r.tokens : 0), 0);
         // Foreground turns can use the final token. Background work must leave headroom.
         if (row.tokens + held + (priority === 'background' ? tokens : 0) >= limit)
           return { status: 'busy' } as const;
         const id = crypto.randomUUID();
         const expiresAt = now + holdTtlMs;
         if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Invalid reservation expiry');
-        row.reservations.push({ id, tokens, expiresAt });
+        row.reservations.push({ id, tokens, createdAt: now, expiresAt });
         return { status: 'reserved', id, outcomes: row.outcomes ?? {} } as const;
       });
     },
