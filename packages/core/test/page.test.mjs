@@ -26,3 +26,20 @@ test('a null cursor also fits when the numeric offset uses fewer than four digit
   assert.ok(Buffer.byteLength(JSON.stringify(first)) <= 128);
   assert.equal(first.text + textPage(source, first.nextOffset, 128).text, source);
 });
+
+test('a result cursor never applies an old offset to changed data', async () => {
+  const { pageToolResult } = await import('@agent-inside/core/tools');
+  const small = { items: [1] };
+  assert.deepEqual(await pageToolResult(small), small);
+  const first = await pageToolResult({ items: ['🍷'.repeat(3000)] });
+  assert.ok(first.nextCursor);
+  assert.ok(Buffer.byteLength(JSON.stringify(first)) <= 8192);
+  const second = await pageToolResult({ items: ['🍷'.repeat(3000)] }, first.nextCursor);
+  assert.equal(second.restarted, false);
+  assert.equal(second.nextCursor, null);
+  assert.equal(JSON.parse(first.text + second.text).items[0], '🍷'.repeat(3000));
+  for (const cursor of [first.nextCursor, 'invalid']) {
+    const changed = await pageToolResult(small, cursor);
+    assert.deepEqual(changed, { text: JSON.stringify(small), restarted: true, nextCursor: null });
+  }
+});

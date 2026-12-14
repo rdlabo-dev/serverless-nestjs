@@ -242,3 +242,10 @@ version and filters. A null cursor marks the end. Recheck access on every read.
 The default 8 KiB budget includes JSON escaping and the cursor. Use the third
 argument to leave room for other evidence. A page is an excerpt and cannot
 establish totals for the entire source.
+
+For changing lists, use `pageToolResult(await search(filters), cursor)` from
+`@agent-inside/core/tools`. Authorize and fetch on **every call**. Small JSON
+results pass through. Larger ones return a JSON excerpt in `text` and an opaque
+`nextCursor`. Tell the model to keep the filters fixed, discard earlier excerpts
+when `restarted` is true, and stop at a null cursor. Use deterministic ordering.
+The cursor detects content changes and grants no access.
