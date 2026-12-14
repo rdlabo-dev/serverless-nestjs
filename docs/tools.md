@@ -176,3 +176,31 @@ review checks the proposed values against the conversation before execution.
 For sensitive inputs ask for the source excerpt too. Validate that it occurs
 in the request and verify the record, unit and business constraints in the tool.
 A matching number alone does not establish what the user meant.
+
+## Share a catalog across requests
+
+Use `createToolCatalog` from `@agent-inside/core/tools` when many operations
+share the same target checks. Register each group synchronously at startup.
+A group receives a typed `RegisterTool<Context, Permission>` function. Each
+definition supplies a name, kind, permission, description, Zod object schema
+and executor. Keep user data and services in the request context.
+
+Pass `catalog.tools` to the agent or MCP server once. For each invocation pass
+`{ context, allowedTools: catalog.allowedTools(context) }`. The host authenticates
+the caller. Use the following checks to handle a user who can edit one shop
+and only read another.
+
+1. `visible(rule, context)` checks whether any shop allows the operation.
+2. `authorize(rule, input, context)` checks the specific shop and throws on
+   denial. The optional `scope(context, work)` can route those reads to the
+   primary database.
+3. For actions, `approve(rule, input, context)` consumes a matching approval
+   and returns a one-use business idempotency key. Returning `undefined`
+   leaves the action unexecuted. Without this callback all actions are hidden.
+4. The catalog rechecks access before calling `execute(input, context, key)`.
+   Enforce record ownership, revisions and idempotency in the business write.
+   Select any additional public result fields with `toModelOutput`.
+
+For applications already using `definePermissions`, keep using its protected
+tools with `auth`. A catalog's permission is an application policy label.
+The catalog uses your checks and a trusted invocation context.

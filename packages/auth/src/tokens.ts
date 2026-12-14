@@ -1,4 +1,12 @@
-import { session, snapshot, validId, validScopes, type Policy, type Principal, type Identity } from './policy.js';
+import {
+  session,
+  snapshot,
+  validId,
+  validScopes,
+  type Policy,
+  type Principal,
+  type Identity,
+} from './policy.js';
 
 export interface Delegation {
   readonly grantId: string;
@@ -51,14 +59,17 @@ function validRequest(input: TokenInput) {
   );
 }
 
-export function personalTokens<C extends object>(options: TokenOptions, resource: string, policy: Policy<C>) {
-  const { storage } = options;
-  const owns = (token: PersonalToken, owner: Principal) =>
+export function ownsToken(token: PersonalToken, owner: Principal, resource: string) {
+  return (
     token.resource === resource &&
     token.principal.userId === owner.userId &&
     token.principal.tenantId === owner.tenantId &&
-    token.principal.scopeId === owner.scopeId;
+    token.principal.scopeId === owner.scopeId
+  );
+}
 
+export function personalTokens<C extends object>(options: TokenOptions, resource: string, policy: Policy<C>) {
+  const { storage } = options;
   async function mint(input: TokenInput, credentialVersion: string, parent?: Delegation) {
     const secret = 'ai_pat_' + crypto.randomUUID() + crypto.randomUUID();
     const id = await digest(secret);
@@ -69,7 +80,9 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
   async function active(parent: Delegation, scopes: readonly string[]) {
     const current = await options.activeScopes?.(parent);
     return (
-      validScopes(current) && current.includes(issuePermission) && scopes.every((scope) => current.includes(scope))
+      validScopes(current) &&
+      current.includes(issuePermission) &&
+      scopes.every((scope) => current.includes(scope))
     );
   }
 
@@ -85,12 +98,12 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
     },
     async list(principal: Principal) {
       const owner = snapshot(principal);
-      return (await storage.list(owner)).filter((t) => owns(t, owner));
+      return (await storage.list(owner)).filter((t) => ownsToken(t, owner, resource));
     },
     async revoke(principal: Principal, id: string) {
       const owner = snapshot(principal);
       const token = await storage.get(id);
-      if (token && owns(token, owner)) await storage.delete(id);
+      if (token && ownsToken(token, owner, resource)) await storage.delete(id);
     },
     async verify(secret: string) {
       const id = await digest(secret);
@@ -103,11 +116,19 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         !validRequest(token)
       )
         return;
-      if (token.parent && (!owns(token, token.parent.principal) || !(await active(token.parent, token.scopes)))) return;
+      if (
+        token.parent &&
+        (!ownsToken(token, token.parent.principal, resource) || !(await active(token.parent, token.scopes)))
+      )
+        return;
       return token;
     },
     /** A separate, opt-in credential management operation. Never registered as a model tool. */
-    async delegate(request: Request, identity: Identity, required: readonly string[] = []): Promise<Response> {
+    async delegate(
+      request: Request,
+      identity: Identity,
+      required: readonly string[] = [],
+    ): Promise<Response> {
       const denied = () => new Response('Forbidden', { status: 403 });
       if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
       const { clientId, grantId, expiresAt, scopes } = identity;

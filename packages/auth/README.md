@@ -240,3 +240,24 @@ the backing stores and recheck sensitive writes at the business API.
 
 The [workerd integration test](test/cloudflare.test.mjs) uses a local client,
 PKCE, refresh and revocation. Its fixture simulates consent and must never be deployed.
+
+## A workspace on Cloudflare Workers
+
+Use `createWorkersWorkspace` from `@agent-inside/auth/cloudflare` to connect
+the Workers OAuth provider, personal tokens and action approvals. Mount the
+paths returned by `workspaceRoutes(resource)` from `@agent-inside/auth/client`.
+Protect the separate management path with your own login and pass a server-derived
+principal there. Use `workspaceClient` with that authenticated session in the UI.
+Read the token lifetime, label length and approval window from `workspacePolicy`.
+
+The handler receives the current context and an optional approval function.
+Hide writes when it is absent. Call it with the operation name, validated JSON
+arguments and a user-facing description. The first request creates a pending
+item. After approval, repeat the operation on the same connection within the
+original window. JSON object key order can change. The values and array order
+must match. Refreshing an OAuth token keeps its grant. A different grant or
+personal token cannot consume the receipt.
+
+Store live records on the primary database. Enforce unique keys and atomic
+conditional approval and deletion. Use the returned receipt ID as an idempotency
+key in the business transaction. Approval alone never performs the write.

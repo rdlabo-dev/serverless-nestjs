@@ -1,6 +1,7 @@
 import { createWorkersWorkspace, WorkspaceScope } from '@agent-inside/auth/cloudflare';
 
 const records = new Map();
+let membership = '1';
 const principal = { userId: 'alice', tenantId: 'shop', scopeId: null };
 const workspace = createWorkersWorkspace({
   resource: 'https://shop.example/mcp/workspace',
@@ -34,21 +35,24 @@ const workspace = createWorkersWorkspace({
   },
   async authorize({ userId }) {
     return userId === 'alice'
-      ? { context: { userId }, accessVersion: '1', permissions: Object.values(WorkspaceScope) }
+      ? { context: { userId }, accessVersion: membership, permissions: Object.values(WorkspaceScope) }
       : null;
   },
   async handle(request, context, approve) {
     if (request.method === 'GET') return Response.json(context);
-    return Response.json({ approved: !!(await approve?.('reserve', await request.json())) });
+    return Response.json({ approved: !!(await approve?.('reserve', await request.json(), 'Reserve stock')) });
   },
 });
 export default {
   fetch(request, env, ctx) {
+    membership = request.headers.get('test-membership') ?? '1';
     return workspace.fetch(
       request,
       env.OAUTH_KV,
       ctx,
-      request.headers.get('test-session') === 'alice' ? {...principal,scopeId:request.headers.get('test-scope')} : undefined,
+      request.headers.get('test-session') === 'alice'
+        ? { ...principal, scopeId: request.headers.get('test-scope') }
+        : undefined,
     );
   },
 };

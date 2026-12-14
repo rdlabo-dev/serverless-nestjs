@@ -1,3 +1,21 @@
+export const WorkspaceScope = {
+  Read: 'workspace.read',
+  Write: 'workspace.write',
+  Issue: 'tokens.issue',
+} as const;
+export const workspacePolicy = Object.freeze({ tokenDays: 90, approvalMinutes: 5, labelLength: 80 });
+export function workspaceRoutes(resource: string) {
+  const path = new URL(resource).pathname;
+  return {
+    authorize: '/oauth/authorize',
+    token: '/oauth/token',
+    register: '/oauth/register',
+    resource: path,
+    issue: path + '/tokens',
+    serverMetadata: '/.well-known/oauth-authorization-server',
+    resourceMetadata: '/.well-known/oauth-protected-resource' + path,
+  };
+}
 /** Use a host-authenticated, non-caching transport. Never send a workspace bearer token here. */
 export interface WorkspaceSession {
   request<T>(body?: object): Promise<T>;
@@ -6,7 +24,14 @@ export interface WorkspaceSession {
 export interface WorkspaceConnections {
   tokens: { id: string; label: string; expiresAt: number; scopes: string[] }[];
   grants: { id: string; clientId: string; scope: string[] }[];
-  pending: { id: string; client: string; name: string; input: unknown; expiresAt: number }[];
+  pending: {
+    id: string;
+    client: string;
+    name: string;
+    input: unknown;
+    description: string;
+    expiresAt: number;
+  }[];
 }
 
 export interface WorkspaceConsent {

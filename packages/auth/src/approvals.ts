@@ -1,3 +1,4 @@
+import { workspacePolicy } from './client.js';
 import type { PersonalToken } from './tokens.js';
 
 export interface PendingAction {
@@ -5,6 +6,7 @@ export interface PendingAction {
   owner: string;
   audience: string;
   client: string;
+  description: string;
   name: string;
   input: unknown;
   expiresAt: number;
@@ -42,11 +44,30 @@ export function tokenStore(store: WorkspaceStore) {
   };
 }
 
-export function actionInbox(store: WorkspaceStore, owner: string, audience: string, client: string, binding: string) {
-  return async (name: string, input: unknown) => {
-    const bytes = new TextEncoder().encode(JSON.stringify([owner, binding, name, input]));
+export function actionInbox(
+  store: WorkspaceStore,
+  owner: string,
+  audience: string,
+  client: string,
+  binding: string,
+) {
+  return async (name: string, input: unknown, description = name) => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify([owner, binding, name, input], (_, value) => {
+        if (typeof value === 'number' && !Number.isFinite(value))
+          throw new TypeError('Expected finite action input');
+        return value && typeof value === 'object' && !Array.isArray(value)
+          ? Object.fromEntries(
+              Object.keys(value)
+                .sort()
+                .map((key) => [key, value[key]]),
+            )
+          : value;
+      }),
+    );
     const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const key = 'action:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    const key =
+      'action:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
     const current = await store.get(key);
     if (!current) {
       await store.insert(key, owner, {
@@ -54,9 +75,10 @@ export function actionInbox(store: WorkspaceStore, owner: string, audience: stri
         owner,
         audience,
         client,
+        description,
         name,
         input,
-        expiresAt: Date.now() + 300_000,
+        expiresAt: Date.now() + workspacePolicy.approvalMinutes * 60000,
         approved: false,
       });
       return;

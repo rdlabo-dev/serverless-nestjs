@@ -176,9 +176,34 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   assert.deepEqual(await (await call(secret, input)).json(), { approved: false });
   const { pending } = await (await manage()).json();
   assert.equal(pending.length, 1);
-  const other = { 'test-session':'alice','test-scope':'another', 'content-type':'application/json' };
-  assert.deepEqual((await (await fetch('/user/mcp',{headers:other})).json()).pending,[]);
-  assert.equal((await fetch('/user/mcp',{method:'POST',headers:other,body:JSON.stringify({action:'approve',id:pending[0].id})})).status,403);
+  const rejoined = { 'test-session': 'alice', 'test-membership': '2', 'content-type': 'application/json' };
+  const changed = await (await fetch('/user/mcp', { headers: rejoined })).json();
+  assert.deepEqual(changed.pending, []);
+  assert.deepEqual(changed.tokens, []);
+  const stale = await fetch('/user/mcp', {
+    method: 'POST', headers: rejoined, body: JSON.stringify({ action: 'approve', id: pending[0].id }),
+  });
+  assert.equal(stale.status, 403);
+  assert.deepEqual(Object.keys(pending[0]).sort(), [
+    'client',
+    'description',
+    'expiresAt',
+    'id',
+    'input',
+    'name',
+  ]);
+  const other = { 'test-session': 'alice', 'test-scope': 'another', 'content-type': 'application/json' };
+  assert.deepEqual((await (await fetch('/user/mcp', { headers: other })).json()).pending, []);
+  assert.equal(
+    (
+      await fetch('/user/mcp', {
+        method: 'POST',
+        headers: other,
+        body: JSON.stringify({ action: 'approve', id: pending[0].id }),
+      })
+    ).status,
+    403,
+  );
   assert.equal((await manage({ action: 'approve', id: pending[0].id })).status, 200);
   assert.deepEqual(await (await call(secret, { qty: 3 })).json(), { approved: false });
   assert.deepEqual(await (await call(secret, input)).json(), { approved: true });
@@ -208,7 +233,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
         client_id,
         redirect_uri,
         resource,
-        scope: 'workspace.read tokens.issue',
+        scope: 'workspace.read workspace.write tokens.issue',
         response_type: 'code',
         code_challenge,
         code_challenge_method: 'S256',
@@ -218,7 +243,10 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   const query = decodeURIComponent(new URL(consent.headers.get('location')).hash.slice(1));
   const description = await (await manage({ action: 'describe', query })).json();
   assert.equal(description.redirectUri, redirect_uri);
-  assert.equal((await manage({ action: 'allow', query: query + '&resource=https://other.example' })).status, 400);
+  assert.equal(
+    (await manage({ action: 'allow', query: query + '&resource=https://other.example' })).status,
+    400,
+  );
   const denied = await (await manage({ action: 'deny', query })).json();
   assert.equal(new URL(denied.redirectTo).searchParams.get('error'), 'access_denied');
   const { redirectTo } = await (await manage({ action: 'allow', query })).json();
@@ -233,8 +261,19 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     return result;
   };
   const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
+  const selection = { qty: 4, target: { id: 10, sku: 'red' } };
+  assert.deepEqual(await (await call(initial.access_token, selection)).json(), { approved: false });
+  const item = (await (await manage()).json()).pending.find((p) => p.input.qty === 4);
+  assert.equal(item.description, 'Reserve stock');
+  assert.equal((await manage({ action: 'approve', id: item.id })).status, 200);
+  const otherKey = await (await manage({ action: 'issue', write: true, label: 'second' })).json();
+  assert.deepEqual(await (await call(otherKey.secret, selection)).json(), { approved: false });
   const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
   assert.equal((await call(next.access_token)).status, 200);
+  assert.deepEqual(await (await call(next.access_token, { target: { sku: 'red', id: 10 }, qty: 4 })).json(), {
+    approved: true,
+  });
+  assert.deepEqual(await (await call(next.access_token, selection)).json(), { approved: false });
   const delegated = await fetch(path + '/tokens', {
     method: 'POST',
     headers: { authorization: 'Bearer ' + next.access_token, 'content-type': 'application/json' },
