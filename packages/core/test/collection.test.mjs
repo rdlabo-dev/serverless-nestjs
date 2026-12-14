@@ -344,7 +344,8 @@ test('receipt inputs are plain JSON before approval and compare by value on disp
   const consumed = [];
   const action = approvedAction(async input => { consumed.push(input); return 'key'; }, async () => 'ok');
   const request = {};
-  for (const value of [new Set(['red']), new Date(), undefined, NaN, -0, [, 2]]) {
+  class Batch extends Array {}
+  for (const value of [new Batch('red'), new Set(['red']), new Date(), undefined, NaN, -0, [, 2]]) {
     await assert.rejects(action.approve({ value }, request), /JSON/);
   }
   assert.deepEqual(consumed, []);

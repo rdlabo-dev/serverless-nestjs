@@ -38,7 +38,8 @@ test('expired receipts are replaced and a failed insert cannot masquerade as pen
 test('non-JSON arguments never reach the approval store', async () => {
   let reads = 0;
   const inbox = actionInbox({ async get() { reads++; } }, 'alice', 'shop', 'client', 'binding');
-  for (const value of [new Set(['red']), new Date(), undefined, NaN, -0, [, 2]])
+  class Batch extends Array {}
+  for (const value of [new Batch('red'), new Set(['red']), new Date(), undefined, NaN, -0, [, 2]])
     await assert.rejects(inbox('reserve', { value }), /JSON/);
   assert.equal(reads, 0);
 });

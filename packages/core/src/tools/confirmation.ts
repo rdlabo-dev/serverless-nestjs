@@ -64,7 +64,7 @@ export function encode(value: unknown): string {
       const keys = Object.keys(part);
       const array = Array.isArray(part);
       if (Reflect.ownKeys(part).length !== keys.length + Number(array) ||
-          (array && (keys.length !== part.length || keys.some((k, i) => k !== String(i)))) ||
+          (array && (Object.getPrototypeOf(part) !== Array.prototype || keys.length !== part.length || keys.some((k, i) => k !== String(i)))) ||
           keys.some(k => !Object.hasOwn(Object.getOwnPropertyDescriptor(part, k)!, 'value')))
         throw new TypeError('Expected plain JSON arguments');
     }

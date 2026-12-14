@@ -59,7 +59,7 @@ function approvalInput(value: unknown, ancestors = new Set<object>()): unknown {
   const keys = Object.keys(value);
   if ((!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
       Reflect.ownKeys(value).length !== keys.length + Number(array) ||
-      (array && (keys.length !== value.length || keys.some((k, i) => k !== String(i)))))
+      (array && (Object.getPrototypeOf(value) !== Array.prototype || keys.length !== value.length || keys.some((k, i) => k !== String(i)))))
     throw new TypeError('Expected plain JSON input');
   ancestors.add(value);
   const read = (key: string) => {
