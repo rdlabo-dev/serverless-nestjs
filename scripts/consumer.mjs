@@ -169,7 +169,7 @@ try {
         'README.md',
         'test/shared.test.mjs',
         'packages/core/test/action-fixture.mjs',
-        ...['shared', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
+        ...['shared', 'playground', 'support/trace', 'support/staff', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
           (name) => 'examples/' + name + '.mjs',
         ),
       ])

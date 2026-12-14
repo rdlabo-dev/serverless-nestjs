@@ -45,18 +45,16 @@ Each stage still makes its own billable call.
 
 ```ts
 import { createAgent, type AgentTools } from '@agent-inside/core';
-import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import type { LanguageModel } from 'ai';
 
 export function connect(model: LanguageModel, tools: AgentTools) {
-  const models = { routine: model, reasoning: model, advanced: model };
-  const provider = { models, jev: aiSdkDecisions(model) };
-  return createAgent({ provider, tools });
+  return createAgent({ provider: aiSdk(model), tools });
 }
 ```
 
-To specialize later, replace individual entries in `models`. Keep the same
-`tools` and `instructions`. Configure `jev` inside `provider`.
+To specialize later, pass `{ models: { routine, reasoning, advanced }, jev: aiSdkDecisions(reviewer) }`
+as the provider. Keep the same `tools` and `instructions`.
 Choose models by capability and your actual rates. Place the cheapest
 suitable model in `routine`. OpenRouter reads the model catalog by default. Pass `openRouter(key, { pricing: false })` to skip the catalog request.
 If the catalog is unavailable or takes longer than one second, the runtime uses any manual rates and otherwise keeps the configured order.

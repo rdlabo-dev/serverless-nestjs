@@ -1,20 +1,10 @@
 import { createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
-import { inventory } from './support/inventory.mjs';
-import { Permission, permissions, tools } from './support/staff-tools.mjs';
-import { connect, localAuth, principal } from './support/local-auth.mjs';
-import { skuProvider, formatStock } from './support/local-provider.mjs';
+import { auth, tools, Permission, principal, offlineRead } from './support/staff.mjs';
+import { connect } from './support/local-auth.mjs';
 
-// Pick the read explicitly because the offline model does not understand language.
 const name = process.argv[2] ?? 'stock';
-if (!Object.hasOwn(tools, name)) throw new Error('Unknown read: ' + name);
-const format = name === 'stock' ? formatStock : (value) => typeof value === 'string' ? value : JSON.stringify(value);
-const provider = skuProvider(name, format);
-
-const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
-  if (tenantId !== 'shop' || userId !== 'alice' || scopeId !== null) return null;
-  return { context: { inventory }, permissions: [Permission.Read, Permission.Issue], accessVersion: '1' };
-});
+const { provider, format } = offlineRead(name);
 
 const agent = createAgent({ provider, tools, auth });
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
