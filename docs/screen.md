@@ -38,7 +38,8 @@ Only `shared: true` entries are included in `shared`. All entries are available
 to chat subject to the current grants. A group is an object of defaults.
 
 ```ts
-import { createAgentHandler, defineReads, formatReply } from '@agent-inside/core/http';
+import { createAgentHandler } from '@agent-inside/core/http';
+import { defineReads, formatReply } from '@agent-inside/core';
 import { screenReply } from '@agent-inside/core/structured';
 
 const ledger = { guard: shopGuard, onError: ledgerError };
@@ -112,7 +113,7 @@ only the guarded source operation, with its original permissions.
 
 For separate catalogs, use `guardReads` from `@agent-inside/core/tools` to validate a shared field on every path.
 The guard receives the authenticated context. The operation receives only its own arguments.
-Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core/http` to render its result in chat.
+Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
 
 ```ts
 const shared = guardReads({

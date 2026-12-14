@@ -25,6 +25,7 @@ Public
 - CalendarOptions
 - CompactionOptions
 - Confirmation
+- DraftRead
 - ExecutionConfig
 - FinishReason
 - Interrupt
@@ -54,6 +55,9 @@ Public
 - agentError
 - createAgent
 - definePermissions
+- defineReads
+- draftReply
+- formatReply
 - memoryBudgetStore
 - memoryThreadStore
 - messageHistory
@@ -76,14 +80,10 @@ Experimental
 
 Public
 
-- DraftRead
 - RequestAgent
 - RequestAgentOptions
 - TurnContext
 - createAgentHandler
-- defineReads
-- draftReply
-- formatReply
 
 ## @agent-inside/core/client
 
@@ -2048,8 +2048,6 @@ import type { RequestTool } from './tools/policies.js';
 import type { z } from 'zod';
 export type { RequestAgentOptions, RequestAgent };
 export type { TurnContext } from './request/options.js';
-export { defineReads } from './tools/catalog.js';
-export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
 export declare function createAgentHandler<I extends object, C extends object, R extends object = import('./tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, {
     transcript: object;
 }>): RequestAgent<I, R, Facts>;
@@ -2083,6 +2081,8 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
+export { defineReads } from './tools/catalog.js';
+export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
 
 // loop/repair.d.ts
 export declare const repairs: {

@@ -13,7 +13,11 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
   const raw = fixture.replace('"sku"', '"__proto__":1,"sku"');
   assert.deepEqual(codec.decode(raw), JSON.parse(raw).state);
   const op = state.history.observations[0].tools[0];
-  for (const result of [NaN, Infinity, undefined]) {
+  op.result = [{ stock: 12, note: undefined }];
+  const restored = codec.decode(codec.encode(state));
+  assert.deepEqual(restored.history.observations[0].tools[0].result, [{ stock: 12 }]);
+  assert.ok(Object.hasOwn(op.result[0], 'note'));
+  for (const result of [NaN, Infinity, undefined, [undefined], { stock: Infinity }]) {
     op.result = result;
     assert.throws(() => codec.encode(state));
   }

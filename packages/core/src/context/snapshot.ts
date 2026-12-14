@@ -89,6 +89,16 @@ export function validateSnapshot(value: unknown): ThreadState {
   // Preserve every JSON key, including keys skipped by object parsers.
   return (value as { state: ThreadState }).state;
 }
+// Optional object properties are absent on the wire. Keep array positions
+// and non-finite numbers intact so validation can reject lossy conversions.
+function omitAbsentFields(value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined && !Array.isArray(value)) Reflect.deleteProperty(value, key);
+    else omitAbsentFields(item);
+  }
+}
+
 /** JSON stores keep the opaque storage key outside the versioned payload. */
 export const threadSnapshot = {
   schema(): Record<string, unknown> {
@@ -96,6 +106,7 @@ export const threadSnapshot = {
   },
   encode(state: ThreadState): string {
     const envelope = { schemaVersion: 1, state: structuredClone(state) };
+    omitAbsentFields(envelope.state);
     validateSnapshot(envelope);
     const data = JSON.stringify(envelope);
     validateSnapshot(JSON.parse(data));

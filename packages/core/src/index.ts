@@ -43,3 +43,5 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
+export { defineReads } from './tools/catalog.js';
+export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
