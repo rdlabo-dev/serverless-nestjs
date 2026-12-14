@@ -197,12 +197,18 @@ owns the calendar, transaction safety and expiry of abandoned holds.
 
 For a transactional token ledger, pass `createReservationStore<Scope>({ update })`
 from `@agent-inside/core/structured` as the store. In `update(scope, period, change)`,
-lock that account, then await `change(account, { save, take })`. Initialize new
+lock that account, then await `change(account)`. Initialize new
 accounts with `{ tokens: 0, reservations: [] }`. Persist the mutated account and
 return the callback result. Roll back all changes together on failure.
+Include `outcomes: null` or `outcomes: {}` on new accounts to accumulate
+routing statistics. Omit the field to store only charges and reservations.
 
-The next reservation moves expired holds to `save(holds)` after 120 seconds
-(configurable with `holdTtlMs`). Key receipts by scope, period and hold ID.
+Holds release capacity after 120 seconds (configurable with `holdTtlMs`).
+By default they stay in the row until settled, so a late charge can still
+be counted once. Unresolved holds can accumulate within a billing period.
+To keep that row small, pass `change(account, { save, take })`. The next
+reservation moves expired holds to `save(holds)` in the same transaction.
+Key receipts by scope, period and hold ID.
 `take(id)` must atomically remove a matching receipt and return true only once.
 Retain unresolved receipts until settlement or explicit reconciliation. Count
 them separately from active holds. A foreground turn can spend the last token.

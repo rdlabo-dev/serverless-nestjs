@@ -3956,7 +3956,7 @@ interface LateSettlements {
 }
 interface Storage<Scope> {
     holdTtlMs?: number;
-    update<T>(scope: Scope, period: string, change: (account: Account, late: LateSettlements) => Promise<T>): Promise<T>;
+    update<T>(scope: Scope, period: string, change: (account: Account, late?: LateSettlements) => Promise<T>): Promise<T>;
 }
 export declare function createReservationStore<Scope>({ update, holdTtlMs }: Storage<Scope>): {
     reserve(scope: Scope, period: string, tokens: number, limit: number, priority?: "foreground" | "background"): Promise<{
@@ -3966,6 +3966,10 @@ export declare function createReservationStore<Scope>({ update, holdTtlMs }: Sto
     } | {
         readonly status: "busy";
         id?: undefined;
+        outcomes?: undefined;
+    } | {
+        readonly status: "reserved";
+        readonly id: string;
         outcomes?: undefined;
     } | {
         readonly status: "reserved";

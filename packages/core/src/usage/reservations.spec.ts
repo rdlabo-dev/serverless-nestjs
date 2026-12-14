@@ -34,3 +34,32 @@ it('releases at expiry even on denial and only charges a late receipt once', asy
     now.mockRestore();
   }
 });
+
+it('needs only the account row to release capacity and settle once across restarts', async () => {
+  const row = { tokens: 0, reservations: [] as TokenHold[] };
+  const open = () => createReservationStore<string>({
+    update: async (_, __, change) => change(row),
+  });
+  const grant = await open().reserve('shop', 'jan', 10, 10);
+  if (grant.status !== 'reserved') throw Error('Expected a grant');
+  expect(grant).not.toHaveProperty('outcomes');
+  row.reservations[0].expiresAt = 0;
+  expect(await open().reserve('shop', 'jan', 10, 10)).toMatchObject({ status: 'reserved' });
+  expect(await open().settle('shop', 'jan', grant.id, 7)).toEqual({ usedTokens: 7 });
+  expect(await open().settle('shop', 'jan', grant.id, 7)).toBeUndefined();
+  expect(row.reservations).toHaveLength(1);
+});
+
+it('merges routing samples once when the account opts in', async () => {
+  const row = { tokens: 0, reservations: [] as TokenHold[], outcomes: null };
+  const store = createReservationStore<string>({ update: async (_, __, change) => change(row) });
+  const reserve = () => store.reserve('shop', 'jan', 1, 100);
+  const delta = { small: { attempts: 1, accepted: 1, tokens: 8, cost: null } };
+  for (const grant of [await reserve(), await reserve()]) {
+    if (grant.status !== 'reserved') throw Error('Expected a grant');
+    expect(grant.outcomes).toEqual({});
+    await store.settle('shop', 'jan', grant.id, 8, delta);
+    await store.settle('shop', 'jan', grant.id, 8, delta);
+  }
+  expect(await reserve()).toMatchObject({ outcomes: { small: { attempts: 2, accepted: 2, tokens: 16, cost: null } } });
+});
