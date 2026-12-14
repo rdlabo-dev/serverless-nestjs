@@ -3,12 +3,12 @@ import type { z } from 'zod';
 import type { ToolPolicy } from '../request/options.js';
 import type { ReadGuard } from './guard.js';
 import type { Evidence } from './evidence.js';
-import { FormattedRead, type RequestTool } from './policies.js';
+import { DraftRead, FormattedRead, type RequestTool } from './policies.js';
 import { guardReads, portableRead, type GuardedReads, type PortableRead } from './registry.js';
 
 type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
   ({ shared: true; enabled?: never } | { shared?: false }) & {
-    tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R>;
+    tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R> | DraftRead<C>;
     guard?: { fields: z.ZodRawShape };
     onError?:
       | ((error: unknown, context: C) => R | Promise<R>)
@@ -23,7 +23,7 @@ type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
   };
 
 type Source<T> = T extends { tool: infer Op }
-  ? Op extends FormattedRead<never, unknown, infer Original>
+  ? Op extends { readonly source: infer Original extends PortableRead<never, unknown> }
     ? Original
     : Op
   : never;
@@ -64,12 +64,17 @@ export function defineReads<C extends object, R extends object>() {
         throw new TypeError('Expected a boolean for shared: ' + name);
       if (entry.shared && entry.enabled) throw new TypeError('Use tool permissions for shared reads: ' + name);
       const { tool, guard, shared: expose, onError, ...policy } = entry;
-      const source = tool instanceof FormattedRead ? tool.source : tool;
-      if (!guard && !portableRead(name, source)) throw new TypeError('Expected a portable read: ' + name);
-      const read = guard ? guardReads(guard, { [name]: source })[name]! : source;
-      tools[name] = tool instanceof FormattedRead ? new FormattedRead(read, tool.format) : (read as RequestTool<C, R>);
+      const checked = <Value>(source: PortableRead<C, Value>): PortableRead<C, Value | string> => {
+        if (!guard && !portableRead(name, source)) throw new TypeError('Expected a portable read: ' + name);
+        const read = guard ? guardReads(guard, { [name]: source })[name]! : source;
+        if (expose === true) shared[name] = read;
+        return read;
+      };
+      if (tool instanceof DraftRead)
+        tools[name] = new DraftRead<C>(checked(tool.source), tool.instructions, tool.includeQuestion);
+      else if (tool instanceof FormattedRead) tools[name] = new FormattedRead(checked(tool.source), tool.format);
+      else tools[name] = checked(tool);
       policies[name] = policy;
-      if (expose === true) shared[name] = read;
       if (onError) errors.set(name, onError);
     }
     async function onToolError(error: unknown, name: string, context: C) {

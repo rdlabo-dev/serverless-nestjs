@@ -11,20 +11,27 @@ import { fromAiSdkTool, toolProgress } from '../providers/ai-sdk/tool.js';
 import { bindReads, type ScopedRead, type BoundRead } from './scoped-reads.js';
 import { fromEvidence, Evidence } from './evidence.js';
 
-export class DraftRead<C extends object> {
+export class DraftRead<
+  C extends object,
+  Source extends PortableRead<C, object | string> = PortableRead<C, object | string>,
+> {
   constructor(
-    readonly source: PortableRead<C, object | string>,
+    readonly source: Source,
     readonly instructions: string,
     readonly includeQuestion?: boolean,
   ) {}
 }
 
 /** Draft a screen reply from a portable read without changing its public result. */
-export function draftReply<C extends object>(
-  source: PortableRead<C, object | string>,
+export function draftReply<
+  C extends object,
+  V extends object | string = object | string,
+  Protected extends boolean = boolean,
+>(
+  source: PortableRead<C, V, Protected>,
   { instructions, includeQuestion }: { instructions: string; includeQuestion?: boolean },
 ) {
-  return new DraftRead(source, instructions, includeQuestion);
+  return new DraftRead<C, typeof source>(source, instructions, includeQuestion);
 }
 
 export class FormattedRead<C extends object, R, Source extends PortableRead<C, unknown> = PortableRead<C, unknown>> {

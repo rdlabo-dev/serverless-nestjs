@@ -64,6 +64,33 @@ Register another tool in `tools` to inherit the same check. The optional `guard`
 
 Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
 
+## Built-in reads
+
+Core resolves relative dates in `z.iso.date()` fields automatically using the
+configured calendar. No date tool is required. Trading days and closures depend
+on the app's business rules.
+
+For data that depends on the current request, opt in explicitly.
+
+```ts
+import { currentSelection, previousRead } from '@agent-inside/core/tools';
+
+type Context = { shop: string | null; counts: ReadonlyMap<number, { total: number }> };
+const tools = {
+  selectedShop: currentSelection((ctx: Context) => ctx.shop),
+  explainCount: previousRead({
+    description: 'Explain a count from a past reply.',
+    history: (ctx: Context) => ctx.counts,
+    project: row => row ? String(row.total) : 'Count unavailable.',
+  }),
+};
+```
+
+Supply only observations authorized for this request. An unknown `readTurn` index or explicit null passes `undefined` to
+`project`. Omitting the field fails validation. No other turn is substituted.
+These are unpermissioned reads. Keep private history in chat and use
+`permissions.tool` for catalogs that require declared permissions.
+
 ## Portable tools
 
 Use `@agent-inside/core/tools` for shared business operations. It loads Zod

@@ -1,9 +1,10 @@
-import { expect, it, vi } from 'vitest';
+import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineReads } from './catalog.js';
-import { bindTools, tool, definePermissions } from './registry.js';
-import { prepareReads, formatReply } from './policies.js';
+import { bindTools, tool, definePermissions, type PortableRead } from './registry.js';
+import { prepareReads, formatReply, draftReply } from './policies.js';
 
+import { Evidence } from './evidence.js';
 type Context = { shop: string; allowed: boolean };
 const reply = (message: string) => ({ message });
 const register = defineReads<Context, ReturnType<typeof reply>>();
@@ -148,4 +149,30 @@ it('keeps rejected reads private and preserves the fallback if its reporter fail
   register({ bad: { tool: bad, onError: { ...failure, message: (ctx: Context & { admin: string }) => ctx.admin } } });
   // @ts-expect-error A tool may throw any value.
   register({ bad: { tool: bad, onError: { ...failure, when: (e: TypeError) => !!e.message } } });
+});
+
+it('keeps guarded drafting private to chat while sharing the permissioned source', async () => {
+  const permissions = definePermissions({ read: 'read' });
+  const source = permissions.tool({ ...base, permissions: ['read'], execute: () => ({ count: 12 }) });
+  const { chat, shared } = register({
+    stock: { tool: draftReply(source, { instructions: 'Explain', includeQuestion: false }), guard, shared: true },
+  });
+  expectTypeOf(shared.stock).toMatchTypeOf<PortableRead<Context, { count: number } | string, true>>();
+  const explicit = draftReply<Context>(stock, { instructions: 'Explain' });
+  expect(explicit.source).toBe(stock);
+  const [op] = bindTools(shared);
+  const access = { context, permissions: ['read'] };
+  expect(op!.permits([])).toBe(false);
+  expect(await op!.execute({ shop: 'east' }, access)).toEqual({ count: 12 });
+  expect(await op!.execute({ shop: 'west' }, access)).toBe('Denied');
+  const bind = prepareReads({ ...chat, reply });
+  expect(await bind(context)).toEqual([]);
+  const [read] = await bind(context, [], access.permissions);
+  const run = (shop: string) => read!.execute({ name: 'stock', args: { shop } }, {});
+  expect(await run('west')).toEqual(reply('Denied'));
+  const evidence = await run('east');
+  if (!(evidence instanceof Evidence)) throw Error('Expected a draft');
+  const answer = vi.fn(async () => '12');
+  expect(await evidence.resolve(answer)).toEqual(reply('12'));
+  expect(answer).toHaveBeenCalledWith('Explain', { count: 12 }, { includeQuestion: false });
 });

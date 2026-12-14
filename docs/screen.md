@@ -63,14 +63,17 @@ Core calls the optional `report(error, context)` once and formats
 propagate. Avoid sending exception details to the model.
 
 For deterministic source lists use `cards.render(ids, { values, message, plain })`.
-Pass `plain: true` for a text-only client. The renderer keeps source order,
-deduplicates IDs and records a textual summary. A custom `alternative` can
+Pass `plain: true` for a text-only client. Plain text follows source order. With cards, text is collected into the message and media retain their relative order. Both modes deduplicate IDs and record a textual summary. A custom `alternative` can
 supply app-specific media descriptions without exposing the media URL.
 
 
 ## Share reads without sharing the chat response
 
-Use `guardReads` from `@agent-inside/core/tools` to validate a shared field on every path.
+With `defineReads`, wrap a portable read in `formatReply` for deterministic text or
+`draftReply` for a reviewed model draft. In either case, `shared: true` exposes
+only the guarded source operation, with its original permissions.
+
+For separate catalogs, use `guardReads` from `@agent-inside/core/tools` to validate a shared field on every path.
 The guard receives the authenticated context. The operation receives only its own arguments.
 Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
 
