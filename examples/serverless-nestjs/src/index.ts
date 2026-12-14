@@ -5,10 +5,10 @@ import type {
   APIGatewayProxyResult,
   Context,
 } from 'aws-lambda';
-import { AppModule } from './app.module.js';
+import { applicationModule } from './app.module.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create(await applicationModule(), {
     cors: true,
     abortOnError: false,
   });

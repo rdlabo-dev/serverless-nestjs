@@ -1,0 +1,159 @@
+import { fromAiSdkTool } from '@agent-inside/core/ai-sdk';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { z } from 'zod';
+import { createAgent, tool } from '@agent-inside/core';
+import { defineTool } from '@agent-inside/core/structured';
+import { createModelAssistant, runTurn } from '@agent-inside/core/experimental/agent';
+import { createStructuredAgent } from '@agent-inside/core/structured';
+import { handleAssistant } from '@agent-inside/core/experimental/structured';
+
+const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
+const unexpected = async () => assert.fail('Unexpected model call');
+const provider = { models, jev: unexpected };
+const structured = { ...provider, transport: unexpected };
+const raw = {
+  description: 'Reserve',
+  inputSchema: z.object({}),
+  kind: 'action',
+  approve: () => false,
+  execute: unexpected,
+};
+
+test('model sessions reject unbound action policies in every catalog shape', () => {
+  for (const options of [
+    { tools: { reserve: raw } },
+    { tools: { reserve: { tool: raw } } },
+    { sdkTools: { reserve: raw } },
+    { tools: [{ ...raw, name: 'reserve', parameters: {} }] },
+    { tools: { reserve: tool(raw) } },
+    { tools: { reserve: { tool: { inputSchema: raw.inputSchema, execute: unexpected }, needsApproval: true } } },
+  ])
+    assert.throws(() => createModelAssistant({ infer: unexpected, ...options }), TypeError);
+});
+
+test('request admission cannot silently disappear on a non-custom request', () => {
+  for (const policy of [{ guard: {} }, { policies: {} }, { onToolError: unexpected }]) {
+    assert.throws(() => createAgent({ provider, ...policy }), /schema/);
+    assert.throws(() => createStructuredAgent({ provider: structured, ...policy }), /schema/);
+    assert.throws(() => createModelAssistant({ infer: unexpected, ...policy }), /schema/);
+  }
+  const allow = async () => false;
+  assert.throws(() => createAgent({ provider, allow }), /schema/);
+  assert.throws(() => createStructuredAgent({ provider: structured, allow }), /schema/);
+  assert.throws(() => createModelAssistant({ infer: unexpected, allow }), /schema/);
+});
+
+test('reservation adapters need the cap used by their entry point', () => {
+  const reserve = async () => ({ reply: new Response(null, { status: 429 }) });
+  for (const budget of [{ reserve }, { reserve, maxOutputTokens: 512 }, { maxTurnTokens: 100, reserve: true }])
+    assert.throws(() => createAgent({ provider, budget, limits: { maxTokens: 10 } }), /reserve|maxTurnTokens/);
+  assert.throws(
+    () => createStructuredAgent({ provider: structured, budget: { reserve, maxTurnTokens: 100 } }),
+    /maxOutputTokens/,
+  );
+  assert.throws(
+    () => createAgent({ provider, budget: { reserve, maxTurnTokens: Infinity }, limits: { maxTokens: 10 } }),
+    /maxTurnTokens/,
+  );
+});
+
+test('invalid grants fail before routing, valid denials preserve the response', async () => {
+  for (const result of [undefined, null, {}, { settle: true }]) {
+    const reserve = async () => result;
+    await assert.rejects(createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } }).run('hi'), /settle/);
+    await assert.rejects(
+      createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } }).ask('hi'),
+      /settle/,
+    );
+  }
+  const reply = new Response(null, { status: 429 });
+  const reserve = async (tokens) => {
+    assert.equal(tokens, 10);
+    return { reply };
+  };
+  const agent = createAgent({ provider, budget: { reserve, maxTurnTokens: 100 }, limits: { maxTokens: 10 } });
+  const turn = await agent.run('hi');
+  assert.equal(turn.toResponse().status, reply.status);
+  assert.equal(turn.finishReason, 'budget_exceeded');
+});
+
+test('named session tools run reads and enforce action approval', async () => {
+  let reads = 0,
+    approvals = 0,
+    writes = 0;
+  const tools = [
+    defineTool({ name: 'stock', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads }),
+    defineTool({
+      ...raw,
+      name: 'reserve',
+      approve: () => {
+        approvals++;
+        return false;
+      },
+      execute: () => ++writes,
+    }),
+  ];
+  const infer = async ({ step }) =>
+    step < 2
+      ? { status: 'calls', tokens: 1, calls: [{ name: tools[step].name, args: {} }] }
+      : { status: 'answer', tokens: 1, answer: 'done' };
+  await createModelAssistant({ tools, infer }).open().send('reserve');
+  assert.deepEqual({ reads, approvals, writes }, { reads: 1, approvals: 1, writes: 0 });
+  await assert.rejects(fromAiSdkTool('reserve', raw), /defineTool/);
+});
+
+test('only explicit admission allows an HTTP request to prepare a turn', async () => {
+  for (const allowed of [false, 'false', undefined, true]) {
+    let prepared = 0;
+    const res = await handleAssistant(new Request('https://app.test/', { method: 'POST', body: '{}' }), {
+      schema: z.object({}),
+      provider: structured,
+      allow: async () => allowed,
+      configure: async () => {
+        prepared++;
+        return new Response(null, { status: 204 });
+      },
+    });
+    assert.equal(res.status, allowed === true ? 204 : 429);
+    assert.equal(prepared, Number(allowed === true));
+  }
+});
+
+test('managed and structured grants settle once even if the cap is invalid', async () => {
+  for (const managed of [true, false]) {
+    let settlements = 0;
+    const reserve = async () => ({
+      grantedTokens: -1,
+      settle: async (usage) => {
+        assert.equal(usage.totalTokens, 0);
+        settlements++;
+      },
+    });
+    const agent = managed
+      ? createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } })
+      : createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });
+    await assert.rejects(
+      managed ? agent.run('hi') : agent.ask('hi'),
+      (error) => (managed ? error.cause : error)?.message === 'Invalid turn grant',
+    );
+    assert.equal(settlements, 1);
+  }
+});
+
+test('approval metadata cannot be discarded by a dynamic step or an SDK wrapper', async () => {
+  await assert.rejects(
+    runTurn({ maxSteps: 1, query: () => ({ tools: [{ name: 'reserve', ...raw }] }), infer: unexpected }),
+    /defineTool/,
+  );
+  let writes = 0;
+  const sdk = tool({ inputSchema: raw.inputSchema, needsApproval: true, execute: () => ++writes });
+  const infer = async ({ step }) =>
+    step === 0
+      ? { status: 'calls', tokens: 1, calls: [{ name: 'reserve', args: {} }] }
+      : { status: 'answer', tokens: 1, answer: 'done' };
+  for (const reserve of [sdk, { tool: sdk }]) {
+    await createModelAssistant({ infer, tools: { reserve } }).open().send('reserve');
+    assert.equal(writes, 0);
+  }
+});

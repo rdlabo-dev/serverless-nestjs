@@ -1,0 +1,408 @@
+import { recentWindow, type Conversation } from '../context/conversation.js';
+import { defaultReadSteps } from '../loop/generation.js';
+import { observeRun } from '../conversation/run.js';
+import type { Observer as EventObserver } from '../conversation/event-types.js';
+import { rethrowCause } from '../usage/settlement.js';
+import type { ThreadExecution } from './conversation.js';
+import { checkNoRequest, snapshotPlan } from './admission.js';
+import { modelHistory } from '../routing/outcomes.js';
+import { agentError } from '../transport/errors.js';
+import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
+import type { ThreadStore } from '../conversation/thread-store.js';
+import { checkBudget } from '../usage/limits.js';
+import { budgetExceeded, tokenAllowance, type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
+import { observations } from '../tools/reads.js';
+import type { Fact, Observer } from '../tools/reads.js';
+import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue } from '../conversation/store.js';
+import type { ConversationStore } from '../conversation/store.js';
+import { compactionThresholds, type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
+import type { ReadTool } from '../tools/terminal.js';
+import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
+import { isBuiltinReply, replyTools } from '../tools/replies.js';
+import type { TextReply } from '../tools/replies.js';
+import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
+import { requestMessage } from '../transport/http.js';
+import { prepareStructured, structuredRuntime } from './structured.js';
+import type { Tier } from '../routing/route-model.js';
+import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
+
+type Context = Observer & { progress?: Progress; experimental_context?: object };
+
+type BoundPlan<Reply extends object> = Omit<
+  ConnectedPlan<Reply | Response, Context>,
+  'context' | 'onProgress' | 'unavailable' | 'aborted' | 'exhausted'
+> & {
+  threads?: ThreadStore;
+  exhausted?(reason?: 'budget'): Reply | Response;
+  unavailable?(): Reply | Response;
+};
+
+/** A full turn plan: connection, tools, memory, routing and replies for `createStructuredAgent`. */
+export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'> & {
+  recentCount?: number;
+  onEvent?: EventObserver;
+  /** Shared persistence supplying `conversations`, `usage` and `modelHistory` in one place. */
+  storage?: AssistantStorage;
+  /** Applies to stored conversations and threads. Prepacked memory is planned by its owner. */
+  compaction?: CompactionOptions;
+  /** Per-turn admission: a reserved grant or `{ limitTokens, usedTokens? }` allowance. */
+  budget?: BoundPlan<Reply>['budget'] | TokenAllowance;
+};
+
+// Resolve storage and the shared allowance here. Each turn reserves and settles its own usage.
+function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
+  const { budget, storage, ...rest } = plan;
+  checkBudget(budget);
+  return {
+    ...rest,
+    threads: rest.threads ?? storage?.conversations,
+    modelHistory: rest.modelHistory ?? storage?.modelHistory ?? (budget ? undefined : modelHistory()),
+    budget: budget && ('reserve' in budget ? budget : tokenAllowance(accountStore(budget, storage))),
+  };
+}
+
+function checkRequestBudget({ budget, storage }: Pick<ResponsePlan<object>, 'budget' | 'storage'>) {
+  checkBudget(budget);
+  if (budget && !('reserve' in budget) && !storage?.usage && !budget.store && budget.usedTokens === undefined)
+    throw new TypeError('Per-request budgets require a shared store or current usedTokens');
+}
+
+/** A plan for plain-text replies: the built-in reply tools plus optional evidence reads. */
+export type TextPlan = Omit<
+  ResponsePlan<TextReply>,
+  'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'answerTools' | 'memory'
+> & {
+  /** Authorized side-effect-free reads Jev may select before generation. */
+  tools?: readonly ReadTool[];
+  /** Conversation memory: a packed envelope or a store scoped to the conversation. */
+  memory?: Memory | ConversationStore;
+  required?: never;
+  routes?: never;
+  branches?: never;
+  directReads?: never;
+  answerTools?: never;
+};
+
+export interface StructuredResult<Reply extends object> extends TurnAccounting {
+  denied?: boolean;
+  maxStepsReached?: boolean;
+  /** Accepted reply or a `Response` to forward on denial or failure. */
+  reply: Reply | Response;
+  /** Reviewed summary covering earlier turns; persist with the conversation. */
+  checkpoint: Checkpoint | undefined;
+}
+
+export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
+  /** Run one turn and return the typed reply with usage and balance. */
+  ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
+  /** Serve a `POST {message}` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
+  handle(request: Request, options?: Omit<Delivery, 'signal'> & { message?: string }): Promise<Response>;
+}
+
+export function isTextPlan<R extends object>(plan: ResponsePlan<R> | TextPlan): plan is TextPlan {
+  if (plan.tools === undefined) return true;
+  if (!plan.tools.length && plan.memory && 'load' in plan.memory) return true;
+  if (!plan.tools.some(isRead)) return false;
+  if (!plan.tools.every(isRead)) throw new TypeError('Do not mix terminal tools and evidence reads');
+  return true;
+}
+
+type PresetPlan<P> = Omit<P, 'provider' | 'models'> & {
+  provider: StructuredPreset;
+  models?: Partial<Record<Tier, string>>;
+};
+
+export function resolveModels(
+  provider: StructuredProvider,
+  overrides?: Partial<Record<Tier, string>>,
+): Record<Tier, string> {
+  const { routine, reasoning, advanced } = { ...provider.models, ...overrides };
+  if (!routine?.trim() || !reasoning?.trim() || !advanced?.trim()) throw new TypeError('Missing structured models');
+  return { routine, reasoning, advanced };
+}
+
+export function createStructuredAgent(plan: TextPlan | PresetPlan<TextPlan>): StructuredAgent<TextReply>;
+export function createStructuredAgent<Reply extends object>(
+  plan: ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>,
+): StructuredAgent<Reply>;
+export function createStructuredAgent<Reply extends object>(
+  options: TextPlan | PresetPlan<TextPlan> | ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>,
+) {
+  const plan = snapshotPlan(options);
+  return resolveResponse<Reply>({ ...plan, models: resolveModels(plan.provider, plan.models) });
+}
+
+function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextPlan) {
+  checkNoRequest(plan);
+  if (!isTextPlan(plan)) return bindPlan(plan);
+  const { settings, store } = textPlan(plan);
+  return bindPlan(settings, store);
+}
+
+export function textPlan(
+  plan: TextPlan,
+  operations: ResponsePlan<TextReply>['tools'] = [],
+): { settings: ResponsePlan<TextReply> & { defaultSteps?: number }; store?: ConversationStore } {
+  if (
+    plan.required !== undefined ||
+    plan.routes !== undefined ||
+    plan.branches !== undefined ||
+    plan.directReads !== undefined ||
+    plan.answerTools !== undefined
+  )
+    throw new TypeError('Supply an explicit tool list when configuring routes');
+  const { tools } = replyTools({ maxLength: plan.maxAnswerLength });
+  const reads = plan.tools ?? [];
+  checkReads(reads);
+  const lookups = reads.map(answerRead);
+  const { memory, ...rest } = plan;
+  const store = memory && 'load' in memory ? memory : undefined;
+  if (store && (plan.dialogue || plan.visibleTurnIds))
+    throw new TypeError('Choose a conversation store or explicit dialogue');
+  return {
+    settings: {
+      ...rest,
+      memory: memory && !('load' in memory) ? memory : undefined,
+      ...(reads.length && {
+        defaultSteps: defaultReadSteps,
+        instructions: [plan.instructions, evidenceInstructions].filter(Boolean).join(' '),
+        directReads: { tools: lookups },
+      }),
+      tools: plan.tools?.length === 0 ? [] : [...tools, ...lookups, ...operations],
+    },
+    store,
+  };
+}
+
+export function responseRunner<Reply extends object>(
+  settings: ResponsePlan<Reply> & { defaultSteps?: number },
+  store?: ConversationStore,
+) {
+  const compaction = compactionThresholds(settings.compaction);
+  const plan = bindBudget(settings);
+  const prepared = prepareStructured(plan);
+  const count = recentWindow(settings.recentCount);
+
+  type Execution = ThreadExecution & { progress?: Progress };
+  async function run(
+    question: string,
+    signal?: AbortSignal,
+    request: Execution = {},
+  ): Promise<StructuredResult<Reply>> {
+    const state = store && !signal?.aborted ? await store.load() : undefined;
+    const { result, next } = await runWithState(question, state, signal, request, !!store);
+    if (store && next && !signal?.aborted) await store.save(next);
+    return result;
+  }
+  async function runWithState(
+    question: string,
+    state: Conversation | undefined,
+    signal?: AbortSignal,
+    request: Execution = {},
+    useHistory = true,
+  ): Promise<{ result: StructuredResult<Reply>; next?: Conversation }> {
+    const { observation, progress, context, allowance } = request;
+    const base = allowance
+      ? { ...plan, budget: allowance, modelHistory: settings.modelHistory ?? settings.storage?.modelHistory }
+      : plan;
+    const funded = {
+      ...base,
+      maxSteps: base.maxSteps ?? (request.limits?.maxSteps === undefined ? settings.defaultSteps : undefined),
+      invocationLimits: request.limits,
+      outputContract: request.output,
+      instructions: request.output
+        ? [base.instructions, request.output.instructions].filter(Boolean).join('\n')
+        : base.instructions,
+    };
+    const allowed = request.allowedTools;
+    const active = allowed
+      ? {
+          ...funded,
+          tools: funded.tools.filter((t) => isBuiltinReply(t) || allowed.includes(t.name)),
+          directReads: funded.directReads && {
+            tools: funded.directReads.tools.filter((t) => allowed.includes(t.name)),
+          },
+        }
+      : funded;
+    if (!useHistory || signal?.aborted)
+      return {
+        result: await connect<Reply>(active, prepared, progress, undefined, context).ask(
+          question,
+          signal,
+          undefined,
+          observation,
+        ),
+      };
+    const { next, ...history } = prepareDialogue(state, question, count, compaction);
+    const facts: Fact[] = [...(observation?.journal?.restored ?? [])];
+    const result = await connect<Reply>({ ...active, ...history }, prepared, progress, facts, context).ask(
+      question,
+      signal,
+      undefined,
+      observation,
+    );
+    const { reply, usage, checkpoint } = result;
+    if (!(reply instanceof Response) && !signal?.aborted && usage.calls.length > 0 && !usage.budgetStopped) {
+      return { result, next: next(threadText(reply), checkpoint, facts) };
+    }
+    return { result };
+  }
+  const invoke = (message: string, signal?: AbortSignal, request: Execution = {}) =>
+    observeRun(settings.onEvent, signal, async (observation) => ({
+      ...(await run(message, signal, { ...request, observation })),
+      runId: observation.runId,
+    })).catch(rethrowCause);
+  return { plan, invoke, runWithState, recentCount: count };
+}
+
+function bindPlan<Reply extends object>(
+  settings: ResponsePlan<Reply>,
+  store?: ConversationStore,
+): StructuredAgent<Reply> {
+  const { plan, invoke: run, runWithState } = responseRunner(settings, store);
+  const enqueue = conversationQueue(store);
+  return {
+    ...threadMethods<Reply>(
+      plan.threads,
+      !!(store || plan.memory || plan.dialogue || plan.visibleTurnIds),
+      (message, memory, signal, observation) =>
+        runWithState(message, memory, signal, { observation }).catch(rethrowCause),
+      settings.onEvent,
+    ),
+    ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>> {
+      if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
+        throw new TypeError('Expected an AbortSignal');
+      return enqueue(() => run(question, signal));
+    },
+    handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string } = {}) {
+      checkDelivery(options);
+      return enqueue(async (hold) => {
+        const { message, ...delivery } = options;
+        const question = await requestMessage(request, message);
+        if (question instanceof Response) return question;
+        return deliver(
+          (signal, progress) => run(question, signal, { progress }),
+          {
+            ...delivery,
+            stream: delivery.stream ?? acceptsEvents(request),
+            signal: request.signal,
+            defer(done) {
+              hold(done);
+              delivery.defer?.(done);
+            },
+          },
+          !!store,
+        );
+      });
+    },
+  };
+}
+
+function connect<Reply extends object>(
+  plan: BoundPlan<Reply>,
+  prepared: ReturnType<typeof prepareStructured>,
+  progress?: Progress,
+  facts?: Fact[],
+  context?: object,
+) {
+  return structuredRuntime<Reply | Response, Context>(
+    {
+      ...plan,
+      context: { progress, [observations]: facts, experimental_context: context },
+      onProgress: progress,
+      aborted: () => agentError('cancelled'),
+      exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),
+      unavailable: plan.unavailable ?? (() => agentError('unavailable')),
+    },
+    prepared,
+  );
+}
+
+// Send only the application reply and checkpoint. Model traffic and metering
+// stay server-side. A denial before the first progress event keeps its status.
+/** Run a `ResponsePlan`/`TextPlan` once: classify, infer, review and return the typed reply or an error `Response`. */
+export async function structuredResponse<Reply extends object>(
+  question: string,
+  plan: ResponsePlan<Reply>,
+  delivery: Delivery = {},
+): Promise<Response> {
+  checkDelivery(delivery);
+  plan = snapshotPlan(plan);
+  checkNoRequest(plan);
+  checkRequestBudget(plan);
+  const bound = bindBudget(plan);
+  return deliver(
+    (signal, progress) =>
+      observeRun(plan.onEvent, signal, (obs) =>
+        connect(bound, prepareStructured(bound), progress).ask(question, signal, undefined, obs),
+      ).catch(rethrowCause),
+    delivery,
+    false,
+  );
+}
+
+// The host owns the authenticated turn. handleAssistant supplies the provider.
+/** A `ResponsePlan` built per request by `configure` — the user message plus the authorized turn. */
+export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & { message: string };
+/** A `TextPlan` built per request. */
+export type TextRequestPlan = Omit<TextPlan, 'provider'> & { message: string };
+
+export interface AssistantHandlerOptions<Input, Reply extends object = object> extends Omit<Delivery, 'signal'> {
+  /** Wire schema validating the request body before anything runs. */
+  schema: { safeParse(value: unknown): { success: false } | { success: true; data: Input } };
+  /** Connection; `undefined` answers `unavailable` without inference. */
+  provider: StructuredProvider | undefined;
+  /** Admission gate after validation — rate limiting belongs here. */
+  allow?(): Promise<boolean>;
+  /** Override the default `invalid_request`, `unavailable` and `rate_limited` messages. */
+  errors?: { invalid?: string; unavailable?: string; limited?: string };
+  /**
+   * Build the authorized plan from validated input — never spread the request into it.
+   * Return a ready `Response` for an immediate reply.
+   */
+  configure(input: Input): Promise<Response | RequestPlan<Reply> | TextRequestPlan>;
+}
+
+export async function requestBody(request: Request, invalid?: string): Promise<unknown> {
+  if (request.method !== 'POST') return agentError('method_not_allowed');
+  try {
+    return await request.json();
+  } catch {
+    return agentError('invalid_request', invalid);
+  }
+}
+
+export async function admitRequest<Input, Reply extends object>(
+  body: unknown,
+  options: AssistantHandlerOptions<Input, Reply>,
+): Promise<Response | { message: string; settings: ResponsePlan<Reply> | TextPlan }> {
+  const { schema, provider, allow, errors, configure } = options;
+  const unavailable = () => agentError('unavailable', errors?.unavailable);
+  const result = schema.safeParse(body);
+  if (!result.success) return agentError('invalid_request', errors?.invalid);
+  if (!provider) return unavailable();
+  if (allow !== undefined && (typeof allow !== 'function' || (await allow.call(options)) !== true))
+    return agentError('rate_limited', errors?.limited);
+  const config = await configure.call(options, result.data);
+  if (config instanceof Response) return config;
+  const { message, ...plan } = snapshotPlan(config);
+  if (typeof message !== 'string' || !message.trim()) return agentError('invalid_request', errors?.invalid);
+  checkRequestBudget(plan);
+  return { message, settings: { unavailable, ...plan, provider } };
+}
+
+// Bind an application's wire schema and authenticated configuration to the
+// same delivery path as createStructuredAgent. Never spread a request into a plan.
+/** Serve a `POST` request against `AssistantHandlerOptions` — validates the body, applies `allow`, then runs the configured plan. */
+export async function handleAssistant<Input, Reply extends object = object>(
+  request: Request,
+  options: AssistantHandlerOptions<Input, Reply>,
+): Promise<Response> {
+  checkDelivery(options);
+  const { schema, provider, allow, errors, configure, ...delivery } = options;
+  const body = await requestBody(request, errors?.invalid);
+  if (body instanceof Response) return body;
+  const admitted = await admitRequest(body, options);
+  if (admitted instanceof Response) return admitted;
+  return resolveResponse<Reply>(admitted.settings).handle(request, { ...delivery, message: admitted.message });
+}

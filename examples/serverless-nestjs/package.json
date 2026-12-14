@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "nest build",
+    "build:inventory": "tsc -p tsconfig.inventory.json",
     "deploy": "npm run build && serverless deploy",
     "start": "nest start",
     "start:dev": "nest start --watch",

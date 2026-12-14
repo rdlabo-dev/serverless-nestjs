@@ -1,0 +1,40 @@
+name: Verify
+on:
+  push:
+    branches: [master]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - run: npm run example
+      - run: npm run example:mcp
+      - run: npm pack --workspaces --dry-run
+
+  nestjs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.15.0
+          cache: npm
+          cache-dependency-path: examples/serverless-nestjs/package-lock.json
+      - run: npm ci --prefix examples/serverless-nestjs
+      - run: npm run build --prefix examples/serverless-nestjs
+      - run: node examples/serverless-nestjs/test/lambda.mjs
+      - run: npm ci
+      - run: node scripts/install-nest-example.mjs
+      - run: npm run build:inventory --prefix examples/serverless-nestjs
+      - run: ENABLE_INVENTORY=1 node examples/serverless-nestjs/test/lambda.mjs

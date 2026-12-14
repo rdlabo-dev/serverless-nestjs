@@ -1,0 +1,155 @@
+# Conversations
+
+[Developer guide](../GUIDE.md)
+
+### Continue a thread
+
+Use a handle in a CLI, or keep just the ID in a server session. Both routes
+use the same execution queue and history. A standalone `agent.run(message)`
+creates a new thread and returns its ID.
+
+```js
+const thread = agent.startThread();
+const first = await thread.run('How many red bottles?');
+if (first.finishReason === 'completed') {
+  const resumed = agent.resumeThread(first.threadId);
+  await resumed.run('What if we use six?');
+  await agent.run('And two more?', { threadId: first.threadId });
+}
+```
+
+On a shared server pass `{ scope: [tenantId, userId] }` to both handle
+factories or directly to `agent.run`. Keep handles private. Bind the current
+`context`, `allowedTools`, `budget` and `signal` on each run. An unknown
+ID or mismatched scope returns `thread_not_found` before inference.
+[HTTP example](http.md#share-one-agent)
+
+### Persist a conversation
+
+By default the agent keeps the 100 most recently saved chats in memory.
+To change the capacity, import `memoryThreadStore` from the root package
+and set `storage: { conversations: memoryThreadStore(500) }`. This limits
+chat count, not bytes or billing accounts. A restart clears local history.
+An evicted ID returns `thread_not_found` before inference.
+
+For persistence set
+`storage.conversations` to a `ThreadStore` with `load(key)` and
+`save(key, state)`. Treat the key as opaque and persist the entire state,
+including checkpoints. Runs sharing a store object and key serialize in
+one isolate. Across workers, implement `ThreadStore.withLock` on every
+instance sharing the same backing store. For example, a store backed by
+a service with a keyed exclusive lock can delegate to it.
+
+```ts
+const conversations: ThreadStore = {
+  load: (key) => db.load(key),
+  save: (key, state) => db.save(key, state),
+  withLock: (key, work) => locks.exclusive(key, work),
+};
+```
+
+The optional lock covers loading, inference, tool calls and saving. Use the
+entire opaque key. Hold exclusivity until the callback settles, return its
+result and release even on failure. Renew leases through long turns.
+Never let a database retry the callback after a conflict. It may already
+have written to another service. Without a shared lock, distinct workers
+can overwrite each other's updates. Enforce retention in the store.
+
+Try a restart locally. Save this as `resume.mjs` in the package directory
+and run `node resume.mjs` after the [offline setup](../README.md#try-it-offline).
+It creates a private temporary directory and removes it after the demo.
+
+```js
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAgent } from '@agent-inside/core';
+import { fileThreads } from './examples/file-threads.mjs';
+import { tools } from './examples/inventory.mjs';
+import { localProvider as provider } from './examples/local-provider.mjs';
+
+const dir = await mkdtemp(join(tmpdir(), 'stock-'));
+async function connect() {
+  return createAgent({ provider, tools, storage: { conversations: await fileThreads(dir) } });
+}
+try {
+  const first = await (await connect()).run('red');
+  const restarted = await connect();
+  const next = await restarted.run('blue', { threadId: first.threadId });
+  console.log(next.finishReason, next.threadId === first.threadId);
+} finally {
+  await rm(dir, { recursive: true, force: true });
+}
+```
+
+Expect `completed true`. The [Node file store](../examples/file-threads.mjs)
+uses atomic file replacement with one writer and JSON-compatible state.
+It stores plaintext. For production, control retention, protect stored data
+and coordinate writers across processes. Persist [usage](usage.md) separately.
+
+### Actions and existing tools
+
+Keep the `stock` read from the [first conversation](../README.md#first-conversation)
+and add a second entry in the same map. The key supplies the tool name.
+`ToolKind.Read`, `ToolKind.Proposal` and `ToolKind.Action` are the same
+values as `'read'`, `'proposal'` and `'action'`. Use `ToolKind.Proposal`
+without an execution handler to return a draft.
+For writes, verify an authenticated confirmation against the exact arguments.
+The host owns authorization, receipt expiry and idempotency.
+
+```js
+const reserve = tool({
+  kind: ToolKind.Action,
+  description: 'Reserve bottles',
+  inputSchema: z.strictObject({ sku: z.string(), quantity: z.number().int().positive() }),
+  approve: (args) => receipts.consumeIfConfirmed(user, args),
+  execute: (args) => inventory.reserveOnce(user, requestId, args),
+  toModelOutput: (result) => ({ remainingStock: result.quantity }),
+});
+const agent = createAgent({ provider, tools: { stock, reserve } });
+```
+
+The example consumes a receipt managed by the host. For a built-in approval
+flow, [pause and resume the exact reviewed command](confirmation.md). Configure
+`execution.interrupts` with a locking store and return a summary and version from
+`approve`. An ordinary boolean refusal reports
+`confirmation_required` and skips the handler and projector.
+For every `createAgent` provider, an approved action exposes only
+`{ status: 'completed' }` by default. The example additionally publishes
+`remainingStock` from the resolved result. The raw result, including any
+internal receipt or customer ID, stays private. The action arguments were
+already supplied by the model and can appear in history.
+
+Return a JSON object from `toModelOutput`. Treat every selected field as
+visible to reviewers, users and later turns. The runtime owns `status`.
+Invalid output or a thrown projection falls back to status alone, without
+repeating the write. A read exposes its result as evidence. Use
+[structured terminal tools](structured.md) when the host needs the original
+result or a proposal. The host controls delivery of those typed replies.
+
+On AI SDK connections, register existing AI SDK tools by name in
+the same map. They stay outside the direct read shortlist. The runtime
+leaves SDK tools with `needsApproval` unexecuted. Do not combine an SDK
+approval policy with a Core action.
+
+### Conversation results
+
+`run` resolves to a `Turn`. Both the agent and thread also expose
+`runStreamed` for progress events. The final event and the result promise
+share the same turn. These events describe execution, not token deltas.
+
+```js
+const { events, result } = thread.runStreamed('Check again');
+for await (const event of events) console.log(event.type);
+const turn = await result;
+if (turn.finishReason === 'completed') console.log(turn.text);
+else console.error(turn.errorCode, turn.text);
+```
+
+`text` is the answer or an English error message. Only a completed turn advances history.
+Check `finishReason` before displaying the answer.
+Invalid configuration can throw. Inspect `usage.totalTokens`, `usage.cost`
+and `usage.calls` for this run, `budget` for the account balance and
+`trace` for model choices, reviews and tool calls. Use `toResponse()`
+for client JSON. See [structured replies](screen.md#structured-replies-in-the-restaurant-app)
+for typed terminal tools and screen streaming.

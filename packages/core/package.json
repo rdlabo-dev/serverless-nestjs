@@ -1,0 +1,134 @@
+{
+  "name": "@agent-inside/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Add an AI assistant to your TypeScript app with tools, model routing, reviewed tool calls, conversation memory and per-turn usage.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rdlabo-dev/agent-inside.git",
+    "directory": "packages/core"
+  },
+  "keywords": [
+    "ai",
+    "assistant",
+    "tool-calling",
+    "model-routing",
+    "typescript"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./presentation": {
+      "types": "./dist/presentation.d.ts",
+      "default": "./dist/presentation.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./context/schema": {
+      "types": "./dist/context/schema.d.ts",
+      "default": "./dist/context/schema.js"
+    },
+    "./context": {
+      "types": "./dist/context/index.d.ts",
+      "default": "./dist/context/index.js"
+    },
+    "./experimental/responses": {
+      "types": "./dist/providers/responses.d.ts",
+      "default": "./dist/providers/responses.js"
+    },
+    "./cloudflare": {
+      "types": "./dist/providers/cloudflare/binding.d.ts",
+      "default": "./dist/providers/cloudflare/binding.js"
+    },
+    "./experimental/structured": {
+      "types": "./dist/experimental-structured.d.ts",
+      "default": "./dist/experimental-structured.js"
+    },
+    "./structured": {
+      "types": "./dist/structured.d.ts",
+      "default": "./dist/structured.js"
+    },
+    "./tools": {
+      "types": "./dist/tools.d.ts",
+      "default": "./dist/tools.js"
+    },
+    "./ai-sdk": {
+      "types": "./dist/ai-sdk.d.ts",
+      "default": "./dist/ai-sdk.js"
+    },
+    "./experimental/agent": {
+      "types": "./dist/agent/index.d.ts",
+      "default": "./dist/agent/index.js"
+    },
+    "./openrouter": {
+      "types": "./dist/providers/openrouter/preset.d.ts",
+      "default": "./dist/providers/openrouter/preset.js"
+    },
+    "./vercel": {
+      "types": "./dist/providers/vercel/preset.d.ts",
+      "default": "./dist/providers/vercel/preset.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "src",
+    "!src/**/*.spec.ts"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@types/json-schema": "^7.0.15",
+    "eventsource-parser": "^3.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
+    "@openrouter/ai-sdk-provider": "2.9.1",
+    "@openrouter/sdk": "1.4.25",
+    "@types/node": "^20.19.43",
+    "ai": "6.0.220",
+    "typescript": "^5.9.3",
+    "vitest": "4.1.12",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@openrouter/ai-sdk-provider": "^2.9.1",
+    "@openrouter/sdk": "^1.4.25",
+    "ai": "^6.0.191",
+    "zod": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    },
+    "@openrouter/ai-sdk-provider": {
+      "optional": true
+    },
+    "@openrouter/sdk": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "test": "npm run build && node --test test/*.test.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build",
+    "verify": "npm run typecheck && npm test && vitest run src"
+  }
+}

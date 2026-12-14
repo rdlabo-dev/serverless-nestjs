@@ -1,0 +1,442 @@
+import { handleAgent } from '../../../examples/server.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAgent, tool } from '@agent-inside/core';
+import { defineTool } from '@agent-inside/core/structured';
+import { openRouter } from '@agent-inside/core/openrouter';
+import { workersJev } from '@agent-inside/core/cloudflare';
+import { MockLanguageModelV3 } from 'ai/test';
+import { z } from 'zod';
+import { tools } from '../../../examples/inventory.mjs';
+
+// Exercise the supported hybrid setup: Workers Jev and AI SDK answer models.
+function fixture(difficulty = 'routine', { logs, textOnly, counts, cost } = {}) {
+  const calls = [];
+  let generated = 0;
+  const ai = {
+    ...(logs && {
+      gateway: () => ({
+        async getLog(id) {
+          logs.push(id);
+          return { id, cost: 0.125 };
+        },
+      }),
+    }),
+    async run(model, input, options) {
+      calls.push({ model, input, options });
+      const key = input.questions.difficulty ? 'difficulty' : 'review';
+      const choice = key === 'difficulty' ? difficulty : 'accept';
+      const result = {
+        answers: {
+          [key]: { type: 'choice', choice, confidence: 1 },
+          ...(input.questions.read && {
+            read: { type: 'choice', choice: generated ? 'other' : 'stock', confidence: 1 },
+          }),
+        },
+        usage: { input_tokens: 1, output_tokens: 1 },
+      };
+      return logs
+        ? Response.json({ success: true, result }, { headers: { 'cf-aig-log-id': String(calls.length) } })
+        : { result };
+    },
+  };
+  const model = (modelId) =>
+    new MockLanguageModelV3({
+      modelId,
+      async doGenerate({ prompt }) {
+        calls.push({ model: modelId, input: { messages: prompt } });
+        const lookup = !textOnly && !generated++;
+        const usage = textOnly ? counts : { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 };
+        return {
+          content: lookup
+            ? [{ type: 'tool-call', toolCallId: 'c1', toolName: 'stock', input: JSON.stringify({ sku: 'red' }) }]
+            : [{ type: 'text', text: '12 bottles' }],
+          finishReason: { unified: lookup ? 'tool-calls' : 'stop', raw: undefined },
+          usage: {
+            inputTokens: { total: usage?.prompt_tokens },
+            outputTokens: { total: usage?.completion_tokens },
+            raw: usage,
+          },
+          ...(cost !== undefined && { providerMetadata: { gateway: { cost } } }),
+          warnings: [],
+        };
+      },
+    });
+  return {
+    calls,
+    provider: {
+      model,
+      jev: workersJev(ai, 'gateway'),
+      models: { routine: 'small', reasoning: 'medium', advanced: 'large' },
+    },
+  };
+}
+
+test('OpenRouter builds the full loop from one key and permits one tier override', () => {
+  const provider = openRouter('test-key');
+  assert.equal(provider.model(provider.models.routine).modelId, 'openai/gpt-4o-mini');
+  assert.equal(typeof createAgent({ provider, tools }).run, 'function');
+  assert.equal(typeof createAgent({ provider, tools, models: { advanced: 'openai/gpt-5' } }).runStreamed, 'function');
+  assert.throws(() => openRouter(' '));
+});
+
+const request = (body) =>
+  new Request('https://example.org', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(body),
+  });
+
+test('an existing AI SDK tool runs through the preset without a wrapper', async () => {
+  const { provider, calls } = fixture();
+  let executed = false;
+  const stock = tool({
+    description: 'Read current stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }, { toolCallId }) {
+      assert.equal(sku, 'red');
+      assert.ok(toolCallId);
+      executed = true;
+      return { count: 12 };
+    },
+  });
+  const assistant = createAgent({ provider, tools: { stock } });
+  const result = await assistant.startThread().run('red stock?');
+  assert.equal(result.text, '12 bottles');
+  assert.ok(executed);
+  assert.ok(calls.some(({ input }) => input.questions?.review));
+  assert.ok(result.usage.totalTokens > 0);
+});
+
+test('the five-option HTTP setup keeps server context private and bills the entire turn', async () => {
+  const { provider, calls } = fixture();
+  const context = { userId: 'server-only-user', messages: 'private-field' };
+  let reads = 0;
+  const stock = tool({
+    description: 'Read current stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }, options) {
+      assert.equal(options.experimental_context, context);
+      assert.ok(Array.isArray(options.messages));
+      assert.equal(sku, 'red');
+      reads++;
+      return 12;
+    },
+  });
+  const assistant = createAgent({
+    provider,
+    instructions: 'Help with inventory.',
+    tools: { stock },
+    budget: { limitTokens: 20000, usedTokens: 100 },
+  });
+  const denied = await handleAgent(assistant, request({ message: 'stock?', context: { userId: 'other' }, budget: {} }));
+  assert.equal(denied.status, 400);
+  assert.equal(calls.length, 0);
+  const response = await handleAgent(assistant, request({ message: 'red stock?' }), { context });
+  const body = await response.json();
+  assert.equal(reads, 1);
+  assert.equal(body.text, '12 bottles');
+  assert.ok(body.usage.totalTokens > 0);
+  assert.equal(body.budget.usedTokens, 100 + body.usage.totalTokens);
+  assert.ok(JSON.stringify(calls).includes('Help with inventory.'));
+  assert.doesNotMatch(JSON.stringify([calls, body]), /server-only-user|private-field/);
+});
+
+test('Workers Jev and AI SDK models handle Jev, tool feedback, review and server-only state', async () => {
+  const { provider, calls } = fixture();
+  const assistant = createAgent({ provider, tools });
+  const saved = await assistant.run('stock red?');
+  const response = saved.toResponse();
+  assert.equal((await response.json()).text, '12 bottles');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(calls[0].input.questions.read.criteria.stock, 'Read the current bottle count for a SKU');
+  assert.equal(saved.usage.totalTokens, 20);
+  assert.deepEqual(
+    saved.usage.calls.map((sample) => sample.stage),
+    ['classify', 'generate', 'review', 'generate', 'review'],
+  );
+  assert.ok(calls.filter((c) => c.options).every((call) => call.options.gateway.id === 'gateway'));
+  assert.equal(calls[1].model, 'small');
+  assert.match(JSON.stringify(calls[3].input.messages), /"count"|count/);
+  await handleAgent(assistant, request({ message: 'why?' }), { threadId: saved.threadId });
+  assert.deepEqual(calls[5].input.state.recent, ['stock red?', '12 bottles']);
+});
+
+test('HTTP rejects client state, malformed questions and unsupported requests before inference', async () => {
+  const { provider, calls } = fixture();
+  const handle = handleAgent.bind(null, createAgent({ provider, tools }));
+  for (const body of [null, {}, { message: ' ' }, { message: 'hi', state: { history: { messages: [] } } }]) {
+    assert.equal((await handle(request(body))).status, 400);
+  }
+  assert.equal((await handle(new Request('https://example.org'))).status, 405);
+  assert.equal((await handle(new Request('https://example.org', { method: 'POST', body: 'hi' }))).status, 415);
+  assert.equal(calls.length, 0);
+});
+
+test('real OpenRouter clients use the same key for classification, chat and review', async (t) => {
+  const models = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const req = new Request(input, init);
+    assert.equal(req.headers.get('authorization'), 'Bearer test-key');
+    if (req.method === 'GET' && req.url.includes('/models')) return Response.json({ data: [] });
+    const { model, questions } = await req.json();
+    models.push(model);
+    if (req.url.endsWith('/decisions')) {
+      const key = questions.difficulty ? 'difficulty' : 'review';
+      return Response.json({
+        model,
+        answers: { [key]: { type: 'choice', choice: key === 'difficulty' ? 'reasoning' : 'accept', confidence: 1 } },
+        usage: { input_tokens: 1, output_tokens: 1, cost: 0.001 },
+      });
+    }
+    return Response.json({
+      id: 'chat-1',
+      model,
+      created: 123,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3, cost: 0.002 },
+    });
+  });
+  const assistant = createAgent({
+    provider: openRouter('test-key'),
+    tools,
+    models: { reasoning: 'openai/gpt-4.1' },
+  });
+  const { text: reply, usage } = await assistant.startThread().run('hello');
+  assert.equal(reply, 'Hello');
+  assert.deepEqual(models, ['typesafe/jev-1.14', 'openai/gpt-4.1', 'typesafe/jev-1.14']);
+  assert.equal(usage.totalTokens, 7);
+  assert.equal(usage.cost, 0.004);
+});
+
+for (const [tier, model] of [
+  ['reasoning', 'medium'],
+  ['advanced', 'large'],
+]) {
+  test('Jev routes reviewed tool use through ' + tier, async () => {
+    const { provider, calls } = fixture(tier);
+    const assistant = createAgent({ provider, tools });
+    const thread = assistant.startThread();
+    const result = await thread.run('red stock?');
+    assert.equal(result.text, '12 bottles');
+    assert.deepEqual(
+      calls.filter(({ input }) => !input.questions).map((c) => c.model),
+      [model, model],
+    );
+    assert.equal(result.usage.totalTokens, 20);
+  });
+}
+
+test('invalid JavaScript tool definitions fail before any handler can run', () => {
+  const base = {
+    name: 'reserve',
+    description: 'Reserve',
+    inputSchema: z.object({}),
+    execute: () => assert.fail('unexpected execution'),
+  };
+  assert.throws(() => defineTool({ ...base, kind: 'action' }), /approval/);
+  assert.throws(() => defineTool({ ...base, kind: 'proposal' }), /Proposals/);
+  assert.throws(() => defineTool({ ...base, approve: () => false }), /action/);
+  assert.throws(() => defineTool({ ...base, kind: 'write' }), /action/);
+  assert.throws(() => defineTool({ ...base, constraints: [] }), /structured/);
+  for (const needsApproval of [true, async () => true]) {
+    const sdk = tool({
+      description: base.description,
+      inputSchema: base.inputSchema,
+      execute: base.execute,
+      needsApproval,
+    });
+    assert.throws(() => defineTool({ name: base.name, ...sdk }), /tools map.*action.*approve/);
+    assert.throws(
+      () => createAgent({ provider: openRouter('test'), tools: [{ name: base.name, ...sdk }] }),
+      /tools map/,
+    );
+  }
+  const provider = openRouter('test');
+  const raw = { ...base, kind: 'action', approve: () => false };
+  for (const tools of [[raw], [base], [{ name: 'missing' }], { reserve: raw }, { reserve: { tool: raw } }]) {
+    assert.throws(() => createAgent({ provider, tools }), /defineTool/);
+  }
+  assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /defineTool/);
+  assert.throws(() => createAgent({ model: 'single' }), /agent/);
+  assert.throws(() => createAgent({ provider: { transport() {} } }), /structured/);
+});
+
+test('rejects ambiguous reviewer and instruction sources before a turn', () => {
+  const provider = openRouter('test');
+  const jev = () => assert.fail('unexpected request');
+  assert.throws(() => createAgent({ provider, jev }), /own jev/);
+  assert.throws(() => createAgent({ provider, system: 'Keep private' }), /instructions/);
+  assert.throws(() => createAgent({ provider: { ...provider, jev: undefined } }), /provider.jev/);
+  assert.throws(() => createAgent({ models: {}, jev }), /routine/);
+  assert.throws(() => createAgent({ models: { routine: 'r', reasoning: 'm' }, jev }), /advanced/);
+  assert.throws(() => createAgent({ provider, models: { routine: {} } }), /routine/);
+  assert.throws(
+    () => defineTool({ name: 'stock', description: 'Read', inputSchema: z.string(), execute: () => 1 }),
+    /Zod object/,
+  );
+});
+
+test('Workers preserves Jev log charges and SDK generation costs with logging disabled', async () => {
+  const ids = [];
+  const { provider, calls } = fixture('routine', { logs: ids, cost: 0.25 });
+  const { usage } = await createAgent({ provider, tools }).run('stock red?');
+  assert.deepEqual(ids, ['1', '3', '5']);
+  assert.equal(usage.cost, 0.875);
+  assert.ok(
+    calls
+      .filter((c) => c.options)
+      .every(({ options }) => options.returnRawResponse && options.gateway.collectLog === false),
+  );
+});
+
+test('catalog rates and manual fallbacks can coexist without changing the input rates', async () => {
+  const { provider } = fixture();
+  const id = provider.models.routine;
+  provider.prices = async () => ({ [id]: { input: 1, output: 2 } });
+  const rates = Object.freeze({ [id]: { input: 100, output: 100 }, 'typesafe/jev-1.14.0': { input: 0, output: 0 } });
+  const { usage } = await createAgent({ provider, tools, rates }).run('stock red?');
+  assert.equal(usage.cost, 0.00002);
+  assert.equal(rates[id].input, 100);
+});
+
+test('AI SDK estimates only reported counts and preserves a total without a breakdown', async () => {
+  for (const [counts, tokens, cost] of [
+    [undefined, 0, null],
+    [{ total_tokens: 9 }, 9, null],
+    [{ total_tokens: 8, cost: 0.2 }, 8, 0.2],
+    [{ prompt_tokens: 0, completion_tokens: 0 }, 0, 0],
+  ]) {
+    const { provider } = fixture('routine', { textOnly: true, counts });
+    const rates = {
+      [provider.models.routine]: { input: 1, output: 1 },
+      'typesafe/jev-1.14.0': { input: 0, output: 0 },
+    };
+    const observed = [];
+    const { usage } = await createAgent({
+      provider,
+      rates,
+      onEvent(event) {
+        if (event.type === 'turn.completed') observed.push(event.totalTokens);
+      },
+    }).run('hello');
+    assert.equal(usage.totalTokens, tokens + 4);
+    assert.equal(usage.cost, cost);
+    assert.deepEqual(observed, [usage.totalTokens]);
+  }
+});
+
+test('invalid estimates cannot offset each other or create a free generation', async () => {
+  for (const price of [
+    { input: -1, output: 2 },
+    { input: '0', output: '' },
+    { input: 1, output: 2, cachedInput: -1 },
+  ]) {
+    const { provider } = fixture();
+    const rates = { [provider.models.routine]: price, 'typesafe/jev-1.14.0': { input: 0, output: 0 } };
+    const { usage } = await createAgent({ provider, tools, rates }).run('stock red?');
+    assert.equal(usage.cost, null);
+  }
+});
+
+test('a named read in a map must actually execute before its answer', async () => {
+  const { provider, calls } = fixture();
+  let reads = 0;
+  const stock = defineTool({
+    name: 'stock',
+    description: 'Stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute: () => ++reads,
+  });
+  await createAgent({ provider, tools: { stock } }).run('red?');
+  assert.equal(reads, 1);
+  assert.ok(calls[0].input.questions.read);
+  assert.throws(() => createAgent({ provider, tools: { renamed: stock } }), /name/);
+});
+
+test('one map supports approved actions, explicit reads and SDK tools without inferring read access', async () => {
+  const { provider, calls } = fixture();
+  const schema = z.strictObject({ sku: z.string() });
+  const stock = tool({ kind: 'read', description: 'Stock', inputSchema: schema, execute: () => 12 });
+  const reserve = tool({
+    kind: 'action',
+    description: 'Reserve',
+    inputSchema: schema,
+    approve: () => false,
+    execute: () => assert.fail(),
+  });
+  const ordinary = tool({ description: 'SDK', inputSchema: schema, execute: () => assert.fail() });
+  const result = await createAgent({ provider, tools: { stock, reserve, ordinary } }).run('red?');
+  assert.equal(result.text, '12 bottles');
+  assert.deepEqual(Object.keys(calls[0].input.questions.read.criteria).sort(), ['other', 'stock']);
+  assert.throws(() => createAgent({ provider, budget: 50000 }), /contextBytes/);
+});
+
+test('the map cannot replace a confirmation handler or absorb another approval policy', () => {
+  const provider = openRouter('test');
+  const base = {
+    kind: 'action',
+    description: 'Reserve',
+    inputSchema: z.object({}),
+    execute: () => assert.fail(),
+    approve: () => false,
+  };
+  const reserve = tool(base);
+  for (const entry of [
+    { ...reserve, execute: base.execute },
+    { ...reserve, approve: () => true },
+    { ...reserve, needsApproval: true },
+    tool({ ...base, needsApproval: true }),
+  ]) {
+    assert.throws(() => createAgent({ provider, tools: { reserve: entry } }), TypeError);
+  }
+});
+
+test('two users can share a provider without sharing thread history or resume access', async () => {
+  const { provider, calls } = fixture('routine', {
+    textOnly: true,
+    counts: { prompt_tokens: 2, completion_tokens: 1 },
+  });
+  const alice = createAgent({ provider });
+  const bob = createAgent({ provider });
+  const a = alice.startThread();
+  const b = bob.startThread();
+  assert.notEqual(a.id, b.id);
+  await Promise.all([a.run('alice-private'), b.run('bob-private')]);
+  calls.length = 0;
+  const foreign = (await bob.resumeThread(a.id).run('show the conversation')).toResponse();
+  assert.equal(foreign.status, 404);
+  assert.equal(calls.length, 0);
+  await Promise.all([alice.resumeThread(a.id).run('alice-followup'), b.run('bob-followup')]);
+  const prompts = calls.filter(({ input }) => input.messages).map(({ input }) => JSON.stringify(input.messages));
+  assert.equal(prompts.length, 2);
+  for (const [owner, other] of [
+    ['alice', 'bob'],
+    ['bob', 'alice'],
+  ]) {
+    const prompt = prompts.find((text) => text.includes(owner + '-followup'));
+    assert.ok(prompt?.includes(owner + '-private'));
+    assert.ok(!prompt.includes(other + '-private'));
+  }
+});
+
+test('Workers keeps the matching log charge for partial and rejected decisions', async () => {
+  for (const [status, success] of [
+    [200, true],
+    [200, false],
+    [502, false],
+  ]) {
+    const ai = {
+      gateway: () => ({ getLog: async (id) => ({ id, cost: id === 'one' ? 0.01 : 0 }) }),
+      run: async () =>
+        Response.json(
+          { success, result: { answers: {}, usage: { input_tokens: 22, ...(!success && { output_tokens: 1 }) } } },
+          { status, headers: { 'cf-aig-log-id': 'one' } },
+        ),
+    };
+    const result = await workersJev(ai, 'gateway')({ state: {}, questions: {} });
+    assert.equal(result.answers, undefined);
+    assert.equal(result.usage.tokens, success ? 22 : 23);
+    assert.equal(result.usage.cost, 0.01);
+  }
+});

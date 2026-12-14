@@ -1,0 +1,98 @@
+# @agent-inside/mcp
+
+Serve the same tools your app uses over MCP Streamable HTTP. The adapter uses
+the [official TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+for the protocol and `@agent-inside/core/tools` for input validation, approval and result disclosure.
+It runs without an AI SDK, agent, provider or conversation store.
+
+## Share a read with a screen
+
+Return only fields the external client may see, for example `{ stock: 12 }`.
+Register the original read with MCP. Use [`draftReply`](../../docs/tools.md) in
+the screen configuration to draft a reply from those fields. Returning
+`fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
+
+## Connect a route
+
+Define tools once. The request supplies the inventory service for the authenticated tenant.
+
+```ts
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createMcpServer } from '@agent-inside/mcp';
+import { z } from 'zod';
+
+type Services = { inventory: { count(wine: string): Promise<number> } };
+const tools = {
+  inventory: tool({
+    kind: ToolKind.Read,
+    description: 'Count bottles by wine name.',
+    inputSchema: z.strictObject({ wine: z.string().trim().min(1) }),
+    execute: async ({ wine }, { context }: ToolContext<Services>) => ({
+      wine,
+      bottles: await context.inventory.count(wine),
+    }),
+  }),
+};
+
+const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
+```
+
+For built-in authentication, use [Agent Inside Auth](../auth/README.md).
+Use `definePermissions(Permission).tool` to declare the permissions required
+by every tool in the authenticated catalog.
+With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
+to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
+Every permission declared by a tool must be present. A trusted adapter can also
+supply `{ context, permissions }` directly to a server configured without auth.
+Use `McpServerOptions<typeof tools>` for manual grants or
+`AuthenticatedMcpServerOptions<typeof tools>` for bearer authentication.
+In a mixed catalog, `allowedTools` selects only unmarked names and
+`permissions` selects only protected tools. A request uses one grant mode.
+
+For the manual example above with no permission declarations, authenticate each request and derive the grant list and services
+from the verified identity. The names below refer to application middleware and services.
+
+```ts
+app.all('/mcp', requireMcpAuth, (c) => {
+  const principal = c.get('principal');
+  return mcp.handle(c.req.raw, {
+    context: { inventory: inventoryFor(principal) },
+    allowedTools: principal.canReadStock ? ['inventory'] : [],
+  });
+});
+```
+
+- Reuse the server. Each `handle` call captures its own context and snapshots the required
+  `allowedTools` list. An empty list exposes nothing. Both discovery and execution check
+  [current permissions](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
+  A hidden name and an unknown name produce the same protocol error.
+- Authenticate before handing over the unread request. Enforce trusted hosts in your web
+  server or reverse proxy. Browser requests with an Origin header require an exact
+  `allowedOrigins` match, e.g. `allowedOrigins: ['https://app.example.com']`.
+  Clients without that header still need authentication. Configure CORS in your app.
+- Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
+  content plus JSON text. Strings are plain text. Other JSON values become JSON text.
+- `ToolKind.Action` requires the same server-side `approve` as the agent.
+  Denial returns `confirmation_required`. Successful writes return `completed` and
+  only fields selected by `toModelOutput`. Handle confirmation and idempotency in the app.
+  `ToolKind.Proposal` returns `proposed` without executing a write.
+- The adapter sets `readOnlyHint` for reads and proposals and clears it for actions.
+  Supply other hints only when known, e.g.
+  `annotations: { inventory: { openWorldHint: false } }`.
+  Hints never grant permission.
+- Invalid input produces `isError: true` with the affected top-level field names where available.
+  Execution errors stay private. Pass the tool's `abortSignal` to cancellable work.
+  Cancellation cannot undo a completed write.
+
+Run [the offline example](../../examples/mcp.mjs) with `npm run example:mcp` from the repository root.
+The client is a development dependency used for examples and tests.
+
+## Bound tool results
+
+Set `maxResultBytes` on the server (default 1 MiB, minimum 256).
+The limit counts UTF-8 JSON for each tool result including both text and
+structured data, excluding transport framing. Oversized reads ask for a
+narrower query. Expose a cursor and page size on your Read tool and
+authorize each page. Bound database work before serialization. A completed
+Action retains its completed status with `outputOmitted: true`. Never
+resubmit a write to retrieve additional details. Use a separate Read.

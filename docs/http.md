@@ -1,0 +1,222 @@
+# HTTP
+
+[Developer guide](../GUIDE.md)
+
+## Share one agent
+
+At startup, register the tools, model provider, instructions, compaction
+settings and storage adapters. Create one instance per server or worker
+with a common configuration. At request time, authenticate the user and
+resolve their permissions before passing a private context to `run`.
+
+```ts
+import { createAgent, tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-inside/core';
+import { openRouter } from '@agent-inside/core/openrouter';
+import { z } from 'zod';
+
+type Services = { inventory: { count(sku: string): Promise<number> } };
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Read the current bottle count for a SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: async ({ sku }, { context }: ToolContext<Services>) => ({ sku, count: await context.inventory.count(sku) }),
+});
+
+// Server startup
+declare const key: string, storage: AgentStorage;
+const agent = createAgent({ provider: openRouter(key), tools: { stock }, storage });
+
+// Called for each authenticated POST
+type Session = { canReadStock: boolean; tenantId: string; userId: string; threadId?: string };
+export async function handle(
+  request: Request,
+  session: Session,
+  context: Services,
+  limitTokens: number,
+  usedTokens: number,
+) {
+  const { tenantId, userId, threadId, canReadStock } = session;
+  const body = z.strictObject({ message: z.string().trim().min(1) });
+  const parsed = body.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ code: 'invalid_request', message: 'Invalid request.' }, { status: 400 });
+  const { message } = parsed.data;
+  const turn = await agent.run(message, {
+    signal: request.signal,
+    scope: [tenantId, userId],
+    threadId,
+    allowedTools: canReadStock ? ['stock'] : [],
+    context,
+    budget: { limitTokens, usedTokens },
+  });
+  if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
+  if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
+  return turn.toResponse();
+}
+```
+
+The request body accepts only `{ "message": "..." }`. Both `approve` and
+`execute` receive the current `context` and `abortSignal`. Never put secrets
+in tool results. Recheck access on every request and start a new scope when
+the user loses access to prior history. Keep one session entry per chat.
+
+The host enforces method, content type and body limits. Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../examples/server.mjs).
+Success includes `X-Thread-Id` and JSON with `text`, `threadId`, `finishReason`,
+`usage.totalTokens` and an optional `budget`. Keep traces and service context private.
+
+## Per-user tool permissions
+
+For the [shared authorization policy](../packages/auth/README.md), supply a verified
+`principal` instead of manual context, scope or tool names. The server resolves
+permissions after acquiring the thread lock. It partitions stored history by
+principal, access version, permissions and available tools. Use a new access
+version after revoking and restoring membership. The lock key is stable across
+versions. A per-run budget defaults to the same tenant and user across scopes.
+
+The following examples use manual authorization.
+
+
+Pass `allowedTools` from server-side authorization. TypeScript infers the
+names from the tools map. Define lists once per role if useful. The runtime
+takes a snapshot before awaiting I/O and reuses the registered handlers.
+
+| Request option            | Available operations                                               |
+| ------------------------- | ------------------------------------------------------------------ |
+| Omitted                   | All registered tools. Use only for a catalog everyone can access.  |
+| `allowedTools: ['stock']` | Only the stock tool                                                |
+| `allowedTools: []`        | No application tools. The model can still answer or ask questions. |
+
+Unknown names and explicitly passing `undefined` throw before inference.
+Never spread request JSON into these options. Keep the same authorization
+checks on the underlying service, including record access and approval for
+writes. Revoking access mid-turn requires the service to enforce that change.
+
+An explicit list partitions history by the set of names, ignoring duplicates
+and order. Omission and an explicit list use separate partitions. Changing
+the set prevents access to earlier messages, observations and summaries.
+Start a fresh chat after a permission change. To invalidate history when
+the same tools expose different records, include a permission version in
+`scope` and set a stable `budget.accountId` to keep the same billing account.
+Old records remain subject to your storage retention policy.
+
+When access changes, clear the chat ID and hide the previous transcript.
+If the server detects a mismatch first, return the 404, clear that session's
+stale ID and let the user start a new chat with their next message. Never
+replay a possible write automatically. Keep the same billing account.
+
+## Pass private context to an AI SDK tool
+
+```ts
+import { tool } from '@agent-inside/core';
+import { toolContext } from '@agent-inside/core/ai-sdk';
+import { z } from 'zod';
+
+type Services = { inventory: { count(sku: string): Promise<number> } };
+const stock = tool({
+  description: 'Read the current bottle count for a SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: ({ sku }, options) => toolContext<Services>(options).inventory.count(sku),
+});
+```
+
+On AI SDK connections you can substitute the above SDK tool in the same
+server example. The runtime passes `context` through `experimental_context`.
+Use a declared `ToolKind` for portable tools and typed context inference.
+
+## Store a managed conversation
+
+Configure `storage.conversations` once and keep one thread ID per chat.
+See [thread storage](conversations.md#continue-a-thread) for concurrency and isolation.
+
+## Browser client
+
+```ts
+import { createAgentClient } from '@agent-inside/core/client';
+
+const chat = createAgentClient({ endpoint: '/assistant' });
+const { text, usage, budget } = await chat.send('How many bottles?');
+console.log(text, usage.totalTokens, budget?.remainingTokens);
+```
+
+The default client validates a `TurnResponse`. For custom JSON or SSE replies,
+pass a synchronous schema that returns a plain object with the application fields.
+Reserve `usage`, `budget` and `checkpoint` for the transport. The client validates
+`usage`, `budget` and `checkpoint` separately before advancing history.
+Invalid replies throw `AgentClientError` with status 502.
+
+```ts
+import { z } from 'zod';
+
+const screen = createAgentClient({
+  endpoint: '/screen',
+  replySchema: z.object({ message: z.string() }),
+});
+const result = await screen.send('Stock?');
+console.log(result.message, result.usage?.totalTokens);
+```
+
+Only SSE endpoints send progress to the browser. [Agent progress](api.md#streaming)
+is available to the caller on the server.
+
+The client handles JSON, streaming UTF-8 events, cancellation via `signal`
+and server error codes on `AgentClientError`. For an encrypted timeline,
+`history.prepare(message, context)` can return `{ body, transcript }`. The client
+advances the transcript only after a complete reply. For transports that
+already provide authentication, use `createReplyDecoder` with the existing HTTP client.
+
+## Return an HTTP response
+
+For a typed terminal tool, use the same `createStructuredAgent`, `ask` and
+`handle` API. Import from `@agent-inside/core/structured` to omit the AI SDK
+entirely. Use
+`provider: { jev, transport }` or [workersProvider](../examples/cloudflare.md#direct-binding)
+for structured replies.
+
+```ts
+import { createStructuredAgent } from '@agent-inside/core/structured';
+
+const assistant = createStructuredAgent<{ message: string }>({ provider, models, tools, instructions });
+return assistant.handle(request, {
+  stream: true,
+  defer: (work) => ctx.waitUntil(work),
+});
+```
+
+The default POST body is `{ message }`. When a host already parsed and
+validated a custom request, pass `{ message: validatedText }` to `handle`.
+The request signal propagates through the whole turn. For programmatic
+calls, `ask(question, signal?)` returns `{ reply, checkpoint, usage }`.
+The reply may be a Response for a denial or a failure. The lower-level
+`structuredResponse(question, plan, delivery)` remains available.
+
+Structured `assistant.handle` and `handleAssistant` select SSE when the
+request explicitly prefers `text/event-stream`. Otherwise they return JSON.
+An explicit `stream` option overrides negotiation. The lower-level
+`structuredResponse` uses that option directly. The stream emits `progress`
+followed by `reply` or `error`. A refusal before progress keeps its HTTP
+status and JSON body.
+
+### Translate assistant errors
+
+For `agent.run()`, check `turn.finishReason` before displaying `turn.text`. On failure the returned conversation stays at its prior
+state and usage includes work already performed. The HTTP handler returns
+the corresponding error response and skips the session save. A missing
+review is `unavailable`. A rejected proposal that exhausts its attempts
+is `exhausted`.
+
+Default errors provide a stable `code` and an English `message`. Import
+`AgentErrorCode` from `@agent-inside/core/errors` in the client to
+translate them. For example, HTTP 429 can mean `BudgetBusy` (pending
+reservations), `BudgetExceeded` (no allowance), or `RateLimited` (request
+frequency). The application knows when its allowance resets.
+
+```json
+{ "code": "budget_exceeded", "message": "The token budget has been exhausted." }
+```
+
+After progress, the SSE `error` event carries a JSON object with an
+additional numeric `status`. This replaces the earlier status-only event.
+Custom response bodies and thrown diagnostics are never copied to the
+stream. The default for exhausted attempts is 422 (`Exhausted`), model
+unavailability is 503 (`Unavailable`), and cancellation is 499 (`Cancelled`).
+These codes cover runtime failures. Authentication and body limits remain
+with the host.

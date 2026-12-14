@@ -1,0 +1,254 @@
+import { createAuth, type Principal } from '@agent-inside/auth';
+import {
+  createAgent,
+  definePermissions,
+  tool,
+  ToolKind,
+  type AuthenticatedAgentOptions,
+  type Provider,
+  type ToolContext,
+} from '@agent-inside/core';
+import { z } from 'zod';
+
+declare const provider: Provider;
+const permissions = definePermissions({ Read: 'inventory.read' });
+export const tools = {
+  inventory: permissions.tool({
+    kind: ToolKind.Read,
+    description: 'Look up stock',
+    permissions: ['inventory.read'],
+    inputSchema: z.object({ sku: z.string() }),
+    execute: ({ sku }, { context }: ToolContext<{ count(sku: string): number }>) => context.count(sku),
+  }),
+};
+export const auth = createAuth({
+  permissions,
+  authorize: async () => ({
+    permissions: ['inventory.read'],
+    accessVersion: '1',
+    context: { count: (_sku: string) => 12 },
+  }),
+});
+export const options = {
+  provider,
+  tools,
+  auth,
+  onEvent(event) {
+    if (event.type === 'tool.completed') {
+      event.durationMs.toFixed();
+      event.name.toUpperCase();
+      // @ts-expect-error Events contain no tool arguments.
+      event.args;
+    }
+    if (event.type === 'turn.completed') {
+      event.totalTokens.toFixed();
+      // @ts-expect-error Only the trusted result stream includes the Turn.
+      event.turn;
+    }
+    // @ts-expect-error Observers cannot change events.
+    event.runId = 'changed';
+  },
+} satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+export const agent = createAgent(options);
+declare const principal: Principal;
+const turn = await agent.run('stock?', { principal });
+turn.text.toUpperCase();
+turn.usage.totalTokens.toFixed();
+// @ts-expect-error A caller cannot replace the authenticated services.
+agent.run('stock?', { principal, context: {} });
+// @ts-expect-error Protected operations need an authorizer.
+createAgent({ provider, tools });
+// @ts-expect-error There is only one text field.
+turn.output;
+
+import { createAgentClient } from '@agent-inside/core/client';
+const endpoint = '/screen';
+const replySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('stock'), count: z.number() }),
+  z.object({ kind: z.literal('ask'), question: z.string() }),
+]);
+export const screenClient = createAgentClient({ endpoint, replySchema });
+const screen = await screenClient.send('stock?');
+// @ts-expect-error A Date cannot represent a top-level JSON object.
+createAgentClient({ endpoint, replySchema: z.object({}).transform(() => new Date()) });
+if (screen.kind === 'stock') screen.count.toFixed();
+else screen.question.toUpperCase();
+interface Quote {
+  message: string;
+}
+declare const quote: { parse(input: unknown): Quote };
+const answer = await createAgentClient({ endpoint, replySchema: quote }).send('quote?');
+answer.message.toUpperCase();
+// @ts-expect-error A union branch cannot own metering fields.
+createAgentClient({ endpoint, replySchema: z.union([replySchema, z.object({ usage: z.string() })]) });
+// @ts-expect-error Replies must be JSON objects.
+createAgentClient({ endpoint, replySchema: z.array(z.string()) });
+
+const typed = agent.runStreamed('count', {
+  principal,
+  limits: { maxSteps: 2 },
+  output: z.object({ total: z.number() }),
+});
+const checked = await typed.result;
+if (checked.finishReason === 'completed') {
+  checked.output.total.toFixed();
+  // @ts-expect-error No field that was not declared by the schema.
+  checked.output.count;
+}
+for await (const event of typed.events) {
+  if (event.type === 'turn.completed' && event.turn.finishReason === 'completed') event.turn.output.total.toFixed();
+}
+// @ts-expect-error Model output must be a schema.
+agent.run('count', { principal, output: { total: 1 } });
+// @ts-expect-error Interrupts require a locking store.
+createAgent({ provider, execution: { interrupts: true, version: '1' } });
+
+import type { ExecutionConfig } from '@agent-inside/core';
+const readRecovery: ExecutionConfig = { version: '1', checkpoints: true };
+// @ts-expect-error No capability enabled
+const inactive: ExecutionConfig = { version: '1', checkpoints: false };
+// @ts-expect-error Invalid flag
+const invalid: ExecutionConfig = { version: '1', interrupts: true, checkpoints: 'yes' };
+void [readRecovery, inactive, invalid];
+
+import { openTranscript } from '@agent-inside/core/context';
+// @ts-expect-error A projected transcript has no bound model.
+openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } });
+
+declare const threadId: string | undefined;
+agent.run('red', { principal, threadId });
+agent.runStreamed('red', { principal, threadId });
+const misplaced = { principal, maxTokens: 0 };
+// @ts-expect-error A top-level cap must not disappear through structural typing.
+agent.run('red', misplaced);
+const badRegistration = { provider, maxSteps: 1 };
+// @ts-expect-error Startup limits belong in limits too.
+createAgent(badRegistration);
+declare const conversations: Required<import('@agent-inside/core').ThreadStore>;
+const storage = { conversations };
+const checkpoints = { checkpoints: true, version: '1' } as const;
+const interrupts = { interrupts: true, version: '1' } as const;
+const both = { ...checkpoints, ...interrupts };
+const decision = { interruptId: 'i', approved: false };
+const shape = { output: z.object({ total: z.number() }) };
+const ordinary = agent.startThread({ principal });
+// @ts-expect-error No durable approval.
+ordinary.resume(decision);
+// @ts-expect-error No recovery without checkpoints.
+ordinary.recover('r');
+const action = {
+  kind: ToolKind.Action,
+  description: 'reserve',
+  inputSchema: z.object({}),
+  approve: () => ({ summary: 'reserve?', version: 'v1' }),
+  execute: () => 1,
+} as const;
+const protectedOptions = {
+  ...options,
+  tools: { ...tools, reserve: permissions.tool({ ...action, permissions: ['inventory.read'] }) },
+};
+const approval = createAgent({ ...protectedOptions, storage, execution: interrupts }).startThread({ principal });
+approval.resume(decision);
+approval.run('red', shape);
+// @ts-expect-error Approval only.
+approval.discard('r');
+const durable = createAgent({ ...options, storage, execution: checkpoints });
+const recovery = durable.resumeThread('t', { principal });
+recovery.discard('r');
+recovery.recover('r');
+// @ts-expect-error No approval.
+recovery.resume(decision);
+// @ts-expect-error Checkpoints only support text.
+recovery.run('red', shape);
+// @ts-expect-error Same for the agent.
+durable.runStreamed('red', { principal, ...shape });
+const combined = createAgent({ ...protectedOptions, storage, execution: both }).startThread({ principal });
+combined.recover('r');
+combined.resume(decision);
+combined.discard('r');
+// @ts-expect-error Checkpoints only support text.
+combined.runStreamed('red', shape);
+const plain = {
+  provider,
+  storage,
+  tools: { stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }) },
+};
+const owner = { scope: ['shop'] as const };
+// @ts-expect-error No approval configured.
+createAgent(plain).startThread().resume(decision);
+const manual = createAgent({ ...plain, execution: checkpoints }).startThread(owner);
+manual.recover('r');
+manual.discard('r');
+// @ts-expect-error Checkpoints only support text.
+manual.runStreamed('red', shape);
+// @ts-expect-error No approval configured.
+manual.resume(decision);
+const all = createAgent({ ...plain, tools: { ...plain.tools, reserve: tool(action) }, execution: both }).startThread(
+  owner,
+);
+all.resume(decision);
+all.recover('r');
+const billing = { budget: { limitTokens: 100 } };
+const typedOptions = { ...billing, ...shape };
+const principalOptions = { ...billing, principal };
+const threadOptions = { ...billing, threadId: 't' };
+const limited = { ...billing, limits: { maxSteps: 2 } };
+combined.resume(decision, limited);
+combined.recover('r', limited);
+combined.discard('r', billing);
+all.discard('r', { ...billing, allowedTools: ['stock'] });
+// @ts-expect-error A resumed action cannot request structured output through a variable.
+all.resume(decision, typedOptions);
+// @ts-expect-error Recovery only accepts text.
+all.recover('r', typedOptions);
+// @ts-expect-error Discard cannot request structured output.
+all.discard('r', typedOptions);
+// @ts-expect-error The thread already owns its principal.
+combined.resume(decision, principalOptions);
+// @ts-expect-error The thread already owns its ID.
+combined.recover('r', threadOptions);
+// @ts-expect-error Discard cannot replace the principal.
+combined.discard('r', principalOptions);
+// @ts-expect-error Discard cannot replace the thread ID.
+combined.discard('r', threadOptions);
+// @ts-expect-error Discard does not run inference.
+combined.discard('r', limited);
+// @ts-expect-error Checkpoints only support text.
+all.run('red', shape);
+
+const misplacedBudget = { limitTokens: 100, maxTokens: 0 };
+// @ts-expect-error A cumulative budget cannot swallow invocation limits.
+createAgent({ provider, budget: misplacedBudget });
+// @ts-expect-error Reject variables containing a misplaced limit on each request too.
+agent.run('red', { principal, budget: misplacedBudget });
+agent.run('red', { principal, budget: { limitTokens: 100, maxTurnTokens: 10 } });
+
+const adapter = {
+  maxTurnTokens: 100,
+  maxOutputTokens: 30,
+  async reserve() {
+    return { reply: new Response() };
+  },
+};
+createAgent({ provider: (await import('@agent-inside/core/vercel')).vercelGateway('test'), budget: adapter });
+const reserved = { ...adapter, maxTokens: 0 };
+const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test');
+// @ts-expect-error A reservation must not shadow per-invocation limits.
+createAgent({ provider: preset, budget: reserved });
+// @ts-expect-error Nested limits are misplaced even with a custom reserve callback.
+createAgent({ provider: preset, budget: { ...adapter, limits: { maxSteps: 2 } } });
+
+export function forwarded(options: import('@agent-inside/core').AgentOptions) {
+  const agent = createAgent(options);
+  // @ts-expect-error An unknown execution configuration may require scoped storage.
+  agent.run('red');
+  return agent.run('red', { scope: ['shop'] });
+}
+
+import { monthlyBudget } from '@agent-inside/core';
+const staleSettings = { provider, onUsage: () => {} };
+// @ts-expect-error Subscribe to turn.completed for ledger totals.
+createAgent(staleSettings);
+const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens: 0 };
+// @ts-expect-error A monthly account cannot set invocation limits.
+monthlyBudget(misplacedMonthlyCap);

@@ -1,0 +1,134 @@
+import OAuthProvider, {
+  ExternalTokenError,
+  getOAuthApi,
+  type OAuthProviderOptions,
+  type OAuthResourceAuth,
+} from '@cloudflare/workers-oauth-provider';
+import { grant, snapshot, validId, type Access, type Policy, type Principal, type Identity } from './policy.js';
+import { personalTokens, type TokenStore } from './tokens.js';
+
+export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<
+  OAuthProviderOptions<Env>,
+  'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'
+> & {
+  resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
+  mcp: {
+    readonly authorization: 'manual';
+    handle: (request: Request, access: { context: C; permissions: readonly string[] }) => Promise<Response>;
+  };
+  permissions?: Policy<C, P>['permissions'];
+  authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
+  storage?(env: Env): TokenStore;
+};
+
+// Store a random consent link in both the protected props and the grant listing.
+export function workersGrant(principal: Principal, credentialVersion: string) {
+  if (!validId(credentialVersion)) throw new TypeError('Expected credentialVersion');
+  const { userId, tenantId, scopeId } = snapshot(principal);
+  const grantId = crypto.randomUUID();
+  return {
+    userId,
+    metadata: { grantId },
+    props: { credentialVersion, grantId, tenantId, scopeId },
+  };
+}
+
+export function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(
+  options: WorkersAuthOptions<Env, C, P>,
+) {
+  const { mcp, authorize, permissions, storage: configure, ...provider } = options;
+  if (mcp.authorization !== 'manual') throw new TypeError('Workers OAuth requires an MCP server without auth');
+  const resource = new URL(provider.resourceMetadata.resource);
+  if (provider.resourceMetadata.scopes_supported !== undefined)
+    throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
+  const required = provider.requiredScopes ?? [];
+  if (configure && required.includes('tokens.issue'))
+    throw new TypeError('Personal tokens cannot require tokens.issue');
+  const policy = (env: Env) => ({ permissions, authorize: (p: Principal) => authorize(p, env) });
+  const tokens = (env: Env) =>
+    configure &&
+    personalTokens(
+      {
+        storage: configure(env),
+        async activeScopes({ grantId, principal, clientId }) {
+          const api = getOAuthApi(config, env);
+          let cursor: string | undefined;
+          do {
+            const page = await api.listUserGrants(principal.userId, { cursor, limit: 100 });
+            const parent = page.items.find(
+              (item) =>
+                item.userId === principal.userId && item.clientId === clientId && item.metadata?.grantId === grantId,
+            );
+            if (parent) return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
+            cursor = page.cursor;
+          } while (cursor);
+          return null;
+        },
+      },
+      resource.href,
+      policy(env),
+    );
+  const config: OAuthProviderOptions<Env> = {
+    ...provider,
+    apiRoute: resource.pathname,
+    resolveExternalToken: configure
+      ? async ({ token, env }) => {
+          if (!token.startsWith('ai_pat_')) return null;
+          try {
+            const verified = await tokens(env)?.verify(token);
+            return verified ? { audience: resource.href, props: verified } : null;
+          } catch {
+            throw new ExternalTokenError('temporarily_unavailable', {
+              statusCode: 503,
+              description: 'Authorization unavailable',
+            });
+          }
+        }
+      : undefined,
+    apiHandler: {
+      async fetch(request, env, ctx) {
+        const url = new URL(request.url);
+        const issue = !!configure && url.pathname === resource.pathname.replace(/\/$/, '') + '/tokens';
+        if (url.origin !== resource.origin || (!issue && url.pathname !== resource.pathname))
+          return new Response(null, { status: 404 });
+        const { auth, props } = ctx as typeof ctx & { auth: OAuthResourceAuth };
+        try {
+          // The SDK sets userId only for native grants. External credentials
+          // carry the verified token record from resolveExternalToken.
+          let identity: Identity;
+          if (auth.userId) {
+            const { tenantId, scopeId, grantId, credentialVersion } = props as Pick<
+              Principal,
+              'tenantId' | 'scopeId'
+            > & {
+              grantId?: string;
+              credentialVersion: string;
+            };
+            identity = {
+              principal: { userId: auth.userId, tenantId, scopeId },
+              credentialVersion,
+              scopes: auth.scope,
+              clientId: auth.clientId,
+              grantId,
+              expiresAt: auth.expiresAt === undefined ? undefined : auth.expiresAt * 1000,
+            };
+          } else {
+            if (!configure || !auth.token.startsWith('ai_pat_')) return new Response('Forbidden', { status: 403 });
+            identity = props as Identity;
+          }
+          if (issue) {
+            const issuer = tokens(env);
+            if (!auth.userId || !issuer) return new Response('Forbidden', { status: 403 });
+            return await issuer.delegate(request, identity, required);
+          }
+          const access = await grant(policy(env), identity, required);
+          if (access instanceof Response) return access;
+          return mcp.handle(request, access);
+        } catch {
+          return new Response('Authorization unavailable', { status: 503 });
+        }
+      },
+    },
+  };
+  return new OAuthProvider<Env>(config);
+}

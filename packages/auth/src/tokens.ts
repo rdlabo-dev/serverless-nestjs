@@ -1,0 +1,157 @@
+import { session, snapshot, validId, validScopes, type Policy, type Principal, type Identity } from './policy.js';
+
+export interface Delegation {
+  readonly grantId: string;
+  readonly clientId: string;
+  readonly principal: Principal;
+}
+export interface TokenOptions {
+  storage: TokenStore;
+  /** Return null on revocation. Resolve against the issuer's current grant for this exact principal and client. */
+  activeScopes?(parent: Delegation): Promise<readonly string[] | null>;
+}
+
+export interface TokenInput {
+  principal: Principal;
+  scopes: readonly string[];
+  label: string;
+  /** Unix milliseconds. */
+  expiresAt: number;
+}
+
+export interface PersonalToken extends TokenInput {
+  credentialVersion: string;
+  /** SHA-256 digest. The bearer secret is returned only at issuance. */
+  id: string;
+  resource: string;
+  parent?: Delegation;
+}
+
+export interface TokenStore {
+  get(id: string): Promise<PersonalToken | undefined>;
+  put(token: PersonalToken): Promise<void>;
+  delete(id: string): Promise<void>;
+  list(principal: Principal): Promise<readonly PersonalToken[]>;
+}
+
+async function digest(secret: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const issuePermission = 'tokens.issue';
+function validRequest(input: TokenInput) {
+  return (
+    validId(input.label) &&
+    Number.isSafeInteger(input.expiresAt) &&
+    input.expiresAt > Date.now() &&
+    validScopes(input.scopes) &&
+    input.scopes.length > 0 &&
+    !input.scopes.includes(issuePermission)
+  );
+}
+
+export function personalTokens<C extends object>(options: TokenOptions, resource: string, policy: Policy<C>) {
+  const { storage } = options;
+  const owns = (token: PersonalToken, owner: Principal) =>
+    token.resource === resource &&
+    token.principal.userId === owner.userId &&
+    token.principal.tenantId === owner.tenantId &&
+    token.principal.scopeId === owner.scopeId;
+
+  async function mint(input: TokenInput, credentialVersion: string, parent?: Delegation) {
+    const secret = 'ai_pat_' + crypto.randomUUID() + crypto.randomUUID();
+    const id = await digest(secret);
+    await storage.put({ ...input, credentialVersion, id, resource, parent });
+    return { id, secret };
+  }
+
+  async function active(parent: Delegation, scopes: readonly string[]) {
+    const current = await options.activeScopes?.(parent);
+    return (
+      validScopes(current) && current.includes(issuePermission) && scopes.every((scope) => current.includes(scope))
+    );
+  }
+
+  return {
+    async issue({ principal, scopes, label, expiresAt }: TokenInput) {
+      if (!validScopes(scopes)) throw new TypeError('Invalid personal token');
+      const input = { principal: snapshot(principal), scopes: [...scopes], label, expiresAt };
+      if (!validRequest(input)) throw new TypeError('Invalid personal token');
+      const access = await session(policy, input.principal).authorize();
+      if (!access || ![issuePermission, ...input.scopes].every((scope) => access.permissions.includes(scope)))
+        throw new TypeError('Invalid token permissions');
+      return mint(input, access.credentialVersion);
+    },
+    async list(principal: Principal) {
+      const owner = snapshot(principal);
+      return (await storage.list(owner)).filter((t) => owns(t, owner));
+    },
+    async revoke(principal: Principal, id: string) {
+      const owner = snapshot(principal);
+      const token = await storage.get(id);
+      if (token && owns(token, owner)) await storage.delete(id);
+    },
+    async verify(secret: string) {
+      const id = await digest(secret);
+      const token = await storage.get(id);
+      if (
+        !token ||
+        !validId(token.credentialVersion) ||
+        token.id !== id ||
+        token.resource !== resource ||
+        !validRequest(token)
+      )
+        return;
+      if (token.parent && (!owns(token, token.parent.principal) || !(await active(token.parent, token.scopes)))) return;
+      return token;
+    },
+    /** A separate, opt-in credential management operation. Never registered as a model tool. */
+    async delegate(request: Request, identity: Identity, required: readonly string[] = []): Promise<Response> {
+      const denied = () => new Response('Forbidden', { status: 403 });
+      if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+      const { clientId, grantId, expiresAt, scopes } = identity;
+      if (
+        !options.activeScopes ||
+        !validId(clientId) ||
+        !validId(grantId) ||
+        !expiresAt ||
+        !Number.isSafeInteger(expiresAt) ||
+        !validScopes(scopes) ||
+        !scopes.includes(issuePermission)
+      )
+        return denied();
+      const principal = snapshot(identity.principal);
+      const parent = { principal, clientId, grantId };
+      const body = (await request.json().catch(() => null)) as Partial<TokenInput> | null;
+      if (
+        !body ||
+        Object.keys(body).some((k) => !['label', 'scopes', 'expiresAt'].includes(k)) ||
+        !validScopes(body.scopes) ||
+        !validId(body.label) ||
+        typeof body.expiresAt !== 'number'
+      )
+        return new Response('Invalid token request', { status: 400 });
+      const input = { principal, label: body.label, scopes: body.scopes, expiresAt: body.expiresAt };
+      if (
+        !validRequest(input) ||
+        input.expiresAt > expiresAt ||
+        !required.every((scope) => input.scopes.includes(scope)) ||
+        !input.scopes.every((scope) => scopes.includes(scope))
+      )
+        return denied();
+      const access = await session(policy, principal).authorize();
+      if (
+        !access ||
+        access.credentialVersion !== identity.credentialVersion ||
+        ![issuePermission, ...input.scopes].every((s) => access.permissions.includes(s)) ||
+        !(await active(parent, input.scopes))
+      )
+        return denied();
+      return Response.json(await mint(input, access.credentialVersion, parent), {
+        status: 201,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    },
+  };
+}
