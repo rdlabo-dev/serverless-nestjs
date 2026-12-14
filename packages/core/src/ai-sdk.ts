@@ -10,4 +10,4 @@ export { fromAiSdkTool, toolProgress } from './providers/ai-sdk/tool.js';
 export { toolContext } from './tools/policies.js';
 export type { TurnContext, ToolPolicies } from './request/options.js';
 export type { ServerTool } from './tools/policies.js';
-export { aiSdkDecisions } from './providers/ai-sdk/decisions.js';
+export { aiSdk, aiSdkDecisions } from './providers/ai-sdk/decisions.js';

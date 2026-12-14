@@ -328,3 +328,10 @@ test('MCP advertises the date inputs it can resolve in the configured time zone'
   const result = await client.callTool({ name: 'stock', arguments: { date: 'today' } });
   assert.deepEqual(result.structuredContent, { date: '2027-01-01' });
 });
+
+test('the shared playground retains permissions when starting a new thread', () => {
+  const output = execFileSync(process.execPath, ['examples/playground.mjs', '--shared', 'shortage'], {
+    cwd: new URL('../', import.meta.url), encoding: 'utf8', input: 'red\n/new\nblue\n/exit\n', env: {},
+  });
+  assert.match(output, /"missing":8.*New conversation.*"missing":12/s);
+});

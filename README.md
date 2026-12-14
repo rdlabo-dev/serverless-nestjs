@@ -134,6 +134,12 @@ To try your own lookup, add a read beside `shortage` in
 The offline model sends `{ sku: 'red' }` to the selected read. Both reads require
 `inventory.read`. The MCP token grants only that permission.
 
+Use `npm run playground -- --shared shortage` to try the same read interactively
+with literal SKUs. For natural language, `npm run playground -- --shared --openrouter`
+or `npm run playground -- --shared --vercel` sends **paid requests** with the
+shared tools. Use synthetic data only. The example signs in as a demo user.
+For a separate project, install the [provider dependencies](docs/providers/README.md) first.
+
 Run the standalone examples with `npm run example` for chat or
 `npm run example:mcp` for MCP. [The chat example](examples/example.mjs) prints `red: 12 bottles`. Change 12 to 24
 in [inventory.mjs](examples/support/inventory.mjs) and run it again. The answer comes
@@ -154,6 +160,7 @@ This source preview is unpublished. Run `npm pack --workspaces` after
 | Entry point | Install alongside the tarballs |
 | --- | --- |
 | Chat and authenticated MCP | Core, MCP and Auth with `ai@6` and `zod@4` |
+| Shared demo | Copy `examples/shared.mjs`, `examples/playground.mjs` and `examples/support/`. Install the three tarballs above and `npm install ai@6 zod@4 @modelcontextprotocol/client@2.5.0`. Run `node examples/shared.mjs shortage`. |
 | In-app agent | Core with `ai@6` and `zod@4` |
 | External MCP service | MCP and Core with `zod@4`. Import tools from `@agent-inside/core/tools`. No AI SDK is needed. |
 | Structured replies without the AI SDK | Core with `zod@4`. Import from `@agent-inside/core/structured`. |
@@ -197,7 +204,7 @@ review, plus three model tiers. Follow one guide for credentials and setup.
 | [OpenRouter](docs/providers/openrouter.md)            | `openRouter(key)`                                   |
 | [Vercel AI Gateway](docs/providers/vercel.md)         | `vercelGateway(key)`                                |
 | [Cloudflare Workers AI](docs/providers/cloudflare.md) | `workersProvider(env.AI, env.GATEWAY_ID)`           |
-| [Your AI SDK models](docs/providers/README.md#ai-sdk)  | `{ models: { routine, reasoning, advanced }, jev }` |
+| [Your AI SDK models](docs/providers/README.md#ai-sdk)  | `aiSdk(model)` or `{ models, jev }` |
 
 For portable tools, declare a `ToolKind`. To use an existing AI SDK tool or
 omit the AI SDK dependency, see [provider capabilities](docs/providers/README.md).

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { messageHistory, textPage } from '@agent-inside/core/context';
-import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
+import { aiSdk, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { MockLanguageModelV3 } from 'ai/test';
 
 const rows = [
@@ -30,18 +30,18 @@ test('message history binds one request and translates checkpoints only at compl
 
 test('model decisions keep usage for both valid and invalid choices', async () => {
   for (const choice of ['accept', 'wrong']) {
-    const decide = aiSdkDecisions(
-      new MockLanguageModelV3({
-        modelId: 'reviewer',
-        doGenerate: async () => ({
-          content: [{ type: 'text', text: JSON.stringify({ review: choice }) }],
-          finishReason: { unified: 'stop' },
-          usage: { inputTokens: { total: 5 }, outputTokens: { total: 2 } },
-          warnings: [],
-        }),
+    const model = new MockLanguageModelV3({
+      modelId: 'reviewer',
+      doGenerate: async () => ({
+        content: [{ type: 'text', text: JSON.stringify({ review: choice }) }],
+        finishReason: { unified: 'stop' },
+        usage: { inputTokens: { total: 5 }, outputTokens: { total: 2 } },
+        warnings: [],
       }),
-    );
-    const result = await decide({
+    });
+    const { models, jev } = aiSdk(model);
+    for (const tier of ['routine', 'reasoning', 'advanced']) assert.equal(models[tier], model);
+    const result = await jev({
       state: {},
       questions: {
         review: {
