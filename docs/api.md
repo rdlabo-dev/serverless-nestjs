@@ -21,8 +21,9 @@ for local use. On a server, share the agent and bind the current caller on each 
 | `thread.recover(runId, options?)` | `Promise<Turn>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
 | `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
 
-For a [manual tool catalog](tools.md#share-a-catalog-across-requests), supply a server-derived
+When you configure `storage.conversations` or use a [manual tool catalog](tools.md#share-a-catalog-across-requests), supply a server-derived
 `scope` when you start or resume a thread, or on each direct agent run.
+Authenticated agents derive the owner from `principal` instead.
 A thread ID selects a conversation. A scope identifies who may use it.
 
 A factory forwarding a broad `AgentOptions` may enable checkpoints. Its callers must provide a scope and use text turns. Use `satisfies AgentOptions` to retain the exact capabilities of a concrete configuration.
@@ -75,7 +76,7 @@ on the thread handle throws before any model or tool is called.
 | Option         | Default                                    | Meaning                                                                                                          |
 | -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `threadId`     | New UUID                                   | Agent only. Save the completed turn's ID per chat.                                                               |
-| `scope`        | Local, unscoped                            | Agent or thread factory only. Ordered nonempty strings from authentication, e.g. `[tenantId, userId]`.           |
+| `scope`        | Optional for local, non-durable chat | Required for configured conversation stores, manual catalogs and durable execution without auth. Use trusted IDs such as `[tenantId, userId]`.           |
 | `context`      | No services                                | Private object passed to tool handlers. Required for tools typed with a required context.                        |
 | `allowedTools` | All tools                                  | Explicit list of registered names. Pass `[]` to deny every app tool. Explicit `undefined` is invalid.            |
 | `budget`       | Startup budget, otherwise no account limit | Supply a token allowance at startup or per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |

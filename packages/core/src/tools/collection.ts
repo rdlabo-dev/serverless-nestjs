@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import { pageToolResult, pageCursor } from './result-page.js';
 import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
 import type { ToolContext, ActionProjection } from './terminal.js';
@@ -30,6 +31,8 @@ interface Rule<P> {
 
 type CatalogRead<C, P, S extends z.ZodObject, R> = Rule<P> & {
   kind: 'read';
+  /** Page model-facing JSON while keeping the trusted catalog.read result intact. */
+  paginate?: boolean;
   inputSchema: S;
   execute(input: z.output<S>, context: C): Promise<R>;
   toModelOutput?: never;
@@ -87,6 +90,8 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     const { name, kind, permission, description, inputSchema } = definition;
     if (kind !== 'read' && kind !== 'action') throw new TypeError('Unsupported tool kind');
     if (!name.trim() || Object.hasOwn(tools, name)) throw new TypeError('Expected a unique tool name');
+    if ('paginate' in definition && (kind !== 'read' || typeof definition.paginate !== 'boolean'))
+      throw new TypeError('Only reads can paginate');
     const rule = Object.freeze({ name, kind, permission, description });
     rules.push(rule);
     type Input = z.output<typeof inputSchema>;
@@ -96,19 +101,30 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       request.abortSignal?.throwIfAborted();
     };
     if (definition.kind === 'read') {
-      tools[name] = tool({
-        kind: 'read',
-        description,
-        inputSchema,
-        async execute(input, request: ToolContext<CatalogRequest<C>>) {
-          return scope(request.context.services, async () => {
-            await check(input, request);
-            return (await definition.execute(input, request.context.services)) ?? null;
-          });
-        },
-      });
-      // Use the same bound validator and authorization path as protocol adapters.
-      const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: tools[name]! })[0]!;
+      const execute = (input: Input, request: ToolContext<CatalogRequest<C>>) =>
+        scope(request.context.services, async () => {
+          await check(input, request);
+          return (await definition.execute(input, request.context.services)) ?? null;
+        });
+      const read = tool({ kind: 'read', description, inputSchema, execute });
+      if (definition.paginate) {
+        if ('cursor' in inputSchema.shape) throw new TypeError('Use either paginate or a native cursor');
+        // Object-wide checks must never see transport fields. Field checks and
+        // transforms still run once, on the shared schema.
+        if (inputSchema.def.checks?.length || (inputSchema.def.catchall && !(inputSchema.def.catchall instanceof z.ZodNever)))
+          throw new TypeError('Use explicit paging for object-wide checks or open schemas');
+        tools[name] = tool({
+          kind: 'read',
+          description,
+          inputSchema: inputSchema.safeExtend({ cursor: pageCursor }),
+          async execute({ cursor, ...args }, request: ToolContext<CatalogRequest<C>>) {
+            // safeExtend validated all original fields and the reserved cursor cannot shadow them.
+            return pageToolResult(await execute(args as Input, request), typeof cursor === 'string' ? cursor : null);
+          },
+        });
+      } else tools[name] = read;
+      // Trusted composition uses the original schema and the same authorization boundary.
+      const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: read })[0]!;
       let bound: ReturnType<typeof bindRead> | undefined;
       reads.set(definition, async (args, services, abortSignal) => {
         bound ??= bindRead();

@@ -179,6 +179,13 @@ A matching number alone does not establish what the user meant.
 
 ## Share a catalog across requests
 
+If `inventory.read` grants the same access to every authorized stock lookup,
+start with `definePermissions` and supply the same auth policy to the agent
+and MCP server. If a stock lookup also depends on the warehouse in its
+validated arguments, `createToolCatalog` lets you filter discovery with
+`visible` and check that warehouse with `authorize` on every call.
+Keep enforcement in the inventory service as well.
+
 Use `createToolCatalog` from `@agent-inside/core/tools` when many operations
 share the same target checks. Register each group synchronously at startup.
 A group receives a typed `RegisterTool<Context, Permission>` function. Each
@@ -274,3 +281,13 @@ and saved conversation evidence. The execution journal still records each read.
 The default managed loop can read three 8 KiB pages and answer in four steps.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
+
+For a catalog read returning a large JSON value, set `paginate: true` on
+its definition. Chat and MCP tools then accept an optional `cursor` and
+return the same pages. Trusted `catalog.read` calls still validate and
+authorize the original input and return the complete result. Leave this
+option off for native cursors. For a custom read, use `pageCursor` from
+`@agent-inside/core/tools` as the schema for the `cursor` field.
+Automatic paging accepts closed or stripping object schemas with field-level
+checks. For whole-object refinements, open objects or custom cursors, use
+`pageToolResult` explicitly so transport fields cannot satisfy a business rule.
