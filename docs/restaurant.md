@@ -49,7 +49,7 @@ count as orders.
    against the conversation. If review flags yesterday's date, the loop can
    request a correction before querying orders.
 3. **Count from approved records.** The order tool
-   applies The restaurant app's rules for quantities and prior order results.
+   applies the restaurant app's rules for quantities and prior order results.
    A previous answer alone cannot establish today's count.
 4. **Deliver and account.** Core manages the model context, checks drafted
    answers, records usage and handles JSON or streaming delivery. The restaurant app

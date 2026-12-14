@@ -21,4 +21,4 @@ Annotate the injected value with `Awaited<ReturnType<typeof factory>>` to keep i
 Nest resolves tokens at runtime and cannot verify a manually written parameter annotation.
 
 Keep services stateless. Pass trusted chat identity on each run and authenticate each MCP request.
-See the [Lambda example](https://github.com/rdlabo-dev/agent-inside/tree/master/examples/serverless-nestjs).
+See the [Lambda example](../../examples/serverless-nestjs/).

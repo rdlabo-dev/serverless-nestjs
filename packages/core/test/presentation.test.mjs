@@ -122,10 +122,14 @@ test('source-only links cover free text, nested text and the negotiated tool', a
     const sentence = 'Open ' + url + end;
     assert.equal((await present(sentence, components)).message, sentence);
   }
+  const punctuation = ','.repeat(100_000);
+
   const host = 'https://example.org';
   const hostRead = async () => ({ values: new Map([['item', { ...link, url: host }]]) });
   assert.equal(await catalog.present({ message: host + '。test.invalid', components }, sources, hostRead), undefined);
   const draft = catalog.draft(['item'], { ...(await hostRead()), message: 'Open', instructions: 'Explain' });
+  assert.equal((await draft.resolve(async () => host + punctuation + 'x')).message, 'Open');
+  assert.equal((await draft.resolve(async () => host + punctuation)).message, host + punctuation);
   const unsafe = host + '。test.invalid';
   assert.equal((await draft.resolve(async () => unsafe)).message, 'Open');
   for (const message of ['HTTPS://other.example', url + '?redirect=1', 'https://other.example', url + '#new']) {

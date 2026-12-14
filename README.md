@@ -8,7 +8,11 @@
 >
 > This repository began as Serverless NestJS in 2018. Agent Inside was developed separately
 > in 2026. Stars and forks from before the integration reflect the NestJS project.
-> We now test the adapter and the Lambda example together on every change.
+> The adapter and the Lambda example share CI. We maintain the standalone example
+> and the optional inventory integration here. Report problems in this repository.
+> The [standalone snapshot](https://github.com/rdlabo-dev/serverless-nestjs/tree/serverless-nestjs-standalone)
+> preserves the last version before integration. The imported 2026 development history
+> omits private repository references. Original commit IDs and signatures changed as a result.
 
 Define your business logic and permissions once. Your app can answer questions
 in chat and let external AI clients call the same operations over MCP.
@@ -114,7 +118,7 @@ Use Node.js 22 (22.19.0 or later) and npm from the repository root. This preview
 These commands need no API key and send no model requests.
 
 ```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
+git clone https://github.com/rdlabo-dev/serverless-nestjs.git agent-inside
 cd agent-inside
 npm ci
 npm run example:shared

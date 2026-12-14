@@ -8,7 +8,10 @@ export function sourceLinks(values: Iterable<SourceValue>) {
     // A full-width stop inside a hostname is a dot, not a word boundary.
     // Accept sentence punctuation only at the end of the entire token.
     for (const [token] of text.matchAll(/https?:[^\s<>]*/giu)) {
-      if (!links.has(token) && !links.has(token.replace(/[.,。、）」]+$/u, ''))) return false;
+      if (links.has(token)) continue;
+      let end = token.length;
+      while (end > 0 && '.,。、）」'.includes(token.charAt(end - 1))) end--;
+      if (!links.has(token.slice(0, end))) return false;
     }
     return true;
   };
