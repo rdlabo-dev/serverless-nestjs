@@ -311,3 +311,16 @@ const selection = resolveChoices(
 The result contains `resolved` groups with the selected items and `pending`
 groups in display order. Invalid positions and ambiguous groups reject the
 whole selection. Use authorized offers and recheck permissions before acting.
+
+Use `readSelection(fields, choiceSelections(groupFields, limits))` from
+`@agent-inside/core/context/schema` when a lookup supports follow-ups.
+A null selection refers to the preceding reply. A lone `readTurn` repeats
+a specific lookup. A complete set of fields updates it or starts a new
+lookup when `readTurn` is null. Numbered choices require the original turn.
+Use required fields to distinguish a new selection from a repeat.
+
+For exact names, `matchChoices(keys, labels, key => lists.get(key))` from
+`@agent-inside/core/context` produces positions for `resolveChoices`.
+A missing or ambiguous label in any group returns undefined. Check the
+original scope before offering a list and ask for clarification if an
+explicit reference cannot be resolved.
