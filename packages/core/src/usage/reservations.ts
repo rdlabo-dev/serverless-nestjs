@@ -56,7 +56,7 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
         // Foreground turns can use the final token. Background work must leave headroom.
         if (row.tokens + held + (priority === 'background' ? tokens : 0) >= limit)
           return { status: 'busy' } as const;
-        const id = crypto.randomUUID();
+        const id: string = crypto.randomUUID();
         const expiresAt = now + holdTtlMs;
         if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Invalid reservation expiry');
         row.reservations.push({ id, tokens, createdAt: now, expiresAt });

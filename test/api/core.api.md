@@ -3969,7 +3969,7 @@ export declare function createReservationStore<Scope>({ update, holdTtlMs }: Sto
         outcomes?: undefined;
     } | {
         readonly status: "reserved";
-        readonly id: `${string}-${string}-${string}-${string}-${string}`;
+        readonly id: string;
         readonly outcomes: Outcomes;
     }>;
     settle(scope: Scope, period: string, id: string, actual: number, delta?: Outcomes): Promise<{
