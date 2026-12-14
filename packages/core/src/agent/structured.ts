@@ -373,7 +373,7 @@ export function structuredRuntime<Reply, Context extends object>(
             if (control?.begin()) {
               progress.redirect();
             }
-            if (step >= maxSteps && !progress.clarifyingRejectedCall) progress.record('exhausted');
+            if (step >= maxSteps && !progress.stopped && !progress.clarifyingRejectedCall) progress.record('exhausted');
             return draft.started ? { tools: [], input: [], required: undefined } : selection.query(step);
           },
           async infer(query, step) {
