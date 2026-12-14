@@ -94,7 +94,11 @@ await thread.run('stock', { limits: { usedTokens: 10 } });
 // @ts-expect-error A checkpoint needs an actual tool boundary.
 createAgent({ provider, storage: { conversations }, execution: { version: '1', checkpoints: true } });
 
-declare const ambiguous: import('@agent-inside/core').RunOptions;
+const textOptions: import('@agent-inside/core').RunOptions = { limits: { maxSteps: 2 } };
+const threadOptions: import('@agent-inside/core').ThreadRunOptions = { limits: { maxSteps: 2 } };
+createAgent({ provider }).run('stock', textOptions);
+createAgent({ provider }).startThread().run('stock', threadOptions);
+declare const ambiguous: { output?: z.ZodType };
 // @ts-expect-error A possible schema cannot select the plain-text response.
 createAgent({ provider }).run('stock', ambiguous);
 // @ts-expect-error Streamed results require the same output contract.

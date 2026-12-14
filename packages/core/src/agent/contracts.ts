@@ -19,16 +19,16 @@ type Runner<C, O, E extends Mode = undefined> = true extends (
   E extends { readonly checkpoints?: infer Enabled } ? Enabled : false
 )
   ? TextRunner<C, O>
-  : StructuredRunner<O> & TextRunner<C, O>;
+  : StructuredRunner<Omit<O, 'output'>> & TextRunner<C, O>;
 interface StructuredRunner<O> {
   run<S extends z.ZodType>(message: AgentInput, options: O & { output: S }): Promise<Turn<z.output<S>>>;
   runStreamed<S extends z.ZodType>(message: AgentInput, options: O & { output: S }): StreamedTurn<z.output<S>>;
 }
 interface TextRunner<C, O> {
   /** Execute one turn. Inspect finishReason before using text. */
-  run(message: AgentInput, ...args: Args<C, O & { output?: never }>): Promise<Turn>;
+  run(message: AgentInput, ...args: Args<C, O>): Promise<Turn>;
   /** Observe progress and await the same Turn as run(). */
-  runStreamed(message: AgentInput, ...args: Args<C, O & { output?: never }>): StreamedTurn;
+  runStreamed(message: AgentInput, ...args: Args<C, O>): StreamedTurn;
 }
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? {
@@ -50,7 +50,7 @@ export type Thread<C extends object = object, Name extends string = string, E ex
   ThreadRunOptions<C, Name>,
   E
 > &
-  ThreadMethods<C, ThreadRunOptions<C, Name> & { output?: never }, E>;
+  ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
   startThread(options?: ThreadOptions): Thread<C, Name>;
   resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
@@ -67,7 +67,8 @@ export type ScopedAgent<C extends object, Name extends string, E extends Mode = 
 };
 type ProtectedRun = NoStartupOptions &
   NoTopLevelLimits &
-  Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral' | 'output'> & {
+  Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
+    output?: never;
     scope?: never;
     context?: never;
     allowedTools?: never;
@@ -76,7 +77,7 @@ type ProtectedRun = NoStartupOptions &
 type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
 type ProtectedThreadRun = ProtectedRun & { principal?: never; threadId?: never };
 export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> &
-  ThreadMethods<object, ProtectedThreadRun & { output?: never }, E>;
+  ThreadMethods<object, ProtectedThreadRun, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string | undefined };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
   { principal: P },

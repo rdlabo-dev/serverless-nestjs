@@ -282,3 +282,6 @@ createAgent({ provider, limits: { maxTokens: 2, maxStep: 1 } });
 createAgent<{ inventory: number }>({ ...plain }).startThread(owner).run('stock', {
   context: { inventory: 1 }, output: z.string(),
 });
+
+const textSettings: import('@agent-inside/core').AuthenticatedRunOptions<Principal> = { principal };
+injected.runStreamed(input, textSettings);

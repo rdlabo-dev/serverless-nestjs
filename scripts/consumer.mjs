@@ -32,6 +32,12 @@ try {
   const packs = JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json', '--pack-destination', root]));
   const byName = new Map(packs.map(pkg => [pkg.name, pkg]));
   const workspace = name => byName.get('@agent-inside/' + name);
+  // Check before npm can resolve an incompatible peer from the registry.
+  const version = workspace('core').version;
+  for (const name of ['mcp', 'nestjs']) {
+    const manifest = JSON.parse(readFileSync('packages/' + name + '/package.json', 'utf8'));
+    assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
+  }
   const tarball = name => join(root, workspace(name).filename);
   const checked = new Set();
   for (const [name, { packages, peers, entries }] of Object.entries(consumers)) {

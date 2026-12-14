@@ -86,11 +86,13 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     signal?: AbortSignal;
   } & (object extends C ? { context?: C } : { context: C });
 export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
+  output?: never;
   threadId?: never;
   scope?: never;
 };
 export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> &
   OwnerOptions & {
+    output?: never;
     /** Omit for a new chat. Unknown IDs never start a replacement conversation. */
     threadId?: string | undefined;
   };

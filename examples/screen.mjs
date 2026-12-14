@@ -1,5 +1,4 @@
-import { createAgentHandler } from '@agent-inside/core/http';
-import { draftReply } from '@agent-inside/core';
+import { createAgentHandler, draftReply } from '@agent-inside/core/http';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
 import { tools } from './support/staff-tools.mjs';

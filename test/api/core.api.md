@@ -25,22 +25,18 @@ Public
 - CalendarOptions
 - CompactionOptions
 - Confirmation
-- Conversation
-- DraftRead
 - ExecutionConfig
 - FinishReason
 - Interrupt
 - InterruptDecision
 - InvocationLimits
 - ModelProvider
-- MonthlyAccount
 - PermissionCatalog
 - PermissionedTool
 - PortableRead
 - Provider
 - Rates
 - RunOptions
-- Sample
 - ScopedAgent
 - StreamedTurn
 - Thread
@@ -50,10 +46,7 @@ Public
 - ToolContext
 - ToolKind
 - ToolOperation
-- ToolPolicies
-- Trace
 - Turn
-- TurnContext
 - TurnEvent
 - TurnResponse
 - Usage
@@ -61,9 +54,6 @@ Public
 - agentError
 - createAgent
 - definePermissions
-- defineReads
-- draftReply
-- formatReply
 - memoryBudgetStore
 - memoryThreadStore
 - messageHistory
@@ -88,7 +78,11 @@ Public
 
 - RequestAgent
 - RequestAgentOptions
+- TurnContext
 - createAgentHandler
+- defineReads
+- draftReply
+- formatReply
 
 ## @agent-inside/core/client
 
@@ -304,12 +298,15 @@ Experimental
 - Inference
 - Item
 - ModelContext
+- MonthlyAccount
 - Outcomes
 - RoutingPolicy
+- Sample
 - Session
 - SessionOptions
 - Tier
 - ToolCall
+- Trace
 - TurnOptions
 - TurnTool
 - createJevClassifier
@@ -399,7 +396,7 @@ type Args<C, O> = object extends C ? [
 type Mode = ExecutionConfig | undefined;
 type Runner<C, O, E extends Mode = undefined> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
-} ? Enabled : false) ? TextRunner<C, O> : StructuredRunner<O> & TextRunner<C, O>;
+} ? Enabled : false) ? TextRunner<C, O> : StructuredRunner<Omit<O, 'output'>> & TextRunner<C, O>;
 interface StructuredRunner<O> {
     run<S extends z.ZodType>(message: AgentInput, options: O & {
         output: S;
@@ -409,12 +406,8 @@ interface StructuredRunner<O> {
     }): StreamedTurn<z.output<S>>;
 }
 interface TextRunner<C, O> {
-    run(message: AgentInput, ...args: Args<C, O & {
-        output?: never;
-    }>): Promise<Turn>;
-    runStreamed(message: AgentInput, ...args: Args<C, O & {
-        output?: never;
-    }>): StreamedTurn;
+    run(message: AgentInput, ...args: Args<C, O>): Promise<Turn>;
+    runStreamed(message: AgentInput, ...args: Args<C, O>): StreamedTurn;
 }
 type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
@@ -433,9 +426,7 @@ type ThreadMethods<C, O, E extends Mode> = {
         ephemeral?: never;
     }): Promise<boolean>;
 } : {});
-export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, ThreadRunOptions<C, Name> & {
-    output?: never;
-}, E>;
+export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
     startThread(options?: ThreadOptions): Thread<C, Name>;
     resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
@@ -450,7 +441,8 @@ export type ScopedAgent<C extends object, Name extends string, E extends Mode = 
     startThread(options: ThreadOptions & Scoped): Thread<C, Name, E>;
     resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name, E>;
 };
-type ProtectedRun = NoStartupOptions & NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral' | 'output'> & {
+type ProtectedRun = NoStartupOptions & NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
+    output?: never;
     scope?: never;
     context?: never;
     allowedTools?: never;
@@ -464,9 +456,7 @@ type ProtectedThreadRun = ProtectedRun & {
     principal?: never;
     threadId?: never;
 };
-export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> & ThreadMethods<object, ProtectedThreadRun & {
-    output?: never;
-}, E>;
+export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> & ThreadMethods<object, ProtectedThreadRun, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & {
     principal: P;
     threadId?: string | undefined;
@@ -647,6 +637,9 @@ export { routeModel } from '../routing/route-model.js';
 export type { RoutingPolicy, Tier } from '../routing/route-model.js';
 export { createJevClassifier, readChoice } from '../routing/jev.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
+export type { Trace } from './turn.js';
+export type { Sample } from '../usage/accounting.js';
+export type { MonthlyAccount } from '../usage/budget.js';
 
 // agent/managed.d.ts
 import type { ReservationLimits } from '../usage/invocation.js';
@@ -845,10 +838,12 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     context: C;
 });
 export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
+    output?: never;
     threadId?: never;
     scope?: never;
 };
 export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & OwnerOptions & {
+    output?: never;
     threadId?: string | undefined;
 };
 
@@ -2051,6 +2046,9 @@ import type { RequestAgent } from './request/handler.js';
 import type { RequestTool } from './tools/policies.js';
 import type { z } from 'zod';
 export type { RequestAgentOptions, RequestAgent };
+export type { TurnContext } from './request/options.js';
+export { defineReads } from './tools/catalog.js';
+export { draftReply, formatReply } from './tools/policies.js';
 export declare function createAgentHandler<I extends object, C extends object, R extends object = import('./tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, {
     transcript: object;
 }>): RequestAgent<I, R, Facts>;
@@ -2068,24 +2066,20 @@ export type { AgentAuth } from './agent/authorization.js';
 export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedTurn, TurnEvent, } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeTurn } from './usage/summary.js';
-export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget, type Trace } from './agent/turn.js';
-export type { TurnContext, ToolPolicies } from './request/options.js';
+export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
-export type { DraftRead } from './tools/policies.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export { definePermissions, type PermissionCatalog, type PermissionedTool, type PortableRead, type ToolOperation, } from './tools/registry.js';
-export type { Conversation, ModelProvider } from './agent/managed.js';
-export type { Rates, Sample, UsageStatus } from './usage/accounting.js';
+export type { ModelProvider } from './agent/managed.js';
+export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
 export { monthlyBudget, memoryBudgetStore, reservedTurnTokens as reservedTokens } from './usage/budget.js';
-export type { BudgetStore, MonthlyAccount } from './usage/budget.js';
+export type { BudgetStore } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
-export { defineReads } from './tools/catalog.js';
-export { draftReply, formatReply } from './tools/policies.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 

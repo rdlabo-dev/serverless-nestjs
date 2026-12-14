@@ -107,6 +107,10 @@ Public entry points preserve source compatibility within a minor series.
 Experimental entry points may change in any release. These include
 `/context`, `/context/schema`, `/presentation` and all paths under
 `/experimental/`. Internal files are excluded from package exports.
+Detailed routing decisions in `turn.trace` and the monthly ledger layout
+are experimental. Use `onEvent` for lifecycle notifications. The versioned
+thread format has a separate [storage contract](execution.md).
+
 The [API reports](../test/api/) list the status of every entry point.
 
 | Core import | Install alongside Core |

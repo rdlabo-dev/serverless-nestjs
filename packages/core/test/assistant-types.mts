@@ -399,7 +399,7 @@ const decoded = createReplyDecoder({ replySchema: z.object({ stock: z.number() }
 const stock: number = decoded.stock;
 void stock;
 
-import type { TurnContext } from '@agent-inside/core';
+import type { TurnContext } from '@agent-inside/core/http';
 const selection: TurnContext<{team:string},{message:string}>['selection'] = {
   kind:'order',
   async load(context) {
