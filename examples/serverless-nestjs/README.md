@@ -23,7 +23,7 @@ Lambda function in us-east-1.
 
 ## Inventory demo
 
-The original [standalone version](https://github.com/rdlabo-dev/serverless-nestjs/tree/b813bfc793eb9e3da50d21de1198cf46555b3d57/examples/serverless-nestjs)
+The original [standalone version](https://github.com/rdlabo-dev/agent-inside/tree/serverless-nestjs-standalone/examples/serverless-nestjs)
 and its build commands remain available. This project tests both modes in CI.
 No need to change your NestJS application or install Agent Inside to use the default route.
 
