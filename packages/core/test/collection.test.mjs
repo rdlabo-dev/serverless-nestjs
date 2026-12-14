@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { approvedAction, createToolCatalog, bindTools } from '@agent-inside/core/tools';
+import { guardReads, tool, definePermissions, approvedAction, createToolCatalog, bindTools } from '@agent-inside/core/tools';
 
 test('shared definitions isolate concurrent credentials and authorize again after approval', async () => {
   let registered = 0;
@@ -265,5 +265,61 @@ test('paged reads authorize each request and trusted composition keeps the origi
     assert.throws(() => createToolCatalog({ ...options, register: [add => add({
       ...read, inputSchema,
     })] }), /explicit paging/);
+  }
+});
+
+test('guard fields cannot satisfy a business predicate or enter a catchall', async () => {
+  const guard = { fields: { venue: z.string() }, check() {} };
+  const stock = inputSchema => tool({ kind: 'read', inputSchema, description: 'Search', execute: args => args });
+  const schema = z.strictObject({ query: z.string().optional() }).refine(v => Object.values(v).some(Boolean));
+  for (const shape of [schema, z.looseObject({}), z.object({}).catchall(z.string())]) {
+    assert.throws(() => guardReads(guard, { search: stock(shape) }), /explicit guard fields/);
+  }
+  const [read] = bindTools(guardReads({ ...guard, fields: {} }, { search: stock(schema) }));
+  assert.equal(await read.execute({}, { context: {} }), undefined);
+});
+
+test('permissioned portable reads page after validation and recheck access', async () => {
+  const permissions = definePermissions({ Read: 'read' });
+  const received = [];
+  let transforms = 0;
+  const stock = permissions.tool({
+    kind: 'read', paginate: true, permissions: ['read'], description: 'Stock',
+    inputSchema: z.strictObject({ sku: z.string().transform(s => { transforms++; return s.trim(); }) }),
+    execute(input) { received.push(input); return { data: 'x'.repeat(10000) }; },
+  });
+  const [read] = bindTools(guardReads({ fields: { shop: z.string() }, check() {} }, { stock }));
+  const input = { sku: ' red ', shop: 'a' };
+  const access = { context: {}, permissions: ['read'] };
+  const first = await read.execute(input, access);
+  assert.ok(first.nextCursor);
+  const next = { ...input, cursor: first.nextCursor };
+  await assert.rejects(read.execute(next, { context: {}, permissions: [] }), /permission/);
+  assert.equal((await read.execute(next, access)).nextCursor, null);
+  assert.deepEqual(received, [{ sku: 'red' }, { sku: 'red' }]);
+  assert.equal(transforms, 2);
+  for (const kind of ['action', 'proposal']) assert.throws(() => tool({ kind, paginate: true }), /Only reads/);
+});
+
+test('paging preserves rejection of incompatible policies on both registration paths', () => {
+  const permissions = definePermissions({ Read: 'read' });
+  for (const register of [tool, opts => permissions.tool({ ...opts, permissions: ['read'] })]) {
+    const read = { kind: 'read', paginate: true, description: 'Stock', inputSchema: z.object({}) };
+    assert.throws(() => register(read), /execute/);
+    for (const key of ['approve', 'needsApproval', 'constraints', 'reconcile', 'toModelOutput']) {
+      assert.throws(() => bindTools({ stock: register({ ...read, execute: () => 1, [key]: () => false }) }));
+    }
+  }
+});
+
+test('paging and guards preserve literal-only calendar schemas', async () => {
+  const read = { kind: 'read', description: 'Schedule', execute: input => input,
+    inputSchema: z.strictObject({ date: z.iso.date() }).meta({ relative: false }) };
+  const guarded = guardReads({ fields: { shop: z.string() }, check() {} }, { schedule: tool(read) });
+  for (const tools of [guarded, { schedule: tool({ ...read, paginate: true }) }]) {
+    const [bound] = bindTools(tools);
+    const input = tools === guarded ? { shop: 'a' } : {};
+    assert.equal(await bound.execute({ ...input, date: 'today' }, { context: {} }), undefined);
+    assert.deepEqual(await bound.execute({ ...input, date: '2026-12-14' }, { context: {} }), { date: '2026-12-14' });
   }
 });

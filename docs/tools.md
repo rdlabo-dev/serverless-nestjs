@@ -282,7 +282,7 @@ The default managed loop can read three 8 KiB pages and answer in four steps.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
 
-For a catalog read returning a large JSON value, set `paginate: true` on
+For a read registered with `tool`, `permissions.tool` or `createToolCatalog` returning a large JSON value, set `paginate: true` on
 its definition. Chat and MCP tools then accept an optional `cursor` and
 return the same pages. Trusted `catalog.read` calls still validate and
 authorize the original input and return the complete result. Leave this
@@ -291,3 +291,8 @@ option off for native cursors. For a custom read, use `pageCursor` from
 Automatic paging accepts closed or stripping object schemas with field-level
 checks. For whole-object refinements, open objects or custom cursors, use
 `pageToolResult` explicitly so transport fields cannot satisfy a business rule.
+
+Adding fields through `guardReads` requires a closed object with field-level
+validation. For whole-object rules, declare all fields explicitly, refine only
+the business fields, and authorize the target against context inside `execute`.
+A guard with empty fields sees only an empty object and the context.

@@ -509,3 +509,11 @@ storedAgent.startThread();
 // @ts-expect-error An arbitrary conversation ID is not an owner.
 storedAgent.runStreamed('red', {threadId:'other'});
 storedAgent.run('red', {scope:['tenant','staff']});
+
+import { tool as portableOperation } from '@agent-inside/core/tools';
+const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
+portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpperCase() });
+// @ts-expect-error Only reads can paginate.
+portableOperation({ ...pageConfig, kind: 'action', approve: () => true, execute: () => 1 });
+// @ts-expect-error A proposal cannot be paged.
+definePermissions({ Read: 'read' }).tool({ ...pageConfig, permissions: ['read'], kind: 'proposal' });
