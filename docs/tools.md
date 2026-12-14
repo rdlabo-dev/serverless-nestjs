@@ -215,3 +215,20 @@ For a user who can edit just one of several shops, use these checks.
 
 Enforce ownership, revisions and idempotency in the business transaction.
 Select additional public fields with `toModelOutput`.
+
+### Use an existing AI SDK model and message table
+
+Use `aiSdkDecisions(model)` from `@agent-inside/core/ai-sdk` when the provider supports structured output. Classification and review call this model and contribute to the turn usage.
+
+For an app that already owns its chat transcript, load authorized rows in chronological order. Create one adapter per request. Each row has a unique string ID, a user or assistant role, and text content.
+
+```ts
+const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core/context
+const agent = createAgent({ provider, tools, storage: { conversations: history.conversations } })
+const turn = await agent.run(message, { threadId: history.threadId })
+if (turn.finishReason === 'completed') {
+  await appendPair(message, turn.text, history.checkpoint())
+}
+```
+
+The temporary thread ID belongs to this request. Save the new message pair and any new checkpoint atomically against the version you read. Keep the previous checkpoint when no replacement is returned. The checkpoint references an assistant row ID. Load complete pairs including that row. Use a durable ThreadStore for interrupts or recovery.

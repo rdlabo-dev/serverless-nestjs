@@ -13,3 +13,4 @@ export type { TranscriptMessage } from './format.js';
 export { createTranscriptArchive } from './archive.js';
 export { resolveChoices } from './choices.js';
 export { createReplySession, type ReplyClaim } from './reply-session.js';
+export { messageHistory } from './messages.js';
