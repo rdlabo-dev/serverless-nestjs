@@ -16,9 +16,14 @@ function compile(cwd, ...flags) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [] },
-  mcp: { packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
-  agent: { packages: ['core'], peers: ['zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
+  client: { packages: ['core'], peers: [], entries: ['/client', '/errors'] },
+  tools: { packages: ['core'], peers: ['zod'], entries: [
+    '/tools', '/context', '/context/schema', '/presentation', '/cloudflare', '/structured',
+    '/experimental/structured', '/experimental/responses',
+  ] },
+  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel', '/experimental/agent'] },
+  mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
+  agent: { entries: ['/openrouter'], packages: ['core'], peers: ['zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
   nest: { packages: ['core', 'nestjs'], peers: ['@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod'] },
 };
@@ -29,7 +34,7 @@ try {
   const workspace = name => byName.get('@agent-inside/' + name);
   const tarball = name => join(root, workspace(name).filename);
   const checked = new Set();
-  for (const [name, { packages, peers }] of Object.entries(consumers)) {
+  for (const [name, { packages, peers, entries }] of Object.entries(consumers)) {
     const cwd = join(root, name);
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
@@ -54,6 +59,13 @@ try {
         ],
         { cwd },
       );
+    }
+    if (entries) {
+      const imports = entries.map((path, i) => `import * as entry${i} from '@agent-inside/core${path}'; void entry${i};`).join('\n');
+      writeFileSync(join(cwd, 'imports.mts'), imports);
+      compile(cwd, '--skipLibCheck', 'false', '--noEmit', 'imports.mts');
+      execFileSync(process.execPath, ['--input-type=module', '-e', imports], { cwd });
+      if (name === 'tools' || name === 'runtime') continue;
     }
     if (name === 'nest') {
       copyFileSync('test/nest.mts', join(cwd, 'nest.mts'));
@@ -86,6 +98,8 @@ try {
           '-e',
           `
         import assert from 'node:assert/strict';
+        import {openTranscript} from '@agent-inside/core/context';
+        assert.equal(typeof openTranscript,'function');
         import {createAgentClient} from '@agent-inside/core/client';
         for(const peer of ['ai','zod'])assert.throws(()=>import.meta.resolve(peer),{code:'ERR_MODULE_NOT_FOUND'});
         assert.equal(typeof createAgentClient,'function');
