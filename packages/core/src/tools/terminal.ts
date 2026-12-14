@@ -1,5 +1,5 @@
-import { receiptKeys } from './receipt.js';
-import { reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { receiptApprovals, receiptKeys } from './receipt.js';
+import { approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { bindSchema, calendarFactory } from './calendar-schema.js';
 import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
@@ -40,6 +40,7 @@ interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string
   inputSchema: S;
   permissions?: never;
   kind?: never;
+  paginate?: never;
   approve?: never;
   needsApproval?: never;
   // Checked on validated arguments immediately before execution. A returned
@@ -84,6 +85,7 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
   if (typeof input !== 'string') {
     checkNoPermissions(input);
+    if ('paginate' in input) throw new TypeError('Use a portable read for pagination');
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
       throw new TypeError('Use defineTool with kind "action" and approve for an operation requiring confirmation');
     if (typeof input.execute !== 'function') throw new TypeError('A terminal tool needs an execute handler');
@@ -234,7 +236,8 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     schema,
     async (args, ctx: unknown) => {
       const request = executionContext(ctx);
-      const approved = await options.approve(structuredClone(args), request);
+      const input = receiptApprovals.has(options.approve) ? args : structuredClone(args);
+      const approved = await options.approve(input, request);
       request.abortSignal?.throwIfAborted();
       if (approved !== true) {
         const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
@@ -289,7 +292,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
       ? await bindSchema(schema, saved.calendar).safeParseAsync(saved.input)
       : await schema.safeParseAsync(saved);
     request.abortSignal?.throwIfAborted();
-    if (!parsed.success || encode(parsed.data) !== command.args) return false;
+    if (!parsed.success || approvalKey(parsed.data) !== approvalKey(JSON.parse(command.args))) return false;
     const approved = await options.approve(structuredClone(parsed.data), request);
     if (
       !approved ||

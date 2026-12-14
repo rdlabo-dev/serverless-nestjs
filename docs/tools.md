@@ -218,11 +218,16 @@ visibility and live permissions in the same scope as MCP. Use the original
 definition object. Copies, unregistered reads and actions are rejected.
 Project only the fields the answer needs before passing the result to a model.
 
+For a shared business calendar, set `calendar: services => ({ timeZone: services.timeZone })`
+on the catalog. Both `catalog.read` and `catalog.access` use it, including the
+MCP catalog adapter. Set `today` only when the business date is explicitly known.
+
 For a user who can edit just one of several shops, use these checks.
 
 1. `visible(rule, services)` checks whether any shop allows the operation.
 2. `authorize(rule, input, services)` checks the specific shop and throws on
-   denial. The optional `scope(services, work)` can route those reads to the
+   denial. Return nothing on success. Any returned value, including a boolean,
+   fails the check. The optional `scope(services, work)` can route those reads to the
    primary database.
 3. For an action with additional target checks, use `prepare` in place of
    `execute`. It reads current records and returns a function that accepts
@@ -296,3 +301,12 @@ Adding fields through `guardReads` requires a closed object with field-level
 validation. For whole-object rules, declare all fields explicitly, refine only
 the business fields, and authorize the target against context inside `execute`.
 A guard with empty fields sees only an empty object and the context.
+
+### Action identity and notifications
+
+Keep approved action inputs plain JSON after schema transforms. Use arrays for
+collections and ISO strings for dates. Object key order can vary between
+approval and dispatch. Array order is significant. A receipt is single-use.
+The optional `onActionStart` on a bound operation is a best-effort notification.
+Exceptions and rejected promises from it do not stop a write. Put all admission
+decisions in the authorization and approval callbacks.

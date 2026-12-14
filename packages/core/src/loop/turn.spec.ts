@@ -655,7 +655,7 @@ describe('invalid and aborted calls', () => {
   });
 });
 
-it('returns the aborted reply when a terminal finalize completes after the signal', async () => {
+it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (%s)', async (outcome) => {
   const abort = new AbortController();
   const reply = await runTurn({
     maxSteps: 1,
@@ -676,6 +676,7 @@ it('returns the aborted reply when a terminal finalize completes after the signa
           execute: async () => 'raw',
           finalize: async () => {
             abort.abort();
+            if (outcome === 'reject') throw new DOMException('The operation was aborted', 'AbortError');
             return 'finalized';
           },
         },
@@ -685,7 +686,7 @@ it('returns the aborted reply when a terminal finalize completes after the signa
   expect(reply).toBe('stopped');
 });
 
-it('returns the aborted reply when the answer handler resolves after the signal', async () => {
+it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async (outcome) => {
   const abort = new AbortController();
   const reply = await runTurn({
     maxSteps: 1,
@@ -700,6 +701,7 @@ it('returns the aborted reply when the answer handler resolves after the signal'
     infer: async () => ({ status: 'answer', answer: 'text', tokens: 1 }),
     answer: async () => {
       abort.abort();
+      if (outcome === 'reject') throw new DOMException('The operation was aborted', 'AbortError');
       return 'answered';
     },
   });
@@ -720,57 +722,6 @@ it('returns the aborted reply when infer rejects through cancellation', async ()
     aborted: () => 'stopped',
     signal: abort.signal,
     infer: async () => {
-      abort.abort();
-      throw new DOMException('The operation was aborted', 'AbortError');
-    },
-  });
-  expect(reply).toBe('stopped');
-});
-
-it('returns the aborted reply when finalize rejects through cancellation', async () => {
-  const abort = new AbortController();
-  const reply = await runTurn({
-    maxSteps: 1,
-    items: [],
-    context: () => undefined,
-    usage: () => {},
-    answer: () => 'answered',
-    unavailable: () => 'offline',
-    exhausted: () => 'clarify',
-    aborted: () => 'stopped',
-    signal: abort.signal,
-    infer: async () => ({ status: 'calls', calls: [{ args: undefined, name: 'a' }], tokens: 1 }),
-    query: () => ({
-      tools: [
-        {
-          name: 'a',
-          terminal: true,
-          execute: async () => 'raw',
-          finalize: async () => {
-            abort.abort();
-            throw new DOMException('The operation was aborted', 'AbortError');
-          },
-        },
-      ],
-    }),
-  });
-  expect(reply).toBe('stopped');
-});
-
-it('returns the aborted reply when answer rejects through cancellation', async () => {
-  const abort = new AbortController();
-  const reply = await runTurn({
-    maxSteps: 1,
-    items: [],
-    context: () => undefined,
-    query: () => ({ tools: [] }),
-    usage: () => {},
-    unavailable: () => 'offline',
-    exhausted: () => 'clarify',
-    aborted: () => 'stopped',
-    signal: abort.signal,
-    infer: async () => ({ status: 'answer', answer: 'text', tokens: 1 }),
-    answer: async () => {
       abort.abort();
       throw new DOMException('The operation was aborted', 'AbortError');
     },

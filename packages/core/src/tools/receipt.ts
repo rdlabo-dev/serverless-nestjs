@@ -1,5 +1,9 @@
+import { approvalKey } from './confirmation.js';
+
 // The approval is private to this invocation. A checkpoint must record
 // the same key the business service will receive, before dispatch.
+// This approval path validates the original and makes its own defensive copy.
+export const receiptApprovals = new WeakSet<object>();
 export const receiptKeys = new WeakMap<object, string>();
 
 /** A host consumes an exact, single-use approval and returns its business idempotency key. */
@@ -8,11 +12,11 @@ export function approvedAction<T extends object, R, I extends object = object>(
   run: (input: T, key: string, invocation: I) => Promise<R>,
 ) {
   const pending = new WeakMap<object, { input: string; key: string }>();
-  return {
+  const action = {
     async approve(input: T, invocation: I) {
       pending.delete(invocation);
       receiptKeys.delete(invocation);
-      const snapshot = JSON.stringify(input);
+      const snapshot = approvalKey(input);
       const key = await consume(structuredClone(input), invocation);
       if (typeof key !== 'string' || !key.trim()) return false;
       receiptKeys.set(invocation, key);
@@ -23,8 +27,10 @@ export function approvedAction<T extends object, R, I extends object = object>(
       const receipt = pending.get(invocation);
       pending.delete(invocation);
       receiptKeys.delete(invocation);
-      if (!receipt || receipt.input !== JSON.stringify(input)) throw new Error('Operation not permitted');
+      if (!receipt || receipt.input !== approvalKey(input)) throw new Error('Operation not permitted');
       return run(input, receipt.key, invocation);
     },
   };
+  receiptApprovals.add(action.approve);
+  return action;
 }

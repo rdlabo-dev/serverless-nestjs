@@ -554,3 +554,21 @@ test('a catalog write that loses its response reports an unknown outcome', async
   assert.deepEqual(result.structuredContent, { status: 'outcome_unknown' });
   assert.deepEqual(keys, ['receipt']);
 });
+
+test('the catalog resolves the same business date for host reads and MCP', async (t) => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const read = { name: 'sales', kind: 'read', permission: 'read', description: 'Sales',
+    inputSchema: z.strictObject({ date: z.iso.date() }), execute: async input => input };
+  const catalog = createToolCatalog({
+    register: [add => add(read)], visible: () => true, async authorize() {},
+    calendar: ctx => ({ today: ctx.today }),
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', catalog });
+  for (const today of ['2030-12-31', '2031-01-01']) {
+    const ctx = { today };
+    const input = { date: 'today' };
+    const client = await connect(t, server, ctx);
+    assert.deepEqual(await catalog.read(read, input, ctx), { date: today });
+    assert.deepEqual((await call(client, 'sales', input)).structuredContent, { date: today });
+  }
+});

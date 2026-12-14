@@ -160,10 +160,11 @@ test('a comparison uses all three current pages and no superseded records', asyn
     });
     const stock = tool({
       kind: ToolKind.Read, description: 'Look up stock',
-      inputSchema: z.object({ cursor: z.string().nullable() }),
-      async execute({ cursor }) {
+      inputSchema: z.strictObject({}),
+      paginate: true,
+      async execute() {
         count++;
-        return pageToolResult(changed && count === 1 ? ['obsolete', ...records] : records, cursor);
+        return changed && count === 1 ? ['obsolete', ...records] : records;
       },
     });
     const jev = async ({ questions }) => ({ tokens: 1, answers: Object.fromEntries(

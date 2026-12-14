@@ -34,7 +34,7 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
   assert.deepEqual(codec.decode(codec.encode(state)), state);
 });
 
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { createAgent, memoryBudgetStore, tool, ToolKind } from '@agent-inside/core';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])
@@ -337,13 +337,44 @@ test('recover looks up the business receipt after a committed action loses its r
     },
   });
   const store = lockedStore();
-  const connect = () => createAgent({
+  const budget = { accountId: 'shop', limitTokens: 50000, store: memoryBudgetStore() };
+  const connect = (startup) => createAgent({
     provider: actionSdk([]), tools: { reserve }, execution: { version: '1', checkpoints: true },
-    storage: { conversations: store },
+    storage: { conversations: store }, budget: startup,
   });
-  const first = await connect().run('reserve', { scope });
-  const resumed = await connect().resumeThread(first.threadId, { scope }).recover(first.runId);
+  const first = await connect(budget).run('reserve', { scope });
+  const thread = connect().resumeThread(first.threadId, { scope });
+  for (const other of [undefined, { ...budget, accountId: 'other' },
+    { accountId: 'shop', monthlyTokens: 50000, store: budget.store }]) {
+    assert.equal((await thread.recover(first.runId, { budget: other })).errorCode, 'thread_conflict');
+  }
+  assert.deepEqual(lookups, []);
+  assert.equal(writes.length, 1);
+  const resumed = await thread.recover(first.runId, { budget });
   assert.equal(resumed.finishReason, 'completed');
   assert.deepEqual(writes, [['receipt-1', 'receipt-1']]);
   assert.deepEqual(lookups, ['receipt-1']);
+});
+
+test('a v1 pending action survives a change in schema field order', async () => {
+  const store = lockedStore();
+  const writes = [];
+  function connect(shape) {
+    const reserve = tool({
+      kind: 'action', description: 'Reserve', inputSchema: z.object(shape),
+      approve: () => ({ summary: 'Reserve red', version: '1' }),
+      execute: input => writes.push(input),
+    });
+    return createAgent({
+      provider: actionSdk([]), tools: { reserve }, execution: { version: '1', interrupts: true },
+      storage: { conversations: store },
+    });
+  }
+  const sku = z.string(), qty = z.number().default(2);
+  const first = await connect({ sku, qty }).run('reserve', { scope });
+  const row = [...store.rows.values()][0];
+  assert.equal(row.interrupt.args, '{"sku":"red","qty":2}');
+  const thread = connect({ qty, sku }).resumeThread(first.threadId, { scope });
+  await thread.resume({ interruptId: first.interrupt.interruptId, approved: true });
+  assert.deepEqual(writes, [{ sku: 'red', qty: 2 }]);
 });

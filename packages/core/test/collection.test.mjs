@@ -323,3 +323,95 @@ test('paging and guards preserve literal-only calendar schemas', async () => {
     assert.deepEqual(await bound.execute({ ...input, date: '2026-12-14' }, { context: {} }), { date: '2026-12-14' });
   }
 });
+
+test('a boolean authorization result cannot admit a read or consume a write approval', async () => {
+  const calls = [];
+  const read = { name: 'stock', kind: 'read', permission: 'read', description: 'Stock',
+    inputSchema: z.object({}), execute: async () => calls.push('execute') };
+  const catalog = createToolCatalog({
+    register: [add => { add(read); add({ ...read, name: 'reserve', kind: 'action' }); }],
+    visible: () => true,
+    authorize: async () => false,
+  });
+  await assert.rejects(catalog.read(read, {}, {}), /authoriz/i);
+  const access = catalog.access({}, async () => { calls.push('approve'); return 'key'; });
+  for (const op of bindTools(catalog.tools))
+    await assert.rejects(op.execute({}, access), /authoriz/i);
+  assert.deepEqual(calls, []);
+});
+
+test('receipt inputs are plain JSON before approval and compare by value on dispatch', async () => {
+  const consumed = [];
+  const action = approvedAction(async input => { consumed.push(input); return 'key'; }, async () => 'ok');
+  const request = {};
+  for (const value of [new Set(['red']), new Date(), undefined, NaN, -0, [, 2]]) {
+    await assert.rejects(action.approve({ value }, request), /JSON/);
+  }
+  assert.deepEqual(consumed, []);
+  await action.approve({ sku: 'red', qty: 2 }, request);
+  assert.equal(await action.execute({ qty: 2, sku: 'red' }, request), 'ok');
+});
+
+test('SDK-shaped definitions cannot silently lose paging', () => {
+  assert.throws(() => tool({ inputSchema: z.object({}), paginate: true, execute() {} }), /kind/);
+});
+
+test('throwing and rejecting observers cannot consume an approval without dispatch', async () => {
+  const writes = [];
+  const action = { kind: 'action', inputSchema: z.object({}), description: 'Order' };
+  const [direct] = bindTools({ order: tool({ ...action, approve: () => true, execute: () => writes.push('direct') }) });
+  const catalog = createToolCatalog({
+    register: [add => add({ ...action, name: 'order', permission: 'write', execute: async () => writes.push('catalog') })],
+    visible: () => true, async authorize() {},
+  });
+  const [operation] = bindTools(catalog.tools);
+  for (const fail of ['throw', 'reject', 'getter']) {
+    const options = (context) => ({
+      context,
+      get onActionStart() {
+        if (fail === 'getter') {
+          writes.push('notify');
+          throw Error('log');
+        }
+        return () => {
+          writes.push('notify');
+          if (fail === 'reject') return Promise.reject(Error('log'));
+          throw Error('log');
+        };
+      },
+    });
+    await direct.execute({}, options({}));
+    await operation.execute({}, options(catalog.access({}, async () => 'key').context));
+    assert.deepEqual(writes.splice(0), ['notify', 'direct', 'notify', 'catalog']);
+  }
+});
+
+test('a transformed class cannot lose its identity and spend a receipt during cloning', async () => {
+  class Quantity { count = 1; }
+  let consumed = 0;
+  const config = {
+    kind: 'action', description: 'Order',
+    inputSchema: z.strictObject({ count: z.number().transform(() => new Quantity()) }),
+  };
+  const consume = async () => String(++consumed);
+  const [direct] = bindTools({ order: tool({ ...config, ...approvedAction(consume, async () => 1) }) });
+  const catalog = createToolCatalog({
+    register: [add => add({ ...config, name: 'order', permission: 'write', execute: async () => 1 })],
+    visible: () => true, async authorize() {},
+  });
+  const [bound] = bindTools(catalog.tools);
+  await assert.rejects(direct.execute({ count: 1 }, { context: {} }), /JSON/);
+  await assert.rejects(bound.execute({ count: 1 }, catalog.access({}, consume)), /JSON/);
+  assert.equal(consumed, 0);
+});
+
+test('disabling automatic paging leaves native cursors intact', async () => {
+  const permissions = definePermissions({ Read: 'read' });
+  const read = { kind: 'read', paginate: false, description: 'Stock',
+    inputSchema: z.strictObject({ cursor: z.number() }), execute: input => input };
+  for (const stock of [tool(read), permissions.tool({ ...read, permissions: ['read'] })]) {
+    const [bound] = bindTools({ stock });
+    const result = await bound.execute({ cursor: 2 }, { context: {}, permissions: bound.permissions });
+    assert.deepEqual(result, { cursor: 2 });
+  }
+});

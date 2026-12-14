@@ -49,6 +49,29 @@ export function tokenStore(store: WorkspaceStore) {
   };
 }
 
+// Auth can be used without Core. Reject values whose JSON representation loses
+// identity, including transformed inputs such as Set, Date and sparse arrays.
+function approvalInput(value: unknown, ancestors = new Set<object>()): unknown {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0)) return value;
+  if (!value || typeof value !== 'object' || ancestors.has(value)) throw new TypeError('Expected plain JSON input');
+  const array = Array.isArray(value);
+  const keys = Object.keys(value);
+  if ((!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+      Reflect.ownKeys(value).length !== keys.length + Number(array) ||
+      (array && (keys.length !== value.length || keys.some((k, i) => k !== String(i)))))
+    throw new TypeError('Expected plain JSON input');
+  ancestors.add(value);
+  const read = (key: string) => {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (!field || !('value' in field)) throw new TypeError('Expected plain JSON input');
+    return approvalInput(field.value, ancestors);
+  };
+  const snapshot = array ? keys.map(read) : Object.fromEntries(keys.sort().map(key => [key, read(key)]));
+  ancestors.delete(value);
+  return snapshot;
+}
+
 export function actionInbox(
   store: WorkspaceStore,
   owner: string,
@@ -57,19 +80,9 @@ export function actionInbox(
   binding: string,
 ) {
   return async (name: string, input: unknown, description = name) => {
-    const bytes = new TextEncoder().encode(
-      JSON.stringify([owner, binding, name, input], (_, value) => {
-        if (typeof value === 'number' && !Number.isFinite(value))
-          throw new TypeError('Expected finite action input');
-        return value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(
-              Object.keys(value)
-                .sort()
-                .map((key) => [key, value[key]]),
-            )
-          : value;
-      }),
-    );
+    // Hash and persist the same immutable snapshot, before yielding to the store.
+    const snapshot = approvalInput(input);
+    const bytes = new TextEncoder().encode(JSON.stringify([owner, binding, name, snapshot]));
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const key =
       'action:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -83,7 +96,7 @@ export function actionInbox(
         client,
         description,
         name,
-        input,
+        input: snapshot,
         expiresAt: Date.now() + workspacePolicy.approvalMinutes * 60000,
         approved: false,
       });

@@ -38,8 +38,12 @@ test('a result cursor never applies an old offset to changed data', async () => 
   assert.equal(second.restarted, false);
   assert.equal(second.nextCursor, null);
   assert.equal(JSON.parse(first.text + second.text).items[0], '🍷'.repeat(3000));
-  for (const cursor of [first.nextCursor, 'invalid']) {
-    const changed = await pageToolResult(small, cursor);
-    assert.deepEqual(changed, { text: JSON.stringify(small), restarted: true, nextCursor: null });
+  const changed = await pageToolResult(small, first.nextCursor);
+  assert.deepEqual(changed, { text: JSON.stringify(small), restarted: true, nextCursor: null });
+  const digest = first.nextCursor.split(':')[0];
+  const offset = first.text.indexOf('🍷') + 1;
+  for (const cursor of [digest + ':' + offset, first.nextCursor + ':extra']) {
+    const restarted = await pageToolResult({ items: ['🍷'.repeat(3000)] }, cursor);
+    assert.deepEqual(restarted, { ...first, restarted: true });
   }
 });

@@ -1,3 +1,4 @@
+import { Journal, matchesBudget, type Policy } from '../conversation/checkpoint.js';
 import { blocksNewRun, type ThreadStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
@@ -42,7 +43,7 @@ export async function prepareTurn(
       !row ||
       row.runId !== message.runId ||
       row.version !== policy.version ||
-      row.budgetScope !== budgetScope ||
+      !matchesBudget(row.budgetScope, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
       row.expiresAt <= Date.now() ||
       row.write?.state === 'claimed' ||
@@ -86,4 +87,46 @@ export async function prepareTurn(
   }
 
   return { message, state, restored };
+}
+
+// The authorized thread owns both checkpoint transitions under the same lock.
+export function openCheckpoint(
+  policy: Policy,
+  store: ThreadStore,
+  session: AuthorizedThread,
+  { message, state, restored }: ReadyTurn,
+  observation: Observation,
+  saved: () => void,
+) {
+  const journal = Journal.open(
+    policy,
+    store,
+    session.key,
+    restored ? state : state && { ...state, execution: undefined, interrupt: undefined },
+    message,
+    observation.runId,
+    session.budgetScope,
+    saved,
+  );
+  observation.journal = journal;
+  journal.row.calendar = observation.calendar;
+  const control = observation.control;
+  if (control) control.persist = () => journal.redirect(control.question(message), observation.tokens);
+}
+
+export async function discardCheckpoint(
+  policy: Policy, store: ThreadStore, session: AuthorizedThread, runId: string,
+) {
+  const { state, key, budgetScope, signal } = session;
+  const row = state?.execution;
+  if (
+    !state || !row || row.runId !== runId || row.version !== policy.version ||
+    !matchesBudget(row.budgetScope, budgetScope) ||
+    row.write !== undefined || state.interrupt !== undefined ||
+    !row.facts.length || !row.facts.every(f => policy.reads.has(f.name))
+  ) return false;
+  signal?.throwIfAborted();
+  const { execution, ...history } = state;
+  await store.save(key, history);
+  return true;
 }

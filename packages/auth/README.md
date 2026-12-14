@@ -313,7 +313,9 @@ Use `refresh()` to retry a failed connection list and `open(fragment)` to restar
 
 The first request for a change creates a pending
 item. After approval, repeat the operation on the same connection within the
-original window. JSON object key order can change. The values and array order
+original window. Use plain JSON values after validation. Nonfinite numbers,
+negative zero, sparse arrays, class instances and hidden fields are rejected
+before storing or consuming approval. JSON object key order can change. The values and array order
 must match. Refreshing an OAuth token keeps its grant. A different grant or
 personal token cannot consume the receipt.
 

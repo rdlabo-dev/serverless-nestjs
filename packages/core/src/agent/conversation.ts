@@ -1,5 +1,4 @@
 import { checkLimitPlacement } from '../usage/invocation.js';
-import { Journal } from '../conversation/checkpoint.js';
 import type { TurnEvent } from './contracts.js';
 import { Pause, type InterruptDecision } from '../tools/confirmation.js';
 import { decision, type ExecutionServices } from './interrupt.js';
@@ -7,7 +6,7 @@ import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observation } from '../conversation/observation.js';
 import type { Observer } from '../conversation/event-types.js';
-import { prepareTurn, type Command } from './transition.js';
+import { openCheckpoint, discardCheckpoint, prepareTurn, type Command } from './transition.js';
 import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
 import { memoryThreadStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
@@ -115,26 +114,7 @@ export function bindAgent(
         const { state, message, restored } = ready;
         observation.calendar = (restored && state?.execution?.calendar) || request.calendar;
         signal?.throwIfAborted();
-        if (policy) {
-          observation.journal = Journal.open(
-            policy,
-            store,
-            key,
-            restored ? state : state && { ...state, execution: undefined, interrupt: undefined },
-            message,
-            observation.runId,
-            request.budgetScope,
-            () => {
-              fresh = false;
-            },
-          );
-        }
-        if (observation.journal) observation.journal.row.calendar = observation.calendar;
-        if (control && observation.journal) {
-          const original = message;
-          const journal = observation.journal;
-          control.persist = () => journal.redirect(control.question(original), observation.tokens);
-        }
+        if (policy) openCheckpoint(policy, store, session, ready, observation, () => { fresh = false; });
         try {
           result = await runtime.run(message, structuredClone(state), signal, {
             ...request,
@@ -220,31 +200,14 @@ export function bindAgent(
         throw new TypeError('Invalid discard options');
       if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns permissions');
       const request = resolve(settings, billingScope);
-      const { allowedTools, signal, budgetScope } = request;
+      const { allowedTools, signal } = request;
       const lock = threadKey(id, scope, allowedTools);
       return serialize(store, lock, async () => {
         signal?.throwIfAborted();
         if (fresh) return false;
         const session = await loadAuthorized(store, lock, authorize, request);
         if (!session) return false;
-        const { state, key } = session;
-        const row = state?.execution;
-        if (
-          !state ||
-          !row ||
-          row.runId !== runId ||
-          row.version !== policy.version ||
-          row.budgetScope !== budgetScope ||
-          row.write !== undefined ||
-          state.interrupt !== undefined ||
-          !row.facts.length ||
-          !row.facts.every((f) => policy.reads.has(f.name))
-        )
-          return false;
-        signal?.throwIfAborted();
-        const { execution, ...history } = state;
-        await store.save(key, history);
-        return true;
+        return discardCheckpoint(policy, store, session, runId);
       });
     }
     return { submit, discard };

@@ -28,7 +28,7 @@ export function bindIdentity(
     return { scope, billingScope: scope, authorize: undefined };
   }
   const { principal } = identity;
-  if ('scope' in identity || !principal) throw new TypeError('Supply a trusted principal instead of scope');
+  if ('scope' in identity || principal === undefined || principal === null) throw new TypeError('Supply a trusted principal instead of scope');
   const session = auth.session(principal);
   const scope = owner({ scope: session.scope });
   const billingScope = owner({ scope: session.billingScope });

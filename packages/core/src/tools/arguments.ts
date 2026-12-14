@@ -55,7 +55,11 @@ export function parsedArguments<T>(call: ToolCall, parser: object) {
 
 // Provider call IDs and JSON object key order are not corrections.
 export function signature(call: ToolCall) {
-  return JSON.stringify([call.name, call.args], (_, value) =>
+  return canonicalJson([call.name, call.args]);
+}
+
+export function canonicalJson(input: unknown) {
+  return JSON.stringify(input, (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(
           Object.keys(value)
