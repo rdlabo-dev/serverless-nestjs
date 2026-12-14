@@ -15,8 +15,6 @@ export type TurnContext<C extends object, R extends object, Facts extends object
   permissions?: readonly string[];
   /** Model-visible routing hints for this request; never private data. */
   facts?: Facts;
-  /** Default language for built-in acknowledgements. Unknown locales have no implicit reply. */
-  locale?: string;
   /** Localized reply for a standalone thank-you, without generation. */
   acknowledgement?: string;
 };

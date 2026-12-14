@@ -9,9 +9,8 @@ import { resolveSelection } from './selection.js';
 export async function admitTurn({ request, dialogue }: PreparedTurn, budget: PreparedTurn['request']['budget']) {
   checkHostAccess(request, 'permissions');
   checkPlanLimits(request);
-  const { context, facts, permissions, calendar, selection, locale, ...settings } = snapshotOptions(request, [
+  const { context, facts, permissions, calendar, selection, ...settings } = snapshotOptions(request, [
     'selection',
-    'locale',
     'message',
     'context',
     'calendar',
@@ -37,11 +36,6 @@ export async function admitTurn({ request, dialogue }: PreparedTurn, budget: Pre
   if (typeof message !== 'string' || !message.trim()) return agentError('invalid_request');
   const turn = { ...settings, message, history: dialogue?.history ?? settings.history };
   if (dialogue?.screenEvents?.length) turn.sharedData = { screenEvents: dialogue.screenEvents, ...turn.sharedData };
-  if (turn.acknowledgement === undefined && !turn.constraints?.thanks && locale) {
-    const language = locale.split('-')[0]?.toLowerCase();
-    if (language === 'ja') turn.acknowledgement = 'どういたしまして。';
-    if (language === 'en') turn.acknowledgement = "You're welcome.";
-  }
   checkBudget(turn.budget);
   if (budget !== undefined && turn.budget !== undefined) throw new TypeError('Supply one budget per turn');
   if (context !== null && (!context || typeof context !== 'object'))

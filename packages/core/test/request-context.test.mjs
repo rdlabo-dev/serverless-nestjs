@@ -226,6 +226,13 @@ test('a configured clock preserves implicit lookup data and explicit field value
   assert.equal(plan.data.today, 'display date');
 });
 
+test('standalone thanks use normal generation unless the host supplies a reply', async () => {
+  for (const [locale, message] of [['ja-JP', 'ありがとう'], ['en', 'Thanks'], ['ar', 'شكراً']]) {
+    const plan = await createAgent({ ...base, prepare: () => ({ message, context: {}, locale }) }).plan({});
+    assert.equal(plan.constraints?.thanks, undefined);
+  }
+});
+
 test('request defaults respect class policies and never infer sharing from transcript fields', async () => {
   const events = [{ turn: 0, event: 'UI private', credential: 'never' }];
   class Config {
@@ -241,7 +248,7 @@ test('request defaults respect class policies and never infer sharing from trans
     instructions = 'Default';
     readInstructions = 'Short';
     prepare() {
-      return { context: {}, locale: 'ja-JP', selection: { kind: 'invoice', instructions: 'Selected' } };
+      return { context: {}, acknowledgement: 'Cu plăcere!', selection: { kind: 'invoice', instructions: 'Selected' } };
     }
   }
   const settings = new Config();
@@ -249,7 +256,7 @@ test('request defaults respect class policies and never infer sharing from trans
   assert.ok(!JSON.stringify(plan).includes('UI private'));
   assert.ok(!plan.tools.some((t) => t.name === 'hidden'));
   assert.ok(plan.instructions.endsWith('Default\nSelected'));
-  assert.deepEqual(plan.constraints.thanks.reply, { fields: [], action: null, message: 'どういたしまして。' });
+  assert.deepEqual(plan.constraints.thanks.reply, { fields: [], action: null, message: 'Cu plăcere!' });
   settings.transcript.shareEvents = true;
   const visible = await createAgent(settings).plan({});
   assert.deepEqual(visible.data.screenEvents, [{ turn: 0, event: 'UI private' }]);

@@ -2790,7 +2790,6 @@ export type TurnContext<C extends object, R extends object, Facts extends object
     context: C | null;
     permissions?: readonly string[];
     facts?: Facts;
-    locale?: string;
     acknowledgement?: string;
 };
 export type HostTurn<C extends object, R extends object, F extends object, S> = TurnContext<C, R, F> & Pick<AuthorizedTurn<R, F, S>, 'budget'>;
