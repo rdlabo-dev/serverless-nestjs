@@ -12,7 +12,7 @@ test('only a duplicate insert represents an existing workspace record', async ()
     transaction: (work) =>
       work(async (query) => {
         if (query.startsWith('INSERT')) throw failure;
-        return { affectedRows: 0 };
+        return [{ affectedRows: 0 }, undefined];
       }),
   });
   const insert = () => store.insert('action:key', 'owner', { id: 'item', expiresAt: Date.now() + 60000 });
@@ -28,7 +28,7 @@ test('approval uses the database flag and requires a mutation header', async () 
     sql: (parts) => parts[0].trim(),
     table: 'records',
     execute: async (query) =>
-      query.startsWith('SELECT') ? [{ data: '{"approved":false}', approved: 1 }] : undefined,
+      query.startsWith('SELECT') ? [[{ data: '{"approved":false}', approved: 1 }], []] : [undefined, []],
   });
   assert.deepEqual(await store.get('action:key'), { approved: true });
   await assert.rejects(store.approve('owner', 'item'), TypeError);

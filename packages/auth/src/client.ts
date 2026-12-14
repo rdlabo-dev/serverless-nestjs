@@ -50,7 +50,8 @@ export interface WorkspaceClientOptions<User extends object> {
   authenticate(): Promise<User | null>;
   headers(user: User): Promise<HeadersInit>;
   isCurrent(user: User): boolean;
-  watch?(user: User, invalidate: () => void): () => void;
+  /** Invalidate immediately on logout or account replacement. */
+  watch(user: User, invalidate: () => void): () => void;
   account?(user: User): string;
   onChange(state: Readonly<WorkspaceState>): void;
   onClose?(): void;
@@ -58,7 +59,7 @@ export interface WorkspaceClientOptions<User extends object> {
   fetch?: typeof fetch;
 }
 export type TokenIssueState = Readonly<
-  Pick<WorkspaceState, 'account' | 'busy' | 'failed' | 'copied'> & { secret: string }
+  Pick<WorkspaceState, 'account' | 'busy' | 'failed' | 'copied'> & { secret: string; uncertain: boolean }
 >;
 export interface TokenIssuer {
   /** Scoped to this dialog. Receives null when the session or dialog closes. */

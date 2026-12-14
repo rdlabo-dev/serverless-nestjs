@@ -13,14 +13,19 @@ export interface PendingAction {
   approved: boolean;
 }
 
+export type WorkspaceRecord =
+  PersonalToken | PendingAction | { kind: 'issuance'; id: string; expiresAt: number };
+
 /** Live records only. Conditional writes and deletes must be atomic on the primary. */
 export interface WorkspaceStore {
-  get(key: string): Promise<PersonalToken | PendingAction | undefined>;
-  list(owner: string): Promise<readonly (PersonalToken | PendingAction)[]>;
+  get(key: string): Promise<WorkspaceRecord | undefined>;
+  list(owner: string): Promise<readonly WorkspaceRecord[]>;
   /** Insert if absent or expired. */
-  insert(key: string, owner: string, value: PersonalToken | PendingAction): Promise<boolean>;
+  insert(key: string, owner: string, value: WorkspaceRecord): Promise<boolean>;
   /** Compare the current record id and state. A stale approval cannot consume a replacement. */
   approve(owner: string, id: string): Promise<boolean>;
+  /** Atomically delete only an unapproved action. */
+  decline(owner: string, id: string): Promise<boolean>;
   remove(owner: string, id: string): Promise<boolean>;
 }
 

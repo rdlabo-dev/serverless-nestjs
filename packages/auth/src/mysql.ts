@@ -1,10 +1,10 @@
-import type { WorkspaceStore } from './approvals.js';
+import type { WorkspaceStore, WorkspaceRecord } from './approvals.js';
 
-type RecordData = Parameters<WorkspaceStore['insert']>[2];
-type Execute<Q> = (statement: Q) => Promise<unknown>;
+type MysqlResult = readonly [readonly unknown[] | { affectedRows: number }, readonly unknown[] | undefined];
+type Execute<Q> = (statement: Q) => Promise<MysqlResult>;
 
 /** Pass a parameterizing SQL tag, a trusted table identifier and a primary connection.
- * Execute returns rows for SELECT and the driver's affectedRows header for mutations.
+ * Execute returns the mysql2 result tuple.
  */
 export interface MysqlWorkspaceOptions<Q, Table> {
   sql(parts: TemplateStringsArray, ...values: (Table | string | number)[]): Q;
@@ -24,7 +24,7 @@ function duplicate(error: unknown): boolean {
   );
 }
 
-function changed(result: unknown) {
+function changed([result]: MysqlResult) {
   if (
     !result ||
     typeof result !== 'object' ||
@@ -34,10 +34,10 @@ function changed(result: unknown) {
     throw new TypeError('Expected a MySQL result header');
   return result.affectedRows === 1;
 }
-function decode(result: unknown): RecordData[] {
+function decode([result]: MysqlResult): WorkspaceRecord[] {
   if (!Array.isArray(result)) throw new TypeError('Expected MySQL rows');
   return result.map(({ data, approved }) => {
-    const record: RecordData = typeof data === 'string' ? JSON.parse(data) : data;
+    const record: WorkspaceRecord = typeof data === 'string' ? JSON.parse(data) : data;
     return 'approved' in record ? { ...record, approved: approved === true || approved === 1 } : record;
   });
 }
@@ -90,6 +90,13 @@ export function createMysqlWorkspaceStore<Q, Table>({
       return changed(
         await execute(
           sql`UPDATE ${table} SET approved=1 WHERE user_id=${owner} AND id=${id} AND record_key LIKE 'action:%' AND approved=0 AND expires_at>${Date.now()}`,
+        ),
+      );
+    },
+    async decline(owner, id) {
+      return changed(
+        await execute(
+          sql`DELETE FROM ${table} WHERE user_id=${owner} AND id=${id} AND record_key LIKE 'action:%' AND approved=0 AND expires_at>${Date.now()}`,
         ),
       );
     },

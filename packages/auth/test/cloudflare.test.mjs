@@ -180,11 +180,31 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     const result = await fetch('/user/mcp', {
       headers,
       method: 'POST',
-      body: JSON.stringify({ action: 'issue', label: 'stale', write: scope === 'reader', lifetime: 30 }),
+      body: JSON.stringify({
+        action: 'issue',
+        requestId: crypto.randomUUID(),
+        label: 'stale',
+        write: scope === 'reader',
+        lifetime: 30,
+      }),
     });
     assert.equal(result.status, 403);
   }
-  const issuePersonal = (lifetime) => manage({ action: 'issue', label: 'read', write: false, lifetime });
+  const once = {
+    action: 'issue',
+    requestId: crypto.randomUUID(),
+    label: 'one',
+    write: false,
+    lifetime: 'never',
+  };
+  const replies = await Promise.all([manage(once), manage(once)]);
+  assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
+  const created = await replies.find((r) => r.ok).json();
+  assert.equal((await (await manage()).json()).tokens.filter((t) => t.label === 'one').length, 1);
+  await manage({ action: 'revokeToken', id: created.id });
+  assert.equal((await manage(once)).status, 409);
+  const issuePersonal = (lifetime) =>
+    manage({ action: 'issue', requestId: crypto.randomUUID(), label: 'read', write: false, lifetime });
   for (const invalid of [null, 0, 91, '7', false]) assert.equal((await issuePersonal(invalid)).status, 400);
   for (const lifetime of [7, 30, 90, 'never']) {
     const start = Date.now();
@@ -200,7 +220,9 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     await manage({ action: 'revokeToken', id: token.id });
     assert.notEqual((await call(token.secret)).status, 200);
   }
-  const { secret } = await (await manage({ action: 'issue', write: true, label: 'test' })).json();
+  const { secret } = await (
+    await manage({ action: 'issue', requestId: crypto.randomUUID(), write: true, label: 'test' })
+  ).json();
   assert.ok(secret.startsWith('ai_pat_'));
   assert.equal((await fetch('/user/mcp', { headers: { authorization: 'Bearer ' + secret } })).status, 404);
   assert.equal((await call(secret)).status, 200);
@@ -300,7 +322,9 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   const item = (await (await manage()).json()).pending.find((p) => p.input.qty === 4);
   assert.equal(item.description, 'Reserve stock');
   assert.equal((await manage({ action: 'approve', id: item.id })).status, 200);
-  const otherKey = await (await manage({ action: 'issue', write: true, label: 'second' })).json();
+  const otherKey = await (
+    await manage({ action: 'issue', requestId: crypto.randomUUID(), write: true, label: 'second' })
+  ).json();
   assert.deepEqual(await (await call(otherKey.secret, selection)).json(), { approved: false });
   const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
   assert.equal((await call(next.access_token)).status, 200);

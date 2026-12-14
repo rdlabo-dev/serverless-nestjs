@@ -121,6 +121,24 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       };
       if (!validToken(form, policy)) return invalid();
       if (form.write && !policy.canWrite) return forbidden();
+      // Reserve before minting. A lost response must never cause a second mint.
+      const { requestId } = body;
+      if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(requestId))
+        return invalid();
+      const hash = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(JSON.stringify([owner, audience, requestId])),
+      );
+      const key =
+        'issue:' + Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (
+        !(await store.insert(key, owner, {
+          kind: 'issuance',
+          id: crypto.randomUUID(),
+          expiresAt: Date.now() + 86400000,
+        }))
+      )
+        return new Response(null, { status: 409 });
       const days = form.lifetime;
       const requested = form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
       return json(
@@ -139,7 +157,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       else if (action === 'approve' || action === 'decline') {
         const records = await store.list(owner);
         if (!records.some((r) => 'approved' in r && r.id === id && isPending(r))) return forbidden();
-        if (!(await (action === 'approve' ? store.approve(owner, id) : store.remove(owner, id))))
+        if (!(await (action === 'approve' ? store.approve(owner, id) : store.decline(owner, id))))
           return forbidden();
       } else return invalid();
       return json({ ok: true });

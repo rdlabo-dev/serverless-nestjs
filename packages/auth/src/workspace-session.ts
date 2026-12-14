@@ -64,6 +64,8 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
   let unsubscribe: (() => void) | undefined;
   let query = '';
   let attempt = 0;
+  let listMode = false;
+  let copyFailed = false;
   let issuing: ReturnType<typeof tokenView> | undefined;
   function publish(change: Partial<WorkspaceState>) {
     if (signal.aborted) return;
@@ -89,28 +91,44 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
     close(true);
     return false;
   }
-  async function request<T>(body?: object): Promise<T> {
+  async function request<T>(body?: object, issuance?: ReturnType<typeof tokenView>): Promise<T> {
     if (!user || !current()) throw new Error('Session changed');
     const headers = new Headers(await options.headers(user));
     headers.set('content-type', 'application/json');
     if (!current()) throw new Error('Session changed');
+    const transport = new AbortController();
+    const abort = () => transport.abort();
     const init: RequestInit & { cache: 'no-store' } = {
       method: body ? 'POST' : 'GET',
       cache: 'no-store',
       redirect: 'error',
-      signal,
+      signal: transport.signal,
       headers,
       ...(body && { body: JSON.stringify(body) }),
     };
-    const response = await (options.fetch ?? fetch)(options.url, init);
-    if (!response.ok) throw new Error('Workspace request failed');
-    const result = await response.json();
-    if (!current()) throw new Error('Session changed');
-    return result as T;
+    if (issuance && issuing !== issuance) throw new Error('Dialog closed');
+    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, 30000);
+    try {
+      // Once dispatched, only a definitive rejection makes resubmission safe.
+      if (issuance) issuance.submitted = true;
+      const response = await (options.fetch ?? fetch)(options.url, init);
+      if (!response.ok) {
+        if (issuance && [400, 401, 403].includes(response.status)) issuance.submitted = false;
+        throw new Error('Workspace request failed');
+      }
+      const result = await response.json();
+      if (!current()) throw new Error('Session changed');
+      return result as T;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
   }
   async function perform<T>(work: () => Promise<T>): Promise<T | undefined> {
     if (state.busy || !current()) return;
     attempt++;
+    copyFailed = false;
     publish({ busy: true, failed: false, copied: null });
     try {
       const result = await work();
@@ -136,13 +154,17 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
     const value = kind === 'url' ? state.connections?.endpoint : issuing?.secret;
     if (!value || !current()) return;
     const id = ++attempt;
-    publish({ copied: null, failed: false });
+    publish({ copied: null, failed: state.failed && !copyFailed });
+    copyFailed = false;
     try {
       if (!options.writeClipboard) throw new Error('Clipboard unavailable');
       await options.writeClipboard(value);
       if (id === attempt && current()) publish({ copied: kind });
     } catch {
-      if (id === attempt && current()) publish({ failed: true });
+      if (id === attempt && current()) {
+        copyFailed = !state.failed;
+        publish({ failed: true });
+      }
     }
   }
   return {
@@ -160,13 +182,14 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
           close(true);
           return;
         }
-        unsubscribe = options.watch?.(account, () => close(true));
+        unsubscribe = options.watch(account, () => close(true));
         if (signal.aborted) {
           unsubscribe?.();
           return;
         }
         publish({ account: options.account?.(account) ?? '' });
-        if (!fragment) return await refresh();
+        listMode = !fragment;
+        if (listMode) return await refresh();
         query = decodeURIComponent(fragment.slice(1));
         const { clientName, clientId, redirectUri, scope } = await request<
           Omit<WorkspaceConsent, 'canIssue' | 'canWrite'> & { scope: string[] }
@@ -179,7 +202,7 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
       }
     },
     async refresh() {
-      if (!issuing && state.connections) await perform(refresh);
+      if (!issuing && listMode) await perform(refresh);
     },
     async decide(allow: boolean) {
       if (!query || !state.consent) return;
@@ -202,6 +225,10 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
         await show({
           options: policy,
           subscribe(listener) {
+            if (!current() || issuing !== view) {
+              listener(null);
+              return () => {};
+            }
             return view.subscribe(listener, state);
           },
           canDismiss: (done) => issuing !== view || (!state.busy && (!view.secret || done)),
@@ -209,21 +236,25 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
             if (issuing === view) await copy('token');
           },
           async issue(form) {
-            if (issuing !== view || view.secret || !current()) return;
+            if (issuing !== view || view.submitted || !current()) return;
             const input = { ...policy.defaults, ...form };
             await perform(async () => {
               if (!validToken(input, policy) || (input.write && !policy.canWrite))
                 throw new Error('Invalid token request');
-              const { secret } = await request<{ secret: string }>({
-                action: 'issue',
-                label: input.label.trim(),
-                write: input.write,
-                lifetime: input.lifetime,
-              });
+              const requestId = crypto.randomUUID();
+              const { secret } = await request<{ secret: string }>(
+                {
+                  action: 'issue',
+                  requestId,
+                  label: input.label.trim(),
+                  write: input.write,
+                  lifetime: input.lifetime,
+                },
+                view,
+              );
               if (issuing !== view || !current()) return;
+              if (typeof secret !== 'string' || !secret) throw new Error('Missing token');
               view.secret = secret;
-              view.publish(state);
-              await refresh();
             });
           },
         });
@@ -232,6 +263,7 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
         issuing = undefined;
         attempt++;
         publish({ copied: null });
+        if (view.submitted && current()) await perform(refresh);
       }
     },
     async revoke(item: WorkspaceConnection) {
@@ -249,6 +281,7 @@ function tokenView() {
   const listeners = new Set<(value: TokenIssueState | null) => void>();
   let closed = false;
   return {
+    submitted: false,
     secret: '',
     subscribe(listener: (value: TokenIssueState | null) => void, state: WorkspaceState) {
       if (closed) listener(null);
@@ -261,7 +294,14 @@ function tokenView() {
       };
     },
     snapshot({ account, busy, failed, copied }: WorkspaceState): TokenIssueState {
-      return Object.freeze({ account, busy, failed, copied, secret: this.secret });
+      return Object.freeze({
+        account,
+        busy,
+        failed,
+        copied,
+        uncertain: this.submitted && !busy && !this.secret,
+        secret: this.secret,
+      });
     },
     publish(state: WorkspaceState) {
       for (const listener of listeners) listener(this.snapshot(state));

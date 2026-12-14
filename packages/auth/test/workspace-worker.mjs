@@ -22,10 +22,15 @@ const workspace = createWorkersWorkspace({
     },
     async approve(owner, id) {
       for (const data of records.values())
-        if (data.id === id && data.owner === owner) {
+        if (data.id === id && data.owner === owner && data.approved === false) {
           data.approved = true;
           return true;
         }
+      return false;
+    },
+    async decline(owner, id) {
+      for (const [key, data] of records)
+        if (data.id === id && data.owner === owner && data.approved === false) return records.delete(key);
       return false;
     },
     async remove(owner, id) {

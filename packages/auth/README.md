@@ -289,7 +289,14 @@ Offer issuance only when `connections.tokenOptions` is present. Use
 settles **on dismissal**. Start with `issuer.options.defaults`, show only the provided
 lifetimes, and offer writes only when `canWrite` is true. Submit with `issuer.issue(form)`.
 Use `issuer.subscribe(renderDialog)` to observe the one-time secret only inside this dialog. A null value means the dialog must close. Use `issuer.copy()` to copy the secret and `issuer.canDismiss(done)` to guard dismissal.
-Keep state in memory. Closing the dialog clears the secret. The server checks current permissions again.
+Wire `watch` to invalidate the login immediately on sign-out or account change. Keep state in memory.
+Closing the dialog clears the secret before refreshing the list. If `uncertain` is true,
+show a notice to check the list and revoke any inaccessible token. Never retry issuance automatically.
+The client submits once per dialog. The management endpoint requires a fresh UUID
+`requestId` per issue operation and reserves it for 24 hours before minting. Replaying it
+returns HTTP 409 even after revocation. The reservation contains no secret.
+Use `refresh()` to retry a failed connection list and `open(fragment)` to restart authentication.
+ The server checks current permissions again.
 
 The first request for a change creates a pending
 item. After approval, repeat the operation on the same connection within the
@@ -298,14 +305,14 @@ must match. Refreshing an OAuth token keeps its grant. A different grant or
 personal token cannot consume the receipt.
 
 Store live records on the primary database. Enforce unique keys and atomic
-conditional approval and deletion. Use the returned receipt ID as an idempotency
+conditional approval and deletion. `decline` must atomically delete only a pending, unapproved action. Use the returned receipt ID as an idempotency
 key in the business transaction. Approval alone never performs the write.
 
 ### MySQL 8 storage
 
 `@agent-inside/auth/mysql` exports `createMysqlWorkspaceStore`. Supply a binding SQL tag,
 a trusted table identifier, a primary executor and an atomic transaction callback.
-The executor returns the first mysql2 result (rows or a mutation header). For example, with Drizzle:
+The executor returns the full mysql2 result tuple. For example, with Drizzle:
 
 ```ts
 import { sql } from 'drizzle-orm';
@@ -314,8 +321,8 @@ import { createMysqlWorkspaceStore } from '@agent-inside/auth/mysql';
 const store = createMysqlWorkspaceStore({
   sql: sql<unknown>,
   table: accessTable,
-  execute: async statement => (await db.execute(statement))[0],
-  transaction: work => db.transaction(tx => work(async statement => (await tx.execute(statement))[0])),
+  execute: statement => db.execute(statement),
+  transaction: work => db.transaction(tx => work(statement => tx.execute(statement))),
 });
 ```
 

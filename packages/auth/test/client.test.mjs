@@ -30,6 +30,7 @@ function view(override = {}) {
     account: (user) => user.name,
     headers: async () => ({ authorization: 'app' }),
     isCurrent: () => current,
+    watch: () => () => {},
     onChange: (s) => {
       state = s;
     },
@@ -88,7 +89,12 @@ test('issue once, suppress concurrent requests and discard the secret when the d
   });
   assert.equal(dialog, null);
   await stale.issue({ ...defaults, label: 'second' });
-  assert.deepEqual(v.calls, [null, { action: 'issue', label: 'test', write: false, lifetime: 90 }, null]);
+  assert.ok(v.calls[1].requestId);
+  assert.deepEqual(v.calls, [
+    null,
+    { action: 'issue', requestId: v.calls[1].requestId, label: 'test', write: false, lifetime: 90 },
+    null,
+  ]);
 });
 test('old approval and connection handles cannot target a new login with matching IDs', async () => {
   const v = view();
@@ -198,11 +204,12 @@ test('a failed list refresh preserves the issued secret and blocks a second issu
     let dialog;
     issuer.subscribe((value) => (dialog = value));
     await issuer.issue({ ...defaults, label: 'A' });
-    assert.equal(v.state.failed, true);
+    assert.equal(calls, 1);
     assert.equal(dialog.secret, 'one');
     await issuer.issue({ ...defaults, label: 'A' });
     assert.equal(issues, 1);
   });
+  assert.equal(v.state.failed, true);
   assert.ok(!('secret' in v.state));
 });
 
@@ -231,4 +238,121 @@ test('an issuer still opening on logout cannot observe a later login or issue a 
     v.calls.filter(Boolean).map((call) => call.label),
     ['current'],
   );
+});
+
+test('a delayed login notification cannot expose a secret to a new subscriber', async () => {
+  const v = view();
+  await v.client.open();
+  await v.client.withIssuer(async (issuer) => {
+    let original;
+    issuer.subscribe((s) => (original = s));
+    await issuer.issue({ ...defaults, label: 'A' });
+    assert.ok(original.secret);
+    v.leave();
+    const seen = [];
+    issuer.subscribe((s) => seen.push(s));
+    assert.deepEqual(seen, [null]);
+    assert.equal(original, null);
+    assert.equal(v.state.signedOut, true);
+  });
+});
+
+test('a lost issue response seals the dialog and refreshes once after dismissal', async () => {
+  let sent = 0,
+    gets = 0;
+  const v = view({
+    fetch: async (_, init) => {
+      if (init.body) {
+        sent++;
+        throw Error('reply lost');
+      }
+      gets++;
+      return Response.json(data);
+    },
+  });
+  await v.client.open();
+  await v.client.withIssuer(async (issuer) => {
+    let dialog;
+    issuer.subscribe((s) => (dialog = s));
+    await issuer.issue({ ...defaults, label: 'A' });
+    assert.equal(dialog.uncertain, true);
+    assert.equal(issuer.canDismiss(false), true);
+    await issuer.issue({ ...defaults, label: 'B' });
+    assert.equal(sent, 1);
+    assert.equal(gets, 1);
+  });
+  assert.equal(gets, 2);
+});
+
+test('retry initial list failure and preserve stale-list warning across clipboard success', async () => {
+  let gets = 0;
+  const v = view({
+    writeClipboard: async () => {},
+    fetch: async () => {
+      if (++gets !== 2) throw Error('offline');
+      return Response.json(data);
+    },
+  });
+  await v.client.open();
+  assert.equal(v.state.failed, true);
+  await v.client.refresh();
+  assert.equal(v.state.failed, false);
+  await v.client.refresh();
+  await v.client.copyUrl();
+  assert.equal(v.state.copied, 'url');
+  assert.equal(v.state.failed, true);
+});
+
+test('preflight failures and definitive denials keep the form editable', async () => {
+  let headers = 0,
+    posts = 0;
+  const v = view({
+    headers: async () => {
+      if (++headers === 2) throw Error('session refresh failed');
+      return {};
+    },
+    fetch: async (_, init) => {
+      if (!init.body) return Response.json(data);
+      if (++posts === 1) return new Response(null, { status: 403 });
+      return Response.json({ secret: 'issued' });
+    },
+  });
+  await v.client.open();
+  await v.client.withIssuer(async (issuer) => {
+    let dialog;
+    issuer.subscribe((s) => (dialog = s));
+    for (const count of [0, 1]) {
+      await issuer.issue({ ...defaults, label: 'test' });
+      assert.equal(posts, count);
+      assert.equal(dialog.failed, true);
+      assert.equal(dialog.uncertain, false);
+    }
+    await issuer.issue({ ...defaults, label: 'test' });
+    assert.equal(dialog.secret, 'issued');
+  });
+});
+
+test('closing cancels a pending request without AbortSignal.any', async () => {
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
+  const started = deferred();
+  try {
+    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true });
+    const v = view({
+      fetch: async (_, init) => {
+        started.resolve(init.signal);
+        return new Promise((_, reject) =>
+          init.signal.addEventListener('abort', () => reject(Error('closed'))),
+        );
+      },
+    });
+    const open = v.client.open();
+    const signal = await started.promise;
+    v.client.close();
+    assert.equal(signal.aborted, true);
+    await open;
+    assert.equal(v.state.failed, false);
+  } finally {
+    if (original) Object.defineProperty(AbortSignal, 'any', original);
+    else delete AbortSignal.any;
+  }
 });

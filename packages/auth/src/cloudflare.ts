@@ -4,7 +4,15 @@ import OAuthProvider, {
   type OAuthProviderOptions,
   type OAuthResourceAuth,
 } from '@cloudflare/workers-oauth-provider';
-import { grant, snapshot, validId, type Access, type Policy, type Principal, type Identity } from './policy.js';
+import {
+  grant,
+  snapshot,
+  validId,
+  type Access,
+  type Policy,
+  type Principal,
+  type Identity,
+} from './policy.js';
 import { personalTokens, type TokenStore } from './tokens.js';
 
 export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<
@@ -14,7 +22,10 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
   resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
   mcp: {
     readonly authorization: 'manual';
-    handle: (request: Request, access: { context: C; permissions: readonly string[]; identity: Identity }) => Promise<Response>;
+    handle: (
+      request: Request,
+      access: { context: C; permissions: readonly string[]; identity: Identity },
+    ) => Promise<Response>;
   };
   permissions?: Policy<C, P>['permissions'];
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
@@ -37,7 +48,8 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   options: WorkersAuthOptions<Env, C, P>,
 ) {
   const { mcp, authorize, permissions, storage: configure, ...provider } = options;
-  if (mcp.authorization !== 'manual') throw new TypeError('Workers OAuth requires an MCP server without auth');
+  if (mcp.authorization !== 'manual')
+    throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
@@ -57,9 +69,12 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
             const page = await api.listUserGrants(principal.userId, { cursor, limit: 100 });
             const parent = page.items.find(
               (item) =>
-                item.userId === principal.userId && item.clientId === clientId && item.metadata?.grantId === grantId,
+                item.userId === principal.userId &&
+                item.clientId === clientId &&
+                item.metadata?.grantId === grantId,
             );
-            if (parent) return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
+            if (parent)
+              return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
             cursor = page.cursor;
           } while (cursor);
           return null;
@@ -113,7 +128,8 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
               expiresAt: auth.expiresAt === undefined ? undefined : auth.expiresAt * 1000,
             };
           } else {
-            if (!configure || !auth.token.startsWith('ai_pat_')) return new Response('Forbidden', { status: 403 });
+            if (!configure || !auth.token.startsWith('ai_pat_'))
+              return new Response('Forbidden', { status: 403 });
             identity = props as Identity;
           }
           if (issue) {
@@ -134,4 +150,4 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
 }
 
 export { createWorkersWorkspace, WorkspaceScope, type WorkspaceOptions } from './workspace.js';
-export type { WorkspaceStore, PendingAction } from './approvals.js';
+export type { WorkspaceStore, WorkspaceRecord, PendingAction } from './approvals.js';
