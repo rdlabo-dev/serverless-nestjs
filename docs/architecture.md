@@ -1,6 +1,6 @@
 # Why we built it
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 In the restaurant app the initial goal was simple. Let a low-cost model answer
 restaurant staff by calling the APIs we already had. Jev could distinguish
@@ -19,7 +19,7 @@ provides per-step controls. [Deep Agents](https://docs.langchain.com/oss/javascr
 includes context summarization. The [Codex turn loop](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs/core/src/session/turn.rs)
 and [history manager](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs/core/src/context_manager/history.rs)
 informed our separation of a turn from its saved conversation. See the
-[feature decisions and source links](../CODEX.md) for the comparison.
+[feature decisions and source links](codex.md) for the comparison.
 
 The gap for us was having to connect these policies again in every app.
 We wanted a wine inventory assistant and a restaurant assistant to share

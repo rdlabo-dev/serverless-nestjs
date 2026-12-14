@@ -31,5 +31,10 @@
     "@types/node": "^26.0.0",
     "serverless": "4.49.0",
     "typescript": "^6.0.2"
+  },
+  "overrides": {
+    "@nestjs/cli": {
+      "minimatch": "11.0.10"
+    }
   }
 }

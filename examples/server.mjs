@@ -1,4 +1,4 @@
-import { lookup } from './inventory.mjs';
+import { lookup } from './support/inventory.mjs';
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 

@@ -6,7 +6,7 @@ const write = process.argv.includes('--write');
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 const read = (file) => readFileSync(file, 'utf8');
 const packages = readdirSync('packages').sort();
-if (write) mkdirSync('api', { recursive: true });
+if (write) mkdirSync('test/api', { recursive: true });
 for (const name of packages) {
   const dir = resolve('packages', name);
   const pkg = JSON.parse(read(dir + '/package.json'));
@@ -70,7 +70,7 @@ for (const name of packages) {
     lines.push(printer.printNode(ts.EmitHint.Unspecified, decl, decl.getSourceFile()));
   }
   lines.push('```', '');
-  const output = 'api/' + name + '.api.md';
+  const output = 'test/api/' + name + '.api.md';
   const report = lines.join('\n');
   if (write) writeFileSync(output, report);
   else if (read(output) !== report)

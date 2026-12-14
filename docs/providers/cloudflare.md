@@ -1,6 +1,6 @@
 # Cloudflare AI
 
-[Overview](../README.md) · [OpenRouter](openrouter.md) · [Stock tool](inventory.mjs)
+[Overview](../../README.md) · [OpenRouter](openrouter.md) · [Stock tool](../../examples/support/inventory.mjs)
 
 ## Direct binding
 
@@ -24,21 +24,21 @@ console.log(turn.text, turn.usage.totalTokens);
 
 Keep imports at module scope and run the example inside your handler.
 Replace the sample inventory with an authorized
-service and [scope the store](../docs/conversations.md#continue-a-thread)
+service and [scope the store](../conversations.md#continue-a-thread)
 for follow-ups. Use `turn.text` for display. After an action, the model
 drafts a reply from the operation name, public status and any fields explicitly selected by `toModelOutput`. Reviewing or
 correcting that draft cannot repeat the write. If the draft is unavailable,
 the runtime uses a short status message.
 
-To skip the AI SDK dependency entirely, use the [direct Worker handler](worker.mjs)
+To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/worker.mjs)
 with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
-schema and scoped SDK tools](../docs/tools.md#define-tools-that-share-a-scope)
+schema and scoped SDK tools](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 
 The direct preset uses `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-astra`.
 Your gateway must have access to the selected models. Override any tier
 with `models: { routine: 'your-model-id' }` using an ID without the `openai/` prefix.
-For custom request bodies, use the [screen example](../docs/screen.md#use-a-custom-request-and-propose-screen-actions).
+For custom request bodies, use the [screen example](../screen.md#use-a-custom-request-and-propose-screen-actions).
 The default output
 limits are 1,200 tokens for routine and 2,400 for the other tiers.
 Override `maxOutputTokens` or supply per-model `settings` if necessary.
@@ -117,5 +117,5 @@ It disables gateway logs and caching for these decisions and sets a
 An unavailable review cannot approve an action or answer. The runtime first reads the response cost. If absent, it waits up to 150 ms
 for a matching gateway log when the response includes a log ID and the binding
 supports lookup. It never enables logging. If no amount is available, optional
-[rates](../docs/usage.md#usage-and-cost) can supply estimates for Jev and each answer model.
+[rates](../usage.md#usage-and-cost) can supply estimates for Jev and each answer model.
 Without a full breakdown, `usage.cost` is `null`.

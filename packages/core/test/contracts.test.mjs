@@ -3,8 +3,8 @@ import test from 'node:test';
 import { createAgent, definePermissions, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
-import { localProvider } from '../../../examples/local-provider.mjs';
-import { tools } from '../../../examples/inventory.mjs';
+import { localProvider } from '../../../examples/support/local-provider.mjs';
+import { tools } from '../../../examples/support/inventory.mjs';
 import { z } from 'zod';
 
 const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });

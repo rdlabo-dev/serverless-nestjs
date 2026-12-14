@@ -1,22 +1,22 @@
 # How the restaurant app connects an assistant
 
-[Developer guide](../GUIDE.md) · [Custom requests](screen.md)
+[Developer guide](README.md) · [Custom requests](screen.md)
 
 ## Try the integration locally
 
 Run `npm ci` and `npm run example:shared` in this repository.
-The [chat and MCP example](../examples/shared.mjs) uses one [permissioned inventory tool](../examples/staff-tools.mjs)
+The [chat and MCP example](../examples/shared.mjs) uses one [permissioned inventory tool](../examples/support/staff-tools.mjs)
 for both entry points. Both clients return the count for the same SKU.
 
 For a custom screen, [inventoryScreen](../examples/screen.mjs) uses the same lookup.
 `draftReply` supplies drafting instructions without changing the data returned to MCP.
-Use a structured provider such as [Workers AI](../examples/cloudflare.md).
+Use a structured provider such as [Workers AI](providers/cloudflare.md).
 The offline chat fixture uses AI SDK models and cannot run this screen handler.
 
 ```js
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { inventoryScreen } from './examples/screen.mjs';
-import { Permission } from './examples/staff-tools.mjs';
+import { Permission } from './examples/support/staff-tools.mjs';
 
 // Called after authentication. Bind inventory to the authorized tenant.
 export function handleScreen(request, env, session) {

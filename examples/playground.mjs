@@ -1,12 +1,12 @@
-import { printEvent } from './trace.mjs';
+import { printEvent } from './support/trace.mjs';
 import { createInterface } from 'node:readline';
 import { createAgent } from '@agent-inside/core';
-import { tools } from './inventory.mjs';
+import { tools } from './support/inventory.mjs';
 
 async function connect(mode) {
   switch (mode) {
     case undefined:
-      return (await import('./local-provider.mjs')).localProvider;
+      return (await import('./support/local-provider.mjs')).localProvider;
     case '--openrouter': {
       const key = process.env.OPENROUTER_API_KEY;
       if (!key) throw new Error('Set OPENROUTER_API_KEY');

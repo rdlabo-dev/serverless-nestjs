@@ -5,7 +5,7 @@ import { createAgent, definePermissions, ToolKind } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';
-import { connect, localAuth, principal } from '../examples/local-auth.mjs';
+import { connect, localAuth, principal } from '../examples/support/local-auth.mjs';
 import { actionSdk } from '../packages/core/test/action-fixture.mjs';
 import { z } from 'zod';
 const contract = JSON.parse(readFileSync(new URL('stock.v1.json', import.meta.url)));

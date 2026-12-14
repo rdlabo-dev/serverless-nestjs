@@ -1,6 +1,6 @@
 # Conversations
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 ### Continue a thread
 
@@ -65,8 +65,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgent } from '@agent-inside/core';
 import { fileThreads } from './examples/file-threads.mjs';
-import { tools } from './examples/inventory.mjs';
-import { localProvider as provider } from './examples/local-provider.mjs';
+import { tools } from './examples/support/inventory.mjs';
+import { localProvider as provider } from './examples/support/local-provider.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'stock-'));
 async function connect() {

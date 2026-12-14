@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { createAgent, ToolKind, tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { localProvider } from '../../../examples/local-provider.mjs';
+import { localProvider } from '../../../examples/support/local-provider.mjs';
 
 for (const kind of ['direct', 'sdk'])
   test(kind + ' ephemeral data travels only to this model invocation', async () => {

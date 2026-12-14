@@ -1,6 +1,6 @@
 # Vercel AI Gateway
 
-[Overview](../README.md) · [Stock tool](inventory.mjs)
+[Overview](../../README.md) · [Stock tool](../../examples/support/inventory.mjs)
 
 Install core with `ai@^6.0.191` and `zod@4`. Set `AI_GATEWAY_API_KEY` on
 the server. This preset takes an explicit Gateway API key, including on
@@ -26,7 +26,7 @@ console.log(turn.text, turn.usage.totalTokens, turn.usage.cost);
 ```
 
 For a server, replace the sample stock fixture with a user-scoped reader.
-[Bind the thread store](../docs/conversations.md#continue-a-thread) to the
+[Bind the thread store](../conversations.md#continue-a-thread) to the
 same user and tenant before resuming across requests.
 
 The preset sends classification and review to `typesafe-ai/jev` through
@@ -36,5 +36,5 @@ AI SDK 6 handles generation and tool calls. The default tiers are
 tier with `createAgent({ provider, tools, models: { routine: 'openai/gpt-4.1' } })`.
 
 Reported Gateway charges include decisions and generations. If any charge
-is unavailable and no matching [rates](../docs/usage.md#usage-and-cost)
+is unavailable and no matching [rates](../usage.md#usage-and-cost)
 were supplied, the whole turn's cost is `null`.

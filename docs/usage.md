@@ -1,6 +1,6 @@
 # Usage and cost
 
-[Developer guide](../GUIDE.md)
+[Developer guide](README.md)
 
 Both managed `createAgent` and structured `createStructuredAgent` accept
 `budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to
