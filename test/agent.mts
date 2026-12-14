@@ -252,3 +252,13 @@ createAgent(staleSettings);
 const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens: 0 };
 // @ts-expect-error A monthly account cannot set invocation limits.
 monthlyBudget(misplacedMonthlyCap);
+
+import { createToolCatalog } from '@agent-inside/core/tools';
+export const catalog = createToolCatalog<{ id: string }, 'view'>({
+  register: [],
+  visible: () => true,
+  authorize: async () => {},
+});
+export const access = catalog.access({ id: 'test' });
+export const optionsFor = (id: string) => ({ ...catalog.access({ id }), scope: [id] as const });
+export const operations = catalog.tools;

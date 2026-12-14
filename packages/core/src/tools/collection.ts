@@ -3,9 +3,22 @@ import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
 import type { ToolContext, ActionProjection } from './terminal.js';
 
-interface CatalogRequest<C> {
+export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
+interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
+  readonly [requiresOwner]: true;
+}
+export interface OwnedCatalog<C> {
+  readonly [requiresOwner]: (context: C) => void;
+}
+export interface CatalogRequest<C> {
+  readonly [requiresOwner]: true;
   services: C;
   approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
+}
+
+export interface CatalogAccess<C> {
+  context: Readonly<CatalogRequest<C>>;
+  allowedTools: string[];
 }
 
 interface Rule<P> {
@@ -38,6 +51,23 @@ export type RegisterTool<C extends object, P extends string> = <S extends z.ZodO
         )),
 ) => void;
 
+export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
+  readonly [name: string]: CatalogTool<C>;
+}
+
+export interface ToolCatalog<C, P> {
+  /** Invoke only an exact registered read. Actions cannot be called through this method. */
+  read<S extends z.ZodObject, R>(
+    definition: CatalogRead<C, P, S, R>,
+    input: z.input<NoInfer<S>>,
+    services: C,
+    signal?: AbortSignal,
+  ): Promise<NonNullable<R> | null>;
+  tools: CatalogTools<C>;
+  rules: readonly Rule<P>[];
+  access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
+}
+
 /** Bind schemas once. Visibility is a discovery filter, authorization runs again on the validated target. */
 export function createToolCatalog<C extends object, P extends string>(options: {
   register: readonly ((add: RegisterTool<C, P>) => void)[];
@@ -45,7 +75,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
   visible(rule: Readonly<Rule<P>>, context: C): boolean;
   authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
-}) {
+}): ToolCatalog<C, P> {
   const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
   const rules: Rule<P>[] = [];
   const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
@@ -82,7 +112,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       let bound: ReturnType<typeof bindRead> | undefined;
       reads.set(definition, async (args, services, abortSignal) => {
         bound ??= bindRead();
-        const result = await bound.execute(args, { context: { services, approve: undefined }, abortSignal });
+        const result = await bound.execute(args, { context: { services, approve: undefined, [requiresOwner]: true }, abortSignal });
         if (result === undefined) throw new TypeError('Invalid tool arguments');
         return result;
       });
@@ -137,10 +167,18 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       if (!invoke) throw new TypeError('Expected a registered read');
       return (await invoke(input, services, signal)) as NonNullable<R> | null;
     },
-    tools: Object.freeze(tools),
+    tools: Object.freeze(Object.assign(
+      Object.fromEntries<CatalogTool<C>>(
+        Object.entries(tools).map(
+          ([name, operation]) =>
+            [name, Object.freeze({ ...operation, [requiresOwner]: true as const })] as const,
+        ),
+      ),
+      { [requiresOwner]: (_context: CatalogRequest<C>) => {} },
+    )),
     rules: Object.freeze(rules),
-    access(services: C, approve?: CatalogRequest<C>['approve']) {
-      const context = Object.freeze({ services, approve });
+    access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C> {
+      const context = Object.freeze({ services, approve, [requiresOwner]: true as const });
       return {
         context,
         allowedTools: rules.filter((rule) => visible(rule, context)).map((rule) => rule.name),

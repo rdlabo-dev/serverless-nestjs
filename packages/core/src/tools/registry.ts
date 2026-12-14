@@ -137,7 +137,7 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 // Handlers consume context contravariantly, so a catalog requires all
 // services used by any of its entries, while preserving its exact keys.
 export type PortableTools = Record<string, ToolOperation<never>>;
-export type ToolServices<T extends PortableTools> = T[keyof T] extends ToolOperation<infer C> ? C : never;
+export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 
 type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
   kind: ToolKind;

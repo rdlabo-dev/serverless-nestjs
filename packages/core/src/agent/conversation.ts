@@ -49,6 +49,7 @@ export interface Runtime {
 export function bindAgent(
   runtime: Runtime,
   options: {
+    requiresScope?: boolean;
     timeZone?: string;
     onEvent?: Observer;
     limits?: InvocationLimits;
@@ -64,6 +65,7 @@ export function bindAgent(
 
   function open(id: string, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
+    if (options.requiresScope && !scope) throw new TypeError('Catalog chat requires a trusted scope');
     threadKey(id, scope);
     async function submit(
       command: Command,

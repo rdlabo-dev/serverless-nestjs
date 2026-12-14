@@ -470,3 +470,34 @@ const quantity:number|null=await catalog.read(readStock,{sku:'red'},{userId:1});
 await catalog.read(readStock,{sku:3},{userId:1});
 // @ts-expect-error No action can be invoked as a read.
 await catalog.read({...readStock,kind:'action'},{sku:'red'},{userId:1});
+const scopedCatalog = createAgent({ provider: vercelGateway('test'), tools: catalog.tools });
+const staff = catalog.access({userId:1});
+// @ts-expect-error Tool visibility is not a conversation owner.
+await scopedCatalog.run('red',staff);
+await scopedCatalog.run('red',{...staff,scope:['tenant','user','membership']});
+// @ts-expect-error Manual catalogs require a scope for thread handles too.
+scopedCatalog.startThread();
+const namedCatalog = createAgent<typeof staff.context>({ provider: vercelGateway('test'), tools: catalog.tools });
+// @ts-expect-error Explicit context must not drop the owner requirement.
+namedCatalog.startThread();
+const mixedCatalog = createAgent({ provider: vercelGateway('test'), tools: { ...catalog.tools, extra: portableTools.stock } });
+// @ts-expect-error A merged catalog must not drop the owner requirement.
+mixedCatalog.startThread();
+const explicitCatalog = createAgent<typeof staff.context,string>({provider:vercelGateway('test'), tools:catalog.tools});
+// @ts-expect-error Explicit names must not drop the owner requirement.
+explicitCatalog.startThread();
+const special = operation({
+  kind: ToolKind.Read, description:'Special', inputSchema:base.inputSchema,
+  execute: (_, {context}: {context:{special:string}}) => context.special,
+});
+const catalogWithSpecialService = createAgent({provider:preset,tools:{...catalog.tools,special}});
+// @ts-expect-error The additional tool still requires its service.
+await catalogWithSpecialService.run('x',{...staff,scope:['tenant','user']});
+await catalogWithSpecialService.run('x',{...staff,context:{...staff.context,special:'ok'},scope:['tenant','user']});
+// @ts-expect-error A mixed catalog still requires ownership.
+catalogWithSpecialService.startThread();
+// @ts-expect-error The catalog also requires its own context.
+await catalogWithSpecialService.run('x',{...staff,context:{special:'ok'},scope:['tenant','user']});
+const catalogSubset = createAgent<typeof staff.context,'stock'>({provider:preset,tools:{stock:catalog.tools.stock!}});
+// @ts-expect-error Selecting a single entry does not make it anonymous.
+catalogSubset.startThread();

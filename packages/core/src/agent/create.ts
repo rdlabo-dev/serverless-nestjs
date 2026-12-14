@@ -1,3 +1,4 @@
+import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ConversationInput } from '../request/transcript.js';
 import { bindRequestAgent, type RequestAgentOptions } from '../request/register.js';
 import type { RequestAgent } from '../request/handler.js';
@@ -124,6 +125,12 @@ export function createAgent<
   Q extends ConversationInput = ConversationInput,
 >(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
+export function createAgent<T extends Catalog, C extends object>(
+  options: AgentOptions<never> & { execution?: never; tools: T & OwnedCatalog<C> },
+): ScopedAgent<C & Services<T>, string, undefined>;
+export function createAgent<C extends object, Name extends string = string>(
+  options: AgentOptions<C, Name> & { execution?: never; tools: OwnedCatalog<C> & Record<Name, unknown> },
+): ScopedAgent<C, Name, undefined>;
 export function createAgent<Name extends string>(
   options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
 ): Agent<object, Name>;
@@ -132,7 +139,9 @@ export function createAgent<T extends Catalog, const E extends ExecutionConfig>(
 ): ScopedAgent<Services<T>, keyof T & string, E>;
 export function createAgent<T extends Catalog>(
   options: AgentOptions<never> & { tools: T; execution?: never },
-): Agent<Services<T>, keyof T & string>;
+): Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
+  ? Agent<Services<T>, keyof T & string>
+  : ScopedAgent<Services<T>, keyof T & string, undefined>;
 export function createAgent(options: AgentOptions & { execution?: never }): Agent;
 export function createAgent<C extends object, Name extends string = string>(
   options: ExplicitOptions<C, Name, Both>,
@@ -148,7 +157,7 @@ export function createAgent<C extends object, Name extends string = string>(
 ): ScopedAgent<C, Name, ExecutionConfig>;
 export function createAgent<C extends object, Name extends string = string>(
   options: AgentOptions<C, Name> & { tools: Record<Name, unknown>; execution?: never },
-): Agent<C, Name>;
+): C extends { readonly [requiresOwner]: true } ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
 export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
   options: AuthenticatedAgentOptions<T, P> & { execution?: E },
 ): AuthenticatedAgent<P, E>;
@@ -202,6 +211,11 @@ function registerAgent(
   if (services?.checkpoints && account && 'reserve' in account)
     throw new TypeError('Checkpoints require an identifiable token allowance');
   return bindAgent(runtime, {
+    requiresScope:
+      (!!config.tools && requiresOwner in config.tools) ||
+      Object.values(config.tools ?? {}).some(
+        (tool) => tool && typeof tool === 'object' && requiresOwner in tool,
+      ),
     timeZone,
     storage,
     budget: account,
