@@ -1,3 +1,4 @@
+import { renderSources, type SourceReply } from './presentation/render.js';
 import { tool } from './tools/registry.js';
 import { ToolKind } from './tools/define.js';
 import { surfaceSchema, type ReplyComponent, type SourceCatalog, type SourceValue } from './presentation/surface.js';
@@ -23,6 +24,10 @@ export function createReplyCatalog<const Id extends string>(catalogId: Id) {
     schema,
     createSurface,
     supports,
+    /** Render trusted source IDs directly, with text alternatives for clients without cards. */
+    render(ids: readonly string[], options: SourceReply) {
+      return renderSources(createSurface, ids, options);
+    },
     /** Read-only renderer. Without a private context only text and layouts are available. */
     presentation<C extends object>(options: {
       sources: SourceCatalog;

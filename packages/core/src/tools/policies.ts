@@ -81,7 +81,7 @@ export type ReadRegistry<
   /** Wrap a plain reply message into the app's reply type. */
   reply(message: string, details?: Omit<import('./controls.js').Step, 'message'>): R;
   /** Map a tool failure to the reply shown to the user. */
-  onToolError?(error: unknown, name: string, context: C): R | Promise<R>;
+  onToolError?(error: unknown, name: string, context: C): R | string | Promise<R | string>;
 };
 
 // Compile registration once. Capture neither a user nor a conversation here.
@@ -206,6 +206,14 @@ export function prepareReads<
     const reads = await Promise.all(
       definitions.filter((d) => !d.permits || d.permits(permissions)).map((d) => d.bind(messages, calendar)),
     );
-    return bindReads(reads, { context, onError: onToolError && ((error, name) => onToolError(error, name, context)) });
+    return bindReads(reads, {
+      context,
+      onError:
+        onToolError &&
+        (async (error, name) => {
+          const result = await onToolError(error, name, context);
+          return typeof result === 'string' ? reply(result) : result;
+        }),
+    });
   };
 }

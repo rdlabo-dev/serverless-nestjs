@@ -225,3 +225,48 @@ test('a configured clock preserves implicit lookup data and explicit field value
   assert.equal(plan.data.sku, 'A');
   assert.equal(plan.data.today, 'display date');
 });
+
+test('request defaults respect class policies and never infer sharing from transcript fields', async () => {
+  const events = [{ turn: 0, event: 'UI private', credential: 'never' }];
+  class Config {
+    provider = provider;
+    schema = base.schema;
+    tools = {
+      hidden: tool({ kind: ToolKind.Read, description: 'Hidden', inputSchema: z.object({}), execute: () => 'bad' }),
+    };
+    get policies() {
+      return { hidden: { enabled: () => false } };
+    }
+    transcript = { read: () => ({ latest: 'Q', history: [], screenEvents: events, events }) };
+    instructions = 'Default';
+    readInstructions = 'Short';
+    prepare() {
+      return { context: {}, locale: 'ja-JP', selection: { kind: 'invoice', instructions: 'Selected' } };
+    }
+  }
+  const settings = new Config();
+  const plan = await createAgent(settings).plan({});
+  assert.ok(!JSON.stringify(plan).includes('UI private'));
+  assert.ok(!plan.tools.some((t) => t.name === 'hidden'));
+  assert.ok(plan.instructions.endsWith('Default\nSelected'));
+  assert.deepEqual(plan.constraints.thanks.reply, { fields: [], action: null, message: 'どういたしまして。' });
+  settings.transcript.shareEvents = true;
+  const visible = await createAgent(settings).plan({});
+  assert.deepEqual(visible.data.screenEvents, [{ turn: 0, event: 'UI private' }]);
+  assert.ok(!JSON.stringify(visible.classification).includes('UI private'));
+});
+
+test('localized fallback and choice schema only accept known replies and bounded positions', async () => {
+  const { localizedConstraints } = await import('@agent-inside/core/structured');
+  const { choiceSelections, readTurn } = await import('@agent-inside/core/context/schema');
+  const { nextCalendarDay } = await import('@agent-inside/core/tools');
+  assert.equal(nextCalendarDay('2024-02-28'), '2024-02-29');
+  assert.equal(nextCalendarDay('2026-12-31'), '2027-01-01');
+  assert.equal(localizedConstraints({ help: { description: 'Help', en: 'Hello' } }, 'en').help.reply.message, 'Hello');
+  assert.throws(() => localizedConstraints({ help: { description: 'Help' } }, 'fr'));
+  assert.equal(readTurn.safeParse(-1).success, false);
+  const choices = choiceSelections({ sku: z.string() }, { groups: 1, items: 3 });
+  assert.deepEqual(choices.parse([{ sku: 'a', numbers: [3] }]), [{ sku: 'a', numbers: [3] }]);
+  for (const numbers of [[], [0], [4], [1, 2, 3, 1]])
+    assert.equal(choices.safeParse([{ sku: 'a', numbers }]).success, false);
+});

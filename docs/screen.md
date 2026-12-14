@@ -19,6 +19,9 @@ Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `
 - When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier, model and SDK tools. Without history, SDK tools receive the current question. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
 - Add `policies: { stock: { enabled: ctx => ctx.canRead, progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
 - By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `routing: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
+- For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
+- Set `instructions` and an optional shorter `readInstructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
+- Set the authorized turn's `locale` to `ja` or `en` for a default acknowledgement. Other languages require explicit wording. A custom `thanks` constraint takes precedence over the default.
 - Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response after a lookup on follow-up turns.
 - Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
   `budget: { store, scope, period, limitTokens }` for atomic reservations.
@@ -43,7 +46,7 @@ const { chat, shared } = defineReads<Services, Reply>()({
   previousCount: { tool: previousCount, enabled: ctx => !!ctx.previous },
 });
 
-const agent = createAgent({ ...chat, provider, schema, prepare, reply });
+const agent = createAgent({ ...chat, provider, schema, prepare });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
 ```
 
@@ -52,6 +55,18 @@ in the chat request's `prepare` result. Use `guard` for shared input checks.
 Use `enabled` only for chat-only entries. Renderers, progress, routing and
 `onError(error, context)` apply to chat only. The MCP adapter receives the
 original portable result after the same guard. Check that it is safe to share.
+
+For a known recoverable failure, use `onError: { when, report, message }`.
+Only a synchronous `when(error)` returning true enables the fallback.
+Core calls the optional `report(error, context)` once and formats
+`message(context)` even if reporting fails. Let authorization failures
+propagate. Avoid sending exception details to the model.
+
+For deterministic source lists use `cards.render(ids, { values, message, plain })`.
+Pass `plain: true` for a text-only client. The renderer keeps source order,
+deduplicates IDs and records a textual summary. A custom `alternative` can
+supply app-specific media descriptions without exposing the media URL.
+
 
 ## Share reads without sharing the chat response
 
@@ -81,9 +96,16 @@ The supplied dialogue stays visible. Filter it by authorized scope before submis
 
 ## Custom requests
 
+The `@agent-inside/core/context/schema` entry provides `readTurn` for an
+observation index and `choiceSelections(fields, { groups, items })` for bounded
+one-based positions. Resolve them against the original authorized offers
+with `resolveChoices`. Use `nextCalendarDay` from `@agent-inside/core/tools`
+for a civil day increment. The application determines opening days.
+
 Use `createAgent({ provider, tools })` for text and managed threads. For an
-app with its own authorized transcript and reply format, register `schema`,
-`prepare` and `reply` together on `createAgent`. This mode uses a structured
+app with its own authorized transcript, register `schema` and `prepare` on
+`createAgent`. Core uses `screenReply` by default. Supply `reply` when your
+response requires additional fields. This mode uses a structured
 provider. It accepts a typed request object, and the host owns authorization
 and history. Do not supply `auth`, server thread storage or durable execution
 in this mode.

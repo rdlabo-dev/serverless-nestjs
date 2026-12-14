@@ -10,7 +10,13 @@ type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
   ({ shared: true; enabled?: never } | { shared?: false }) & {
     tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R>;
     guard?: { fields: z.ZodRawShape };
-    onError?: (error: unknown, context: C) => R | Promise<R>;
+    onError?:
+      | ((error: unknown, context: C) => R | Promise<R>)
+      | {
+          when: (error: unknown) => boolean;
+          report?: (error: unknown, context: C) => void | Promise<void>;
+          message: (context: C) => string;
+        };
     permissions?: never;
     approve?: never;
     needsApproval?: never;
@@ -66,10 +72,17 @@ export function defineReads<C extends object, R extends object>() {
       if (expose === true) shared[name] = read;
       if (onError) errors.set(name, onError);
     }
-    function onToolError(error: unknown, name: string, context: C) {
+    async function onToolError(error: unknown, name: string, context: C) {
       const handle = errors.get(name);
       if (!handle) throw error;
-      return handle(error, context);
+      if (typeof handle === 'function') return handle(error, context);
+      if (handle.when(error) !== true) throw error;
+      try {
+        await handle.report?.(error, context);
+      } catch {
+        /* Diagnostics must not replace the intended fallback. */
+      }
+      return handle.message(context);
     }
     return {
       chat: { tools: tools as { [K in keyof T]: RequestTool<C, R> }, policies, onToolError },

@@ -60,3 +60,11 @@ If the catalog is unavailable or takes longer than one second, the runtime uses 
 If you bring your own Jev connection, it receives `{ state, questions }`
 and returns `{ answers, tokens }` with optional model, input/output counts
 and cost. See the linked provider examples for working configurations.
+
+### Workers request deadlines
+
+For the structured Workers AI provider, `workersProvider(ai, gatewayId, { deadlineMs: 100_000 })`
+starts a fresh deadline per provider connection. Classification and generation
+share the remaining allowance. The per-call `timeoutMs` still caps each generation.
+Use either a relative duration or an absolute `deadline`. The gateway timeout
+does not cancel application tools.

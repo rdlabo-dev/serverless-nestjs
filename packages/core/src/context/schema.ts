@@ -25,6 +25,24 @@ export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: num
 export const clarification = z.enum(['yes_no', 'none']);
 
 // Shared by clients validating proposals and servers building screen tools.
+export const readTurn = z.number().int().nonnegative();
+
+/** One-based selections refer to a previously shown list. The host supplies its grouping fields. */
+export function choiceSelections<const F extends z.ZodRawShape>(fields: F, limits: { groups: number; items: number }) {
+  if ('numbers' in fields) throw new TypeError('Reserved choice field: numbers');
+  for (const limit of [limits.items, limits.groups])
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid choice limit');
+  return z
+    .array(
+      z.strictObject({
+        ...fields,
+        numbers: z.array(z.number().int().min(1).max(limits.items)).min(1).max(limits.items),
+      }),
+    )
+    .min(1)
+    .max(limits.groups);
+}
+
 export function screenStep({ maxLength = 1200, maxFields = 16, maxValueLength = 1500 } = {}) {
   return z.object({
     message: z.string().min(1).max(maxLength),

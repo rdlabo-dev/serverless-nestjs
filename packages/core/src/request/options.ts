@@ -7,7 +7,7 @@ export type TurnContext<C extends object, R extends object, Facts extends object
   'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'
 > & {
   /** A public record kind, never an ID. Loading its evidence isolates broader memory by default. */
-  selection?: { kind: string; load?: (context: C) => Promise<object | undefined> };
+  selection?: { kind: string; instructions?: string; load?: (context: C) => Promise<object | undefined> };
   calendar?: import('../tools/calendar.js').CalendarOptions;
   /** Null disables scoped access and defaults to isolated memory. Only explicitly supplied presentation tools remain. */
   context: C | null;
@@ -15,6 +15,8 @@ export type TurnContext<C extends object, R extends object, Facts extends object
   permissions?: readonly string[];
   /** Model-visible routing hints for this request; never private data. */
   facts?: Facts;
+  /** Default language for built-in acknowledgements. Unknown locales have no implicit reply. */
+  locale?: string;
   /** Localized reply for a standalone thank-you, without generation. */
   acknowledgement?: string;
 };

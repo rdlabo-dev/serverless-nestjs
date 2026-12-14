@@ -446,3 +446,16 @@ createAgent({
 const privateReader = { read(input: {messages:string[];secret:string}) { return {latest:input.secret.trim(),history:[]}; } };
 // @ts-expect-error The input schema does not guarantee secret.
 createAgent({...plainOptions, transcript: privateReader,prepare:()=>({context:{}})});
+
+const standardRequest = {
+  schema: z.object({ message: z.string() }),
+  provider: direct,
+  tools: {},
+  prepare: ({ message }: { message: string }) => ({ message, context: {} }),
+};
+const standardTurn = await createAgent(standardRequest).run({ message: 'test' });
+if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'completed') {
+  standardTurn.output.fields.map(field => field.id);
+}
+// @ts-expect-error Required app-specific reply fields need a formatter.
+const missingFormatter: RequestAgentOptions<{message:string}, object, {message:string; tag:string}> = standardRequest;

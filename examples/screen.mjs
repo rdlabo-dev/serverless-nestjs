@@ -9,7 +9,6 @@ export function inventoryScreen(provider, authorize) {
     provider,
     schema: z.strictObject({ message: z.string().trim().min(1) }),
     tools: { stock: draftReply(tools.stock, { instructions: 'Report the exact stock count and SKU.' }) },
-    reply: (message) => ({ message, action: null, fields: [] }),
     async prepare({ message }) {
       const access = await authorize();
       if (!access) return new Response(null, { status: 403 });

@@ -88,7 +88,13 @@ export async function compose<Surface>(
   };
 }
 
-export function answerHistory(message: string, nodes: readonly ReplyComponent[]): string {
+export function answerHistory(
+  message: string,
+  nodes: readonly ReplyComponent[],
+  previous?: { message: string; historySummary: string },
+): string {
+  if (previous && !message.includes(previous.message))
+    return [previous.historySummary, message].join('\n').slice(0, 1450);
   const evidence = nodes.flatMap((node) =>
     node.component === 'Text'
       ? [node.text]

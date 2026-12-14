@@ -87,3 +87,19 @@ test('stored surfaces must use the negotiated catalog and a valid tree', () => {
   surface.createSurface.components = [{ id: 'root', component: 'Card', child: 'root' }];
   assert.equal(cards.schema.safeParse(surface).success, false);
 });
+
+test('ordered sources render once with safe plain alternatives and bounded history', async () => {
+  const { answerHistory } = await import('@agent-inside/core/presentation');
+  const values = new Map([
+    ['photo', { component: 'Image', url: 'https://example.org/private.jpg', '@accessibility': { label: 'red' } }],
+    ['label', { component: 'Text', text: 'Product' }],
+  ]);
+  const card = cards.render(['label', 'photo', 'photo'], { values });
+  assert.equal(card.surface.createSurface.components.length, 2);
+  assert.equal(card.historySummary, 'Product\nImage: red');
+  const plain = cards.render(['label', 'photo'], { values, plain: true, separator: ' ' });
+  assert.equal(plain.message, 'Product red');
+  assert.equal(plain.surface, undefined);
+  assert.equal(answerHistory('updated', [], card), 'Product\nImage: red\nupdated');
+  assert.equal(cards.render(['missing'], { values }), undefined);
+});

@@ -51,6 +51,10 @@ const dayInput = z.union([
     .strictObject({ dayOfMonth: z.number().int().min(1).max(31), direction: z.enum(['next', 'previous']) })
     .describe('Day without month. Next and previous both include today.'),
 ]);
+export function nextCalendarDay(day: string): string {
+  return label(shift(atMidnight(iso.parse(day)), 1));
+}
+
 function bounds(anchor: Date, periodName: z.infer<typeof period>, weekStartsOn: number) {
   const offset = periodName.startsWith('last_') ? -1 : periodName.startsWith('next_') ? 1 : 0;
   if (periodName.endsWith('_week')) {

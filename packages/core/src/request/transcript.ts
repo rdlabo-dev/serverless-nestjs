@@ -1,8 +1,15 @@
+import { z } from 'zod';
 import type { RuntimeTurn } from './options.js';
 import { agentError } from '../transport/errors.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
 
-export type ConversationInput = { latest: string; history: readonly DialogueMessage[] };
+export type ConversationInput = {
+  latest: string;
+  history: readonly DialogueMessage[];
+};
+
+// A custom transcript may have private events of any shape. Project only opted-in fields.
+const publicEvents = z.array(z.object({ turn: z.number().int().nonnegative(), event: z.string() }));
 
 type Awaitable<T> = T | Promise<T>;
 
@@ -13,13 +20,13 @@ export type RequestSource<I, Q extends ConversationInput, Turn> =
       prepare: (input: I) => Awaitable<Response | (Turn & { message: string })>;
     }
   | {
-      transcript: { read: (input: NoInfer<I>) => Q };
+      transcript: { shareEvents?: boolean; read: (input: NoInfer<I>) => Q };
       prepare: (input: I, question: Q) => Awaitable<Response | (Turn & { message?: never; history?: never })>;
     };
 
 export type PreparedTurn = {
   request: RuntimeTurn & { message?: string };
-  dialogue?: { message: string; history: readonly DialogueMessage[] };
+  dialogue?: { screenEvents?: z.output<typeof publicEvents>; message: string; history: readonly DialogueMessage[] };
 };
 
 export function bindSource(
@@ -33,6 +40,7 @@ export function bindSource(
     };
   }
   if (typeof options.transcript?.read !== 'function') throw new TypeError('Supply a transcript reader');
+  const shareEvents = options.transcript.shareEvents === true;
   const read = options.transcript.read.bind(options.transcript);
   const prepare = options.prepare.bind(options);
   return async (input) => {
@@ -43,6 +51,13 @@ export function bindSource(
     if (request instanceof Response) return request;
     if ('message' in request || 'history' in request)
       throw new TypeError('The transcript supplies message and history');
-    return { request, dialogue: { message: latest, history } };
+    return {
+      request,
+      dialogue: {
+        message: latest,
+        history,
+        screenEvents: shareEvents && 'events' in question ? publicEvents.parse(question.events) : undefined,
+      },
+    };
   };
 }

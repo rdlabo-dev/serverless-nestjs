@@ -104,7 +104,7 @@ type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
 export function createAgent<
   I extends object,
   C extends object,
-  R extends object,
+  R extends object = import('../tools/controls.js').Step,
   Facts extends object = object,
   Scope = string,
   T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
@@ -116,7 +116,7 @@ export function createAgent<
 export function createAgent<
   I extends object,
   C extends object,
-  R extends object,
+  R extends object = import('../tools/controls.js').Step,
   Facts extends object = object,
   Scope = string,
   T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,

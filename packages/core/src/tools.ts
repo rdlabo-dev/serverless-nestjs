@@ -13,4 +13,4 @@ export {
 } from './tools/registry.js';
 export { ToolKind } from './tools/define.js';
 export type { ToolContext, ActionProjection } from './tools/terminal.js';
-export { formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
+export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';

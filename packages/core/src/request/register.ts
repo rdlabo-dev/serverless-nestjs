@@ -1,3 +1,4 @@
+import { screenReply, type Step } from '../tools/controls.js';
 import { routingFacts } from './facts.js';
 import { admitTurn } from './admission.js';
 import type { screenStep } from '../context/schema.js';
@@ -22,7 +23,10 @@ export type RequestAgentOptions<
   Q extends ConversationInput = ConversationInput,
 > = RequestConnection<I, R> &
   RequestSource<I, Q, HostTurn<C, R, Facts, Scope>> &
-  ReadRegistry<C, R, T, Fields> & {
+  Omit<ReadRegistry<C, R, T, Fields>, 'reply'> &
+  (Step extends R
+    ? { reply?: ReadRegistry<C, R, T, Fields>['reply'] }
+    : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
     timeZone?: string;
     /** Use the step message limit as the default maxLength. Other field limits stay per turn. */
     stepSchema?: ReturnType<typeof screenStep>;
@@ -30,6 +34,8 @@ export type RequestAgentOptions<
     execution?: never;
     /** System guidance for the turn, used when prepare returns no instructions. */
     instructions?: string;
+    /** Shorter instructions for direct reads when no record is selected. */
+    readInstructions?: string;
     /** Set the budget here or in `prepare`. Supplying both throws. */
     budget?: AuthorizedTurn<R, Facts, Scope>['budget'];
     /**
@@ -70,19 +76,22 @@ export function bindRequestAgent(options: RequestAgentOptions<object, object, ob
     'maxToolOutputBytes',
     'stepSchema',
     'instructions',
+    'readInstructions',
     'budget',
   ]);
   const { presentation, timeZone } = options;
-  const { allow, instructions, budget, stepSchema, ...connection } = plan;
+  const { allow, instructions, readInstructions, budget, stepSchema, ...connection } = plan;
   const maxLength = stepSchema?.shape.message.maxLength ?? undefined;
   checkBudget(budget);
-  if (typeof options.reply !== 'function' || !options.schema?.safeParse || typeof options.prepare !== 'function')
-    throw new TypeError('Supply schema, prepare and reply for a custom request');
+  const { reply: customReply, tools, policies, guard, onToolError } = options;
+  const reply = customReply === undefined ? screenReply : customReply.bind(options);
+  if (typeof reply !== 'function' || !options.schema?.safeParse || typeof options.prepare !== 'function')
+    throw new TypeError('Supply schema, prepare and an optional reply function for a custom request');
   const prepare = bindSource(options);
-  const bind = prepareReads(options);
+  const bind = prepareReads({ tools, policies, guard, onToolError, reply });
   return bindRequestHandler<object, object>({
     ...connection,
-    format: ({ message, ...details }) => options.reply(message, details),
+    format: ({ message, ...details }) => reply(message, details),
     allow: typeof allow === 'function' ? allow.bind(options) : allow,
     async tools(input) {
       const prepared = await prepare(input);
@@ -101,18 +110,21 @@ export function bindRequestAgent(options: RequestAgentOptions<object, object, ob
       const cards = presentation?.call(options, input, context);
       if (cards) {
         for (const name of Object.keys(cards)) {
-          if (Object.hasOwn(options.tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);
+          if (Object.hasOwn(tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);
         }
-        const render = prepareReads({ tools: cards, reply: options.reply });
+        const render = prepareReads({ tools: cards, reply });
         for (const card of await render({}, messages, undefined, anchor))
           reads.push({ ...card, presentation: true, read: false });
       }
       return {
         ...turn,
-        acknowledgement: turn.acknowledgement ? options.reply(turn.acknowledgement) : undefined,
+        acknowledgement: turn.acknowledgement ? reply(turn.acknowledgement) : undefined,
         context: routingFacts(reads, facts, selectedRecord),
         maxLength: turn.maxLength ?? maxLength,
-        instructions: turn.instructions ?? instructions,
+        instructions: admitted.selectionInstructions
+          ? [turn.instructions ?? instructions, admitted.selectionInstructions].filter(Boolean).join('\n')
+          : (turn.instructions ?? instructions),
+        readInstructions: turn.readInstructions ?? (turn.selected ? undefined : readInstructions),
         tools: reads,
       };
     },

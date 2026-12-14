@@ -134,3 +134,21 @@ it.each(['failed', 'incomplete', 'partial', 'stream', 'http', 'free'])(
     expect(getLog.mock.calls).toEqual(kind === 'free' ? [] : [[kind]]);
   },
 );
+
+it('resets a relative deadline per connection, not per generation', async () => {
+  const run = vi.fn().mockResolvedValue({ usage: { total_tokens: 1 } });
+  const connect = workersProvider({ run }, 'gw', { deadlineMs: 5000 });
+  expect(() => workersProvider({ run }, 'gw', { deadlineMs: -1 })).toThrow();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10000);
+  try {
+    const old = connect(models);
+    clock.mockReturnValue(16000);
+    await old.transport(query);
+    expect(run).not.toHaveBeenCalled();
+    await connect(models).transport(query);
+    expect(run).toHaveBeenCalledOnce();
+    expect(run.mock.calls[0]![2].gateway.requestTimeoutMs).toBe(5000);
+  } finally {
+    clock.mockRestore();
+  }
+});

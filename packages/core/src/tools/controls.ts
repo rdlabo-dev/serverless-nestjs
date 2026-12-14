@@ -92,3 +92,17 @@ export function screenTools(
     controls: controls.map(({ id, kind, label, filled }) => (filled ? [id, kind, label, 1] : [id, kind, label])),
   };
 }
+
+/** Turn a localized table of static explanations into fixed classifier replies. */
+export function localizedConstraints<L extends string>(
+  rules: Record<string, { description: string } & Record<L, string>>,
+  locale: L,
+): Record<string, { description: string; reply: Step }> {
+  return Object.fromEntries(
+    Object.entries(rules).map(([name, rule]) => {
+      const message = rule[locale];
+      if (typeof message !== 'string' || !message.trim()) throw new TypeError('Missing localized reply: ' + name);
+      return [name, { description: rule.description, reply: screenReply(message) }];
+    }),
+  );
+}

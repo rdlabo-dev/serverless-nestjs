@@ -123,3 +123,29 @@ it('infers guard inputs from each schema and requires sufficient context', () =>
   }
   expect(Object.keys(shared)).toEqual(['stock']);
 });
+
+it('keeps rejected reads private and preserves the fallback if its reporter fails', async () => {
+  const denied = new Error('denied');
+  const bad = tool({
+    ...base,
+    execute: () => {
+      throw denied;
+    },
+  });
+  const report = vi.fn(async () => {
+    throw new Error('offline');
+  });
+  const failure = { when: (e: unknown) => e === denied, report, message: (ctx: Context) => ctx.shop };
+  const { chat } = register({
+    a: { tool: bad, onError: failure },
+    b: { tool: bad, onError: { ...failure, when: () => false } },
+  });
+  const [a, b] = await prepareReads({ ...chat, reply })(context);
+  expect(await a!.execute({ name: 'a', args: {} }, {})).toEqual(reply('east'));
+  await expect(b!.execute({ name: 'b', args: {} }, {})).rejects.toBe(denied);
+  expect(report).toHaveBeenCalledOnce();
+  // @ts-expect-error The handler cannot require additional context.
+  register({ bad: { tool: bad, onError: { ...failure, message: (ctx: Context & { admin: string }) => ctx.admin } } });
+  // @ts-expect-error A tool may throw any value.
+  register({ bad: { tool: bad, onError: { ...failure, when: (e: TypeError) => !!e.message } } });
+});

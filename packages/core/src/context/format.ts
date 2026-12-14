@@ -87,6 +87,8 @@ function factFields<Facts extends object>(
 
 export function transcriptFormat<Facts extends object, Metadata extends object = object>(options: {
   tags: Format;
+  /** Explicitly share tagged UI events with model reads, including scoped lookups. */
+  shareEvents?: boolean;
   maxTextLength: number;
   historyBytes?: number;
   compaction?: TranscriptThresholds;
@@ -270,9 +272,23 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       }
       return evidence?.data;
     });
-    return { ...question, history, mentionedSubjects: [...subjects] };
+    return {
+      ...question,
+      history,
+      mentionedSubjects: [...subjects],
+    };
   }
-  return { ...format, memory, restore, pack, openTurn, request, dialogue, read };
+  return {
+    ...format,
+    shareEvents: options.shareEvents === true,
+    memory,
+    restore,
+    pack,
+    openTurn,
+    request,
+    dialogue,
+    read,
+  };
 }
 
 export function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
