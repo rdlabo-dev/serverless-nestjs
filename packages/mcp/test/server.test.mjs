@@ -534,3 +534,23 @@ test('losing permission after approval stops before dispatch', async (t) => {
   assert.equal(blocked.structuredContent, undefined);
   assert.equal(writes, 0);
 });
+
+test('a catalog write that loses its response reports an unknown outcome', async (t) => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const keys = [];
+  const catalog = createToolCatalog({
+    register: [add => add({
+      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
+      async execute(input, ctx, key) { keys.push(key); throw Error('lost response'); },
+    })],
+    visible: () => true,
+    async authorize() {},
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', catalog });
+  const client = await connect(t, {
+    handle: (req, ctx) => server.handle(req, ctx, async () => 'receipt'),
+  }, {});
+  const result = await call(client, 'reserve');
+  assert.deepEqual(result.structuredContent, { status: 'outcome_unknown' });
+  assert.deepEqual(keys, ['receipt']);
+});
