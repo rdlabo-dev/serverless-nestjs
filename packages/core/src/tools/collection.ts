@@ -3,6 +3,13 @@ import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
 import type { ToolContext, ActionProjection } from './terminal.js';
 
+export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
+interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
+  readonly [requiresOwner]: true;
+}
+export interface OwnedCatalog<C> {
+  readonly [requiresOwner]: (context: C) => void;
+}
 interface CatalogRequest<C> {
   services: C;
   approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
@@ -137,7 +144,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       if (!invoke) throw new TypeError('Expected a registered read');
       return (await invoke(input, services, signal)) as NonNullable<R> | null;
     },
-    tools: Object.freeze(tools),
+    tools: Object.freeze(Object.assign(
+      Object.fromEntries<CatalogTool<C>>(
+        Object.entries(tools).map(
+          ([name, operation]) =>
+            [name, Object.freeze({ ...operation, [requiresOwner]: true as const })] as const,
+        ),
+      ),
+      { [requiresOwner]: (_context: CatalogRequest<C>) => {} },
+    )),
     rules: Object.freeze(rules),
     access(services: C, approve?: CatalogRequest<C>['approve']) {
       const context = Object.freeze({ services, approve });

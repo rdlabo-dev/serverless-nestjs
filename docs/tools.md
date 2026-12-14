@@ -186,8 +186,21 @@ definition supplies a name, kind, permission, description, Zod object schema
 and executor. Keep user data and services in the request context.
 
 Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
-chat, create the agent once with `tools: catalog.tools` and pass
-`catalog.access(services, approve)` as the run options after authentication.
+chat, create the agent once with `tools: catalog.tools`. Bind the conversation
+to a server-derived owner and a unique membership generation on every request.
+
+```ts
+await agent.run(message, {
+  ...catalog.access(services, approve),
+  scope: [tenantId, userId, membershipId],
+  threadId,
+});
+```
+
+Catalog agents require a scope, including on `startThread` and `resumeThread`.
+Start a new thread after a membership change. Old unscoped catalog histories
+are inaccessible. Do not copy them into a new scope without proof of ownership.
+
 Omitting the per-request approval callback makes the catalog read-only.
 A catalog permission is an application policy label. The host authenticates the
 caller and decides which business records they can access.

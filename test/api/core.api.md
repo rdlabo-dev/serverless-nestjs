@@ -397,7 +397,7 @@ type Scoped = {
         ...string[]
     ];
 };
-export type ScopedAgent<C extends object, Name extends string, E extends ExecutionConfig = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped, E> & {
+export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped, E> & {
     startThread(options: ThreadOptions & Scoped): Thread<C, Name, E>;
     resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name, E>;
 };
@@ -430,6 +430,7 @@ export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
 };
 
 // agent/create.d.ts
+import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ConversationInput } from '../request/transcript.js';
 import { type RequestAgentOptions } from '../request/register.js';
 import type { RequestAgent } from '../request/handler.js';
@@ -523,6 +524,10 @@ export declare function createAgent<I extends object, C extends object, R extend
     transcript: object;
 }>): RequestAgent<I, R, Facts>;
 export declare function createAgent<I extends object, C extends object, R extends object = import('../tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
+export declare function createAgent<C extends object>(options: AgentOptions<never> & {
+    execution?: never;
+    tools: OwnedCatalog<C>;
+}): ScopedAgent<C, string, undefined>;
 export declare function createAgent<Name extends string>(options: AgentOptions & {
     execution?: never;
     tools: Record<Name, unknown>;
@@ -534,7 +539,9 @@ export declare function createAgent<T extends Catalog, const E extends Execution
 export declare function createAgent<T extends Catalog>(options: AgentOptions<never> & {
     tools: T;
     execution?: never;
-}): Agent<Services<T>, keyof T & string>;
+}): Extract<T[keyof T], {
+    readonly [requiresOwner]: true;
+}> extends never ? Agent<Services<T>, keyof T & string> : ScopedAgent<Services<T>, keyof T & string, undefined>;
 export declare function createAgent(options: AgentOptions & {
     execution?: never;
 }): Agent;
@@ -3142,6 +3149,13 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 import type { z } from 'zod';
 import { type ToolOperation } from './registry.js';
 import type { ActionProjection } from './terminal.js';
+export declare const requiresOwner: unique symbol;
+interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
+    readonly [requiresOwner]: true;
+}
+export interface OwnedCatalog<C> {
+    readonly [requiresOwner]: (context: C) => void;
+}
 interface CatalogRequest<C> {
     services: C;
     approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
@@ -3176,7 +3190,11 @@ export declare function createToolCatalog<C extends object, P extends string>(op
     authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }): {
     read<S extends z.ZodObject, R>(definition: CatalogRead<C, P, S, R>, input: z.input<NoInfer<S>>, services: C, signal?: AbortSignal): Promise<NonNullable<R> | null>;
-    tools: Readonly<Record<string, ToolOperation<CatalogRequest<C>, false>>>;
+    tools: Readonly<{
+        [k: string]: CatalogTool<C>;
+    } & {
+        [requiresOwner]: (_context: CatalogRequest<C>) => void;
+    }>;
     rules: readonly Rule<P>[];
     access(services: C, approve?: CatalogRequest<C>["approve"]): {
         context: Readonly<{
@@ -3524,7 +3542,7 @@ export interface ToolOperation<C extends object = object, Protected extends bool
     [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
 export type PortableTools = Record<string, ToolOperation<never>>;
-export type ToolServices<T extends PortableTools> = T[keyof T] extends ToolOperation<infer C> ? C : never;
+export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & {
     kind: ToolKind;
     description: string;

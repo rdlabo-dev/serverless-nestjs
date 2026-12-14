@@ -163,3 +163,62 @@ test('host reads share validation, scope and live authorization with protocol ca
   await assert.rejects(catalog.read(read, input, { ...ctx, allowed: false }), /denied/);
   assert.equal(events.filter((e) => e === 'execute').length, 2);
 });
+
+test('catalog chat binds history to the tenant, user and membership before loading it', async () => {
+  const { createAgent } = await import('@agent-inside/core');
+  const { localProvider } = await import('../../../examples/support/local-provider.mjs');
+  const catalog = createToolCatalog({
+    register: [
+      (add) =>
+        add({
+          name: 'stock',
+          kind: 'read',
+          permission: 'stock',
+          description: 'Stock',
+          inputSchema: z.object({ sku: z.string() }),
+          execute: async ({ sku }) => ({ sku, count: 12 }),
+        }),
+    ],
+    visible: () => true,
+    authorize: async () => {},
+  });
+  const agent = createAgent({
+    provider: localProvider,
+    tools: { ...catalog.tools },
+  });
+  const access = catalog.access({});
+  await assert.rejects(agent.run('red', access), /scope/);
+  assert.throws(() => agent.startThread(), /scope/);
+  const scope = ['shop', 'alice', '1'];
+  const { threadId } = await agent.run('red', { ...access, scope });
+  assert.throws(() => agent.resumeThread(threadId), /scope/);
+  for (const other of [
+    ['shop', 'bob', '1'],
+    ['other', 'alice', '1'],
+    ['shop', 'alice', '2'],
+  ]) {
+    const turn = await agent.runStreamed('blue', {
+      ...access,
+      threadId,
+      scope: other,
+    }).result;
+    assert.equal(turn.errorCode, 'thread_not_found');
+    assert.equal(turn.usage.calls.length, 0);
+  }
+  assert.equal((await agent.resumeThread(threadId, { scope }).run('blue', access)).finishReason, 'completed');
+});
+
+test('a catalog still requires an owner when all registrations are disabled', async () => {
+  const { createAgent } = await import('@agent-inside/core');
+  const { localProvider } = await import('../../../examples/support/local-provider.mjs');
+  const empty = createToolCatalog({
+    register: [],
+    visible: () => true,
+    authorize: async () => {},
+  });
+  const agent = createAgent({
+    provider: localProvider,
+    tools: { ...empty.tools },
+  });
+  assert.throws(() => agent.startThread(), /scope/);
+});

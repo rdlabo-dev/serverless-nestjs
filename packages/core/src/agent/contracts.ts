@@ -56,7 +56,7 @@ export interface Agent<C extends object = object, Name extends string = string> 
 }
 type Scoped = { scope: readonly [string, ...string[]] };
 /** A resumable operation must be bound to an owner on its first request. */
-export type ScopedAgent<C extends object, Name extends string, E extends ExecutionConfig = ExecutionConfig> = Runner<
+export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<
   C & Scoped,
   RunOptions<C, Name> & Scoped,
   E

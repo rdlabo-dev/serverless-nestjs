@@ -470,3 +470,16 @@ const quantity:number|null=await catalog.read(readStock,{sku:'red'},{userId:1});
 await catalog.read(readStock,{sku:3},{userId:1});
 // @ts-expect-error No action can be invoked as a read.
 await catalog.read({...readStock,kind:'action'},{sku:'red'},{userId:1});
+const scopedCatalog = createAgent({ provider: vercelGateway('test'), tools: catalog.tools });
+const staff = catalog.access({userId:1});
+// @ts-expect-error Tool visibility is not a conversation owner.
+await scopedCatalog.run('red',staff);
+await scopedCatalog.run('red',{...staff,scope:['tenant','user','membership']});
+// @ts-expect-error Manual catalogs require a scope for thread handles too.
+scopedCatalog.startThread();
+const namedCatalog = createAgent<typeof staff.context>({ provider: vercelGateway('test'), tools: catalog.tools });
+// @ts-expect-error Explicit context must not drop the owner requirement.
+namedCatalog.startThread();
+const mixedCatalog = createAgent({ provider: vercelGateway('test'), tools: { ...catalog.tools, extra: portableTools.stock } });
+// @ts-expect-error A merged catalog must not drop the owner requirement.
+mixedCatalog.startThread();
