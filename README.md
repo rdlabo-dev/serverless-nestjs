@@ -2,7 +2,7 @@
 
 **Build AI chat and an MCP server from the same tools.**
 
-> This repository began as [Serverless NestJS](examples/serverless-nestjs/) in 2018. Agent Inside joined in 2026.
+> This repository started as [Serverless NestJS](examples/serverless-nestjs/), now one of the Agent Inside examples.
 
 Define your business logic and permissions once. Your app can answer questions
 in chat and let external AI clients call the same operations over MCP.
