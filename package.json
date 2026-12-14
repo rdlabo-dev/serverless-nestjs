@@ -13,6 +13,7 @@
     "verify": "npm run verify --workspaces --if-present && node --test eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node eval/compare.mjs && npm run api:check && npm run test:consumer",
     "api:update": "npm run build && node scripts/api.mjs --write",
     "api:check": "node scripts/api.mjs",
+    "preview": "npm run build && node scripts/consumer.mjs --keep-packs",
     "test:consumer": "node scripts/consumer.mjs",
     "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs",
     "example": "node examples/example.mjs",

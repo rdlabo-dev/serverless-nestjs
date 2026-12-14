@@ -21,10 +21,25 @@ Keep credentials, customer data and paid calls out of tests.
 
 ## Try the package in another project
 
-Run `npm pack --workspace @agent-inside/core` from the repository root. In a scratch ESM project, install the
-resulting tarball by path alongside `ai@6` and `zod@4` for the root API.
-Use the [provider guide](docs/providers/README.md) for additional peer dependencies.
-The preview has no public release step.
+Run `npm run preview` after `npm ci`. It checks the packed exports, declaration
+files, source maps and examples in fresh projects. Only after they pass does
+it print a temporary directory containing the four tested tarballs. Follow
+the [installation table](README.md#install-in-another-project) to select files
+for your app. The workspace and npm registry are unchanged.
+
+## Prepare a preview release
+
+1. Start from a clean checkout. Review the [public API](test/api/) and write
+   notes for users covering changes to dependencies, permissions and stored data.
+2. In a release branch, set the candidate versions in the package manifests.
+   Pin the Core peer in MCP and NestJS to the candidate Core version. Refresh
+   the root lockfile with `npm install --package-lock-only --ignore-scripts`.
+3. Run `npm ci`, `npm run verify` and `npm run preview`. Save the tarball
+   hashes with the candidate commit. Test those exact files in downstream apps.
+4. Keep the root private. All four workspaces are currently private too.
+   Publishing requires a separate release decision and a reviewed change to
+   the selected packages. Revalidate any repacked files before publication.
+   Release Core before packages with a Core peer and use a preview tag.
 
 In a pull request, describe the developer workflow affected, include a
 small reproduction and list checks run. Flag changes to public types,

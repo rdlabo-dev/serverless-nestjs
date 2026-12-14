@@ -1,39 +1,46 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { checkPackage } from './packages.mjs';
 
 // The consumer must resolve only the installed tarballs and their declared dependencies.
 const root = mkdtempSync(join(tmpdir(), 'agent-inside-'));
 const npm = (args, cwd) => execFileSync('npm', args, { cwd, encoding: 'utf8' });
 const pinned = (name) => name + '@' + JSON.parse(readFileSync('node_modules/' + name + '/package.json')).version;
+function compile(cwd, ...flags) {
+  execFileSync(process.execPath, [
+    resolve('node_modules/typescript/bin/tsc'), '--strict', '--module', 'nodenext', '--target', 'es2022', ...flags,
+  ], { cwd, stdio: 'inherit' });
+}
+
+const consumers = {
+  client: { packages: ['core'], peers: [] },
+  mcp: { packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
+  agent: { packages: ['core'], peers: ['zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
+  shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
+  nest: { packages: ['core', 'nestjs'], peers: ['@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod'] },
+};
+
 try {
   const packs = JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json', '--pack-destination', root]));
-
-  for (const name of ['client', 'mcp', 'agent', 'shared', 'nest']) {
+  const byName = new Map(packs.map(pkg => [pkg.name, pkg]));
+  const workspace = name => byName.get('@agent-inside/' + name);
+  const tarball = name => join(root, workspace(name).filename);
+  const checked = new Set();
+  for (const [name, { packages, peers }] of Object.entries(consumers)) {
     const cwd = join(root, name);
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-    const selected = packs.filter((pkg) =>
-      name === 'nest'
-        ? ['@agent-inside/core', '@agent-inside/nestjs'].includes(pkg.name)
-        : pkg.name !== '@agent-inside/nestjs',
-    );
-    const packages = selected
-      .filter((pkg) =>
-        name === 'client' ? pkg.name === '@agent-inside/core' : name !== 'agent' || pkg.name !== '@agent-inside/mcp',
-      )
-      .map(({ filename }) => join(root, filename));
-    const peers =
-      name === 'client' ? [] : ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
-    if (name === 'nest') peers.splice(0, peers.length, '@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod');
-    if (name === 'shared') peers.push('ai');
-    if (name === 'agent') peers.push('@openrouter/ai-sdk-provider', '@openrouter/sdk');
-    npm(
-      ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...packages, ...peers.map(pinned)],
-      cwd,
-    );
+    const install = (...dependencies) =>
+      npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...dependencies], cwd);
+    install(...packages.map(tarball), ...peers.map(pinned));
+    for (const pkg of packages.map(workspace)) {
+      if (checked.has(pkg.name)) continue;
+      checkPackage(pkg, cwd, workspace('core').version);
+      checked.add(pkg.name);
+    }
     if (name !== 'nest') {
       execFileSync(
         process.execPath,
@@ -50,21 +57,7 @@ try {
     }
     if (name === 'nest') {
       copyFileSync('test/nest.mts', join(cwd, 'nest.mts'));
-      execFileSync(
-        process.execPath,
-        [
-          resolve('node_modules/typescript/bin/tsc'),
-          '--strict',
-          '--skipLibCheck',
-          '--module',
-          'nodenext',
-          '--target',
-          'es2022',
-          '--noEmit',
-          'nest.mts',
-        ],
-        { cwd, stdio: 'inherit' },
-      );
+      compile(cwd, '--skipLibCheck', '--noEmit', 'nest.mts');
       execFileSync(
         process.execPath,
         [
@@ -104,36 +97,8 @@ try {
         join(cwd, 'client.mts'),
         "import {createAgentClient} from '@agent-inside/core/client'; const client=createAgentClient({endpoint:'/chat'}); (await client.send('red')).text.toUpperCase();",
       );
-      execFileSync(
-        process.execPath,
-        [
-          resolve('node_modules/typescript/bin/tsc'),
-          '--strict',
-          '--skipLibCheck',
-          'false',
-          '--exactOptionalPropertyTypes',
-          '--module',
-          'nodenext',
-          '--target',
-          'es2022',
-          '--noEmit',
-          'client.mts',
-        ],
-        { cwd, stdio: 'inherit' },
-      );
+      compile(cwd, '--exactOptionalPropertyTypes', '--noEmit', 'client.mts');
       continue;
-    }
-    if (name === 'shared') {
-      for (const pkg of selected) {
-        const base = join(cwd, 'node_modules', pkg.name);
-        const files = new Set(pkg.files.map((entry) => entry.path));
-        for (const file of files) {
-          if (!file.endsWith('.map')) continue;
-          const map = JSON.parse(readFileSync(join(base, file), 'utf8'));
-          for (const source of map.sources)
-            assert.ok(files.has(posix.join(posix.dirname(file), source)), pkg.name + ' missing source for ' + file);
-        }
-      }
     }
     if (name === 'agent') {
       const first = readFileSync('README.md', 'utf8')
@@ -169,30 +134,20 @@ try {
         'README.md',
         'test/shared.test.mjs',
         'packages/core/test/action-fixture.mjs',
-        ...['shared', 'playground', 'support/trace', 'support/staff', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
+        ...['playground', 'support/trace', 'support/staff', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
           (name) => 'examples/' + name + '.mjs',
         ),
       ])
         copyFileSync(file, join(cwd, file));
+      // Run the published snippet in the consumer. Workspace tests run the source example.
+      const quickStart = readFileSync(join(cwd, 'README.md'), 'utf8')
+        .split('## One stock lookup, two ways to use it')[1]
+        .split('```js\n')[1]
+        .split('```')[0];
+      writeFileSync(join(cwd, 'examples/shared.mjs'), quickStart);
       execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });
       copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
-      execFileSync(
-        process.execPath,
-        [
-          resolve('node_modules/typescript/bin/tsc'),
-          '--strict',
-          '--module',
-          'nodenext',
-          '--target',
-          'es2022',
-          '--exactOptionalPropertyTypes',
-          '--skipLibCheck',
-          '--declaration',
-          '--emitDeclarationOnly',
-          'shared.mts',
-        ],
-        { cwd, stdio: 'inherit' },
-      );
+      compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', '--declaration', '--emitDeclarationOnly', 'shared.mts');
       continue;
     }
     const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';
@@ -229,30 +184,24 @@ try {
       );
     const answer = execFileSync(process.execPath, [example], { cwd, encoding: 'utf8' });
     assert.match(answer, /\b12\b/);
+    // Standalone examples must run without Auth. The type fixtures also cover protected tools.
+    assert.ok(!existsSync(join(cwd, 'node_modules/@agent-inside/auth')));
+    install(tarball('auth'));
     copyFileSync('test/' + name + '.mts', join(cwd, 'consumer.mts'));
     // AI SDK 6 fails its own declaration checks with exact optional properties.
     // Check all declarations in strict mode, then the consumer in exact mode as well.
     const modes =
       name === 'agent' ? [[], ['--exactOptionalPropertyTypes', '--skipLibCheck']] : [['--exactOptionalPropertyTypes']];
+    const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'http.mts'] : [];
     for (const flags of modes)
-      execFileSync(
-        process.execPath,
-        [
-          resolve('node_modules/typescript/bin/tsc'),
-          '--strict',
-          ...flags,
-          '--module',
-          'nodenext',
-          '--target',
-          'es2022',
-          '--declaration',
-          '--emitDeclarationOnly',
-          'consumer.mts',
-          ...(name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'http.mts'] : []),
-        ],
-        { cwd, stdio: 'inherit' },
-      );
+      compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides);
     console.log(name + ' installed, executed and emitted declarations');
+  }
+  assert.equal(checked.size, packs.length);
+  if (process.argv.includes('--keep-packs')) {
+    const destination = mkdtempSync(join(tmpdir(), 'agent-inside-preview-'));
+    for (const { filename } of packs) copyFileSync(join(root, filename), join(destination, filename));
+    console.log('Verified tarballs in ' + destination);
   }
 } finally {
   rmSync(root, { recursive: true, force: true });

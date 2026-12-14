@@ -1,3 +1,4 @@
+import { signature } from '../tools/arguments.js';
 import { currentFacts } from '../context/page-evidence.js';
 import { checkBudgetStore, type BudgetStore, type TokenAllowance } from '../usage/budget.js';
 import type { ModelHistory } from '../routing/outcomes.js';
@@ -60,7 +61,7 @@ export function prepareDialogue(
     startsTurn: () => true,
     activeBudget: 4096,
     searchable: (row) => JSON.stringify([messages[row.turn - 1], row.tools?.map((call) => [call.name, call.args])]),
-    subjects: (row) => row.tools?.map((call) => JSON.stringify([call.name, call.args])) ?? [],
+    subjects: (row) => row.tools?.map(signature) ?? [],
     project,
   });
   const facts = [...archived, ...recent].map((row) => ({ text: JSON.stringify({ historicalEvidence: row }) }));
