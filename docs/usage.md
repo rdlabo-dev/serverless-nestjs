@@ -193,6 +193,21 @@ transaction to include the token report in the response. Returning
 `void` keeps the balance private. The host
 owns the calendar, transaction safety and expiry of abandoned holds.
 
+### Persist a token reservation
+
+For a transactional token ledger, pass `createReservationStore<Scope>({ update })`
+from `@agent-inside/core/structured` as the store. In `update(scope, period, change)`,
+lock that account, then await `change(account, { save, take })`. Initialize new
+accounts with `{ tokens: 0, reservations: [] }`. Persist the mutated account and
+return the callback result. Roll back all changes together on failure.
+
+The next reservation moves expired holds to `save(holds)` after 120 seconds
+(configurable with `holdTtlMs`). Key receipts by scope, period and hold ID.
+`take(id)` must atomically remove a matching receipt and return true only once.
+Retain unresolved receipts until settlement or explicit reconciliation. Count
+them separately from active holds. A foreground turn can spend the last token.
+Pass `'background'` as the fifth reserve argument to require room beyond the estimate.
+
 ### Read the provenance of a charge
 
 Inspect each server-side entry in `turn.usage.calls`. A token count and
@@ -212,3 +227,5 @@ known charges and increments `unpriced`. A dollar-limited account then
 blocks further reservations until the host reconciles the missing charge.
 A token-only account still uses the available counts. Keep a provider-side
 quota for a hard billing ceiling.
+
+During a rolling upgrade, keep holds without `createdAt` inline for old workers. Expiry still releases capacity. Drain writers before rolling back to a version that cannot read archived receipts.

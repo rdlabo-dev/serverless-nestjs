@@ -1,0 +1,78 @@
+import { mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
+import type { ReservationOptions } from './budget.js';
+
+export interface TokenHold {
+  id: string;
+  tokens: number;
+  /** Holds issued before archival support stay inline for rolling upgrades. */
+  createdAt?: number;
+  expiresAt: number;
+}
+
+interface Account {
+  tokens: number;
+  reservations: TokenHold[];
+  outcomes?: Outcomes | null;
+}
+
+interface LateSettlements {
+  save(expired: TokenHold[]): Promise<void>;
+  take(id: string): Promise<boolean>;
+}
+
+interface Storage<Scope> {
+  holdTtlMs?: number;
+  /** Lock one scope and period. Persist account mutations and late receipts in the same transaction. */
+  update<T>(scope: Scope, period: string, change: (account: Account, late: LateSettlements) => Promise<T>): Promise<T>;
+}
+
+function quantity(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('Invalid token count');
+  return value;
+}
+
+/** Expiry releases capacity. A receipt remains chargeable once until reconciled by the host. */
+export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: Storage<Scope>) {
+  if (!Number.isSafeInteger(holdTtlMs) || holdTtlMs < 1) throw new RangeError('Invalid reservation lifetime');
+
+  return {
+    reserve(scope: Scope, period: string, tokens: number, limit: number, priority: 'foreground' | 'background' = 'foreground') {
+      quantity(tokens);
+      quantity(limit);
+      return update(scope, period, async (row, late) => {
+        const now = Date.now();
+        quantity(row.tokens);
+        for (const hold of row.reservations) {
+          quantity(hold.tokens);
+          if (!Number.isSafeInteger(hold.expiresAt)) throw new RangeError('Invalid reservation expiry');
+        }
+        const expired = row.reservations.filter((r) => r.createdAt !== undefined && r.expiresAt <= now);
+        if (expired.length) {
+          await late.save(expired);
+          row.reservations = row.reservations.filter((r) => r.createdAt === undefined || r.expiresAt > now);
+        }
+        if (row.tokens >= limit) return { status: 'limit' } as const;
+        const held = row.reservations.reduce((sum, r) => sum + (r.expiresAt > now ? r.tokens : 0), 0);
+        // Foreground turns can use the final token. Background work must leave headroom.
+        if (row.tokens + held + (priority === 'background' ? tokens : 0) >= limit)
+          return { status: 'busy' } as const;
+        const id: string = crypto.randomUUID();
+        const expiresAt = now + holdTtlMs;
+        if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Invalid reservation expiry');
+        row.reservations.push({ id, tokens, createdAt: now, expiresAt });
+        return { status: 'reserved', id, outcomes: row.outcomes ?? {} } as const;
+      });
+    },
+    settle(scope: Scope, period: string, id: string, actual: number, delta?: Outcomes) {
+      quantity(actual);
+      return update(scope, period, async (row, late) => {
+        const index = row.reservations.findIndex((r) => r.id === id);
+        if (index >= 0) row.reservations.splice(index, 1);
+        else if ((await late.take(id)) !== true) return undefined;
+        row.tokens = quantity(quantity(row.tokens) + actual);
+        if (delta) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
+        return { usedTokens: row.tokens };
+      });
+    },
+  } satisfies ReservationOptions<Scope>['store'];
+}
