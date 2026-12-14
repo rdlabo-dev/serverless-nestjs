@@ -524,10 +524,10 @@ export declare function createAgent<I extends object, C extends object, R extend
     transcript: object;
 }>): RequestAgent<I, R, Facts>;
 export declare function createAgent<I extends object, C extends object, R extends object = import('../tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
-export declare function createAgent<C extends object>(options: AgentOptions<never> & {
+export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
     execution?: never;
-    tools: OwnedCatalog<C>;
-}): ScopedAgent<C, string, undefined>;
+    tools: OwnedCatalog<C> & Record<Name, unknown>;
+}): ScopedAgent<C, Name, undefined>;
 export declare function createAgent<Name extends string>(options: AgentOptions & {
     execution?: never;
     tools: Record<Name, unknown>;

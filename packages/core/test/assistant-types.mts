@@ -483,3 +483,14 @@ namedCatalog.startThread();
 const mixedCatalog = createAgent({ provider: vercelGateway('test'), tools: { ...catalog.tools, extra: portableTools.stock } });
 // @ts-expect-error A merged catalog must not drop the owner requirement.
 mixedCatalog.startThread();
+const explicitCatalog = createAgent<typeof staff.context,string>({provider:vercelGateway('test'), tools:catalog.tools});
+// @ts-expect-error Explicit names must not drop the owner requirement.
+explicitCatalog.startThread();
+const special = operation({
+  kind: ToolKind.Read, description:'Special', inputSchema:base.inputSchema,
+  execute: (_, {context}: {context:{special:string}}) => context.special,
+});
+const combined = createAgent({provider:preset,tools:{...catalog.tools,special}});
+// @ts-expect-error The additional tool still requires its service.
+await combined.run('x',{...staff,scope:['tenant','user']});
+await combined.run('x',{...staff,context:{...staff.context,special:'ok'},scope:['tenant','user']});

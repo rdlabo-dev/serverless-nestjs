@@ -125,9 +125,9 @@ export function createAgent<
   Q extends ConversationInput = ConversationInput,
 >(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
-export function createAgent<C extends object>(
-  options: AgentOptions<never> & { execution?: never; tools: OwnedCatalog<C> },
-): ScopedAgent<C, string, undefined>;
+export function createAgent<C extends object, Name extends string = string>(
+  options: AgentOptions<C, Name> & { execution?: never; tools: OwnedCatalog<C> & Record<Name, unknown> },
+): ScopedAgent<C, Name, undefined>;
 export function createAgent<Name extends string>(
   options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
 ): Agent<object, Name>;
