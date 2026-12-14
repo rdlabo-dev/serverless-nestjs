@@ -267,3 +267,10 @@ results pass through. Larger ones return a JSON excerpt in `text` and an opaque
 `nextCursor`. Tell the model to keep the filters fixed, discard earlier excerpts
 when `restarted` is true, and stop at a null cursor. Use deterministic ordering.
 The cursor detects content changes and grants no access.
+
+For a catalog read returning a large JSON value, set `paginate: true` on
+its definition. Chat and MCP tools then accept an optional `cursor` and
+return the same pages. Trusted `catalog.read` calls still validate and
+authorize the original input and return the complete result. Leave this
+option off for native cursors. For a custom read, use `pageCursor` from
+`@agent-inside/core/tools` as the schema for the `cursor` field.

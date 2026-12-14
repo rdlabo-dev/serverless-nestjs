@@ -222,3 +222,42 @@ test('a catalog still requires an owner when all registrations are disabled', as
   });
   assert.throws(() => agent.startThread(), /scope/);
 });
+
+test('paged reads authorize each request and trusted composition keeps the original value', async () => {
+  let allowed = true;
+  let value = { rows: ['文'.repeat(360000)] };
+  const read = {
+    name: 'report', permission: 'read', kind: 'read', paginate: true, description: 'Read report',
+    inputSchema: z.strictObject({ id: z.number().int() }),
+    async execute(input) { assert.deepEqual(input, { id: 1 }); return value; },
+  };
+  const options = {
+    register: [add => add(read)], visible: () => true,
+    async authorize(_, input) {
+      assert.deepEqual(input, { id: 1 });
+      if (!allowed) throw new Error('Denied');
+    },
+  };
+  const catalog = createToolCatalog(options);
+  const [operation] = bindTools(catalog.tools);
+  const fetch = cursor => operation.execute({ id: 1, cursor }, catalog.access({}));
+  assert.deepEqual(await catalog.read(read, { id: 1 }, {}), value);
+  const first = await fetch(null);
+  assert.ok(first.nextCursor);
+  allowed = false;
+  await assert.rejects(fetch(first.nextCursor), /Denied/);
+  allowed = true;
+  let page = first, text = first.text;
+  while (page.nextCursor) {
+    page = await fetch(page.nextCursor);
+    text += page.text;
+    assert.ok(text.length <= JSON.stringify(value).length);
+  }
+  assert.deepEqual(JSON.parse(text), value);
+  value = { rows: ['updated'] };
+  assert.deepEqual(await fetch(null), value);
+  assert.deepEqual(await fetch(first.nextCursor), { text: JSON.stringify(value), nextCursor: null, restarted: true });
+  assert.throws(() => createToolCatalog({ ...options, register: [add => add({
+    ...read, inputSchema: read.inputSchema.extend({ cursor: z.string() }),
+  })] }), /native cursor/);
+});

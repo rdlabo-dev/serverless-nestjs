@@ -1,4 +1,9 @@
+import { z } from 'zod';
 import { textPage } from '../context/page.js';
+
+export const pageCursor = z.string().max(96).nullish().describe(
+  'Start with null. Pass nextCursor unchanged with identical filters until null. On restart discard earlier excerpts.',
+);
 
 /** Call with a freshly authorized JSON result. A cursor identifies content, never access. */
 export async function pageToolResult<T>(value: T, cursor?: string | null) {

@@ -469,3 +469,28 @@ test('a shared catalog isolates read-only and write connections', async (t) => {
   await call(writer, 'order');
   assert.deepEqual(writes, [['B', 'receipt', 'red']]);
 });
+
+test('a catalog read over 1 MiB remains accessible only while authorized', async t => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  let allowed = true;
+  let data = 'a'.repeat(1080000);
+  const catalog = createToolCatalog({
+    register: [add => add({
+      name: 'report', kind: 'read', permission: 'read', description: 'Report',
+      inputSchema, paginate: true, async execute() { return { data }; },
+    })],
+    visible: () => true,
+    async authorize() { if (!allowed) throw new Error('denied'); },
+  });
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', catalog }), {});
+  const first = await call(client, 'report');
+  const cursor = first.structuredContent.nextCursor;
+  assert.ok(cursor);
+  allowed = false;
+  assert.equal((await call(client, 'report', { wine: 'red', cursor })).isError, true);
+  allowed = true;
+  data = 'updated';
+  const page = await call(client, 'report', { wine: 'red', cursor });
+  assert.equal(page.structuredContent.restarted, true);
+  assert.deepEqual(JSON.parse(page.structuredContent.text), { data });
+});
