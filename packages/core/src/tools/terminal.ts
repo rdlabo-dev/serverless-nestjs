@@ -242,7 +242,9 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
         throw new Error('Cancelled or expired before dispatch');
       }
       request.abortSignal?.throwIfAborted();
-      const result = await options.execute(args, key ? { ...request, idempotencyKey: key } : request);
+      // Approval and dispatch share one private invocation, including checkpointed writes.
+      if (key) Object.assign(request, { idempotencyKey: key });
+      const result = await options.execute(args, request);
       await journal?.complete();
       const outcome = { status: 'completed' as const, result };
       const projectResult = options.toModelOutput;

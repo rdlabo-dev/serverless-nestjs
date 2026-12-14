@@ -7,34 +7,8 @@ import { Miniflare } from 'miniflare';
 import { fileURLToPath } from 'node:url';
 
 test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in workerd', async (t) => {
-  const bundle = await build({
-    entryPoints: [fileURLToPath(new URL('./worker.mjs', import.meta.url))],
-    bundle: true,
-    external: ['cloudflare:workers'],
-    format: 'esm',
-    write: false,
-  });
-  const mf = new Miniflare({
-    telemetry: { enabled: false },
-    workers: [
-      {
-        config: {
-          name: 'shop',
-          compatibilityDate: '2026-06-01',
-          compatibilityFlags: ['global_fetch_strictly_public'],
-          manifest: {
-            mainModule: 'worker.mjs',
-            modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
-          },
-          env: { OAUTH_KV: { type: 'kv', id: 'OAUTH_KV' } },
-        },
-      },
-    ],
-  });
-  t.after(() => mf.dispose());
-  const origin = 'https://shop.example';
+  const { origin, fetch, mf } = await worker(t, './worker.mjs');
   const resource = origin + '/mcp';
-  const fetch = (path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
   const unauthenticated = await fetch('/mcp');
   assert.equal(unauthenticated.status, 401);
   assert.match(unauthenticated.headers.get('www-authenticate'), /resource_metadata/);
@@ -147,4 +121,130 @@ test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in w
   assert.equal((await fetch('/test-revoke', { method: 'POST' })).status, 204);
   const child = await fetch('/mcp', { headers: { authorization: 'Bearer ' + secret } });
   assert.equal(child.status, 401);
+});
+
+async function worker(t, entry) {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
+    bundle: true,
+    external: ['cloudflare:workers'],
+    format: 'esm',
+    write: false,
+  });
+  const mf = new Miniflare({
+    telemetry: { enabled: false },
+    workers: [
+      {
+        config: {
+          name: 'shop',
+          compatibilityDate: '2026-06-01',
+          compatibilityFlags: ['global_fetch_strictly_public'],
+          manifest: {
+            mainModule: 'worker.mjs',
+            modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
+          },
+          env: { OAUTH_KV: { type: 'kv', id: 'OAUTH_KV' } },
+        },
+      },
+    ],
+  });
+  t.after(() => mf.dispose());
+  const origin = 'https://shop.example';
+  const fetch = (path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+  return { origin, fetch, mf };
+}
+
+test('the app owns consent and single-use approvals, bearer credentials cannot manage them', async (t) => {
+  const { origin, fetch } = await worker(t, './workspace-worker.mjs');
+  const path = '/mcp/workspace',
+    resource = origin + path;
+  const call = (secret, input) =>
+    fetch(path, {
+      headers: { authorization: 'Bearer ' + secret },
+      ...(input && { method: 'POST', body: JSON.stringify(input) }),
+    });
+  const manage = (body) =>
+    fetch('/user/mcp', {
+      headers: { 'test-session': 'alice', 'content-type': 'application/json' },
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    });
+  const { secret } = await (await manage({ action: 'issue', write: true, label: 'test' })).json();
+  assert.ok(secret.startsWith('ai_pat_'));
+  assert.equal((await fetch('/user/mcp', { headers: { authorization: 'Bearer ' + secret } })).status, 404);
+  assert.equal((await call(secret)).status, 200);
+  const input = { qty: 2 };
+  assert.deepEqual(await (await call(secret, input)).json(), { approved: false });
+  const { pending } = await (await manage()).json();
+  assert.equal(pending.length, 1);
+  const other = { 'test-session':'alice','test-scope':'another', 'content-type':'application/json' };
+  assert.deepEqual((await (await fetch('/user/mcp',{headers:other})).json()).pending,[]);
+  assert.equal((await fetch('/user/mcp',{method:'POST',headers:other,body:JSON.stringify({action:'approve',id:pending[0].id})})).status,403);
+  assert.equal((await manage({ action: 'approve', id: pending[0].id })).status, 200);
+  assert.deepEqual(await (await call(secret, { qty: 3 })).json(), { approved: false });
+  assert.deepEqual(await (await call(secret, input)).json(), { approved: true });
+  assert.deepEqual(await (await call(secret, input)).json(), { approved: false });
+  const { tokens } = await (await manage()).json();
+  assert.equal(tokens[0].secret, undefined);
+  await manage({ action: 'revokeToken', id: tokens[0].id });
+  assert.equal((await call(secret)).status, 401);
+  const redirect_uri = 'https://client.example/callback';
+  const registration = await fetch('/oauth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      redirect_uris: [redirect_uri],
+      token_endpoint_auth_method: 'none',
+      client_name: 'test',
+      grant_types: ['authorization_code', 'refresh_token'],
+    }),
+  });
+  const { client_id } = await registration.json();
+  assert.ok(client_id);
+  const code_verifier = randomBytes(40).toString('base64url');
+  const code_challenge = createHash('sha256').update(code_verifier).digest('base64url');
+  const consent = await fetch(
+    '/oauth/authorize?' +
+      new URLSearchParams({
+        client_id,
+        redirect_uri,
+        resource,
+        scope: 'workspace.read tokens.issue',
+        response_type: 'code',
+        code_challenge,
+        code_challenge_method: 'S256',
+        state: 'test',
+      }),
+  );
+  const query = decodeURIComponent(new URL(consent.headers.get('location')).hash.slice(1));
+  const description = await (await manage({ action: 'describe', query })).json();
+  assert.equal(description.redirectUri, redirect_uri);
+  assert.equal((await manage({ action: 'allow', query: query + '&resource=https://other.example' })).status, 400);
+  const denied = await (await manage({ action: 'deny', query })).json();
+  assert.equal(new URL(denied.redirectTo).searchParams.get('error'), 'access_denied');
+  const { redirectTo } = await (await manage({ action: 'allow', query })).json();
+  const code = new URL(redirectTo).searchParams.get('code');
+  const token = async (fields) => {
+    const response = await fetch('/oauth/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id, resource, ...fields }),
+    });
+    const result = await response.json();
+    assert.equal(response.status, 200, result.error_description);
+    return result;
+  };
+  const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
+  const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
+  assert.equal((await call(next.access_token)).status, 200);
+  const delegated = await fetch(path + '/tokens', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + next.access_token, 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'delegated', expiresAt: Date.now() + 60000, scopes: ['workspace.read'] }),
+  });
+  assert.equal(delegated.status, 201);
+  const child = await delegated.json();
+  assert.equal((await call(child.secret)).status, 200);
+  const { grants } = await (await manage()).json();
+  await manage({ action: 'revokeGrant', id: grants[0].id });
+  assert.equal((await call(next.access_token)).status, 401);
+  assert.equal((await call(child.secret)).status, 401);
 });

@@ -14,7 +14,7 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
   resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
   mcp: {
     readonly authorization: 'manual';
-    handle: (request: Request, access: { context: C; permissions: readonly string[] }) => Promise<Response>;
+    handle: (request: Request, access: { context: C; permissions: readonly string[]; identity: Identity }) => Promise<Response>;
   };
   permissions?: Policy<C, P>['permissions'];
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
@@ -123,7 +123,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
           }
           const access = await grant(policy(env), identity, required);
           if (access instanceof Response) return access;
-          return mcp.handle(request, access);
+          return mcp.handle(request, { ...access, identity });
         } catch {
           return new Response('Authorization unavailable', { status: 503 });
         }
@@ -132,3 +132,6 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   };
   return new OAuthProvider<Env>(config);
 }
+
+export { createWorkersWorkspace, WorkspaceScope, type WorkspaceOptions } from './workspace.js';
+export type { WorkspaceStore, PendingAction } from './approvals.js';
