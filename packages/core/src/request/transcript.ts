@@ -1,3 +1,4 @@
+import { DuplicateObservationError } from '../context/history.js';
 import { z } from 'zod';
 import type { RuntimeTurn } from './options.js';
 import { agentError } from '../transport/errors.js';
@@ -44,7 +45,13 @@ export function bindSource(
   const read = options.transcript.read.bind(options.transcript);
   const prepare = options.prepare.bind(options);
   return async (input) => {
-    const question = read(input);
+    let question: ConversationInput;
+    try {
+      question = read(input);
+    } catch (error) {
+      if (error instanceof DuplicateObservationError) return agentError('invalid_request');
+      throw error;
+    }
     const { latest, history } = question;
     if (typeof latest !== 'string' || !latest.trim()) return agentError('invalid_request');
     const request = await prepare(input, question);

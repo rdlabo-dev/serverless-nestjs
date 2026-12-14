@@ -2,7 +2,7 @@ import { batchSources } from './retention.js';
 import { liveHistory } from './live-history.js';
 import { planCompaction, fitPending } from './compaction.js';
 import type { Checkpoint, CompactionOptions } from './compaction.js';
-import type { Entry, PackedTurns } from './history.js';
+import { indexObservations, type Entry, type PackedTurns } from './history.js';
 
 /** Non-text context attached to a turn: rendered role, tool outcomes, app-only references. */
 export interface Observation {
@@ -38,7 +38,7 @@ export function restore(state?: Conversation) {
   if (end < 0) throw new RangeError('Pending messages exceed history length');
   // A transcript restored from plain message pairs may have no observation
   // metadata. Preserve reply boundaries when selecting a suffix.
-  const observations = new Map(history.observations?.map((row) => [row.turn, row]));
+  const observations = indexObservations(history.observations);
   for (let turn = 1; turn < history.messages.length; turn += 2) {
     observations.set(turn, { ...observations.get(turn), turn, role: 'assistant' });
   }

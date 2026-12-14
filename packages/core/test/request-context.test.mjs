@@ -270,3 +270,23 @@ test('localized fallback and choice schema only accept known replies and bounded
   for (const numbers of [[], [0], [4], [1, 2, 3, 1]])
     assert.equal(choices.safeParse([{ sku: 'a', numbers }]).success, false);
 });
+
+test('reject duplicate observations before calling the host or a provider', async () => {
+  const transcript = transcriptFormat({
+    tags: { user: 'Q ', assistant: 'A ' },
+    maxTextLength: 300,
+    metadata: () => ({}),
+    facts: (row) => row,
+  });
+  const agent = createAgent({
+    ...base,
+    schema: z.object({ messages: z.array(z.string()), observations: z.array(z.object({ turn: z.number() })) }),
+    transcript,
+    prepare() {
+      assert.fail('ambiguous history');
+    },
+  });
+  const result = await agent.plan({ messages: ['Q count', 'A 4', 'Q why'], observations: [{ turn: 1 }, { turn: 1 }] });
+  assert.equal(result.status, 400);
+  assert.equal((await result.json()).code, 'invalid_request');
+});

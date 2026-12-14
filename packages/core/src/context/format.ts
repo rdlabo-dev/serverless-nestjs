@@ -3,7 +3,7 @@ import { packWithMemory, type TrimmableKey } from './request.js';
 import { openTranscript, dialogueRows } from './transcript.js';
 import { transcriptThresholds, type Memory, type Checkpoint, type TranscriptThresholds } from './compaction.js';
 import { recallTurns } from './recall.js';
-import { packTurns } from './history.js';
+import { indexObservations, packTurns } from './history.js';
 import type { Entry, PackedTurns } from './history.js';
 
 type RequestLimits<T extends object> = {
@@ -56,15 +56,27 @@ export function taggedDialogue(tags: Format) {
     const latest = last?.role === 'user' ? last.content : '';
     const previousTurn = previous(messages);
     const events = messages.flatMap((event, turn) => (isEvent(event) ? [{ turn, event }] : []));
-    const replies = new Map(
-      observations
-        ?.filter(({ turn }) => turn < messages.length - 1 && isReply(messages[turn] ?? ''))
-        .map(({ turn, ...facts }) => [turn, facts]),
-    );
+    const userTexts = Object.freeze(turns.flatMap(({ role, content }) => (role === 'user' ? [content] : [])));
+    const replies = new Map<number, Omit<T, 'turn'>>();
+    for (const [index, row] of indexObservations(observations)) {
+      if (index >= messages.length - 1 || !isReply(messages[index] ?? '')) continue;
+      const { turn, ...facts } = row;
+      replies.set(index, facts);
+    }
     // Skip UI events, never skip a conversational turn with missing evidence.
     const replyAt = (turn?: number | null) => replies.get(turn ?? previousTurn);
     const previousReply = replyAt();
-    return { turns, latest, previousTurn, previousReply, prior: messages[previousTurn], events, replies, replyAt };
+    return {
+      turns,
+      userTexts,
+      latest,
+      previousTurn,
+      previousReply,
+      prior: messages[previousTurn],
+      events,
+      replies,
+      replyAt,
+    };
   }
   function parse(text: string) {
     if (isEvent(text)) return;

@@ -11,6 +11,10 @@ export interface LookupPolicy {
   facts?: object;
   key: string;
   instructions?: string;
+  /**
+   * Omit to inherit the general turn data, including controls. Pass {} to expose
+   * only sharedData to this lookup, or supply extra fields to merge with sharedData.
+   */
   data?: object;
 }
 

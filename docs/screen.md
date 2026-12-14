@@ -67,6 +67,33 @@ Pass `plain: true` for a text-only client. Plain text follows source order. With
 supply app-specific media descriptions without exposing the media URL.
 
 
+## Draft from public sources
+
+Use `createReplyCatalog(id, { links: 'sources' })` to restrict HTTP(S) references
+in generated messages and free Text nodes to the exact Link URLs selected for
+that answer. This also applies to `present_answer`. The default permits free text.
+This policy applies to `draft`, `present` and `presentation`. It does not check
+ordinary agent replies, original source text or host-provided alternatives.
+A final period or comma may follow a link. Separate any following words with whitespace.
+The host must validate the trusted source values, authorize the caller and
+choose the links it wants to publish. This check covers plain text, not arbitrary
+HTML or other rendering syntaxes.
+
+```ts
+const evidence = cards.draft(['address', 'booking'], {
+  values,
+  instructions: 'Write an invitation using the public address.',
+  requiredText: [address],
+  evidenceIds: ['name'],
+});
+```
+
+Return the evidence from a chat read. A missing required phrase or disallowed
+link restores the original rendering. Additional evidence IDs supply public
+facts without adding attachments or authorizing more links. Image URLs and
+map coordinates stay out of the drafting input. Only accepted text enters the
+reply summary.
+
 ## Share reads without sharing the chat response
 
 With `defineReads`, wrap a portable read in `formatReply` for deterministic text or

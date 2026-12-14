@@ -279,6 +279,17 @@ subjects mentioned in the latest message or the preceding conversational
 entry. These matches are routing hints only. Recheck access and live state
 before acting on a reference.
 
+Both `inspect(request)` and `read(request)` expose `userTexts`, a read-only
+array of user messages in wire order, including repeated questions. It
+preserves the original text after removing the user tag. Untagged messages
+also count as user text. Replies, UI events and observation metadata stay
+out of this array. Use it to match wording, never to establish authorization.
+
+A packed request can attach at most one observation to each message index.
+Combine all fields for that index into one object. Duplicate `turn` values
+are rejected before projection, including on UI events. The built-in
+transcript reader returns HTTP 400 through the request agent for this case.
+
 Use `history.replyAt(turn)` on the result of `transcriptFormat(...).inspect(request)`.
 An absent turn number selects the previous reply across UI events. A missing
 explicit reference returns `undefined`. Ask for clarification in that case.

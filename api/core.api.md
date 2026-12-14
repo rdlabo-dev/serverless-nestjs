@@ -1273,7 +1273,7 @@ export declare function fitMemory(memory: Memory, visible: ReadonlySet<string>, 
 
 // context/conversation.d.ts
 import type { Checkpoint, CompactionOptions } from './compaction.js';
-import type { Entry, PackedTurns } from './history.js';
+import { type Entry, type PackedTurns } from './history.js';
 export interface Observation {
     role?: string;
     tools?: {
@@ -1349,6 +1349,7 @@ export declare function taggedDialogue(tags: Format): {
             content: string;
             turn: number;
         })[];
+        userTexts: readonly string[];
         latest: string;
         previousTurn: number;
         previousReply: Omit<T, "turn"> | undefined;
@@ -1462,6 +1463,7 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
             content: string;
             turn: number;
         })[];
+        userTexts: readonly string[];
         latest: string;
         previousTurn: number;
         previousReply: Omit<{
@@ -1504,6 +1506,7 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
             content: string;
             turn: number;
         })[];
+        userTexts: readonly string[];
         latest: string;
         previousTurn: number;
         previousReply: Omit<T, "turn"> | undefined;
@@ -2085,6 +2088,7 @@ export declare function runTurn<Context, Reply, Query extends {
 }>(options: TurnOptions<Context, Reply, Query>): Promise<Reply>;
 
 // presentation.d.ts
+import { type SourceDraft } from './presentation/draft.js';
 import { type SourceReply } from './presentation/render.js';
 import { type ReplyComponent, type SourceCatalog, type SourceValue } from './presentation/surface.js';
 export type { ReplyComponent, SourceCatalog, SourceValue } from './presentation/surface.js';
@@ -2100,7 +2104,9 @@ type ReadSources = (ids: string[]) => Promise<{
     message?: string;
     values: Map<string, SourceValue>;
 }>;
-export declare function createReplyCatalog<const Id extends string>(catalogId: Id): {
+export declare function createReplyCatalog<const Id extends string>(catalogId: Id, policy?: {
+    links?: 'sources';
+}): {
     schema: import("zod").ZodObject<{
         version: import("zod").ZodLiteral<"1.0">;
         createSurface: import("zod").ZodObject<{
@@ -2232,6 +2238,53 @@ export declare function createReplyCatalog<const Id extends string>(catalogId: I
         replyOptions?: string[] | undefined;
         clarification?: "none" | "yes_no" | undefined;
     } | undefined;
+    draft(ids: readonly string[], options: SourceDraft): import("./structured.js").Evidence<{
+        message: string;
+        historySummary: string;
+        surface?: {
+            version: "1.0";
+            createSurface: {
+                catalogId: Id;
+                surfaceId: string;
+                components: ({
+                    id: string;
+                } & ({
+                    component: "Text";
+                    text: string;
+                } | {
+                    component: "Image";
+                    url: string;
+                    '@accessibility': {
+                        label: string;
+                    };
+                } | {
+                    component: "Link";
+                    text: string;
+                    url: string;
+                } | {
+                    component: "Map";
+                    label: string;
+                    latitude: number;
+                    longitude: number;
+                    attribution: string;
+                    attributionUrl: string;
+                } | {
+                    component: "Column" | "Row" | "List";
+                    children: string[];
+                } | {
+                    component: "Card";
+                    child: string;
+                }))[];
+            };
+        } | undefined;
+        fields: {
+            id: number;
+            value: string;
+        }[];
+        action: number | null;
+        replyOptions?: string[] | undefined;
+        clarification?: "none" | "yes_no" | undefined;
+    }> | undefined;
     presentation<C extends object>(options: {
         sources: SourceCatalog;
         instructions?: string;
@@ -2331,6 +2384,14 @@ export declare function answerHistory(message: string, nodes: readonly ReplyComp
     message: string;
     historySummary: string;
 }): string;
+
+// presentation/draft.d.ts
+import { type SourceReply } from './render.js';
+export interface SourceDraft extends SourceReply {
+    instructions: string;
+    evidenceIds?: readonly string[];
+    requiredText?: readonly string[];
+}
 
 // presentation/render.d.ts
 import { type ReplyComponent, type SourceValue } from './surface.js';

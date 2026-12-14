@@ -78,6 +78,26 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   expect(transport).toHaveBeenCalledOnce();
 });
 
+it('inherits general data only when the lookup omits its own projection', () => {
+  for (const [projection, general, extra] of [
+    [{}, true, false],
+    [{ data: {} }, false, false],
+    [{ data: { stockOnly: true } }, false, true],
+  ] as const) {
+    const plan = requestPlan({
+      sharedData: { sharedDate: '2027-01-01' },
+      data: { generalOnly: true },
+      controls: [{ id: 0, kind: 'input', label: 'Search' }],
+      lookup: { tools: [stock], ...projection },
+    });
+    const input = JSON.stringify(preparePlan(plan, 'stock?').prepare(0, { lookup: 'lookup' }).input);
+    expect(input).toContain('sharedDate');
+    expect(input.includes('generalOnly')).toBe(general);
+    expect(input.includes('Search')).toBe(general);
+    expect(input.includes('stockOnly')).toBe(extra);
+  }
+});
+
 it('builds lookup, fallback and general choices from one registration per tool', () => {
   const read = (name: string) => defineTerminalTool(name, name, z.object({}), () => ({ message: name }));
   const price = read('price'),

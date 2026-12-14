@@ -1,3 +1,4 @@
+import { sourceLinks } from './links.js';
 import { validTree } from './tree.js';
 import { z } from 'zod';
 import { source, type ReplyComponent, type SourceCatalog, type SourceValue } from './surface.js';
@@ -32,6 +33,7 @@ export async function compose<Surface>(
   args: unknown,
   sources: SourceCatalog,
   readSources: (ids: string[]) => Promise<{ message?: string; values: Map<string, SourceValue> }>,
+  restrictLinks = false,
 ): Promise<{ message: string; fields: never[]; action: null; surface?: Surface; historySummary?: string } | undefined> {
   const parsed = authoring.safeParse(args);
   if (!parsed.success) {
@@ -39,7 +41,7 @@ export async function compose<Surface>(
   }
   const { message, components } = parsed.data;
   if (!components.length) {
-    return message ? { message, fields: [], action: null } : undefined;
+    return message && (!restrictLinks || sourceLinks([])(message)) ? { message, fields: [], action: null } : undefined;
   }
   if (components.every((node) => node.id !== 'root' && !('children' in node) && !('child' in node))) {
     components.unshift({ id: 'root', component: 'Column', children: components.map((node) => node.id) });
@@ -64,6 +66,11 @@ export async function compose<Surface>(
   const introduction = message ?? data?.message;
   if (!introduction) {
     return undefined;
+  }
+  if (restrictLinks) {
+    const allowed = sourceLinks(ids.flatMap((id) => data?.values.get(id) ?? []));
+    if (message && !allowed(message)) return;
+    for (const node of components) if ('text' in node && !allowed(node.text)) return;
   }
   const resolved: ReplyComponent[] = [];
   for (const node of components) {

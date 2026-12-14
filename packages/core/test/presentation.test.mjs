@@ -103,3 +103,58 @@ test('ordered sources render once with safe plain alternatives and bounded histo
   assert.equal(answerHistory('updated', [], card), 'Product\nImage: red\nupdated');
   assert.equal(cards.render(['missing'], { values }), undefined);
 });
+
+test('source-only links cover free text, nested text and the negotiated tool', async () => {
+  const catalog = createReplyCatalog('urn:demo', { links: 'sources' });
+  const url = 'https://example.org/item';
+  const link = { component: 'Link', text: 'Item', url };
+  const sources = { item: { component: 'Link', description: 'Shop' } };
+  const read = async () => ({
+    values: new Map([
+      ['item', link],
+      ['extra', { ...link, url: 'https://other.example' }],
+    ]),
+  });
+  const components = [{ id: 'shop', source: 'item' }];
+  const present = (message, components) => catalog.present({ message, components }, sources, read);
+  assert.equal((await present('Open ' + url, components)).message, 'Open ' + url);
+  for (const end of ['.', '。', '、', '」']) {
+    const sentence = 'Open ' + url + end;
+    assert.equal((await present(sentence, components)).message, sentence);
+  }
+  const host = 'https://example.org';
+  const hostRead = async () => ({ values: new Map([['item', { ...link, url: host }]]) });
+  assert.equal(await catalog.present({ message: host + '。test.invalid', components }, sources, hostRead), undefined);
+  const draft = catalog.draft(['item'], { ...(await hostRead()), message: 'Open', instructions: 'Explain' });
+  const unsafe = host + '。test.invalid';
+  assert.equal((await draft.resolve(async () => unsafe)).message, 'Open');
+  for (const message of ['HTTPS://other.example', url + '?redirect=1', 'https://other.example', url + '#new']) {
+    assert.equal(await present(message, []), undefined);
+    assert.equal(await present('Open', [...components, { id: 'note', component: 'Text', text: message }]), undefined);
+  }
+  const [op] = bindTools(catalog.presentation({ sources, read })(input, {}));
+  assert.equal(await op.execute({ message: 'HTTPS://other.example', components }, { context: {} }), undefined);
+  assert.ok(await cards.present({ message: 'https://other.example', components: [] }, {}, read));
+});
+
+test('draft uses selected evidence and retains verified fallback and history', async () => {
+  const catalog = createReplyCatalog('demo', { links: 'sources' });
+  const values = new Map([
+    ['item', { component: 'Text', text: 'Stock' }],
+    ['photo', { component: 'Image', url: 'https://private.example', '@accessibility': { label: 'Image' } }],
+    ['unused', { component: 'Text', text: 'secret' }],
+  ]);
+  const draft = catalog.draft(['item', 'photo'], { values, instructions: 'Explain', requiredText: ['Stock'] });
+  for (const text of ['Stock HTTPS://other.example', 'wrong', 'Stock https://private.example']) {
+    const reply = await draft.resolve(async () => text);
+    assert.equal(reply.message, 'Stock');
+    assert.ok(!reply.historySummary.includes('example'));
+  }
+  const reply = await draft.resolve(async (_, facts) => {
+    assert.deepEqual(facts.components, ['Image']);
+    assert.ok(!JSON.stringify(facts).includes('private.example'));
+    assert.ok(!JSON.stringify(facts).includes('secret'));
+    return 'Stock summary';
+  });
+  assert.match(reply.historySummary, /Stock summary/);
+});

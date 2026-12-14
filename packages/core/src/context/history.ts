@@ -7,6 +7,7 @@ export type Entry<T> = string | { text: string; context: Omit<T, 'turn'> };
 // `budget` measures the UTF-8 bytes of this object serialized as JSON.
 export interface PackedTurns<T extends object> {
   messages: string[];
+  /** Each message index may have at most one observation. */
   observations?: ({ turn: number } & Omit<T, 'turn'>)[];
 }
 
@@ -214,15 +215,28 @@ export function packTurns<T extends object>(
   return bound({ messages, observations });
 }
 
+export class DuplicateObservationError extends RangeError {}
+
+// Check the entire envelope before role filtering or projecting any evidence.
+export function indexObservations<T extends { turn: number }>(rows: readonly T[] = []) {
+  const index = new Map<number, T>();
+  for (const row of rows) {
+    const { turn } = row;
+    if (index.has(turn)) throw new DuplicateObservationError('Duplicate observation turn: ' + turn);
+    index.set(turn, row);
+  }
+  return index;
+}
+
 // Restore the entry list the packed envelope encodes: each observation
 // reattaches to its turn's message. The inverse of packTurns.
 export function unpackTurns<T extends object>(packed: PackedTurns<T>): Entry<T>[] {
-  const contexts = new Map(
-    (packed.observations ?? []).map(({ turn, ...context }) => [turn, context as Omit<T, 'turn'>]),
-  );
-  return packed.messages.map((text, turn) => {
-    const context = contexts.get(turn);
-    return context === undefined ? text : { text, context };
+  const contexts = indexObservations(packed.observations);
+  return packed.messages.map((text, index) => {
+    const row = contexts.get(index);
+    if (!row) return text;
+    const { turn, ...context } = row;
+    return { text, context: context as Omit<T, 'turn'> };
   });
 }
 
