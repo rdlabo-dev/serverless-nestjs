@@ -193,3 +193,12 @@ Failures are isolated. Use a fast callback and arrange durable audit logging
 inside the business transaction if required. Authorization stays in the
 policy and tool. Use `turn.usage` for accounting. A failed stage without
 reported usage can have zero observed tokens.
+
+### Report a turn on the server
+
+`summarizeTurn(turn, imageUsage)` from `@agent-inside/core` returns
+`completedTools` (unique names in trace order), `model` (the last generation,
+or null), `inputTokens` and `outputTokens`. Optional extra calls supply both
+counts. Pass null for an unknown count and undefined for a skipped call.
+An unknown count makes only that sum null. This report never modifies
+`turn.usage`, costs or budget settlement. Keep tool names server-side.
