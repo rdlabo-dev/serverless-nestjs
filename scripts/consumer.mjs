@@ -11,23 +11,80 @@ const pinned = (name) => name + '@' + JSON.parse(readFileSync('node_modules/' + 
 try {
   const packs = JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json', '--pack-destination', root]));
 
-  for (const name of ['client', 'mcp', 'agent', 'shared']) {
+  for (const name of ['client', 'mcp', 'agent', 'shared', 'nest']) {
     const cwd = join(root, name);
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-    const packages = packs
+    const selected = packs.filter((pkg) =>
+      name === 'nest'
+        ? ['@agent-inside/core', '@agent-inside/nestjs'].includes(pkg.name)
+        : pkg.name !== '@agent-inside/nestjs',
+    );
+    const packages = selected
       .filter((pkg) =>
         name === 'client' ? pkg.name === '@agent-inside/core' : name !== 'agent' || pkg.name !== '@agent-inside/mcp',
       )
       .map(({ filename }) => join(root, filename));
     const peers =
       name === 'client' ? [] : ['zod', '@types/node', name === 'agent' ? 'ai' : '@modelcontextprotocol/client'];
+    if (name === 'nest') peers.splice(0, peers.length, '@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod');
     if (name === 'shared') peers.push('ai');
     if (name === 'agent') peers.push('@openrouter/ai-sdk-provider', '@openrouter/sdk');
     npm(
       ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', ...packages, ...peers.map(pinned)],
       cwd,
     );
+    if (name !== 'nest') {
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        import assert from 'node:assert/strict';
+        assert.throws(()=>import.meta.resolve('@nestjs/common'),{code:'ERR_MODULE_NOT_FOUND'});
+      `,
+        ],
+        { cwd },
+      );
+    }
+    if (name === 'nest') {
+      copyFileSync('test/nest.mts', join(cwd, 'nest.mts'));
+      execFileSync(
+        process.execPath,
+        [
+          resolve('node_modules/typescript/bin/tsc'),
+          '--strict',
+          '--skipLibCheck',
+          '--module',
+          'nodenext',
+          '--target',
+          'es2022',
+          '--noEmit',
+          'nest.mts',
+        ],
+        { cwd, stdio: 'inherit' },
+      );
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        import assert from 'node:assert/strict';
+        import {NestFactory} from '@nestjs/core';
+        import {AGENT_INSIDE, AgentInsideModule} from '@agent-inside/nestjs';
+        assert.throws(()=>import.meta.resolve('@agent-inside/mcp'),{code:'ERR_MODULE_NOT_FOUND'});
+        const agent = { async run() {} };
+        const app=await NestFactory.createApplicationContext(AgentInsideModule.forRoot({agent}),{logger:false,abortOnError:false});
+        assert.equal(app.get(AGENT_INSIDE).agent,agent);
+        await app.close();
+      `,
+        ],
+        { cwd },
+      );
+      continue;
+    }
     if (name === 'client') {
       execFileSync(
         process.execPath,
@@ -67,7 +124,7 @@ try {
       continue;
     }
     if (name === 'shared') {
-      for (const pkg of packs) {
+      for (const pkg of selected) {
         const base = join(cwd, 'node_modules', pkg.name);
         const files = new Set(pkg.files.map((entry) => entry.path));
         for (const file of files) {

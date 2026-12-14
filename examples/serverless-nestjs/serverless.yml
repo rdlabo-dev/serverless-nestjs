@@ -1,0 +1,37 @@
+service: serverless-nestjs
+frameworkVersion: '4.49.0'
+
+provider:
+  name: aws
+  runtime: nodejs26.x
+  region: us-east-1
+
+# Compile with Nest CLI to keep decorator metadata.
+build:
+  esbuild: false
+
+package:
+  patterns:
+    - '!src/**'
+    - '!tsconfig*.json'
+    - '!nest-cli.json'
+    - '!package-lock.json'
+    - '!**/*.tsbuildinfo'
+    - '!dist/**/*.map'
+    - '!dist/**/*.d.ts'
+    - '!README.md'
+    - '!dist/main.js'
+    - '!.env*'
+
+functions:
+  index:
+    handler: dist/index.handler
+    events:
+      - http:
+          cors: true
+          path: /
+          method: any
+      - http:
+          cors: true
+          path: '{proxy+}'
+          method: any

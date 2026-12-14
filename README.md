@@ -2,6 +2,14 @@
 
 **Build AI chat and an MCP server from the same tools.**
 
+> **Looking for Serverless NestJS?** [Run the original Lambda example](examples/serverless-nestjs/).
+> It still serves `GET /` without AI dependencies. [Add chat and MCP](examples/serverless-nestjs/#inventory-demo)
+> using the [NestJS module](packages/nestjs/).
+>
+> This repository began as Serverless NestJS in 2018. Agent Inside was developed separately
+> in 2026. Stars and forks from before the integration reflect the NestJS project.
+> We now test the adapter and the Lambda example together on every change.
+
 Define your business logic and permissions once. Your app can answer questions
 in chat and let external AI clients call the same operations over MCP.
 
