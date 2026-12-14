@@ -18,6 +18,18 @@
     "./cloudflare": {
       "types": "./dist/cloudflare.d.ts",
       "default": "./dist/cloudflare.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./workspace": {
+      "types": "./dist/workspace-handler.d.ts",
+      "default": "./dist/workspace-handler.js"
+    },
+    "./mysql": {
+      "types": "./dist/mysql.d.ts",
+      "default": "./dist/mysql.js"
     }
   },
   "files": [

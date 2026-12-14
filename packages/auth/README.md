@@ -165,7 +165,9 @@ is reserved when PAT storage is enabled.
 
 Enable this optional application endpoint only for clients that need it.
 Send a Bearer access token to `POST /mcp/tokens` with this JSON shape.
-Use Unix milliseconds for all expiry values.
+Use Unix milliseconds for expiry timestamps. A directly issued personal token may explicitly set `expiresAt: null` to remain valid until revoked or access is lost. OAuth delegation always requires a finite expiry within the parent grant.
+
+Use the lifetimes returned by the management endpoint. The standard choices are 7, 30 or 90 days (default 90). The additional `'never'` option requires `allowNonExpiringTokens: true` on the workspace server. Stores must keep null expiry records until removed.
 
 ```ts
 const body = { label: 'Stock reader', scopes: [Permission.InventoryRead], expiresAt: Date.now() + 60000 };
@@ -240,3 +242,104 @@ the backing stores and recheck sensitive writes at the business API.
 
 The [workerd integration test](test/cloudflare.test.mjs) uses a local client,
 PKCE, refresh and revocation. Its fixture simulates consent and must never be deployed.
+
+## A workspace on Cloudflare Workers
+
+Define routes once with `createWorkspaceHandler` from `@agent-inside/auth/workspace`.
+The handler loads the Workers OAuth provider on demand. For example, in Hono:
+
+```ts
+const workspace = createWorkspaceHandler({
+  resource: 'https://api.example.org/mcp/workspace',
+  managementPath: '/user/mcp',
+  consentPage: 'https://app.example.org/connect',
+  mcp: createMcpServer({name: 'shop', version: '1', catalog}),
+});
+
+app.on('ALL', workspace.paths, c => workspace.handle(c.req.raw, runtime(c)));
+app.on(['GET', 'POST'], workspace.managementPath, requireLogin, c =>
+  workspace.handle(c.req.raw, {...runtime(c), principal: c.get('principal')}),
+);
+```
+
+Return `{ kv, executionCtx, store, authorize }` from your request-local `runtime(c)`.
+Use the server-authenticated principal only on the management route. The handler
+ignores it on public routes, where OAuth and personal tokens identify the caller.
+Return `{ context, permissions, credentialVersion }` from `authorize`.
+Change the credential version when a membership ends. Current roles belong
+in the request context. The server hides actions on read-only connections.
+
+### Manage connections in a browser
+
+Create one client per management view. The host supplies login, display, and clipboard access.
+
+```ts
+import { createWorkspaceClient } from '@agent-inside/auth/client';
+
+const workspace = createWorkspaceClient({
+  url: '/user/mcp',
+  authenticate: () => auth.currentSession(),
+  isCurrent: user => auth.currentUser === user,
+  watch: (user, close) => auth.subscribe(current => {
+    if (current !== user) close();
+  }),
+  headers: user => user.headers(),
+  writeClipboard: value => navigator.clipboard.writeText(value),
+  onChange: render,
+});
+
+await workspace.open(location.hash);
+```
+
+Use `state.connections.endpoint` for setup and `workspace.copyUrl()` for the copy button.
+Render `connections.items` by kind, then pass the selected object to `workspace.revoke(item)`.
+Use `workspace.approve(item)` and `workspace.decline(item)` for pending requests.
+Objects from a previous login or refresh are ignored. For consent, navigate to the URL
+returned by `workspace.decide(allow)`. Call `workspace.close()` when leaving the view.
+
+Offer issuance only when `connections.tokenOptions` is present. Use
+`await workspace.withIssuer(issuer => showDialog(issuer))`, where the dialog promise
+settles **on dismissal**. Start with `issuer.options.defaults`, show only the provided
+lifetimes, and offer writes only when `canWrite` is true. Submit with `issuer.issue(form)`.
+Use `issuer.subscribe(renderDialog)` to observe the one-time secret only inside this dialog. A null value means the dialog must close. Use `issuer.copy()` to copy the secret and `issuer.canDismiss(done)` to guard dismissal.
+Wire `watch` to invalidate the login immediately on sign-out or account change. Keep state in memory.
+Closing the dialog clears the secret before refreshing the list. If `uncertain` is true,
+show a notice to check the list and revoke any inaccessible token. Never retry issuance automatically.
+The client submits once per dialog. The management endpoint requires a fresh UUID
+`requestId` per issue operation and reserves it for 24 hours before minting. Replaying it
+returns HTTP 409 even after revocation. The reservation contains no secret.
+Use `refresh()` to retry a failed connection list and `open(fragment)` to restart authentication.
+ The server checks current permissions again.
+
+The first request for a change creates a pending
+item. After approval, repeat the operation on the same connection within the
+original window. JSON object key order can change. The values and array order
+must match. Refreshing an OAuth token keeps its grant. A different grant or
+personal token cannot consume the receipt.
+
+Store live records on the primary database. Enforce unique keys and atomic
+conditional approval and deletion. `decline` must atomically delete only a pending, unapproved action. Use the returned receipt ID as an idempotency
+key in the business transaction. Approval alone never performs the write.
+
+### MySQL 8 storage
+
+`@agent-inside/auth/mysql` exports `createMysqlWorkspaceStore`. Supply a binding SQL tag,
+a trusted table identifier, a primary executor and an atomic transaction callback.
+The executor returns the full mysql2 result tuple. For example, with Drizzle:
+
+```ts
+import { sql } from 'drizzle-orm';
+import { createMysqlWorkspaceStore } from '@agent-inside/auth/mysql';
+
+const store = createMysqlWorkspaceStore({
+  sql: sql<unknown>,
+  table: accessTable,
+  execute: statement => db.execute(statement),
+  transaction: work => db.transaction(tx => work(statement => tx.execute(statement))),
+});
+```
+
+Use an InnoDB table with unique `record_key` (80 characters) and `id` (64 characters),
+`user_id` matching your principal IDs, `expires_at BIGINT UNSIGNED`, `approved BOOLEAN DEFAULT FALSE`
+and `data JSON`. All columns are required. Index `(user_id, expires_at)` and `expires_at`.
+Use case-sensitive identifiers and strict SQL mode. Non-expiring tokens retain a null expiry in JSON.

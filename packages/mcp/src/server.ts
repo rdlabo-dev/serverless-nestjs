@@ -9,14 +9,50 @@ import type {
   ProtectedTools,
   ServerOptions,
 } from './contracts.js';
-import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type Tool } from '@modelcontextprotocol/server';
+import {
+  createMcpHandler,
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+  type Tool,
+} from '@modelcontextprotocol/server';
 import { bounded, failure, result } from './result.js';
 
+type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
+  auth?: never;
+  tools?: never;
+  catalog: { tools: T; access: (context: C, approve?: Approval) => McpRequestOptions<T> };
+};
+type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
+export function createMcpServer<T extends PortableTools, C extends object>(
+  options: CatalogOptions<T, C>,
+): {
+  readonly authorization: 'catalog';
+  handle: (request: Request, context: C, approve?: Approval) => Promise<Response>;
+};
 export function createMcpServer<T extends ProtectedTools>(
   options: AuthenticatedMcpServerOptions<T>,
 ): AuthenticatedMcpServer;
 export function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
-export function createMcpServer<T extends PortableTools>(
+export function createMcpServer<T extends PortableTools, C extends object>(
+  options: (ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> }) | CatalogOptions<T, C>,
+) {
+  if ('catalog' in options) {
+    if ('auth' in options || 'tools' in options) throw new TypeError('Choose a single MCP access policy');
+    const { catalog, ...config } = options;
+    const server = buildServer<T>({ ...config, tools: catalog.tools });
+    return {
+      authorization: 'catalog' as const,
+      handle(request: Request, context: C, approve?: Approval) {
+        if (!context || typeof context !== 'object')
+          return Promise.resolve(new Response('Forbidden', { status: 403 }));
+        return server.handle(request, catalog.access(context, approve));
+      },
+    };
+  }
+  return buildServer(options);
+}
+function buildServer<T extends PortableTools>(
   options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
 ) {
   const { auth, timeZone } = options;
@@ -58,12 +94,15 @@ export function createMcpServer<T extends PortableTools>(
       if (
         !context ||
         typeof context !== 'object' ||
-        (permissions === undefined ? auth || !Array.isArray(names) : !Array.isArray(permissions) || names !== undefined)
+        (permissions === undefined
+          ? auth || !Array.isArray(names)
+          : !Array.isArray(permissions) || names !== undefined)
       )
         return new Response('Forbidden', { status: 403 });
       const grants = permissions && [...permissions];
       const visible = catalog.filter(
-        ({ tool, permits }) => permits(grants) && (!names || names.some((name: string) => name === tool.name)),
+        ({ tool, permits }) =>
+          permits(grants) && (!names || names.some((name: string) => name === tool.name)),
       );
       return createMcpHandler(() => {
         const server = new Server({ name, version }, { capabilities: { tools: {} } });

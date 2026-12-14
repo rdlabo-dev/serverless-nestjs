@@ -7,34 +7,8 @@ import { Miniflare } from 'miniflare';
 import { fileURLToPath } from 'node:url';
 
 test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in workerd', async (t) => {
-  const bundle = await build({
-    entryPoints: [fileURLToPath(new URL('./worker.mjs', import.meta.url))],
-    bundle: true,
-    external: ['cloudflare:workers'],
-    format: 'esm',
-    write: false,
-  });
-  const mf = new Miniflare({
-    telemetry: { enabled: false },
-    workers: [
-      {
-        config: {
-          name: 'shop',
-          compatibilityDate: '2026-06-01',
-          compatibilityFlags: ['global_fetch_strictly_public'],
-          manifest: {
-            mainModule: 'worker.mjs',
-            modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
-          },
-          env: { OAUTH_KV: { type: 'kv', id: 'OAUTH_KV' } },
-        },
-      },
-    ],
-  });
-  t.after(() => mf.dispose());
-  const origin = 'https://shop.example';
+  const { origin, fetch, mf } = await worker(t, './worker.mjs');
   const resource = origin + '/mcp';
-  const fetch = (path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
   const unauthenticated = await fetch('/mcp');
   assert.equal(unauthenticated.status, 401);
   assert.match(unauthenticated.headers.get('www-authenticate'), /resource_metadata/);
@@ -147,4 +121,227 @@ test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in w
   assert.equal((await fetch('/test-revoke', { method: 'POST' })).status, 204);
   const child = await fetch('/mcp', { headers: { authorization: 'Bearer ' + secret } });
   assert.equal(child.status, 401);
+});
+
+async function worker(t, entry) {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
+    bundle: true,
+    external: ['cloudflare:workers'],
+    format: 'esm',
+    write: false,
+  });
+  const mf = new Miniflare({
+    telemetry: { enabled: false },
+    workers: [
+      {
+        config: {
+          name: 'shop',
+          compatibilityDate: '2026-06-01',
+          compatibilityFlags: ['global_fetch_strictly_public'],
+          manifest: {
+            mainModule: 'worker.mjs',
+            modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
+          },
+          env: { OAUTH_KV: { type: 'kv', id: 'OAUTH_KV' } },
+        },
+      },
+    ],
+  });
+  t.after(() => mf.dispose());
+  const origin = 'https://shop.example';
+  const fetch = (path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+  return { origin, fetch, mf };
+}
+
+test('the app owns consent and single-use approvals, bearer credentials cannot manage them', async (t) => {
+  const { origin, fetch } = await worker(t, './workspace-worker.mjs');
+  const path = '/mcp/workspace/',
+    resource = origin + path;
+  const call = (secret, input) =>
+    fetch(path, {
+      headers: { authorization: 'Bearer ' + secret },
+      ...(input && { method: 'POST', body: JSON.stringify(input) }),
+    });
+  const manage = (body) =>
+    fetch('/user/mcp', {
+      headers: { 'test-session': 'alice', 'content-type': 'application/json' },
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    });
+  const settings = await (await manage()).json();
+  assert.equal(settings.endpoint, resource);
+  assert.deepEqual(settings.tokenOptions.lifetimes, [7, 30, 90, 'never']);
+  assert.equal(settings.tokenOptions.canWrite, true);
+  for (const scope of ['viewer', 'reader']) {
+    const headers = { 'test-session': 'alice', 'test-scope': scope, 'content-type': 'application/json' };
+    const { tokenOptions } = await (await fetch('/user/mcp', { headers })).json();
+    if (scope === 'viewer') assert.equal(tokenOptions, null);
+    else assert.equal(tokenOptions.canWrite, false);
+    const result = await fetch('/user/mcp', {
+      headers,
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'issue',
+        requestId: crypto.randomUUID(),
+        label: 'stale',
+        write: scope === 'reader',
+        lifetime: 30,
+      }),
+    });
+    assert.equal(result.status, 403);
+  }
+  const once = {
+    action: 'issue',
+    requestId: crypto.randomUUID(),
+    label: 'one',
+    write: false,
+    lifetime: 'never',
+  };
+  const replies = await Promise.all([manage(once), manage(once)]);
+  assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
+  const created = await replies.find((r) => r.ok).json();
+  assert.equal((await (await manage()).json()).tokens.filter((t) => t.label === 'one').length, 1);
+  await manage({ action: 'revokeToken', id: created.id });
+  assert.equal((await manage(once)).status, 409);
+  const issuePersonal = (lifetime) =>
+    manage({ action: 'issue', requestId: crypto.randomUUID(), label: 'read', write: false, lifetime });
+  for (const invalid of [null, 0, 91, '7', false]) assert.equal((await issuePersonal(invalid)).status, 400);
+  for (const lifetime of [7, 30, 90, 'never']) {
+    const start = Date.now();
+    const token = await (await issuePersonal(lifetime)).json();
+    const record = (await (await manage()).json()).tokens.find((row) => row.id === token.id);
+    if (lifetime === 'never') assert.equal(record.expiresAt, null);
+    else
+      assert.ok(
+        record.expiresAt >= start + lifetime * 86400000 &&
+          record.expiresAt <= Date.now() + lifetime * 86400000,
+      );
+    assert.equal((await call(token.secret)).status, 200);
+    await manage({ action: 'revokeToken', id: token.id });
+    assert.notEqual((await call(token.secret)).status, 200);
+  }
+  const { secret } = await (
+    await manage({ action: 'issue', requestId: crypto.randomUUID(), write: true, label: 'test' })
+  ).json();
+  assert.ok(secret.startsWith('ai_pat_'));
+  assert.equal((await fetch('/user/mcp', { headers: { authorization: 'Bearer ' + secret } })).status, 401);
+  assert.equal((await call(secret)).status, 200);
+  const input = { qty: 2 };
+  assert.deepEqual(await (await call(secret, input)).json(), { approved: false });
+  const { pending } = await (await manage()).json();
+  assert.equal(pending.length, 1);
+  const rejoined = { 'test-session': 'alice', 'test-membership': '2', 'content-type': 'application/json' };
+  const changed = await (await fetch('/user/mcp', { headers: rejoined })).json();
+  assert.deepEqual(changed.pending, []);
+  assert.deepEqual(changed.tokens, []);
+  const stale = await fetch('/user/mcp', {
+    method: 'POST',
+    headers: rejoined,
+    body: JSON.stringify({ action: 'approve', id: pending[0].id }),
+  });
+  assert.equal(stale.status, 403);
+  assert.deepEqual(Object.keys(pending[0]).sort(), [
+    'client',
+    'description',
+    'expiresAt',
+    'id',
+    'input',
+    'name',
+  ]);
+  const other = { 'test-session': 'alice', 'test-scope': 'another', 'content-type': 'application/json' };
+  assert.deepEqual((await (await fetch('/user/mcp', { headers: other })).json()).pending, []);
+  assert.equal(
+    (
+      await fetch('/user/mcp', {
+        method: 'POST',
+        headers: other,
+        body: JSON.stringify({ action: 'approve', id: pending[0].id }),
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await manage({ action: 'approve', id: pending[0].id })).status, 200);
+  assert.deepEqual(await (await call(secret, { qty: 3 })).json(), { approved: false });
+  assert.deepEqual(await (await call(secret, input)).json(), { approved: true });
+  assert.deepEqual(await (await call(secret, input)).json(), { approved: false });
+  const { tokens } = await (await manage()).json();
+  assert.equal(tokens[0].secret, undefined);
+  await manage({ action: 'revokeToken', id: tokens[0].id });
+  assert.equal((await call(secret)).status, 401);
+  const redirect_uri = 'https://client.example/callback';
+  const registration = await fetch('/oauth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      redirect_uris: [redirect_uri],
+      token_endpoint_auth_method: 'none',
+      client_name: 'test',
+      grant_types: ['authorization_code', 'refresh_token'],
+    }),
+  });
+  const { client_id } = await registration.json();
+  assert.ok(client_id);
+  const code_verifier = randomBytes(40).toString('base64url');
+  const code_challenge = createHash('sha256').update(code_verifier).digest('base64url');
+  const consent = await fetch(
+    '/oauth/authorize?' +
+      new URLSearchParams({
+        client_id,
+        redirect_uri,
+        resource,
+        scope: 'workspace.read workspace.write tokens.issue',
+        response_type: 'code',
+        code_challenge,
+        code_challenge_method: 'S256',
+        state: 'test',
+      }),
+  );
+  const query = decodeURIComponent(new URL(consent.headers.get('location')).hash.slice(1));
+  const description = await (await manage({ action: 'describe', query })).json();
+  assert.equal(description.redirectUri, redirect_uri);
+  assert.equal(
+    (await manage({ action: 'allow', query: query + '&resource=https://other.example' })).status,
+    400,
+  );
+  const denied = await (await manage({ action: 'deny', query })).json();
+  assert.equal(new URL(denied.redirectTo).searchParams.get('error'), 'access_denied');
+  const { redirectTo } = await (await manage({ action: 'allow', query })).json();
+  const code = new URL(redirectTo).searchParams.get('code');
+  const token = async (fields) => {
+    const response = await fetch('/oauth/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id, resource, ...fields }),
+    });
+    const result = await response.json();
+    assert.equal(response.status, 200, result.error_description);
+    return result;
+  };
+  const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
+  const selection = { qty: 4, target: { id: 10, sku: 'red' } };
+  assert.deepEqual(await (await call(initial.access_token, selection)).json(), { approved: false });
+  const item = (await (await manage()).json()).pending.find((p) => p.input.qty === 4);
+  assert.equal(item.description, 'Reserve stock');
+  assert.equal((await manage({ action: 'approve', id: item.id })).status, 200);
+  const otherKey = await (
+    await manage({ action: 'issue', requestId: crypto.randomUUID(), write: true, label: 'second' })
+  ).json();
+  assert.deepEqual(await (await call(otherKey.secret, selection)).json(), { approved: false });
+  const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
+  assert.equal((await call(next.access_token)).status, 200);
+  assert.deepEqual(await (await call(next.access_token, { target: { sku: 'red', id: 10 }, qty: 4 })).json(), {
+    approved: true,
+  });
+  assert.deepEqual(await (await call(next.access_token, selection)).json(), { approved: false });
+  const delegated = await fetch('/mcp/workspace/tokens', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + next.access_token, 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'delegated', expiresAt: Date.now() + 60000, scopes: ['workspace.read'] }),
+  });
+  assert.equal(delegated.status, 201);
+  const child = await delegated.json();
+  assert.equal((await call(child.secret)).status, 200);
+  const { grants } = await (await manage()).json();
+  await manage({ action: 'revokeGrant', id: grants[0].id });
+  assert.equal((await call(next.access_token)).status, 401);
+  assert.equal((await call(child.secret)).status, 401);
 });

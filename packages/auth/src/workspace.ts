@@ -1,0 +1,247 @@
+import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+import { createWorkersOAuthProvider, workersGrant } from './cloudflare.js';
+import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
+import { ownsToken, personalTokens } from './tokens.js';
+import { session, type Access, type Principal } from './policy.js';
+
+import {
+  WorkspaceScope,
+  workspacePolicy,
+  tokenOptions,
+  validToken,
+  workspaceRoutes,
+} from './workspace-policy.js';
+export { WorkspaceScope };
+const scopes = Object.values(WorkspaceScope);
+type Environment = { OAUTH_KV: KVNamespace; OAUTH_PROVIDER?: OAuthHelpers; principal?: Principal };
+export interface WorkspaceOptions<C extends object> {
+  resource: string;
+  consentPage: string;
+  managementPath: string;
+  allowNonExpiringTokens?: boolean;
+  store: WorkspaceStore;
+  authorize(
+    principal: Principal,
+  ): Promise<{ context: C; permissions: readonly string[]; credentialVersion: string } | null>;
+  mcp: {
+    readonly authorization: 'catalog';
+    handle: (
+      request: Request,
+      context: C,
+      approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>,
+    ) => Promise<Response>;
+  };
+}
+const forbidden = () => new Response('Forbidden', { status: 403 });
+const invalid = () => new Response('Invalid workspace request', { status: 400 });
+const json = (body: unknown) => Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
+
+/** The host supplies a principal only on its own authenticated management route. */
+export function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>) {
+  const { store, managementPath } = options;
+  if (options.mcp.authorization !== 'catalog') throw new TypeError('Expected a workspace catalog');
+  async function authorize(principal: Principal): Promise<Access<C> | null> {
+    const access = await options.authorize(principal);
+    return access && { ...access, accessVersion: access.credentialVersion };
+  }
+  const target = new URL(options.resource);
+  const resource = target.href;
+  const consent = new URL(options.consentPage);
+  if (target.protocol !== 'https:' || consent.protocol !== 'https:') throw new TypeError('HTTPS required');
+  const audienceOf = ({ tenantId, scopeId }: Principal) => JSON.stringify([resource, tenantId, scopeId]);
+  const actionAudience = (principal: Principal, version: string) =>
+    JSON.stringify([audienceOf(principal), version]);
+  const storage = tokenStore(store);
+  const tokens = personalTokens({ storage }, resource, { authorize });
+  const routes = workspaceRoutes(resource);
+  const authorizeEndpoint = routes.authorize;
+
+  async function manage(request: Request, api: OAuthHelpers, principal: Principal) {
+    const access = await session({ authorize }, principal).authorize();
+    if (!access) return forbidden();
+    const owner = principal.userId;
+    const audience = audienceOf(principal);
+    const pendingAudience = actionAudience(principal, access.credentialVersion);
+    const isPending = (r: PendingAction) =>
+      r.owner === owner && r.audience === pendingAudience && !r.approved && r.expiresAt > Date.now();
+    async function listGrants() {
+      const grants = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.listUserGrants(owner, { limit: 100, cursor });
+        grants.push(...page.items.filter((g) => g.userId === owner && g.metadata?.audience === audience));
+        cursor = page.cursor;
+      } while (cursor);
+      return grants;
+    }
+    const policy = tokenOptions(access.permissions, options.allowNonExpiringTokens);
+    if (request.method === 'GET') {
+      const [records, grants] = await Promise.all([store.list(owner), listGrants()]);
+      return json({
+        endpoint: resource,
+        approvalMinutes: workspacePolicy.approvalMinutes,
+        tokenOptions: policy,
+        tokens: records.flatMap((r) =>
+          'principal' in r &&
+          ownsToken(r, principal, resource) &&
+          r.credentialVersion === access.credentialVersion
+            ? [{ id: r.id, label: r.label, expiresAt: r.expiresAt, scopes: r.scopes }]
+            : [],
+        ),
+        grants: grants.map(({ id, clientId, scope }) => ({ id, clientId, scope })),
+        pending: records.flatMap((r) =>
+          'approved' in r && isPending(r)
+            ? [
+                {
+                  id: r.id,
+                  client: r.client,
+                  description: r.description,
+                  name: r.name,
+                  input: r.input,
+                  expiresAt: r.expiresAt,
+                },
+              ]
+            : [],
+        ),
+      });
+    }
+    if (
+      request.method !== 'POST' ||
+      request.headers.get('content-type')?.split(';')[0] !== 'application/json'
+    )
+      return invalid();
+    const body = await request.json<Record<string, unknown>>().catch(() => null);
+    if (!body) return invalid();
+    const { action, id } = body;
+    if (action === 'issue') {
+      if (!policy) return forbidden();
+      const form = {
+        label: body.label,
+        write: body.write,
+        lifetime: body.lifetime === undefined ? policy.defaults.lifetime : body.lifetime,
+      };
+      if (!validToken(form, policy)) return invalid();
+      if (form.write && !policy.canWrite) return forbidden();
+      // Reserve before minting. A lost response must never cause a second mint.
+      const { requestId } = body;
+      if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(requestId))
+        return invalid();
+      const hash = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(JSON.stringify([owner, audience, requestId])),
+      );
+      const key =
+        'issue:' + Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (
+        !(await store.insert(key, owner, {
+          kind: 'issuance',
+          id: crypto.randomUUID(),
+          expiresAt: Date.now() + 86400000,
+        }))
+      )
+        return new Response(null, { status: 409 });
+      const days = form.lifetime;
+      const requested = form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
+      return json(
+        await tokens.issue({
+          principal,
+          scopes: requested,
+          label: form.label.trim(),
+          expiresAt: days === 'never' ? null : Date.now() + days * 86400000,
+        }),
+      );
+    }
+    if (typeof id === 'string') {
+      if (action === 'revokeToken') await tokens.revoke(principal, id);
+      else if (action === 'revokeGrant' && (await listGrants()).some((g) => g.id === id))
+        await api.revokeGrant(id, owner);
+      else if (action === 'approve' || action === 'decline') {
+        const records = await store.list(owner);
+        if (!records.some((r) => 'approved' in r && r.id === id && isPending(r))) return forbidden();
+        if (!(await (action === 'approve' ? store.approve(owner, id) : store.decline(owner, id))))
+          return forbidden();
+      } else return invalid();
+      return json({ ok: true });
+    }
+    if (typeof body.query !== 'string' || !body.query.startsWith('?')) return invalid();
+    const parsed = await api
+      .parseAuthRequest(new Request(target.origin + authorizeEndpoint + body.query))
+      .catch(() => null);
+    if (
+      !parsed ||
+      parsed.resource !== resource ||
+      parsed.responseType !== 'code' ||
+      parsed.codeChallengeMethod !== 'S256' ||
+      !parsed.codeChallenge
+    )
+      return invalid();
+    if (!parsed.scope.length) parsed.scope = [WorkspaceScope.Read];
+    if (
+      !parsed.scope.includes(WorkspaceScope.Read) ||
+      !parsed.scope.every((s) => scopes.some((scope) => scope === s) && access.permissions.includes(s))
+    )
+      return forbidden();
+    if (action === 'describe') return json(await api.describeConsent(parsed));
+    if (action === 'deny') return json({ redirectTo: authorizationErrorRedirect(parsed, 'access_denied') });
+    if (action !== 'allow') return invalid();
+    const grant = workersGrant(principal, access.credentialVersion);
+    const { redirectTo } = await api.completeAuthorization({
+      ...grant,
+      metadata: { ...grant.metadata, audience },
+      request: parsed,
+      scope: parsed.scope,
+    });
+    return json({ redirectTo });
+  }
+
+  const provider = createWorkersOAuthProvider<Environment, C>({
+    resourceMetadata: { resource },
+    scopesSupported: scopes,
+    requiredScopes: [WorkspaceScope.Read],
+    authorizeEndpoint,
+    tokenEndpoint: routes.token,
+    clientRegistrationEndpoint: routes.register,
+    storage: () => storage,
+    authorize,
+    mcp: {
+      authorization: 'manual',
+      async handle(request, { context, permissions, identity }) {
+        if (!permissions.includes(WorkspaceScope.Read)) return forbidden();
+        // A refresh rotates the bearer, not the grant. PAT ids are digests, never raw bearer values.
+        const credential = 'id' in identity ? identity.id : identity.grantId;
+        const client =
+          'label' in identity && typeof identity.label === 'string' ? identity.label : identity.clientId;
+        const audience = actionAudience(identity.principal, identity.credentialVersion);
+        const approve =
+          permissions.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
+            ? actionInbox(
+                store,
+                identity.principal.userId,
+                audience,
+                client ?? 'Personal token',
+                JSON.stringify([audience, 'id' in identity ? 'pat' : 'oauth', credential]),
+              )
+            : undefined;
+        return options.mcp.handle(request, context, approve);
+      },
+    },
+    defaultHandler: {
+      async fetch(request, env) {
+        const url = new URL(request.url);
+        if (url.pathname === managementPath && env.principal && env.OAUTH_PROVIDER)
+          return manage(request, env.OAUTH_PROVIDER, env.principal);
+        if (url.pathname !== authorizeEndpoint || request.method !== 'GET')
+          return new Response(null, { status: 404 });
+        const page = new URL(consent);
+        page.hash = encodeURIComponent(url.search);
+        return Response.redirect(page.href, 302);
+      },
+    },
+  });
+  return {
+    fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal) {
+      if (new URL(request.url).origin !== target.origin) return forbidden();
+      return provider.fetch(request, { OAUTH_KV: kv, principal }, ctx);
+    },
+  };
+}

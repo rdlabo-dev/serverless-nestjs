@@ -1,10 +1,19 @@
+import { workspaceRoutes } from './workspace-policy.js';
 import OAuthProvider, {
   ExternalTokenError,
   getOAuthApi,
   type OAuthProviderOptions,
   type OAuthResourceAuth,
 } from '@cloudflare/workers-oauth-provider';
-import { grant, snapshot, validId, type Access, type Policy, type Principal, type Identity } from './policy.js';
+import {
+  grant,
+  snapshot,
+  validId,
+  type Access,
+  type Policy,
+  type Principal,
+  type Identity,
+} from './policy.js';
 import { personalTokens, type TokenStore } from './tokens.js';
 
 export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<
@@ -14,7 +23,10 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
   resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
   mcp: {
     readonly authorization: 'manual';
-    handle: (request: Request, access: { context: C; permissions: readonly string[] }) => Promise<Response>;
+    handle: (
+      request: Request,
+      access: { context: C; permissions: readonly string[]; identity: Identity },
+    ) => Promise<Response>;
   };
   permissions?: Policy<C, P>['permissions'];
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
@@ -37,8 +49,10 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   options: WorkersAuthOptions<Env, C, P>,
 ) {
   const { mcp, authorize, permissions, storage: configure, ...provider } = options;
-  if (mcp.authorization !== 'manual') throw new TypeError('Workers OAuth requires an MCP server without auth');
+  if (mcp.authorization !== 'manual')
+    throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
+  const routes = workspaceRoutes(resource.href);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
   const required = provider.requiredScopes ?? [];
@@ -57,9 +71,12 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
             const page = await api.listUserGrants(principal.userId, { cursor, limit: 100 });
             const parent = page.items.find(
               (item) =>
-                item.userId === principal.userId && item.clientId === clientId && item.metadata?.grantId === grantId,
+                item.userId === principal.userId &&
+                item.clientId === clientId &&
+                item.metadata?.grantId === grantId,
             );
-            if (parent) return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
+            if (parent)
+              return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
             cursor = page.cursor;
           } while (cursor);
           return null;
@@ -70,7 +87,8 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
     );
   const config: OAuthProviderOptions<Env> = {
     ...provider,
-    apiRoute: resource.pathname,
+    resourceMetadata: { ...provider.resourceMetadata, resource: resource.href },
+    apiRoute: routes.resource,
     resolveExternalToken: configure
       ? async ({ token, env }) => {
           if (!token.startsWith('ai_pat_')) return null;
@@ -88,7 +106,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
     apiHandler: {
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
-        const issue = !!configure && url.pathname === resource.pathname.replace(/\/$/, '') + '/tokens';
+        const issue = !!configure && url.pathname === routes.issue;
         if (url.origin !== resource.origin || (!issue && url.pathname !== resource.pathname))
           return new Response(null, { status: 404 });
         const { auth, props } = ctx as typeof ctx & { auth: OAuthResourceAuth };
@@ -113,7 +131,8 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
               expiresAt: auth.expiresAt === undefined ? undefined : auth.expiresAt * 1000,
             };
           } else {
-            if (!configure || !auth.token.startsWith('ai_pat_')) return new Response('Forbidden', { status: 403 });
+            if (!configure || !auth.token.startsWith('ai_pat_'))
+              return new Response('Forbidden', { status: 403 });
             identity = props as Identity;
           }
           if (issue) {
@@ -123,7 +142,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
           }
           const access = await grant(policy(env), identity, required);
           if (access instanceof Response) return access;
-          return mcp.handle(request, access);
+          return mcp.handle(request, { ...access, identity });
         } catch {
           return new Response('Authorization unavailable', { status: 503 });
         }
@@ -132,3 +151,6 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   };
   return new OAuthProvider<Env>(config);
 }
+
+export { createWorkersWorkspace, WorkspaceScope, type WorkspaceOptions } from './workspace.js';
+export type { WorkspaceStore, WorkspaceRecord, PendingAction } from './approvals.js';

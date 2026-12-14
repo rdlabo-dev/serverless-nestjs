@@ -1,0 +1,63 @@
+export const WorkspaceScope = {
+  Read: 'workspace.read',
+  Write: 'workspace.write',
+  Issue: 'tokens.issue',
+} as const;
+export const workspacePolicy = Object.freeze({
+  tokenDays: 90 as const,
+  tokenLifetimes: Object.freeze([7, 30, 90, 'never'] as const),
+  approvalMinutes: 5,
+  labelLength: 80,
+});
+export function workspaceRoutes(resource: string) {
+  const path = new URL(resource).pathname;
+  return {
+    authorize: '/oauth/authorize',
+    token: '/oauth/token',
+    register: '/oauth/register',
+    resource: path,
+    issue: path.replace(/\/$/, '') + '/tokens',
+    serverMetadata: '/.well-known/oauth-authorization-server',
+    resourceMetadata: '/.well-known/oauth-protected-resource' + path,
+  };
+}
+
+export type TokenLifetime = (typeof workspacePolicy.tokenLifetimes)[number];
+export interface TokenForm {
+  label: string;
+  write: boolean;
+  lifetime: TokenLifetime;
+}
+export interface TokenOptions {
+  readonly lifetimes: readonly TokenLifetime[];
+  readonly defaults: Readonly<TokenForm>;
+  readonly labelLength: number;
+  readonly canWrite: boolean;
+}
+
+export function tokenOptions(
+  permissions: readonly string[],
+  allowNonExpiringTokens = false,
+): TokenOptions | null {
+  if (!permissions.includes(WorkspaceScope.Read) || !permissions.includes(WorkspaceScope.Issue)) return null;
+  return {
+    lifetimes: workspacePolicy.tokenLifetimes.filter(
+      (days) => days !== 'never' || allowNonExpiringTokens === true,
+    ),
+    defaults: { label: '', write: false, lifetime: workspacePolicy.tokenDays },
+    labelLength: workspacePolicy.labelLength,
+    canWrite: permissions.includes(WorkspaceScope.Write),
+  };
+}
+export function validToken(
+  input: Partial<Record<keyof TokenForm, unknown>>,
+  options: TokenOptions,
+): input is TokenForm {
+  return (
+    typeof input.label === 'string' &&
+    !!input.label.trim() &&
+    input.label.length <= options.labelLength &&
+    typeof input.write === 'boolean' &&
+    options.lifetimes.some((days) => days === input.lifetime)
+  );
+}

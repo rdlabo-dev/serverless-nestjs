@@ -77,7 +77,20 @@ export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type Authent
 
 // server.d.ts
 import { type PortableTools } from '@agent-inside/core/tools';
-import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpServer, McpServerOptions, ProtectedTools } from './contracts.js';
+import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpRequestOptions, McpServer, McpServerOptions, ProtectedTools, ServerOptions } from './contracts.js';
+type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
+    auth?: never;
+    tools?: never;
+    catalog: {
+        tools: T;
+        access: (context: C, approve?: Approval) => McpRequestOptions<T>;
+    };
+};
+type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
+export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): {
+    readonly authorization: 'catalog';
+    handle: (request: Request, context: C, approve?: Approval) => Promise<Response>;
+};
 export declare function createMcpServer<T extends ProtectedTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
 export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 ```

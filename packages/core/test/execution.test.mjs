@@ -1177,3 +1177,15 @@ test('threads expose only configured execution methods and reject incompatible o
     assert.equal(loads, 0);
   }
 });
+
+test('a checkpoint claim preserves the host receipt for the approved invocation only', async () => {
+  const { approvedAction } = await import('@agent-inside/core/tools');
+  const keys = [];
+  const reserve = tool({
+    kind: ToolKind.Action, inputSchema, description: 'Reserve',
+    ...approvedAction(async () => 'host-receipt', async (_, key) => { keys.push(key); }),
+  });
+  const agent = register(actionSdk([]), { reserve }, lockedStore());
+  await agent.startThread({ scope }).run('reserve');
+  assert.deepEqual(keys, ['host-receipt']);
+});

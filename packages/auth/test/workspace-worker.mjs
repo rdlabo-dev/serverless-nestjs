@@ -1,0 +1,90 @@
+import {
+  createWorkspaceHandler,
+  WorkspaceScope,
+} from "@agent-inside/auth/workspace";
+
+const records = new Map();
+let membership = "1";
+const principal = { userId: "alice", tenantId: "shop", scopeId: null };
+const workspace = createWorkspaceHandler({
+  resource: "https://shop.example:443/mcp/workspace/",
+  allowNonExpiringTokens: true,
+  managementPath: "/user/mcp",
+  consentPage: "https://app.example/connect",
+  mcp: {
+    authorization: "catalog",
+    async handle(request, context, approve) {
+      if (request.method === "GET") return Response.json(context);
+      return Response.json({
+        approved: !!(await approve?.(
+          "reserve",
+          await request.json(),
+          "Reserve stock",
+        )),
+      });
+    },
+  },
+});
+const runtime = {
+  store: {
+    async get(key) {
+      return records.get(key);
+    },
+    async list() {
+      return [...records.values()];
+    },
+    async insert(key, owner, data) {
+      if (records.has(key)) return false;
+      records.set(key, data);
+      return true;
+    },
+    async approve(owner, id) {
+      for (const data of records.values())
+        if (data.id === id && data.owner === owner && data.approved === false) {
+          data.approved = true;
+          return true;
+        }
+      return false;
+    },
+    async decline(owner, id) {
+      for (const [key, data] of records)
+        if (data.id === id && data.owner === owner && data.approved === false)
+          return records.delete(key);
+      return false;
+    },
+    async remove(owner, id) {
+      for (const [key, data] of records)
+        if (data.id === id && (data.owner ?? data.principal?.userId) === owner)
+          return records.delete(key);
+      return false;
+    },
+  },
+  async authorize({ userId, scopeId }) {
+    const permissions =
+      scopeId === "viewer"
+        ? [WorkspaceScope.Read]
+        : scopeId === "reader"
+          ? [WorkspaceScope.Read, WorkspaceScope.Issue]
+          : Object.values(WorkspaceScope);
+    return userId === "alice"
+      ? { context: { userId }, credentialVersion: membership, permissions }
+      : null;
+  },
+};
+export default {
+  fetch(request, env, ctx) {
+    const path = new URL(request.url).pathname;
+    if (path !== workspace.managementPath && !workspace.paths.includes(path))
+      return new Response(null, { status: 404 });
+    membership = request.headers.get("test-membership") ?? "1";
+    return workspace.handle(request, {
+      ...runtime,
+      kv: env.OAUTH_KV,
+      executionCtx: ctx,
+      principal:
+        request.headers.get("test-session") === "alice"
+          ? { ...principal, scopeId: request.headers.get("test-scope") }
+          : undefined,
+    });
+  },
+};

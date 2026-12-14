@@ -15,3 +15,5 @@ export { ToolKind } from './tools/define.js';
 export type { ToolContext, ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
+export { approvedAction } from './tools/receipt.js';
+export { createToolCatalog, type RegisterTool } from './tools/collection.js';

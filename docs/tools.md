@@ -176,3 +176,59 @@ review checks the proposed values against the conversation before execution.
 For sensitive inputs ask for the source excerpt too. Validate that it occurs
 in the request and verify the record, unit and business constraints in the tool.
 A matching number alone does not establish what the user meant.
+
+## Share a catalog across requests
+
+Use `createToolCatalog` from `@agent-inside/core/tools` when many operations
+share the same target checks. Register each group synchronously at startup.
+A group receives a typed `RegisterTool<Context, Permission>` function. Each
+definition supplies a name, kind, permission, description, Zod object schema
+and executor. Keep user data and services in the request context.
+
+Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
+chat, create the agent once with `tools: catalog.tools` and pass
+`catalog.access(services, approve)` as the run options after authentication.
+Omitting the per-request approval callback makes the catalog read-only.
+A catalog permission is an application policy label. The host authenticates the
+caller and decides which business records they can access.
+
+If your chat already selects a read, pass its registered definition to
+`await catalog.read(stock, { sku: 'red' }, services)`. This checks the schema,
+visibility and live permissions in the same scope as MCP. Use the original
+definition object. Copies, unregistered reads and actions are rejected.
+Project only the fields the answer needs before passing the result to a model.
+
+For a user who can edit just one of several shops, use these checks.
+
+1. `visible(rule, services)` checks whether any shop allows the operation.
+2. `authorize(rule, input, services)` checks the specific shop and throws on
+   denial. The optional `scope(services, work)` can route those reads to the
+   primary database.
+3. For an action with additional target checks, use `prepare` in place of
+   `execute`. It reads current records and returns a function that accepts
+   the idempotency key and performs the write. Keep all side effects inside
+   the returned function.
+4. The runtime checks the target before requesting approval. It discards
+   that first function. After consuming approval it checks access and prepares
+   the action again. Only the second function can run. For simple actions
+   the runtime calls `execute(input, services, key)` after the access checks.
+
+Enforce ownership, revisions and idempotency in the business transaction.
+Select additional public fields with `toModelOutput`.
+
+### Use an existing AI SDK model and message table
+
+Use `aiSdkDecisions(model)` from `@agent-inside/core/ai-sdk` when the provider supports structured output. Classification and review call this model and contribute to the turn usage.
+
+For an app that already owns its chat transcript, load authorized rows in chronological order. Create one adapter per request. Each row has a unique string ID, a user or assistant role, and text content.
+
+```ts
+const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core/context
+const agent = createAgent({ provider, tools, storage: { conversations: history.conversations } })
+const turn = await agent.run(message, { threadId: history.threadId })
+if (turn.finishReason === 'completed') {
+  await appendPair(message, turn.text, history.checkpoint())
+}
+```
+
+The temporary thread ID belongs to this request. Save the new message pair and any new checkpoint atomically against the version you read. Keep the previous checkpoint when no replacement is returned. The checkpoint references an assistant row ID. Load complete pairs including that row. Use a durable ThreadStore for interrupts or recovery.
