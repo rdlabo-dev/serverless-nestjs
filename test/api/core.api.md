@@ -500,6 +500,11 @@ type Config<O, C extends object, N extends string> = O extends Connection ? NoTo
     tools: Record<N, O extends AssistantOptions ? ManagedEntry<C> : DirectEntry<C>>;
 }) : never;
 export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
+type LocalHistory = {
+    storage?: {
+        conversations?: never;
+    } & import('../conversation/store.js').AssistantStorage;
+};
 type Catalog = Record<string, ManagedEntry<never> | DirectEntry<never>>;
 type Services<T extends Catalog> = ToolServices<Record<string, Extract<T[keyof T], ToolOperation<never>>>>;
 type ProtectedTools = Record<string, ToolOperation<never, true>>;
@@ -536,7 +541,7 @@ export declare function createAgent<C extends object, Name extends string = stri
     execution?: never;
     tools: OwnedCatalog<C> & Record<Name, unknown>;
 }): ScopedAgent<C, Name, undefined>;
-export declare function createAgent<Name extends string>(options: AgentOptions & {
+export declare function createAgent<Name extends string>(options: AgentOptions & LocalHistory & {
     execution?: never;
     tools: Record<Name, unknown>;
 }): Agent<object, Name>;
@@ -544,25 +549,36 @@ export declare function createAgent<T extends Catalog, const E extends Execution
     tools: T;
     execution: E;
 }): ScopedAgent<Services<T>, keyof T & string, E>;
-export declare function createAgent<T extends Catalog>(options: AgentOptions<never> & {
+export declare function createAgent<T extends Catalog>(options: AgentOptions<never> & LocalHistory & {
     tools: T;
     execution?: never;
 }): Extract<T[keyof T], {
     readonly [requiresOwner]: true;
 }> extends never ? Agent<Services<T>, keyof T & string> : ScopedAgent<Services<T>, keyof T & string, undefined>;
-export declare function createAgent(options: AgentOptions & {
+export declare function createAgent(options: AgentOptions & LocalHistory & {
     execution?: never;
 }): Agent;
+export declare function createAgent<T extends Catalog>(options: AgentOptions<never> & {
+    tools: T;
+    execution?: never;
+}): ScopedAgent<Services<T>, keyof T & string, undefined>;
+export declare function createAgent(options: AgentOptions & {
+    execution?: never;
+}): ScopedAgent<object, string, undefined>;
 export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, Both>): ScopedAgent<C, Name, Both>;
 export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, Approval>): ScopedAgent<C, Name, Approval>;
 export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, Recovery>): ScopedAgent<C, Name, Recovery>;
 export declare function createAgent<C extends object, Name extends string = string>(options: ExplicitOptions<C, Name, ExecutionConfig>): ScopedAgent<C, Name, ExecutionConfig>;
-export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
+export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & LocalHistory & {
     tools: Record<Name, unknown>;
     execution?: never;
 }): C extends {
     readonly [requiresOwner]: true;
 } ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
+export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
+    tools: Record<Name, unknown>;
+    execution?: never;
+}): ScopedAgent<C, Name, undefined>;
 export declare function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(options: AuthenticatedAgentOptions<T, P> & {
     execution?: E;
 }): AuthenticatedAgent<P, E>;

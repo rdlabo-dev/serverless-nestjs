@@ -86,7 +86,7 @@ test('public ask API checks actions and replies, then returns a metered conversa
     jev,
     tools,
   });
-  const { text: reply, usage } = await assistant.run('stock?');
+  const { text: reply, usage } = await assistant.run('stock?', { scope: ['local'] });
   assert.equal(reply, '12');
   assert.deepEqual(checks, ['difficulty', 'action', 'answer']);
   assert.equal(usage.totalTokens, 32);

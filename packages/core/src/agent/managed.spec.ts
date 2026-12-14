@@ -1,3 +1,4 @@
+import { threadKey } from '../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import { createAgent } from '../index.js';
 
@@ -385,7 +386,7 @@ it('serializes a public thread and settles each reservation once', async () => {
     tools: h.tools,
     storage: { conversations: { load: async () => saved, save } },
     budget: { maxTurnTokens: 100, reserve },
-  }).startThread();
+  }).startThread({ scope: ['local'] });
   const [first, second] = await Promise.all([thread.run('first'), thread.run('next')]);
   expect([first.text, second.text]).toEqual(['one', 'two']);
   expect(saved?.recent).toEqual(['first', 'one', 'next', 'two']);
@@ -414,11 +415,11 @@ it('passes HTTP denials through before inference and settles failed turns withou
     storage: { conversations: { load, save } },
     budget: { maxTurnTokens: 100, reserve },
   });
-  expect((await assistant.run('hi')).toResponse().status).toBe(429);
+  expect((await assistant.run('hi', { scope: ['local'] })).toResponse().status).toBe(429);
   expect(load).toHaveBeenCalledOnce();
   expect(h.decide).not.toHaveBeenCalled();
   expect(settle).not.toHaveBeenCalled();
-  expect((await assistant.run('hi')).usage.totalTokens).toBe(9);
+  expect((await assistant.run('hi', { scope: ['local'] })).usage.totalTokens).toBe(9);
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
   expect(save).not.toHaveBeenCalled();
 });
@@ -455,7 +456,7 @@ it('loads before reserving and never charges a failed load', async () => {
     },
     budget: { maxTurnTokens: 100, reserve },
   });
-  expect((await agent.run('hi')).errorCode).toBe('internal_error');
+  expect((await agent.run('hi', { scope: ['local'] })).errorCode).toBe('internal_error');
   expect(h.decide).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();
 });
@@ -655,13 +656,13 @@ it('threads persist a reviewed checkpoint independently of the six recent messag
     },
   };
   const create = () => createAgent({ models: h.models, jev: h.decide, storage: { conversations: threads } });
-  const thread = create().startThread();
+  const thread = create().startThread({ scope: ['local'] });
   for (let i = 0; i < 9; i++) await thread.run('turn-' + i);
   const turn = await thread.run('summarize');
   expect(turn.usage.calls.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
-  expect(rows.get(thread.id)?.checkpoint?.summary).toBe('approved handoff');
-  expect(rows.get(thread.id)?.recent).toEqual(['turn-7', 'ok', 'turn-8', 'ok', 'summarize', 'done']);
-  const resumed = await create().resumeThread(thread.id).run('next');
+  expect(rows.get(threadKey(thread.id, ['local']))?.checkpoint?.summary).toBe('approved handoff');
+  expect(rows.get(threadKey(thread.id, ['local']))?.recent).toEqual(['turn-7', 'ok', 'turn-8', 'ok', 'summarize', 'done']);
+  const resumed = await create().resumeThread(thread.id, { scope: ['local'] }).run('next');
   expect(resumed.text).toBe('resumed');
   expect(JSON.stringify(h.prompts.at(-1))).toContain('approved handoff');
 });
@@ -776,10 +777,10 @@ it('settles missing reviews without saving fallback text across HTTP and threads
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   };
   const assistant = createAgent({ ...options, storage: { conversations: { load: async () => undefined, save } } });
-  const response = (await assistant.run('hello')).toResponse();
+  const response = (await assistant.run('hello', { scope: ['local'] })).toResponse();
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({ code: 'unavailable' });
-  expect((await assistant.startThread().run('hello')).errorCode).toBe('unavailable');
+  expect((await assistant.startThread({ scope: ['local'] }).run('hello')).errorCode).toBe('unavailable');
   expect(save).not.toHaveBeenCalled();
   expect(settle).toHaveBeenCalledTimes(2);
   expect(settle).toHaveBeenCalledWith(expect.objectContaining({ totalTokens: 7 }));
@@ -836,9 +837,9 @@ it('settles before saving and keeps an undelivered reply out of the next prompt'
     storage: { conversations: { load: async () => undefined, save } },
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  expect(await assistant.run('first')).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
+  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
   expect(save).not.toHaveBeenCalled();
-  expect((await assistant.run('second')).text).toBe('delivered');
+  expect((await assistant.run('second', { scope: ['local'] })).text).toBe('delivered');
   expect(JSON.stringify(h.prompts[1])).not.toContain('never delivered');
   expect(settle).toHaveBeenCalledTimes(2);
   expect(save).toHaveBeenCalledOnce();
@@ -856,7 +857,7 @@ it('settles exactly once even when the conversation store rejects the save', asy
     storage: { conversations: { load: async () => undefined, save } },
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  expect(await assistant.run('first')).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
+  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
   expect(settle).toHaveBeenCalledOnce();
   expect(settle.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]!);
 });

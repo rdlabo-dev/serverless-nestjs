@@ -160,7 +160,7 @@ shared.startThread().run(req);
 // @ts-expect-error Missing inventory on AI SDK connections.
 shared.run(req, { scope: ['a'], context: {} });
 
-const scopeOptions = { scope: ['shop'], context: { inventory: { count: () => 1 } } };
+const scopeOptions = { scope: ['shop'] as const, context: { inventory: { count: () => 1 } } };
 shared.run(req, { ...scopeOptions, allowedTools: ['scopedStock', 'note'] });
 // @ts-expect-error Unregistered names cannot grant access.
 shared.run(req, { ...scopeOptions, allowedTools: ['missing'] });
@@ -501,3 +501,11 @@ await catalogWithSpecialService.run('x',{...staff,context:{special:'ok'},scope:[
 const catalogSubset = createAgent<typeof staff.context,'stock'>({provider:preset,tools:{stock:catalog.tools.stock!}});
 // @ts-expect-error Selecting a single entry does not make it anonymous.
 catalogSubset.startThread();
+const storedAgent = createAgent({ provider: preset, tools: portableTools, storage: {
+  conversations: { async load() { return undefined; }, async save() {} },
+} });
+// @ts-expect-error A conversation store is shared unless the owner is supplied.
+storedAgent.startThread();
+// @ts-expect-error An arbitrary conversation ID is not an owner.
+storedAgent.runStreamed('red', {threadId:'other'});
+storedAgent.run('red', {scope:['tenant','staff']});

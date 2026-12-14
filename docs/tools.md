@@ -238,7 +238,7 @@ For an app that already owns its chat transcript, load authorized rows in chrono
 ```ts
 const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core/context
 const agent = createAgent({ provider, tools, storage: { conversations: history.conversations } })
-const turn = await agent.run(message, { threadId: history.threadId })
+const turn = await agent.run(message, { threadId: history.threadId, scope: [session.tenantId, session.userId] })
 if (turn.finishReason === 'completed') {
   await appendPair(message, turn.text, history.checkpoint())
 }
