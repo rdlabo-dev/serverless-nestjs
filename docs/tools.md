@@ -256,6 +256,11 @@ The default 8 KiB budget includes JSON escaping and the cursor. Use the third
 argument to leave room for other evidence. A page is an excerpt and cannot
 establish totals for the entire source.
 
+When routing selects a read on the AI SDK path, a nonempty `nextCursor` or a
+positive integer `nextOffset` keeps that read available for another call.
+The model can answer from the current page. Each additional call still
+requires review and counts toward the turn limits.
+
 For changing lists, use `pageToolResult(await search(filters), cursor)` from
 `@agent-inside/core/tools`. Authorize and fetch on **every call**. Small JSON
 results pass through. Larger ones return a JSON excerpt in `text` and an opaque

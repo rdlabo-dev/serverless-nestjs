@@ -162,6 +162,11 @@ Add Auth for the permissioned examples above. Check [provider dependencies](docs
 when selecting a model connection. See the [public API boundary](docs/README.md#public-api-boundary)
 before choosing a lower-level entry point.
 
+Already using the AI SDK? [Start with one model](docs/providers/README.md#ai-sdk)
+for routing, generation and review. For a server with signed-in users,
+[bind each conversation to its owner](docs/http.md#share-one-agent) before
+accepting thread IDs from clients.
+
 ### Watch a mistake get caught
 
 Run `npm run demo` for a reproducible example with its own inventory.

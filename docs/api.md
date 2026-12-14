@@ -21,6 +21,10 @@ for local use. On a server, share the agent and bind the current caller on each 
 | `thread.recover(runId, options?)` | `Promise<Turn>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
 | `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
 
+For a [manual tool catalog](tools.md#share-a-catalog-across-requests), supply a server-derived
+`scope` when you start or resume a thread, or on each direct agent run.
+A thread ID selects a conversation. A scope identifies who may use it.
+
 A factory forwarding a broad `AgentOptions` may enable checkpoints. Its callers must provide a scope and use text turns. Use `satisfies AgentOptions` to retain the exact capabilities of a concrete configuration.
 
 ## Authenticated agents
@@ -96,12 +100,18 @@ objects see [structured replies](structured.md).
 | Field          | Contract                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------- |
 | `text`         | Accepted answer or English failure message                                                              |
+| `runId`        | Server-side execution ID. Use it for [checkpoint recovery](execution.md). |
+| `output`       | Validated result on a completed [typed run](invocation.md#get-a-typed-result) only |
 | `threadId`     | ID attempted by this run. A failed first turn creates no saved conversation.                            |
 | `usage`        | This run's `totalTokens`, `cost` in USD or null if unknown, and per-inference `calls`                   |
 | `budget`       | Optional post-settlement `limitTokens`, `usedTokens` and `remainingTokens`                              |
 | `trace`        | Server-side routing decisions, calls, reviews and tool activity                                         |
 | `errorCode`    | Machine-readable code on a failed turn. [Translate it in your app](http.md#translate-assistant-errors). |
 | `toResponse()` | Fetch Response with the [client fields](http.md#share-one-agent) or an HTTP error                       |
+
+Read `turn.usage.inputTokens` and `turn.usage.outputTokens` independently.
+A missing count on any call makes that side of the total `null`.
+Check each call's `usageStatus` before treating reported totals as a complete bill.
 
 ## Completion and recovery
 

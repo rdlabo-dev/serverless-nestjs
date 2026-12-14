@@ -4,7 +4,7 @@
 
 | Implementation                             | Answer models                            | Jev                                      |
 | ------------------------------------------ | ---------------------------------------- | ---------------------------------------- |
-| [AI SDK](#ai-sdk)                          | Any three compatible tool-calling models | A decision function supplied by the host |
+| [AI SDK](#ai-sdk)                          | One or more compatible tool-calling models | `aiSdkDecisions(model)` or your decision function |
 | [OpenRouter](openrouter.md)    | OpenRouter AI SDK provider               | `openRouterJev(client.alpha.decisions)`  |
 | [Vercel AI Gateway](vercel.md) | AI SDK Gateway                           | Gateway Decisions with `typesafe-ai/jev` |
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
@@ -39,26 +39,29 @@ Use a [screen plan](../screen.md) for UI proposals and per-screen presentation.
 
 ## AI SDK
 
-Pass `provider: { models, jev }` with three instantiated AI SDK models. Keep the same `tools` and `instructions` when switching providers. A provider supplies its own Jev connection. Combining `provider` with top-level `jev` or `system` fails at setup.
+Start with one AI SDK model that supports tool calls and structured output.
+Use the same instance for all three tiers and for routing and review.
+Each stage still makes its own billable call.
 
 ```ts
-import { createAgent, type ModelProvider, type AgentTools } from '@agent-inside/core';
+import { createAgent, type AgentTools } from '@agent-inside/core';
+import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import type { LanguageModel } from 'ai';
 
-export function connect(
-  models: Record<'routine' | 'reasoning' | 'advanced', LanguageModel>,
-  jev: ModelProvider['jev'],
-  tools: AgentTools,
-) {
-  return createAgent({ provider: { models, jev }, tools });
+export function connect(model: LanguageModel, tools: AgentTools) {
+  const models = { routine: model, reasoning: model, advanced: model };
+  const provider = { models, jev: aiSdkDecisions(model) };
+  return createAgent({ provider, tools });
 }
 ```
 
+To specialize later, replace individual entries in `models`. Keep the same
+`tools` and `instructions`. Configure `jev` inside `provider`.
 Choose models by capability and your actual rates. Place the cheapest
 suitable model in `routine`. OpenRouter reads the model catalog by default. Pass `openRouter(key, { pricing: false })` to skip the catalog request.
 If the catalog is unavailable or takes longer than one second, the runtime uses any manual rates and otherwise keeps the configured order.
-If you already have a model that supports structured output, use
-`jev: aiSdkDecisions(model)` from `@agent-inside/core/ai-sdk`. The adapter
+
+The AI SDK adapter
 asks for confidence on routing decisions. A missing score cannot select
 the routine tier or force a particular read. Reviews remain categorical.
 
