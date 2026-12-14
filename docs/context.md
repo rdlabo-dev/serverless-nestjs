@@ -169,7 +169,7 @@ how to attach business dates and SKUs.
 
 ## Limits between steps
 
-Managed and structured assistants share a 16 KiB budget for live tool
+Managed and structured assistants share a 24 KiB budget for live tool
 result payloads in each model input. Set `maxToolOutputBytes` to change it
 (minimum 128). The runtime measures UTF-8 JSON bytes and prefers recent
 whole results. Tool arguments, message framing and omission notices are

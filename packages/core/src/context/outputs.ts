@@ -2,7 +2,7 @@
 // never make a partial list look like a complete result.
 const encoder = new TextEncoder();
 
-export function outputLimit(bytes = 16384) {
+export function outputLimit(bytes = 24576) {
   if (!Number.isSafeInteger(bytes) || bytes < 128)
     throw new RangeError('maxToolOutputBytes must be an integer of at least 128');
   return bytes;
