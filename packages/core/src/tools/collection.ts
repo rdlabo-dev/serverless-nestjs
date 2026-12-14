@@ -11,6 +11,7 @@ export interface OwnedCatalog<C> {
   readonly [requiresOwner]: (context: C) => void;
 }
 interface CatalogRequest<C> {
+  readonly [requiresOwner]: true;
   services: C;
   approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
 }
@@ -89,7 +90,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       let bound: ReturnType<typeof bindRead> | undefined;
       reads.set(definition, async (args, services, abortSignal) => {
         bound ??= bindRead();
-        const result = await bound.execute(args, { context: { services, approve: undefined }, abortSignal });
+        const result = await bound.execute(args, { context: { services, approve: undefined, [requiresOwner]: true }, abortSignal });
         if (result === undefined) throw new TypeError('Invalid tool arguments');
         return result;
       });
@@ -155,7 +156,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     )),
     rules: Object.freeze(rules),
     access(services: C, approve?: CatalogRequest<C>['approve']) {
-      const context = Object.freeze({ services, approve });
+      const context = Object.freeze({ services, approve, [requiresOwner]: true as const });
       return {
         context,
         allowedTools: rules.filter((rule) => visible(rule, context)).map((rule) => rule.name),

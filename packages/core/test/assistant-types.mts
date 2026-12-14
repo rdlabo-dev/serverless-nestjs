@@ -490,7 +490,14 @@ const special = operation({
   kind: ToolKind.Read, description:'Special', inputSchema:base.inputSchema,
   execute: (_, {context}: {context:{special:string}}) => context.special,
 });
-const combined = createAgent({provider:preset,tools:{...catalog.tools,special}});
+const catalogWithSpecialService = createAgent({provider:preset,tools:{...catalog.tools,special}});
 // @ts-expect-error The additional tool still requires its service.
-await combined.run('x',{...staff,scope:['tenant','user']});
-await combined.run('x',{...staff,context:{...staff.context,special:'ok'},scope:['tenant','user']});
+await catalogWithSpecialService.run('x',{...staff,scope:['tenant','user']});
+await catalogWithSpecialService.run('x',{...staff,context:{...staff.context,special:'ok'},scope:['tenant','user']});
+// @ts-expect-error A mixed catalog still requires ownership.
+catalogWithSpecialService.startThread();
+// @ts-expect-error The catalog also requires its own context.
+await catalogWithSpecialService.run('x',{...staff,context:{special:'ok'},scope:['tenant','user']});
+const catalogSubset = createAgent<typeof staff.context,'stock'>({provider:preset,tools:{stock:catalog.tools.stock!}});
+// @ts-expect-error Selecting a single entry does not make it anonymous.
+catalogSubset.startThread();

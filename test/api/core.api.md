@@ -524,6 +524,10 @@ export declare function createAgent<I extends object, C extends object, R extend
     transcript: object;
 }>): RequestAgent<I, R, Facts>;
 export declare function createAgent<I extends object, C extends object, R extends object = import('../tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
+export declare function createAgent<T extends Catalog, C extends object>(options: AgentOptions<never> & {
+    execution?: never;
+    tools: T & OwnedCatalog<C>;
+}): ScopedAgent<C & Services<T>, string, undefined>;
 export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
     execution?: never;
     tools: OwnedCatalog<C> & Record<Name, unknown>;
@@ -552,7 +556,9 @@ export declare function createAgent<C extends object, Name extends string = stri
 export declare function createAgent<C extends object, Name extends string = string>(options: AgentOptions<C, Name> & {
     tools: Record<Name, unknown>;
     execution?: never;
-}): Agent<C, Name>;
+}): C extends {
+    readonly [requiresOwner]: true;
+} ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
 export declare function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(options: AuthenticatedAgentOptions<T, P> & {
     execution?: E;
 }): AuthenticatedAgent<P, E>;
@@ -3157,6 +3163,7 @@ export interface OwnedCatalog<C> {
     readonly [requiresOwner]: (context: C) => void;
 }
 interface CatalogRequest<C> {
+    readonly [requiresOwner]: true;
     services: C;
     approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
 }
@@ -3200,6 +3207,7 @@ export declare function createToolCatalog<C extends object, P extends string>(op
         context: Readonly<{
             services: C;
             approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
+            [requiresOwner]: true;
         }>;
         allowedTools: string[];
     };
