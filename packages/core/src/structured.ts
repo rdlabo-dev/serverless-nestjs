@@ -5,6 +5,7 @@ export type { StructuredAgent, StructuredResult, RequestPlan } from './agent/res
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export { defineTool, ToolKind } from './tools/define.js';
 export { defineTerminalTool } from './tools/terminal.js';
+export { screenReply } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
 export { monthlyBudget, memoryBudgetStore, reservedResponseTokens } from './usage/budget.js';

@@ -1,6 +1,7 @@
 export type { Confirmation } from './tools/confirmation.js';
 export {
   tool,
+  guardReads,
   definePermissions,
   bindTools,
   type PermissionCatalog,

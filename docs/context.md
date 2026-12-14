@@ -57,7 +57,7 @@ For a server that already persists conversation state, configure `storage.conver
 When the client owns the encrypted transcript, import `openTranscript` from
 `@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
 Install AI SDK 6 for the root entry, `/experimental/agent`, `/ai-sdk`, `/openrouter` and `/vercel`.
-Install Zod 4 for the root entry, `/experimental/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/experimental/structured`, `/screen`, `/context/schema`, `/tools` and `/experimental/responses`.
+Install Zod 4 for the root entry, `/experimental/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/experimental/structured`, `/presentation`, `/context/schema`, `/tools` and `/experimental/responses`.
 Both are optional peers so context-only consumers can omit them.
 Pass authorized rows in chronological order. A row has an `id` and a `speaker`
 (`user` or `assistant`). Replies may include `replyTo` and a saved `checkpoint`.
@@ -265,6 +265,19 @@ Pass the contiguous chronological head to `archive.history(head)`, then use `arc
 Keep the archive separate from scroll pagination.
 
 ### Follow up on a numbered list
+
+For typed requests, set `transcript: format` on `createAgent`. Core reads the
+validated input once, rejects a blank or missing final user message before
+`prepare(input, question)`, and supplies the message and history automatically.
+Return authorized tool context from `prepare` and omit `message` and `history`.
+UI events stay in `question.events` and do not change reply indices.
+By default observation fields stay outside the model dialogue. To include
+verified reply evidence, configure `evidence(row)` on `transcriptFormat`.
+Return `{ data: { items }, subjects: items.map(item => item.name) }` or
+`undefined`. The `question.mentionedSubjects` list contains unique
+subjects mentioned in the latest message or the preceding conversational
+entry. These matches are routing hints only. Recheck access and live state
+before acting on a reference.
 
 Use `history.replyAt(turn)` on the result of `transcriptFormat(...).inspect(request)`.
 An absent turn number selects the previous reply across UI events. A missing

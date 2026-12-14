@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { tool as portable } from './registry.js';
 import { tool } from 'ai';
 import { Evidence } from './evidence.js';
-import { bindTools, definePermissions } from './registry.js';
-import { draftReply, prepareReads, toolContext } from './policies.js';
+import { bindTools, definePermissions, guardReads } from './registry.js';
+import { draftReply, formatReply, prepareReads, toolContext } from './policies.js';
 
 const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };
@@ -335,4 +335,45 @@ it('drafts only on screen and preserves the public read, guard and permissions',
   expect(execute).toHaveBeenCalledOnce();
   const [operation] = bindTools({ stock });
   expect(await operation!.execute({ item: 'apple' }, { context, permissions: ['stock'] })).toEqual({ stock: 12 });
+});
+
+it('validates the original definition before adding shared fields', () => {
+  const invalid = { kind: 'read' as const, description: 'Bad', inputSchema, execute: () => 'bad', needsApproval: true };
+  // @ts-expect-error JS callers may pass unsupported approval settings.
+  const stock = portable(invalid);
+  expect(() => guardReads({ fields, check: () => undefined }, { stock })).toThrow();
+});
+it('checks grants and shared inputs before progress, formatting, drafting or a standalone read', async () => {
+  const execute = vi.fn(async (args: { item: string }) => ({ stock: args.item.length }));
+  const source = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
+  const { stock } = guardReads(
+    { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
+    { stock: source },
+  );
+  const progress = vi.fn(async () => {});
+  const format = vi.fn((value: string | { stock: number }) =>
+    reply(typeof value === 'string' ? value : String(value.stock)),
+  );
+  const bind = prepareReads({
+    tools: { stock: formatReply(stock, format) },
+    reply,
+    policies: { stock: { progress: 'reading' } },
+  });
+  const draft = prepareReads({ tools: { stock: draftReply(stock, { instructions: 'Explain' }) }, reply });
+  const [standalone] = bindTools({ stock });
+  expect(await bind(context, [], [])).toEqual([]);
+  const other = { ...context, shop: 'south' };
+  for (const prepare of [bind, draft]) {
+    const [read] = await prepare(other, [], ['stock']);
+    expect(await read!.execute({ ...call }, { progress })).toEqual(reply('Denied'));
+  }
+  expect(await standalone!.execute(call.args, { context: other, permissions: ['stock'] })).toBe('Denied');
+  expect(progress).not.toHaveBeenCalled();
+  expect(format).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+  const [read] = await bind(context, [], ['stock']);
+  expect(await read!.execute({ ...call }, { progress })).toEqual(reply('5'));
+  expect(progress).toHaveBeenCalledOnce();
+  expect(await standalone!.execute(call.args, { context, permissions: ['stock'] })).toEqual({ stock: 5 });
+  expect(execute.mock.calls.map(([args]) => args)).toEqual([{ item: 'apple' }, { item: 'apple' }]);
 });

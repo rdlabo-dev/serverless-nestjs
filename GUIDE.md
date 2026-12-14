@@ -25,7 +25,7 @@ to the agent. [See both execution styles and streaming](docs/conversations.md).
 | Remember corrections       | [History, recent messages and compaction](docs/context.md)                                                                                     |
 | Limit spending             | [Reservations, usage and cost](docs/usage.md)                                                                                                  |
 | Connect a browser          | [HTTP and translated errors](docs/http.md)                                                                                                     |
-| Propose UI actions         | [Screen assistant](docs/screen.md) and [shared tool checks](docs/tools.md)                                                                     |
+| Propose UI actions         | [Typed requests and cards](docs/screen.md) and [shared tool checks](docs/tools.md)                                                                     |
 | See a real integration     | [Restaurant booking and order tools](docs/restaurant.md)                                                                                           |
 | Contribute                 | [Development and checks](CONTRIBUTING.md)                                                                                                      |
 
@@ -96,12 +96,12 @@ To try the local build in a separate application, [pack the core workspace](CONT
 
 Use the root package for agents, threads and turns. Use `/tools` for shared
 operations, `/client` and `/errors` in the browser, `/context` for transcripts,
-`/structured` for typed replies and `/screen` for UI plans. Connection adapters
+`/structured` for typed replies and `/presentation` for read-only cards. Connection adapters
 live under `/cloudflare`, `/openrouter`, `/vercel` and `/ai-sdk`.
 
 Paths under `@agent-inside/core/experimental/` are outside the compatibility
 commitment and may change in any release. These cover custom loops (`agent`),
-raw transport (`responses`), memory schemas (`context-schema`) and custom
+raw transport (`responses`) and custom
 request planning (`structured`). Internal files have no import contract.
 
 Before changing an exported type, run `npm run api:update` and review the

@@ -1,0 +1,79 @@
+import { checkBoundTool } from './contract.js';
+import type { z } from 'zod';
+import type { ToolPolicy } from '../request/options.js';
+import type { ReadGuard } from './guard.js';
+import type { Evidence } from './evidence.js';
+import { FormattedRead, type RequestTool } from './policies.js';
+import { guardReads, portableRead, type GuardedReads, type PortableRead } from './registry.js';
+
+type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
+  ({ shared: true; enabled?: never } | { shared?: false }) & {
+    tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R>;
+    guard?: { fields: z.ZodRawShape };
+    onError?: (error: unknown, context: C) => R | Promise<R>;
+    permissions?: never;
+    approve?: never;
+    needsApproval?: never;
+  };
+
+type Source<T> = T extends { tool: infer Op }
+  ? Op extends FormattedRead<never, unknown, infer Original>
+    ? Original
+    : Op
+  : never;
+type GuardOf<T> = T extends unknown ? ('guard' extends keyof T ? NonNullable<T['guard']> : never) : never;
+type GuardContext<G> =
+  NonNullable<G> extends { check: (input: never, context: infer C extends object) => unknown } ? C : never;
+type Shared<T> = {
+  [K in keyof T as T[K] extends { shared: true } ? K : never]: [GuardOf<T[K]>] extends [never]
+    ? Source<T[K]>
+    : GuardedReads<{ read: Source<T[K]> }, GuardContext<GuardOf<T[K]>>>['read'];
+};
+
+// Infer each guard's fields independently, including catalogs with unguarded reads.
+type Guards<C extends object, R extends object, F> = {
+  [K in keyof F]: Registration<C, R> & {
+    guard?: {
+      fields: F[K];
+      check: (
+        fields: z.output<z.ZodObject<Extract<F[K], z.ZodRawShape>>>,
+        context: C,
+      ) => string | undefined | Promise<string | undefined>;
+    };
+  };
+};
+
+/** Declare each operation once. Only explicit shared entries leave the chat catalog. */
+export function defineReads<C extends object, R extends object>() {
+  return function <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>) {
+    const tools: Record<string, RequestTool<C, R>> = Object.create(null);
+    const policies: Record<string, ToolPolicy<C, R>> = Object.create(null);
+    const shared: Record<string, PortableRead<C, unknown>> = Object.create(null);
+    const errors = new Map<string, NonNullable<Registration<C, R>['onError']>>();
+    for (const [name, entry] of Object.entries(
+      entries as Record<string, Registration<C, R> & { guard?: ReadGuard<C, z.ZodRawShape> }>,
+    )) {
+      checkBoundTool(entry);
+      if (entry.shared !== undefined && typeof entry.shared !== 'boolean')
+        throw new TypeError('Expected a boolean for shared: ' + name);
+      if (entry.shared && entry.enabled) throw new TypeError('Use tool permissions for shared reads: ' + name);
+      const { tool, guard, shared: expose, onError, ...policy } = entry;
+      const source = tool instanceof FormattedRead ? tool.source : tool;
+      if (!guard && !portableRead(name, source)) throw new TypeError('Expected a portable read: ' + name);
+      const read = guard ? guardReads(guard, { [name]: source })[name]! : source;
+      tools[name] = tool instanceof FormattedRead ? new FormattedRead(read, tool.format) : (read as RequestTool<C, R>);
+      policies[name] = policy;
+      if (expose === true) shared[name] = read;
+      if (onError) errors.set(name, onError);
+    }
+    function onToolError(error: unknown, name: string, context: C) {
+      const handle = errors.get(name);
+      if (!handle) throw error;
+      return handle(error, context);
+    }
+    return {
+      chat: { tools: tools as { [K in keyof T]: RequestTool<C, R> }, policies, onToolError },
+      shared: shared as Shared<T>,
+    };
+  };
+}

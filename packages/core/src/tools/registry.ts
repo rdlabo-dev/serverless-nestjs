@@ -1,3 +1,4 @@
+import { bindGuard, type ReadGuard } from './guard.js';
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall } from './arguments.js';
@@ -17,8 +18,64 @@ export interface PortableRead<C extends object, R, Protected extends boolean = b
   readonly [readDefinition]: {
     description: string;
     inputSchema: z.ZodObject;
+    prepare?(
+      args: Record<string, unknown>,
+      context: C,
+      signal?: AbortSignal,
+    ): Promise<{ input: Record<string, unknown> } | { blocked: string }>;
     execute(input: unknown, options: ToolContext<C>): R | Promise<R>;
   };
+}
+
+export type GuardedReads<T, C extends object> = {
+  [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value, infer Protected>
+    ? PortableRead<Services & C, Value | string, Protected>
+    : never;
+};
+
+/** Apply a shared input check once, before registering reads with chat or MCP. */
+export function guardReads<
+  C extends object,
+  Fields extends z.ZodRawShape,
+  T extends Record<string, PortableRead<never, unknown>>,
+>(guard: ReadGuard<C, Fields>, tools: T): GuardedReads<T, C>;
+export function guardReads(
+  guard: ReadGuard<object, z.ZodRawShape>,
+  tools: Record<string, PortableRead<object, unknown>>,
+) {
+  return Object.fromEntries(
+    toolEntries(tools, 'input').map(({ name, entry, operation }) => {
+      const source = entry[readDefinition];
+      if (!source || !operation || !('read' in operation)) throw new TypeError('Only reads can be guarded: ' + name);
+      const bound = bindGuard(name, source.inputSchema, guard);
+      const prepare = async (args: Record<string, unknown>, context: object, signal?: AbortSignal) => {
+        const checked = await bound.prepare(args, context, signal);
+        if ('blocked' in checked) return checked;
+        return source.prepare ? source.prepare(checked.input, context, signal) : { input: checked.input };
+      };
+      // Chat runs prepare before reporting progress. Protocol callers use the same check inline.
+      const wrapped = register(
+        {
+          kind: ToolKind.Read,
+          description: source.description,
+          inputSchema: bound.schema,
+          async execute(args, request) {
+            const checked = await prepare(args, request.context as object, request.abortSignal);
+            if ('blocked' in checked) return checked.blocked;
+            return source.execute(checked.input, request as ToolContext<object>);
+          },
+        },
+        entry[required],
+      );
+      return [
+        name,
+        Object.freeze({
+          ...wrapped,
+          [readDefinition]: Object.freeze({ ...source, inputSchema: bound.schema, prepare }),
+        }),
+      ];
+    }),
+  );
 }
 
 export function portableRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {

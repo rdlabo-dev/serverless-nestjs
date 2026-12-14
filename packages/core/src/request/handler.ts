@@ -28,7 +28,14 @@ import type { Memory } from '../context/compaction.js';
 
 export interface RequestCatalog<Reply extends object, Context extends object = object> extends Pick<
   RequestPlanOptions<BoundRead<Reply>>,
-  'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'descriptions' | 'instructions' | 'readInstructions'
+  | 'sharedData'
+  | 'data'
+  | 'maxLength'
+  | 'maxFields'
+  | 'maxValueLength'
+  | 'descriptions'
+  | 'instructions'
+  | 'readInstructions'
 > {
   /** Tools offered this turn: reads, proposals and reply tools. */
   tools: readonly BoundRead<Reply>[];
@@ -66,7 +73,7 @@ export interface AuthorizedTurn<Reply extends object, Context extends object = o
 /** The resolved plan `assistant.plan(input)` returns for server-side inspection. */
 export type PreparedRequest<Reply extends object, Context extends object> = RequestPlan<Reply> & {
   /** Facts visible to the classifier for this turn. */
-  classification: { context: Context | undefined };
+  classification: { context: (Context & { selectedRecord?: string }) | undefined };
 };
 
 /** Wire schema, admission gate and provider for a custom request. */

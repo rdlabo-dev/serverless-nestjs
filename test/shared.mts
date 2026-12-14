@@ -1,4 +1,4 @@
-import { createAgent, type Provider, type ToolContext } from '@agent-inside/core';
+import { createAgent, defineReads, formatReply, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
 import { definePermissions, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
@@ -26,3 +26,17 @@ export const mcp = createMcpServer(options);
 
 declare const provider: Provider;
 export const agent = createAgent({ provider, tools, auth });
+
+const register = defineReads<{ count: number }, { message: string }>();
+const stock = formatReply(tools.inventory, value => ({ message: String(value.count) }));
+const catalog = register({
+  inventory: { tool: stock, shared: true },
+  local: { tool: stock },
+});
+createMcpServer({ ...options, tools: catalog.shared });
+// @ts-expect-error Only explicitly shared entries exist.
+catalog.shared.local;
+// @ts-expect-error A business record needs a chat formatter.
+register({ inventory: { tool: tools.inventory } });
+// @ts-expect-error Formatting does not remove the underlying permission requirement.
+createMcpServer({ name: 'inventory', version: '1', tools: catalog.shared }).handle(new Request('https://example.com'), { context: { count: 1 }, allowedTools: ['inventory'] });

@@ -7,10 +7,14 @@ type StepContext = {
 };
 
 export interface LookupPolicy {
+  /** Public classifier hints, only when the primary is authorized and enabled. */
+  facts?: object;
   key: string;
   instructions?: string;
   data?: object;
 }
+
+export type ReadInstructions = string | { append: string };
 
 export interface BoundRead<Reply extends object> {
   name: string;
@@ -25,7 +29,7 @@ export interface BoundRead<Reply extends object> {
   read?: boolean | 'reference';
   topic?: string;
   lookup?: LookupPolicy;
-  instructions?: string;
+  instructions?: ReadInstructions;
 }
 
 export interface ScopedRead<Context extends object, Reply extends object> extends Omit<
@@ -34,7 +38,7 @@ export interface ScopedRead<Context extends object, Reply extends object> extend
 > {
   enabled?(context: Context): boolean;
   lookup?: LookupPolicy | ((context: Context) => LookupPolicy);
-  instructions?: string | ((context: Context) => string);
+  instructions?: ReadInstructions | ((context: Context) => ReadInstructions);
   execute(call: ToolCall, context: Context, step: StepContext): Promise<Reply | Evidence<Reply> | null | undefined>;
 }
 

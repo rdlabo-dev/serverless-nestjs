@@ -1,4 +1,4 @@
-import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
+import type { LookupPolicy, BoundRead, ReadInstructions } from '../tools/scoped-reads.js';
 
 // Only the active primary can supply the scope of a restricted lookup.
 export function resolveReads<Reply extends object>(tools: readonly BoundRead<Reply>[], configured?: LookupPolicy) {
@@ -15,7 +15,7 @@ export function resolveReads<Reply extends object>(tools: readonly BoundRead<Rep
       throw new TypeError('Expected one primary lookup tool: ' + tool.name);
     register(tool.lookup);
   }
-  const reads: { tool: BoundRead<Reply>; instructions?: string; related?: string; fallback: boolean }[] = [];
+  const reads: { tool: BoundRead<Reply>; instructions?: ReadInstructions; related?: string; fallback: boolean }[] = [];
 
   const extra: BoundRead<Reply>[] = [];
   for (const tool of tools) {

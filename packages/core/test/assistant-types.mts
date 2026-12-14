@@ -397,3 +397,52 @@ createAgentClient({ endpoint: '/screen', replySchema: dictionary });
 const decoded = createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
 const stock: number = decoded.stock;
 void stock;
+
+import type { TurnContext } from '@agent-inside/core';
+const selection: TurnContext<{team:string},{message:string}>['selection'] = {
+  kind:'order',
+  async load(context) {
+    // @ts-expect-error The loader has no access to other services.
+    context.privateField;
+    return {team:context.team};
+  },
+};
+
+const conversationOptions = {
+  provider: direct,
+  schema: z.object({ messages: z.array(z.string()) }),
+  transcript: {
+    read(input: { messages: string[] }) {
+      return { latest: input.messages.at(-1) ?? '', history: [], events: ['clicked'] };
+    },
+  },
+  tools: {},
+  reply: (message: string) => ({ message }),
+};
+createAgent({
+  ...conversationOptions,
+  prepare(input, question) {
+    const event: string | undefined = question.events[0];
+    // @ts-expect-error Only fields from the reader are available.
+    question.privateData;
+    return { context: { event, messages: input.messages } };
+  },
+});
+// @ts-expect-error The transcript owns the message.
+createAgent({ ...conversationOptions, prepare: () => ({ context: {}, message: 'replacement' }) });
+// @ts-expect-error The transcript owns the history.
+createAgent({ ...conversationOptions, prepare: () => ({ context: {}, history: [] }) });
+
+const { transcript: reader, ...plainOptions } = conversationOptions;
+createAgent({
+  ...plainOptions,
+  prepare(input) {
+    // @ts-expect-error The schema has no secret field.
+    input.secret;
+    return { context: {}, message: input.messages.join(' ') };
+  },
+});
+
+const privateReader = { read(input: {messages:string[];secret:string}) { return {latest:input.secret.trim(),history:[]}; } };
+// @ts-expect-error The input schema does not guarantee secret.
+createAgent({...plainOptions, transcript: privateReader,prepare:()=>({context:{}})});

@@ -94,6 +94,8 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   metadata(date: string): Metadata;
   facts(row: FactFields<Facts>): FactFields<Facts>;
   subjects?(row: FactFields<Facts>): readonly string[];
+  /** Explicitly project public reply evidence. Omission keeps observations out of model text. */
+  evidence?(row: Partial<FactFields<Facts>>): { data: object; subjects?: readonly string[] } | undefined;
   archiveLabel?(row: FactFields<Facts>): string | undefined;
   searchable?(row: Facts & TranscriptMessage): string;
 }) {
@@ -256,7 +258,21 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       return { role, content };
     });
   }
-  return { ...format, memory, restore, pack, openTurn, request, dialogue };
+  function read(input: PackedTurns<Observation>) {
+    const question = format.inspect(input);
+    const subjects = new Set<string>();
+    const history = dialogue(input, (turn) => {
+      const row = question.replies.get(turn);
+      if (!row) return;
+      const evidence = options.evidence?.(factFields(row) as Projection);
+      for (const name of evidence?.subjects ?? []) {
+        if (name && (question.latest.includes(name) || question.prior?.includes(name))) subjects.add(name);
+      }
+      return evidence?.data;
+    });
+    return { ...question, history, mentionedSubjects: [...subjects] };
+  }
+  return { ...format, memory, restore, pack, openTurn, request, dialogue, read };
 }
 
 export function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {

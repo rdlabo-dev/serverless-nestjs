@@ -202,3 +202,17 @@ dialogueTurn.request({ controls: ['a'] }, { maxBytes: 1024, trimTail: 'controls'
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'messages' });
 // @ts-expect-error Evidence indices belong to the dialogue.
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'observations' });
+
+import { createReplyCatalog } from '@agent-inside/core/presentation';
+const catalog = createReplyCatalog('urn:demo');
+const surface = catalog.createSurface([{id:'root', component:'Text', text:'Hello'}]);
+const catalogId: 'urn:demo' = surface.createSurface.catalogId;
+catalog.presentation<{team:string}>({
+  sources:{photo:{component:'Image',description:'Product image'}},
+  async read(ids, context) {
+    context.team.toUpperCase();
+    // @ts-expect-error The resolver only receives the authorized context.
+    context.privateField;
+    return {values:new Map()};
+  },
+});

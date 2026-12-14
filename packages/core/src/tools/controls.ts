@@ -14,6 +14,12 @@ export const ScreenTool = Object.freeze({
 // The host presents these proposals. No model call can press a control.
 export type Step = z.output<ReturnType<typeof screenStep>>;
 
+export function screenReply(message: string, details?: Partial<Omit<Step, 'message'>>): Step {
+  if (!details) return { fields: [], action: null, message };
+  const { message: _previous, ...rest }: Partial<Step> = details;
+  return { message, ...rest, fields: details.fields ?? [], action: details.action ?? null };
+}
+
 export function screenTools(
   controls: readonly { id: number; kind: 'input' | 'open' | 'press' | 'manual'; label?: string; filled?: boolean }[],
   options: {

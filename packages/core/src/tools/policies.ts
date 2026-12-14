@@ -1,3 +1,4 @@
+import { bindGuard } from './guard.js';
 import type { ToolPolicies } from '../request/options.js';
 import { portableRead, type PortableRead } from './registry.js';
 import { checkNoPermissions, type SdkOptions } from './contract.js';
@@ -12,7 +13,7 @@ import { fromEvidence, Evidence } from './evidence.js';
 
 export class DraftRead<C extends object> {
   constructor(
-    readonly source: PortableRead<C, object>,
+    readonly source: PortableRead<C, object | string>,
     readonly instructions: string,
     readonly includeQuestion?: boolean,
   ) {}
@@ -20,13 +21,29 @@ export class DraftRead<C extends object> {
 
 /** Draft a screen reply from a portable read without changing its public result. */
 export function draftReply<C extends object>(
-  source: PortableRead<C, object>,
+  source: PortableRead<C, object | string>,
   { instructions, includeQuestion }: { instructions: string; includeQuestion?: boolean },
 ) {
   return new DraftRead(source, instructions, includeQuestion);
 }
 
-export type RequestTool<C extends object, R> = ServerTool<R> | PortableRead<C, Result<R>> | DraftRead<C>;
+export class FormattedRead<C extends object, R, Source extends PortableRead<C, unknown> = PortableRead<C, unknown>> {
+  constructor(
+    readonly source: Source,
+    readonly format: (value: unknown, context: C) => R,
+  ) {}
+}
+
+/** Keep chat-specific rendering outside the operation shared with MCP. */
+export function formatReply<C extends object, Value, R extends object, Protected extends boolean>(
+  source: PortableRead<C, Value, Protected>,
+  format: (value: NoInfer<Value>, context: C) => R,
+) {
+  return new FormattedRead<C, R, typeof source>(source, (value, context) => format(value as Value, context));
+}
+
+export type RequestTool<C extends object, R> =
+  ServerTool<R> | PortableRead<C, Result<R>> | DraftRead<C> | FormattedRead<C, R>;
 type Result<R> = R | Evidence<R> | string | null | undefined;
 
 // Input types vary by key. The SDK validator owns the input/handler pairing.
@@ -80,33 +97,34 @@ export function prepareReads<
   const definitions = Object.entries(tools).map(([name, entry]) => {
     checkNoPermissions(entry);
     const draft = entry instanceof DraftRead ? entry : undefined;
-    const readTool = portableRead<C, Result<R>>(name, draft ? draft.source : entry);
+    const formatted = entry instanceof FormattedRead ? entry : undefined;
+    const readTool = portableRead<C, Result<R>>(name, draft?.source ?? formatted?.source ?? entry);
     if (draft && !readTool) throw new TypeError('Expected a portable read for ' + name);
     const policy = policies && Object.hasOwn(policies, name) ? policies[name] : undefined;
-    const { enabled, instructions, topic, lookup, presentation, read, progress, scoped } = policy ?? {};
+    const { enabled, instructions, topic, lookup, presentation, routing, progress, scoped } = policy ?? {};
+    if (policy && 'read' in policy) throw new TypeError('Use routing to select a read strategy');
+    if (routing !== undefined && !['direct', 'reference', 'model'].includes(routing))
+      throw new TypeError('Unknown routing: ' + name);
+    const read = routing === 'reference' ? routing : routing === undefined ? undefined : routing === 'direct';
     if (presentation && read) throw new TypeError('Presentation tools cannot be direct reads');
     const scope = scoped === false ? undefined : guard;
-    const keys = scope ? Object.keys(scope.fields) : [];
     const tool = readTool ?? (entry as ServerTool<R>);
-    const { inputSchema } = tool;
-    if (keys.length && (!('safeExtend' in inputSchema) || !('shape' in inputSchema)))
-      throw new TypeError('Shared fields require a Zod object');
-    const schema = inputSchema as z.ZodObject;
-    if (keys.some((key) => Object.hasOwn(schema.shape, key))) throw new TypeError('Duplicate scoped input: ' + name);
-    const guarded = scope && keys.length ? schema.safeExtend(scope.fields) : schema;
+    const schema = tool.inputSchema as z.ZodObject;
+    const boundGuard = scope && bindGuard(name, schema, scope);
+    const guarded = boundGuard?.schema ?? schema;
 
     async function prepare(args: Record<string, unknown>, request: ToolContext<C>) {
-      const input = keys.length ? { ...args } : args;
-      if (scope) {
-        const shared = Object.fromEntries(keys.map((key) => [key, input[key]]));
-        for (const key of keys) delete input[key];
-        const blocked = await scope.check(shared as z.output<z.ZodObject<Fields>>, request.context);
-        request.abortSignal?.throwIfAborted();
-        if (blocked !== undefined) return { blocked };
-      }
+      const checked = boundGuard
+        ? await boundGuard.prepare(args, request.context, request.abortSignal)
+        : { input: args };
+      if ('blocked' in checked) return checked;
+      const validated = readTool?.prepare
+        ? await readTool.prepare(checked.input, request.context, request.abortSignal)
+        : checked;
+      if ('blocked' in validated) return validated;
       if (progress) await request.progress?.(progress);
       request.abortSignal?.throwIfAborted();
-      return { input };
+      return { input: validated.input };
     }
 
     const policyFields = { name, enabled, instructions, topic, lookup, presentation, read };
@@ -115,7 +133,8 @@ export function prepareReads<
         const checked = await prepare(args, request);
         if ('blocked' in checked) return checked.blocked;
         const value = await readTool.execute(checked.input, request);
-        if (!draft || value == null) return value;
+        if (formatted) return formatted.format(value, request.context);
+        if (!draft || value == null || typeof value === 'string') return value;
         if (typeof value !== 'object' || value instanceof Evidence)
           throw new TypeError('Expected public facts from ' + name);
         return fromEvidence(value, {
@@ -150,7 +169,7 @@ export function prepareReads<
       scope || progress
         ? {
             ...sdkTool,
-            inputSchema: keys.length ? guarded : sdkTool.inputSchema,
+            inputSchema: boundGuard ? guarded : sdkTool.inputSchema,
             async execute(args: Record<string, unknown>, sdk: ToolExecutionOptions) {
               const checked = await prepare(args, {
                 context: toolContext<C>(sdk),

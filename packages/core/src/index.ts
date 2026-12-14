@@ -44,6 +44,7 @@ export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError } from './transport/errors.js';
 
 export type { AssistantStorage as AgentStorage } from './conversation/store.js';
-export { draftReply } from './tools/policies.js';
+export { defineReads } from './tools/catalog.js';
+export { draftReply, formatReply } from './tools/policies.js';
 export { threadSnapshot } from './context/snapshot.js';
 export { type CalendarOptions } from './tools/calendar.js';

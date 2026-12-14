@@ -1,0 +1,227 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { createAgent, ToolKind, tool } from '@agent-inside/core';
+import { workersProvider } from '@agent-inside/core/cloudflare';
+import { screenStep } from '@agent-inside/core/context/schema';
+import { transcriptFormat } from '@agent-inside/core/context';
+
+const provider = workersProvider(
+  {
+    run() {
+      assert.fail('plan must not infer');
+    },
+  },
+  'test',
+);
+const base = { schema: z.object({}), provider, tools: {}, reply: (message) => ({ message }) };
+const input = { memory: { checkpoint: { through: 'a', summary: 'unrelated history' } } };
+
+test('load a selected record once after access, before inference, without sharing wider memory', async () => {
+  let calls = 0;
+  const context = { secret: 'private' };
+  const selection = {
+    kind: 'invoice',
+    async load(auth) {
+      calls++;
+      assert.equal(auth, context);
+      return { amount: 42 };
+    },
+  };
+  const plan = await createAgent({
+    ...base,
+    prepare: () => ({ message: 'this?', context, selection, data: { currency: 'USD' } }),
+  }).plan(input);
+  assert.equal(calls, 1);
+  assert.equal(plan.hasPriorContext, true);
+  assert.equal(plan.memory, undefined);
+  assert.equal(plan.data.amount, 42);
+  assert.equal(plan.data.currency, 'USD');
+  assert.deepEqual(plan.classification.context, { selectedRecord: 'invoice' });
+  assert.ok(!JSON.stringify(plan).includes('private'));
+  for (const prepare of [
+    () => new Response(null, { status: 403 }),
+    () => ({ message: 'no', context: null, selection }),
+  ]) {
+    assert.equal((await createAgent({ ...base, prepare }).plan(input)).status, 403);
+  }
+  assert.equal(calls, 1);
+  const missing = { ...selection, load: async () => undefined };
+  assert.equal(
+    (await createAgent({ ...base, prepare: () => ({ message: 'gone', context, selection: missing }) }).plan(input))
+      .status,
+    403,
+  );
+});
+
+test('isolation defaults discard wider memory while retaining authorized dialogue', async () => {
+  const history = [
+    { role: 'user', content: 'stock?' },
+    { role: 'assistant', content: 'which color?' },
+    { role: 'user', content: 'red' },
+  ];
+  const plan = (settings) =>
+    createAgent({ ...base, prepare: () => ({ message: 'red', history, ...settings }) }).plan(input);
+  const selection = { kind: 'item', load: async () => ({ color: 'red' }) };
+  for (const settings of [{ context: null }, { context: {}, selection }]) {
+    const isolated = await plan(settings);
+    assert.equal(isolated.memory, undefined);
+    assert.deepEqual(isolated.dialogue, history);
+    assert.equal(isolated.hasPriorContext, true);
+    assert.deepEqual((await plan({ ...settings, isolated: false })).memory, input.memory);
+  }
+  assert.deepEqual((await plan({ context: {}, selection: { kind: 'item' } })).memory, input.memory);
+  const single = await createAgent({ ...base, prepare: () => ({ context: null, message: 'hello' }) }).plan(input);
+  assert.equal(single.hasPriorContext, false);
+});
+
+test('step schema supplies the default answer length and prepare can override it', async () => {
+  const stepSchema = screenStep({ maxLength: 80 });
+  const plan = (maxLength) =>
+    createAgent({ ...base, stepSchema, prepare: () => ({ context: null, message: 'hello', maxLength }) }).plan({});
+  assert.equal((await plan()).maxAnswerLength, 80);
+  assert.equal((await plan(40)).maxAnswerLength, 40);
+});
+
+test('only enabled lookup tools supply classifier facts and collisions are rejected', async () => {
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Read inventory',
+      inputSchema: z.object({}),
+      execute: () => 'stock',
+    }),
+  };
+  const policies = {
+    stock: { enabled: (c) => c.enabled, lookup: () => ({ key: 'stock', facts: { lastItem: 'red' } }) },
+  };
+  const plan = (enabled, facts) =>
+    createAgent({ ...base, tools, policies, prepare: () => ({ message: 'stock?', context: { enabled }, facts }) }).plan(
+      {},
+    );
+  assert.deepEqual((await plan(false, { region: 'north' })).classification.context, { region: 'north' });
+  assert.deepEqual((await plan(true, { region: 'north' })).classification.context, {
+    lastItem: 'red',
+    region: 'north',
+  });
+  await assert.rejects(plan(true, { lastItem: 'blue' }), /Duplicate routing fact/);
+});
+
+test('restore only projected observations and preserve wire indices across navigation', () => {
+  const options = {
+    tags: { user: 'Q ', assistant: 'A ', events: ['UI '] },
+    maxTextLength: 300,
+    metadata: () => ({}),
+    facts: (row) => row,
+  };
+  const request = {
+    messages: ['Q stock', 'A answer', 'UI click', 'Q red'],
+    observations: [
+      { turn: 1, items: ['red', 'blue'], private: 'never' },
+      { turn: 2, items: ['click'] },
+    ],
+  };
+  const result = transcriptFormat({
+    ...options,
+    evidence: (row) => ({ data: { items: row.items }, subjects: row.items }),
+  }).read(request);
+  assert.equal(result.history.length, 3);
+  assert.deepEqual(result.mentionedSubjects, ['red']);
+  assert.equal(JSON.parse(result.history[1].content).readTurn, 1);
+  assert.ok(!JSON.stringify(result.history).includes('never'));
+  assert.equal(transcriptFormat(options).read(request).history[1].content, 'answer');
+});
+
+test('one transcript supplies the authorized question and the model dialogue', async () => {
+  const transcript = transcriptFormat({
+    tags: { user: 'Q ', assistant: 'A ', events: ['UI '] },
+    maxTextLength: 300,
+    metadata: () => ({}),
+    facts: (row) => row,
+  });
+  const options = { ...base, transcript, schema: z.object({ messages: z.array(z.string()) }) };
+  let prepared = 0;
+  const agent = createAgent({
+    ...options,
+    prepare(input, question) {
+      prepared++;
+      assert.equal(question.latest, 'red');
+      assert.equal(question.events[0].event, 'UI click');
+      return { context: {} };
+    },
+  });
+  for (const messages of [[], ['Q    '], ['Q stock', 'A answer']]) {
+    assert.equal((await agent.run({ messages })).status, 400);
+  }
+  assert.equal(prepared, 0);
+  const request = { messages: ['Q stock', 'A answer', 'UI click', 'Q red'] };
+  const plan = await agent.plan(request);
+  assert.equal(prepared, 1);
+  assert.equal(plan.message, 'red');
+  assert.equal(plan.hasPriorContext, true);
+  assert.ok(!JSON.stringify(plan).includes('UI click'));
+  for (const override of [{ message: 'replacement' }, { history: [] }]) {
+    await assert.rejects(
+      createAgent({ ...options, prepare: () => ({ context: {}, ...override }) }).plan(request),
+      /transcript supplies/,
+    );
+  }
+  const denied = createAgent({ ...options, prepare: () => new Response(null, { status: 403 }) });
+  assert.equal((await denied.plan(request)).status, 403);
+});
+
+test('screen reply defaults survive explicit undefined values', async () => {
+  const { screenReply } = await import('@agent-inside/core/structured');
+  assert.deepEqual(screenReply('hello', { action: undefined, fields: undefined }), {
+    message: 'hello',
+    action: null,
+    fields: [],
+  });
+  assert.equal(screenReply('updated', screenReply('old')).message, 'updated');
+  assert.equal(screenReply('open', { action: 0 }).action, 0);
+});
+
+test('one business clock for scoped and general reads, with explicit evidence boundaries', async () => {
+  const read = tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.object({}), execute: () => 'ok' });
+  const plan = await createAgent({
+    ...base,
+    timeZone: 'Asia/Tokyo',
+    tools: { stock: read, details: read, guide: read },
+    policies: {
+      stock: { lookup: { key: 'stock', data: { currency: 'JPY' } } },
+      details: { instructions: { append: 'Count units.' } },
+      guide: { routing: 'reference', instructions: 'Use public sources.' },
+    },
+    prepare: () => ({
+      message: 'stock?',
+      context: { credentials: 'secret' },
+      calendar: { today: '2026-01-02' },
+      data: { record: 42 },
+      sharedData: { events: ['opened'] },
+      facts: { active: true },
+      instructions: 'General.',
+      readInstructions: 'Read rules.',
+    }),
+  }).plan({});
+  const common = { today: '2026-01-02', timeZone: 'Asia/Tokyo', events: ['opened'] };
+  assert.deepEqual(plan.data, { ...common, record: 42, controls: [] });
+  assert.deepEqual(plan.branches.stock.choices.lookup.data, { ...common, currency: 'JPY' });
+  assert.deepEqual(plan.classification.context, { active: true });
+  assert.ok(plan.directReads.instructions('details').endsWith('Read rules. Count units.'));
+  assert.ok(!plan.directReads.instructions('guide').includes('Read rules.'));
+  assert.ok(!JSON.stringify(plan).includes('secret'));
+});
+
+test('a configured clock preserves implicit lookup data and explicit field values', async () => {
+  const stock = tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.object({}), execute: () => 'ok' });
+  const plan = await createAgent({
+    ...base,
+    tools: { stock },
+    timeZone: 'Asia/Tokyo',
+    policies: { stock: { lookup: { key: 'stock' } } },
+    prepare: () => ({ message: 'stock?', context: {}, data: { sku: 'A', today: 'display date' } }),
+  }).plan({});
+  assert.equal(plan.branches.stock.choices.lookup.data, undefined);
+  assert.equal(plan.data.sku, 'A');
+  assert.equal(plan.data.today, 'display date');
+});

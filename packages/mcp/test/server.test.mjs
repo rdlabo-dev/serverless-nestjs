@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { definePermissions, tool, ToolKind } from '@agent-inside/core/tools';
+import { definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -390,4 +390,29 @@ test('manual grants never cross between protected and unmarked operations', asyn
     await call(client, visible);
   }
   assert.deepEqual(calls, ['stock', 'price']);
+});
+
+test('shared guards keep their schema and reject another shop before dispatch over MCP', async (t) => {
+  const calls = [];
+  const tools = guardReads(
+    {
+      fields: { shop: z.string().min(1) },
+      check: ({ shop }, ctx) => (shop === ctx.shop ? undefined : 'Wrong shop'),
+    },
+    {
+      stock: read((args) => {
+        calls.push(args);
+        return { quantity: 12 };
+      }),
+    },
+  );
+  const server = createMcpServer({ tools, name: 'shop', version: '1' });
+  const client = await connect(t, server, { context: { shop: 'north' }, allowedTools: ['stock'] });
+  const [listed] = (await client.listTools()).tools;
+  assert.ok(listed.inputSchema.required.includes('shop'));
+  assert.equal((await call(client, 'stock', { wine: 'red' })).isError, true);
+  assert.equal((await call(client, 'stock', { wine: 'red', shop: 'south' })).content[0].text, 'Wrong shop');
+  assert.deepEqual(calls, []);
+  assert.deepEqual((await call(client, 'stock', { wine: 'red', shop: 'north' })).structuredContent, { quantity: 12 });
+  assert.deepEqual(calls, [{ wine: 'red' }]);
 });

@@ -483,7 +483,7 @@ test('screen plans filter portable reads on every request', async () => {
     provider: workers(),
     schema: z.object({}),
     tools: { stock },
-    policies: { stock: { read: true } },
+    policies: { stock: { routing: 'direct' } },
     reply: (message) => ({ message }),
     prepare: () => ({ context: {}, message: 'stock', permissions }),
   });

@@ -1,3 +1,4 @@
+import type { ReadInstructions } from '../tools/scoped-reads.js';
 import { evidenceInstructions } from '../tools/reads.js';
 import type { Memory } from '../context/compaction.js';
 import { visibleTurnIds } from '../context/format.js';
@@ -10,7 +11,7 @@ import { screenTools, ScreenTool } from '../tools/controls.js';
 
 // A read can be registered directly. Extra policy stays beside the read and
 // never becomes part of the tool declaration sent to the provider.
-type ScreenRead<T> = T | { tool: T; instructions?: string; related?: boolean | string; fallback?: boolean };
+type ScreenRead<T> = T | { tool: T; instructions?: ReadInstructions; related?: boolean | string; fallback?: boolean };
 type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
   description: string;
   parameters: object;
@@ -26,6 +27,8 @@ export type RequestPlanOptions<
   controls?: Parameters<typeof screenTools>[0];
   /** Model-visible facts for the default screen selection. */
   data?: object;
+  /** Explicit public evidence for general inference and every scoped lookup. */
+  sharedData?: object;
   /** Domain-specific step instructions appended to the built-in screen guidance. */
   instructions?: string;
   /** Default guidance for a direct read without its own instructions. */
@@ -82,28 +85,34 @@ export function requestPlan<
   const reads: Read[] = [];
   const related = new Map<Read, string | boolean>();
   const fallbackReads: Read[] = [];
-  const overrides = new Map<string, string>();
+  const direct = options.readInstructions ?? options.instructions;
+  const guidanceByName = new Map<string, string>();
   for (const entry of options.reads ?? []) {
     const { tool, instructions, related: include, fallback } = 'tool' in entry ? entry : { tool: entry };
     reads.push(tool);
     if (include) related.set(tool, include);
     if (fallback !== false) fallbackReads.push(tool);
-    if (instructions !== undefined) overrides.set(tool.name, instructions);
+    if (instructions !== undefined)
+      guidanceByName.set(
+        tool.name,
+        typeof instructions === 'string' ? instructions : [direct, instructions.append].filter(Boolean).join(' '),
+      );
   }
-  const { instructions, readInstructions } = options;
+  const { instructions } = options;
   const lookups = [...(options.lookup ? [options.lookup] : []), ...(options.lookups ?? [])];
   const lookupTools = lookups.flatMap((group) => group.tools);
   const closing = options.closing && lookups.length ? [options.closing] : [];
   return {
     instructions: instructionsForRead(instructions),
-    data: { ...options.data, controls: screen.controls },
+    data: { ...options.sharedData, ...options.data, controls: screen.controls },
     maxAnswerLength: screen.maxAnswerLength,
     ...groundedTools({
       tools: [...screen.tools, ...reads, ...lookupTools, ...closing, ...(options.tools ?? [])],
       reads,
-      instructions: (name) => instructionsForRead(overrides.get(name) ?? readInstructions ?? instructions),
+      instructions: (name) => instructionsForRead(guidanceByName.get(name) ?? direct),
       lookups: lookups.map((group) => ({
         ...group,
+        ...(group.data && options.sharedData && { data: { ...options.sharedData, ...group.data } }),
         instructions: instructionsForRead(group.instructions ?? instructions),
         related: reads.filter(
           (read) => related.get(read) === true || (group.key !== undefined && related.get(read) === group.key),

@@ -11,10 +11,14 @@ Start with the [inventory screen](../examples/screen.mjs) to reuse a permissione
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. It can return an immediate `Response`. Build its result from trusted settings and never spread the request into it.
 
 - `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate read tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
-- `facts` contains public routing hints. Set `selected: true` for an existing subject even on the first turn. The runtime does not infer selection from field names.
-- When supplying `history`, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier, model and SDK tools. Without history, SDK tools receive the current question. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
+- `facts` contains public routing hints. Use `selection: { kind: "invoice" }` for a selected record even on the first turn. The runtime does not infer selection from field names.
+- Set `timeZone` once for calendar-aware requests. A trusted `calendar.today` or `calendar.timeZone` in `prepare` overrides the defaults for this turn. Tools and model input use the same date anchor. Keep `today` and `timeZone` out of your data to use these defaults.
+- Put public evidence needed by every lookup in `sharedData`. The classifier still receives only routing facts. A lookup without `data` inherits the full turn input. Set `lookup.data` to limit it to those fields and shared evidence. Use `data: {}` for shared evidence alone. Explicit fields take precedence over shared defaults.
+- A direct read inherits `readInstructions`, falling back to the turn's `instructions`. Use `instructions: { append: 'Preserve quantities in their original units.' }` to add a rule. A string replaces the domain instructions for that read.
+- For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
+- When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier, model and SDK tools. Without history, SDK tools receive the current question. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
 - Add `policies: { stock: { enabled: ctx => ctx.canRead, progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
-- By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `read: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
+- By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `routing: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
 - Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response after a lookup on follow-up turns.
 - Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
   `budget: { store, scope, period, limitTokens }` for atomic reservations.
@@ -23,6 +27,57 @@ Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `
 - To inspect routing without inference, call `assistant.plan(validatedInput)`
   in a server test. It runs the application callback, including any database
   reads. It skips HTTP validation and rate limiting. Keep the plan private.
+
+## Register a catalog once
+
+For multiple portable reads, keep each operation and its settings together.
+Only `shared: true` entries are included in `shared`. All entries are available
+to chat subject to the current grants. A group is an object of defaults.
+
+```ts
+import { defineReads } from '@agent-inside/core';
+
+const ledger = { guard: shopGuard, onError: ledgerError };
+const { chat, shared } = defineReads<Services, Reply>()({
+  inventory: { tool: inventory, ...ledger, shared: true },
+  previousCount: { tool: previousCount, enabled: ctx => !!ctx.previous },
+});
+
+const agent = createAgent({ ...chat, provider, schema, prepare, reply });
+const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
+```
+
+For authenticated MCP use permissioned tools and supply the current grants
+in the chat request's `prepare` result. Use `guard` for shared input checks.
+Use `enabled` only for chat-only entries. Renderers, progress, routing and
+`onError(error, context)` apply to chat only. The MCP adapter receives the
+original portable result after the same guard. Check that it is safe to share.
+
+## Share reads without sharing the chat response
+
+Use `guardReads` from `@agent-inside/core/tools` to validate a shared field on every path.
+The guard receives the authenticated context. The operation receives only its own arguments.
+Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
+
+```ts
+const shared = guardReads({
+  fields: { shop: z.string() },
+  check: ({ shop }, context: Shop) => shop === context.name ? undefined : 'Select this shop first.',
+}, { stock });
+
+const chat = {
+  stock: formatReply(shared.stock, result =>
+    screenReply(typeof result === 'string' ? result : String(result.quantity))),
+};
+```
+
+A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
+Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
+Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
+Keep permissions on the portable definition and authorize current access on each request.
+Chat routing (`direct`, `reference`, or `model`) and `enabled` control discovery in chat only.
+Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
+The supplied dialogue stays visible. Filter it by authorized scope before submission.
 
 ## Custom requests
 
@@ -152,3 +207,67 @@ For XHR or another transport that owns authentication, pass your application pay
 Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
 `decoder.finish()` at EOF. Both validate usage, budget and checkpoint separately from your schema.
 A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.
+
+
+## Ground an answer in the selected record
+
+An app can require a read before the first model decision. Inside
+`prepare(input)`, authorize the user and return the selection with the
+private service context.
+
+```ts
+return {
+  message: input.message,
+  context: { invoices },
+  selection: {
+    kind: 'invoice',
+    async load({ invoices }) {
+      const row = await invoices.findVisible(input.id);
+      return row && { invoice: { dueDate: row.dueDate, total: row.total } };
+    },
+  },
+};
+```
+
+Core loads the record once per plan. A missing context or an undefined
+result stops the request with HTTP 403. A loaded selection keeps the
+authorized dialogue and drops broader memory by default. The classifier
+receives the public kind as `selectedRecord`. Model input receives the
+fields returned by `load`. Never return a raw database row or use the
+selection kind as an authorization decision.
+
+For optional reads, put public hints in `lookup.facts` on the primary tool
+policy. Core merges them with request facts only for eligible tools.
+Duplicate keys are rejected.
+
+## Render read-only cards
+
+Use the same catalog ID for the client and the server. The renderer is
+available only when the request advertises that catalog under
+`a2uiRendererCapabilities['1.0'].supportedCatalogIds`.
+
+```ts
+import { createReplyCatalog } from '@agent-inside/core/presentation';
+
+const cards = createReplyCatalog('urn:example:inventory:1');
+const presentation = cards.presentation<{ imageUrl: string }>({
+  sources: { product: { component: 'Image', description: 'Published product photo' } },
+  async read(ids, context) {
+    const photo = {
+      component: 'Image' as const,
+      url: context.imageUrl,
+      '@accessibility': { label: 'Product photo' },
+    };
+    return { values: new Map(ids.map(id => [id, photo])) };
+  },
+});
+```
+
+Pass `presentation` to the typed `createAgent` configuration. Use
+`cards.schema` to validate the optional reply surface on the client.
+The model can arrange text, layout and known source IDs. Only the
+application can supply media and links. Resolve public values using
+the current user's access. A source may return text when an image is
+unavailable. With null context the renderer can only compose text and
+layout. The card history includes image labels and link URLs, so only
+return links that may be stored.

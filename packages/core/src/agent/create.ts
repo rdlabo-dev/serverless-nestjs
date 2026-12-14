@@ -1,3 +1,4 @@
+import type { ConversationInput } from '../request/transcript.js';
 import { bindRequestAgent, type RequestAgentOptions } from '../request/register.js';
 import type { RequestAgent } from '../request/handler.js';
 import type { RequestTool } from '../tools/policies.js';
@@ -61,6 +62,7 @@ type Config<O, C extends object, N extends string> = O extends Connection
         interrupts?: never;
         timeZone?: string;
         calendar?: never;
+        stepSchema?: never;
         ephemeral?: never;
         output?: never;
         onEvent?: import('../conversation/event-types.js').Observer;
@@ -98,6 +100,7 @@ type ExplicitOptions<C extends object, N extends string, E extends ExecutionConf
 type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
+// Contextually type prepare(input, question) even when the transcript arrives via an object spread.
 export function createAgent<
   I extends object,
   C extends object,
@@ -106,7 +109,20 @@ export function createAgent<
   Scope = string,
   T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
   Fields extends z.ZodRawShape = {},
->(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields>): RequestAgent<I, R, Facts>;
+  Q extends ConversationInput = ConversationInput,
+>(
+  options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
+): RequestAgent<I, R, Facts>;
+export function createAgent<
+  I extends object,
+  C extends object,
+  R extends object,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  Fields extends z.ZodRawShape = {},
+  Q extends ConversationInput = ConversationInput,
+>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
 /** Register the provider and tools once. Supply user services and permissions on each run. */
 export function createAgent<Name extends string>(
   options: AgentOptions & { execution?: never; tools: Record<Name, unknown> },
@@ -157,7 +173,12 @@ function registerAgent(
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
-  if (options.prepare !== undefined || options.reply !== undefined || options.presentation !== undefined)
+  if (
+    options.prepare !== undefined ||
+    options.reply !== undefined ||
+    options.presentation !== undefined ||
+    options.stepSchema !== undefined
+  )
     throw new TypeError('Supply schema, prepare and reply together');
   const snapshot = snapshotOptions(options, registrationKeys);
   const { auth, onEvent, limits, execution, timeZone, ...config } = snapshot;
