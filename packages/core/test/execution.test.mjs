@@ -875,7 +875,7 @@ for (const kind of ['direct', 'sdk'])
         stock: tool({ kind: ToolKind.Read, inputSchema, description: 'Stock', execute: () => ({ unit: 'bottles' }) }),
       },
     });
-    const thread = agent.resumeThread(crypto.randomUUID());
+    const thread = agent.resumeThread(crypto.randomUUID(), { scope });
     for (const msg of ['red', 'blue']) {
       const result = await thread.run(msg);
       assert.notEqual(result.finishReason, 'completed');

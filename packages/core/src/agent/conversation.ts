@@ -65,7 +65,7 @@ export function bindAgent(
 
   function open(id: string, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
-    if (options.requiresScope && !scope) throw new TypeError('Catalog chat requires a trusted scope');
+    if (options.requiresScope && !scope) throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
     threadKey(id, scope);
     async function submit(
       command: Command,

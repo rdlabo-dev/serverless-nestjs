@@ -18,6 +18,7 @@ if (first.finishReason === 'completed') {
 }
 ```
 
+When configuring `storage.conversations`, supply an authenticated principal or a trusted scope.
 On a shared server pass `{ scope: [tenantId, userId] }` to both handle
 factories or directly to `agent.run`. Keep handles private. Bind the current
 `context`, `allowedTools`, `budget` and `signal` on each run. An unknown
@@ -73,9 +74,9 @@ async function connect() {
   return createAgent({ provider, tools, storage: { conversations: await fileThreads(dir) } });
 }
 try {
-  const first = await (await connect()).run('red');
+  const first = await (await connect()).run('red', { scope: ['local'] });
   const restarted = await connect();
-  const next = await restarted.run('blue', { threadId: first.threadId });
+  const next = await restarted.run('blue', { scope: ['local'], threadId: first.threadId });
   console.log(next.finishReason, next.threadId === first.threadId);
 } finally {
   await rm(dir, { recursive: true, force: true });

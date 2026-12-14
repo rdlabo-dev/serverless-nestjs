@@ -116,14 +116,14 @@ test('bounded memory evicts by last successful save and never silently restarts 
   const { memoryThreadStore } = await import('@agent-inside/core');
   assert.throws(() => memoryThreadStore(0), RangeError);
   const agent = createAgent({ provider, tools, storage: { conversations: memoryThreadStore(2) } });
-  const first = await agent.run('red');
-  const second = await agent.run('blue');
-  await agent.run('blue', { threadId: first.threadId });
-  await agent.run('red');
-  const missing = await agent.resumeThread(second.threadId).run('red');
+  const first = await agent.run('red', { scope: ['local'] });
+  const second = await agent.run('blue', { scope: ['local'] });
+  await agent.run('blue', { scope: ['local'], threadId: first.threadId });
+  await agent.run('red', { scope: ['local'] });
+  const missing = await agent.resumeThread(second.threadId, { scope: ['local'] }).run('red');
   assert.equal(missing.errorCode, 'thread_not_found');
   assert.equal(missing.usage.totalTokens, 0);
-  assert.equal((await agent.run('red', { threadId: first.threadId })).finishReason, 'completed');
+  assert.equal((await agent.run('red', { scope: ['local'], threadId: first.threadId })).finishReason, 'completed');
 });
 
 test('a fresh agent restores the file store only for the original owner and tool set', async (t) => {
@@ -208,7 +208,7 @@ test('a lock failure cannot replay tools or discard billed usage', async () => {
     },
   };
   const agent = createAgent({ provider, tools, storage: { conversations } });
-  const turn = await agent.run('red');
+  const turn = await agent.run('red', { scope: ['local'] });
   assert.equal(turn.errorCode, 'internal_error');
   assert.ok(turn.usage.totalTokens > 0);
   assert.equal(saves, 1);
@@ -244,4 +244,18 @@ test('each direction requires complete metering across generation and decision c
   const { usage } = await createAgent({ provider: metered, tools }).run('red');
   assert.ok(usage.inputTokens > 0 && usage.outputTokens > 0);
   assert.equal(usage.inputTokens + usage.outputTokens, usage.totalTokens);
+});
+
+test('an explicit conversation store requires ownership before any read or write', async () => {
+  let touched = 0;
+  const conversations = {
+    async load() { touched++; },
+    async save() { touched++; },
+  };
+  const agent = createAgent({ provider, tools, storage: { conversations } });
+  assert.throws(() => agent.startThread(), /scope/);
+  assert.throws(() => agent.resumeThread('other'), /scope/);
+  await assert.rejects(async () => agent.run('red'), /scope/);
+  await assert.rejects(agent.runStreamed('red').result, /scope/);
+  assert.equal(touched, 0);
 });
