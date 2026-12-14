@@ -232,3 +232,13 @@ if (turn.finishReason === 'completed') {
 ```
 
 The temporary thread ID belongs to this request. Save the new message pair and any new checkpoint atomically against the version you read. Keep the previous checkpoint when no replacement is returned. The checkpoint references an assistant row ID. Load complete pairs including that row. Use a durable ThreadStore for interrupts or recovery.
+
+### Reading a long document
+
+Use `textPage(source, offset)` from `@agent-inside/core/context` in a read tool.
+Accept an optional integer offset starting at zero. Tell the model to pass the
+returned `nextOffset` unchanged for the next page, keeping the same document
+version and filters. A null cursor marks the end. Recheck access on every read.
+The default 8 KiB budget includes JSON escaping and the cursor. Use the third
+argument to leave room for other evidence. A page is an excerpt and cannot
+establish totals for the entire source.
