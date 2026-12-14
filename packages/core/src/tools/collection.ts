@@ -10,7 +10,7 @@ interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
 export interface OwnedCatalog<C> {
   readonly [requiresOwner]: (context: C) => void;
 }
-interface CatalogRequest<C> {
+export interface CatalogRequest<C> {
   readonly [requiresOwner]: true;
   services: C;
   approve: ((name: string, input: unknown, description: string) => Promise<string | undefined>) | undefined;
@@ -51,6 +51,23 @@ export type RegisterTool<C extends object, P extends string> = <S extends z.ZodO
         )),
 ) => void;
 
+export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
+  readonly [name: string]: CatalogTool<C>;
+}
+
+export interface ToolCatalog<C, P> {
+  /** Invoke only an exact registered read. Actions cannot be called through this method. */
+  read<S extends z.ZodObject, R>(
+    definition: CatalogRead<C, P, S, R>,
+    input: z.input<NoInfer<S>>,
+    services: C,
+    signal?: AbortSignal,
+  ): Promise<NonNullable<R> | null>;
+  tools: CatalogTools<C>;
+  rules: readonly Rule<P>[];
+  access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
+}
+
 /** Bind schemas once. Visibility is a discovery filter, authorization runs again on the validated target. */
 export function createToolCatalog<C extends object, P extends string>(options: {
   register: readonly ((add: RegisterTool<C, P>) => void)[];
@@ -58,7 +75,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
   visible(rule: Readonly<Rule<P>>, context: C): boolean;
   authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
-}) {
+}): ToolCatalog<C, P> {
   const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
   const rules: Rule<P>[] = [];
   const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
