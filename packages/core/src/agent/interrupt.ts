@@ -48,7 +48,6 @@ export function executionFor(
   store?: StateStore,
   budget?: unknown,
 ) {
-  const policy = settings?.interrupts && !settings.checkpoints ? approvalPolicy(budget) : undefined;
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
@@ -75,6 +74,7 @@ export function executionFor(
     const handler = resumable.get(operation);
     if (handler) handlers.set(operation.name, handler);
   }
+  const policy = interrupts && !enabled ? approvalPolicy(budget) : undefined;
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');

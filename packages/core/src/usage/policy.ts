@@ -93,11 +93,11 @@ export function createBudget(options: {
   holdTtlMs?: number;
   now?: () => Date;
 }) {
-  const { scope = 'default', store = memory(), holdTtlMs = 900000, now = () => new Date() } = options;
+  const { limits, scope = 'default', store = memory(), holdTtlMs = 900000, now = () => new Date() } = options;
   if (!scope.trim() || !Number.isSafeInteger(holdTtlMs) || holdTtlMs < 1 ||
-      typeof store.update !== 'function' || !Array.isArray(options.limits) || !options.limits.length)
+      typeof store.update !== 'function' || !Array.isArray(limits) || !limits.length)
     throw new TypeError('Invalid budget configuration');
-  const rules = Array.from(options.limits, validate);
+  const rules = Array.from(limits, validate);
   const keys = rules.map(r => JSON.stringify([r.metric, r.period, r.tool]));
   if (new Set(keys).size !== keys.length) throw new TypeError('Duplicate budget limit');
   const tokenCaps = rules.filter(r => r.metric === 'tokens').map(r => r.reserve);

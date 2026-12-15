@@ -2,11 +2,12 @@ import { expect, it } from 'vitest';
 import { mergeLimits, validateLimits, type InvocationLimits } from './invocation.js';
 
 it('snapshots only validated limits and takes each narrower ceiling, including zero', () => {
-  const registration = { maxRetries: 2, maxSteps: 3, timeoutMs: 2000 };
+  const registration = validateLimits({ maxRetries: 2, maxSteps: 3, timeoutMs: 2000 });
+  expect(mergeLimits(registration)).toBe(registration);
   const request = { maxRetries: 0, maxSteps: 6, maxTokens: 0, maxOutputTokens: 100, timeoutMs: 300 };
   const effective = mergeLimits(registration, request);
   expect(effective).toEqual({ ...request, maxSteps: 3 });
-  expect(mergeLimits(request, registration)).toEqual(effective);
+  expect(mergeLimits(validateLimits(request), registration)).toEqual(effective);
   request.timeoutMs = 3000;
   expect(effective?.timeoutMs).toBe(300);
   expect(Object.isFrozen(effective)).toBe(true);

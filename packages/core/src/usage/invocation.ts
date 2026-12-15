@@ -64,10 +64,9 @@ export function validateLimits(limits?: InvocationLimits): InvocationLimits | un
   return Object.freeze(snapshot);
 }
 
-/** Apply the tighter ceiling independently for each resource. */
-export function mergeLimits(a?: InvocationLimits, b?: InvocationLimits): InvocationLimits | undefined {
-  const base = validateLimits(a);
-  const request = validateLimits(b);
+/** Registration already validated and froze the base. Only the request is new. */
+export function mergeLimits(base?: InvocationLimits, overrides?: InvocationLimits): InvocationLimits | undefined {
+  const request = validateLimits(overrides);
   if (!base || !request) return base ?? request;
   const limits = { ...base };
   for (const key of keys) {

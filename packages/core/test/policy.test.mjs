@@ -9,6 +9,17 @@ const tokens = { metric: 'tokens', period: 'month', limit: 10, reserve: 5 };
 const cost = { metric: 'cost', period: 'day', limit: 0.3, reserve: 0.2 };
 const usage = { totalTokens: 3, cost: 0.1, calls: [] };
 
+test('admission uses the same limits that passed registration', async () => {
+  let reads = 0;
+  const budget = createBudget({
+    get limits() { return ++reads <= 2 ? [tokens] : []; },
+  });
+  const grant = await budget.reserve(5);
+  await grant.settle({ ...usage, totalTokens: 10 });
+  assert.equal((await budget.reserve(1)).reply?.status, 429);
+  assert.equal(reads, 1);
+});
+
 test('budget settlement honors a metric supplied by a class getter', async () => {
   class DailyLimit {
     get metric() { return 'tokens'; }
@@ -69,6 +80,27 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
+test('a second read cannot enable interrupts without an approval budget', () => {
+  let interrupts = 0, checkpoints = 0;
+  const reserve = tool({
+    kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
+    approve: () => ({ summary: 'Reserve', version: 'one' }),
+    execute: assert.fail,
+  });
+  assert.throws(() => createAgent({
+    provider: actionSdk([]), tools: { reserve },
+    storage: { conversations: lockedStore() },
+    execution: {
+      version: 'v1',
+      get interrupts() { return ++interrupts > 1; },
+      get checkpoints() { checkpoints++; return false; },
+    },
+    budget: { maxTurnTokens: 100, reserve: assert.fail },
+  }), /Enable execution/);
+  assert.equal(interrupts, 1);
+  assert.equal(checkpoints, 1);
+});
+
 for (const limit of [1, 2]) {
   test('confirmation consumes an independent tool dispatch, daily cap ' + limit, async () => {
     let writes = 0;
