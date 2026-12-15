@@ -130,5 +130,17 @@
     "text": "Confirmation required. No action taken.",
     "evidence": [],
     "tokens": {"sdk":71,"workers":71}
+  },
+  {
+    "question": "Reserve red if the budget permits.",
+    "approved": true,
+    "maxTokens": 70,
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"red"}}]}],
+    "reviews": [["reserve:red","accept"]],
+    "calls": [],
+    "text": "The token budget has been exhausted.",
+    "error": "budget_exceeded",
+    "evidence": [],
+    "tokens": {"sdk":71,"workers":71}
   }
 ]

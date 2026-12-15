@@ -5,9 +5,12 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
-import cases from './cases.json' with { type: 'json' };
+import fixtures from './cases.json' with { type: 'json' };
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
-import { reference } from './baseline.mjs';
+import { reference, charges } from './baseline.mjs';
+
+// Feed the same per-call SDK usage reports to each host, never the expected total.
+const cases = fixtures.map((fixture, i) => ({ ...fixture, charges: charges[i] }));
 
 await build({ entryPoints: ['host.ts'], outfile: 'dist/host.js', format: 'esm', bundle: true });
 const { initSync, replay, Turn } = await import('./dist/host.js');
@@ -43,11 +46,11 @@ for (const policy of [
   const route = await routeModel({ models, classify, ...policy }, 'stock', policy);
   const turn = new Turn(4, '[]');
   try {
-    let request = JSON.parse(turn.step(JSON.stringify(policy)));
+    let request = JSON.parse(turn.step(JSON.stringify({ value: policy })));
     for (let i = 0; i < 4; i++) {
       assert.equal(request.generate.tier, route.modelForAttempt(i), JSON.stringify(policy));
-      turn.step('{"text":"12"}');
-      request = JSON.parse(turn.step('"retry"'));
+      turn.step('{"value":{"text":"12"}}');
+      request = JSON.parse(turn.step('{"value":"retry"}'));
     }
   } finally {
     turn.free();
@@ -58,9 +61,9 @@ for (const policy of [
 const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
 const batch = new Turn(2, JSON.stringify([stock]));
 try {
-  batch.step('null');
+  batch.step('{"value":null}');
   const calls = ['red', 42].map(sku => ({ name: 'stock', args: { sku } }));
-  assert.throws(() => batch.step(JSON.stringify({ calls })), /invalid arguments/);
+  assert.throws(() => batch.step(JSON.stringify({ value: { calls } })), /invalid arguments/);
 } finally {
   batch.free();
 }
@@ -68,7 +71,8 @@ try {
 const node = await Promise.all(cases.map(replay));
 const python = JSON.parse(execFileSync('.venv/bin/python', ['-I', 'host.py'], { input: JSON.stringify(cases) }));
 assert.deepEqual(python, node);
-for (const [i, { evidence, ...trace }] of node.entries()) {
+for (const [i, { totalTokens, evidence, ...trace }] of node.entries()) {
+  assert.equal(totalTokens, cases[i].tokens.sdk, cases[i].question);
   assert.deepEqual(trace, reference[i], cases[i].question);
   assert.deepEqual(evidence, cases[i].evidence, cases[i].question);
 }

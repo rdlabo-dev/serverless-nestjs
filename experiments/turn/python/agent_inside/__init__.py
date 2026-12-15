@@ -15,6 +15,17 @@ _TYPES = {str: "string", int: "integer", bool: "boolean"}
 class Result:
     text: str | None
     finish_reason: str
+    total_tokens: int | None
+
+
+@dataclass(frozen=True)
+class Metered:
+    value: object
+    tokens: int
+
+
+def _unpack(result):
+    return (result.value, result.tokens) if isinstance(result, Metered) else (result, None)
 
 
 def _describe(fn, kind):
@@ -60,12 +71,14 @@ class Agent:
             for name, tool in self._tools.items()
         ])
 
-    async def run(self, question: str, *, max_steps=5, routing=None) -> Result:
+    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
-        response = routing
+        response, tokens = _unpack(routing)
         while True:
-            request = json.loads(turn.step(json.dumps(response, allow_nan=False)))
+            receipt = {"value": response, "tokens": tokens, "maxTokens": max_tokens}
+            request = json.loads(turn.step(json.dumps(receipt, allow_nan=False)))
+            tokens = max_tokens = None
             if "generate" in request:
                 data = request["generate"]
                 if data["evidence"] is not None:
@@ -75,6 +88,7 @@ class Agent:
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
                     history=deepcopy(history), tier=data["tier"],
                 )
+                response, tokens = _unpack(response)
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
                 for call in response.get("calls", []):
@@ -90,6 +104,7 @@ class Agent:
                     self._provider.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(self._tools), history=deepcopy(history),
                 )
+                response, tokens = _unpack(response)
                 history[-1]["verdicts"].append(response)
             elif "approve" in request:
                 call = request["approve"]
@@ -105,6 +120,6 @@ class Agent:
                     if isinstance(result, BaseException):
                         raise result
             elif "complete" in request:
-                return Result(request["complete"], "completed")
+                return Result(request["complete"], "completed", request["totalTokens"])
             else:
-                return Result(None, request["stop"])
+                return Result(None, request["stop"], request["totalTokens"])

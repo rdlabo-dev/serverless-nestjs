@@ -49,6 +49,15 @@ enum Scope {
     Reply,
 }
 
+// Usage comes from the host, outside the model-authored proposal.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Receipt {
+    value: Value,
+    tokens: Option<u64>,
+    max_tokens: Option<u64>,
+}
+
 enum Phase {
     Start,
     Generate,
@@ -66,6 +75,8 @@ pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
     remaining: u32,
+    total: Option<u64>,
+    limit: Option<u64>,
     tiers: Vec<&'static str>,
     correction: Option<&'static str>,
     scope: Scope,
@@ -273,12 +284,61 @@ impl Turn {
         })
     }
 
-    fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
-        let input = serde_json::from_str(response).map_err(|_| {
+    fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {
+        const MAX: u64 = (1 << 53) - 1;
+        if matches!(self.phase, Phase::End) {
+            return Err("closed turn");
+        }
+        if let Some(limit) = receipt.max_tokens {
+            if !matches!(self.phase, Phase::Start) || limit > MAX {
+                return Err("invalid token limit");
+            }
+            self.limit = Some(limit);
+        }
+
+        let metered = match self.phase {
+            Phase::Start => {
+                receipt.value.get("classification").is_some() || receipt.tokens.is_some()
+            }
+            Phase::Generate | Phase::Review(..) | Phase::Answer(_) => true,
+            _ => false,
+        };
+        if metered {
+            self.total = match (self.total, receipt.tokens) {
+                (_, Some(n)) if n > MAX => return Err("invalid token count"),
+                (Some(total), Some(n)) if n <= MAX - total => Some(total + n),
+                (_, None) if self.limit.is_some() => return Err("missing token count"),
+                (None, _) | (_, None) => None,
+                _ => return Err("invalid token count"),
+            };
+        }
+
+        // Charge the full response, then gate further work. An approved
+        // final answer needs no more work, even when its review hit the cap.
+        let finished = matches!(self.phase, Phase::Answer(_)) && receipt.value == "accept";
+        if !finished && matches!((self.total, self.limit), (Some(n), Some(limit)) if n >= limit) {
             self.phase = Phase::End;
-            "invalid JSON"
-        })?;
-        self.advance(input).map(|v| v.to_string())
+            return Ok(json!({"stop":"budget_exceeded"}));
+        }
+        self.advance(receipt.value)
+    }
+
+    fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
+        let result = serde_json::from_str(response)
+            .map_err(|_| "invalid receipt")
+            .and_then(|receipt| self.receive(receipt));
+        match result {
+            Ok(mut request) => {
+                if matches!(self.phase, Phase::End) {
+                    request["totalTokens"] = json!(self.total);
+                }
+                Ok(request.to_string())
+            }
+            Err(error) => {
+                self.phase = Phase::End;
+                Err(error)
+            }
+        }
     }
 }
 
@@ -294,6 +354,8 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         catalog,
         phase: Phase::Start,
         remaining,
+        total: Some(0),
+        limit: None,
         tiers: Vec::new(),
         correction: None,
         scope: Scope::All,
