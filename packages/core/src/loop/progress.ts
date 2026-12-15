@@ -12,7 +12,7 @@ function nextStep(reason: Outcome, call?: ToolCall) {
   return { status: 'repair', reason, call: reason === 'lookup' || reason === 'blocked' ? undefined : call } as const;
 }
 
-export function turnProgress() {
+export function turnProgress(restoredReads = false) {
   const completed = new Set<string>();
   const rejected = new Set<string>();
   let next = nextStep('accept');
@@ -61,14 +61,16 @@ export function turnProgress() {
       awaitingReview = true;
       return promotions;
     },
-    record(outcome: Outcome, call?: ToolCall) {
+    record(outcome: Outcome, call?: ToolCall, read = false) {
       awaitingReview = false;
       next = nextStep(access === 'answer' && outcome === 'lookup' ? 'exhausted' : outcome, call);
       if (outcome === 'retry') promotions++;
       if (call && outcome === 'arguments') rejected.add(signature(call));
       if (next.status !== 'repair' || access === 'answer') return next.status === 'accepted';
 
-      const retryRead = outcome === 'retry' && (call ? selected !== undefined : completed.size > 0);
+      // Restored evidence limits retries, but its calls can still replay from the journal.
+      const hasEvidence = restoredReads || completed.size > 0;
+      const retryRead = outcome === 'retry' && (selected !== undefined || (hasEvidence && (!call || read)));
       if (outcome === 'clarify' || outcome === 'blocked') seal();
       else if (outcome === 'arguments') selected = call?.name;
       else if (outcome === 'lookup' || retryRead) {
