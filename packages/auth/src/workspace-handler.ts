@@ -18,7 +18,8 @@ export function createWorkspaceHandler<C extends object>(
       request: Request,
       runtime: Pick<WorkspaceOptions<C>, 'store' | 'authorize'> & {
         kv: KVNamespace;
-        executionCtx: ExecutionContext;
+        /** Forward the original Workers context, even when a router exposes only its lifecycle methods. */
+        executionCtx: Pick<ExecutionContext, 'waitUntil' | 'passThroughOnException' | 'props'>;
         principal?: Principal;
       },
     ) {
@@ -29,7 +30,9 @@ export function createWorkspaceHandler<C extends object>(
       return createWorkersWorkspace({ ...options, store, authorize }).fetch(
         request,
         kv,
-        executionCtx,
+        // The OAuth SDK types the full native object. Keep its identity and
+        // method receivers intact when forwarding it from a router.
+        executionCtx as ExecutionContext,
         management ? principal : undefined,
       );
     },

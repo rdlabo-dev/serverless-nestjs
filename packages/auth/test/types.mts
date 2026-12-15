@@ -100,3 +100,17 @@ createWorkersWorkspace({
 createWorkersWorkspace({ ...workspaceConfig, authorize: async () => memberAccess });
 // @ts-expect-error Explicit generic cannot override required services.
 createWorkersWorkspace<{ userId: string }>({ ...workspaceConfig, authorize: async () => memberAccess });
+
+// Workers routers expose the original request context under a narrower type.
+type Workspace = ReturnType<typeof import('@agent-inside/auth/workspace').createWorkspaceHandler>;
+type WorkspaceContext = Parameters<Workspace['handle']>[1]['executionCtx'];
+declare const routerContext: {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+  props: unknown;
+};
+const accepted: WorkspaceContext = routerContext;
+void accepted;
+// @ts-expect-error request lifecycle methods must remain available
+const missing: WorkspaceContext = { props: {} };
+void missing;

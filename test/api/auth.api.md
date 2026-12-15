@@ -383,7 +383,7 @@ export declare function createWorkspaceHandler<C extends object>(options: Omit<W
     managementPath: string;
     handle(request: Request, runtime: Pick<WorkspaceOptions<C>, "store" | "authorize"> & {
         kv: KVNamespace;
-        executionCtx: ExecutionContext;
+        executionCtx: Pick<ExecutionContext, "waitUntil" | "passThroughOnException" | "props">;
         principal?: Principal;
     }): Promise<Response>;
 };
