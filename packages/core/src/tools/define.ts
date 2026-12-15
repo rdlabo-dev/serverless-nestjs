@@ -26,6 +26,7 @@ export type Operation<S extends ToolInput, T, C = unknown> =
 // Never silently discard policies when an SDK tool is spread into a catalog.
 function checkToolOptions(options: object) {
   checkNoPermissions(options);
+  if ('outputSchema' in options) throw new TypeError('Use a portable tool for outputSchema');
   if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
   if ('needsApproval' in options)
     throw new TypeError('Pass AI SDK tools through the tools map or use kind "action" with approve');
@@ -40,6 +41,7 @@ type Definition<S extends ToolInput, Name extends string> = {
   description: string;
   inputSchema: S;
   permissions?: never;
+  outputSchema?: never;
   paginate?: never;
   needsApproval?: never;
   constraints?: never;

@@ -601,3 +601,29 @@ test('Valibot publishes the input contract and validates before approval on MCP'
   assert.deepEqual(checked, [{ quantity: 1 }, { quantity: 2 }, { quantity: 2 }]);
   assert.deepEqual(result.structuredContent, { status: 'completed' });
 });
+
+test('validation runs once before paging and failed projections keep writes final', async (t) => {
+  let validations = 0;
+  let writes = 0;
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read, description: 'Stock', inputSchema, paginate: true,
+      execute: () => ({ quantity: '12', private: 'secret' }),
+      outputSchema: z.object({ quantity: z.string() }).transform(async ({ quantity }) => {
+        validations++;
+        return { quantity: Number(quantity) };
+      }),
+    }),
+    reserve: tool({
+      kind: ToolKind.Action, description: 'Reserve', inputSchema, approve: () => true,
+      execute: () => ({ id: ++writes, private: 'secret' }),
+      toModelOutput: ({ id }) => ({ id }),
+      outputSchema: z.object({ id: z.string() }),
+    }),
+  };
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }), { context: {}, allowedTools: Object.keys(tools) });
+  assert.deepEqual((await call(client, 'stock')).structuredContent, { quantity: 12 });
+  assert.equal(validations, 1);
+  assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed' });
+  assert.equal(writes, 1);
+});

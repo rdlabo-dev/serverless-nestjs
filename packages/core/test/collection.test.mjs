@@ -462,3 +462,30 @@ test('fallback validators cannot turn a non-object request into an approved acti
     assert.deepEqual(fields, [[]]);
   }
 });
+
+test('host and model reads share validated results, including asynchronous transformations', async () => {
+  const read = {
+    name: 'stock', kind: 'read', permission: 'read', description: 'Stock', paginate: true,
+    inputSchema: z.strictObject({ sku: z.string() }),
+    outputSchema: z.string().transform(async (value) => ({ quantity: Number(value) })),
+    execute: async ({ sku }) => sku === 'red' ? '12' : { private: 'secret' },
+  };
+  const catalog = createToolCatalog({ register: [(add) => add(read)], visible: () => true, authorize: () => {} });
+  const [operation] = bindTools(catalog.tools);
+  assert.deepEqual(await catalog.read(read, { sku: 'red' }, {}), { quantity: 12 });
+  assert.deepEqual(await operation.execute({ sku: 'red' }, catalog.access({})), { quantity: 12 });
+  await assert.rejects(catalog.read(read, { sku: 'blue' }, {}), { message: 'Invalid tool output' });
+});
+
+test('output schemas require a supported execution path', async () => {
+  const { defineTool, defineTerminalTool } = await import('@agent-inside/core/structured');
+  const options = {
+    kind: 'read', description: 'Stock', inputSchema: z.object({}), outputSchema: z.object({}),
+    execute: () => ({ secret: true }),
+  };
+  assert.throws(() => defineTool({ ...options, name: 'stock' }), /outputSchema/);
+  const { kind, ...terminal } = options;
+  assert.throws(() => defineTerminalTool({ ...terminal, name: 'stock' }), /outputSchema/);
+  assert.throws(() => tool({ ...options, kind: 'action', approve: () => true }), /outputSchema/);
+  assert.throws(() => tool({ ...options, kind: 'proposal' }), /outputSchema/);
+});

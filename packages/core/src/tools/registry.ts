@@ -1,4 +1,5 @@
-import { fieldNames, type ToolInput } from './input.js';
+import { checkedOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
+import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type ReadGuard } from './guard.js';
@@ -142,9 +143,10 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 
-type Explicit<S extends ToolInput, Result, C = unknown> = Operation<S, Result, C> & (
-  | { kind: 'read'; paginate?: boolean }
-  | { kind: 'proposal' | 'action'; paginate?: never }
+type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown> = Operation<S, Result, C> & (
+  | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
+  | ({ kind: 'action'; paginate?: never } & Projection<Result, Raw>)
+  | { kind: 'proposal'; paginate?: never; outputSchema?: never }
 ) & {
   kind: ToolKind;
   description: string;
@@ -155,14 +157,14 @@ type Explicit<S extends ToolInput, Result, C = unknown> = Operation<S, Result, C
 };
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(
-  options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; paginate?: false; permissions?: never },
-): PortableRead<C extends object ? C : object, Result, false>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(
-  options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; paginate: boolean; permissions?: never },
-): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, false>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(
-  options: Explicit<S, Result, C> & { permissions?: never },
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
+  options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate?: false; permissions?: never },
+): PortableRead<C extends object ? C : object, Output, false>;
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
+  options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean; permissions?: never },
+): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false>;
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
+  options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action' | 'proposal'; permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);
@@ -178,6 +180,17 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
+  if ('outputSchema' in options) {
+    if (options.kind === ToolKind.Read && typeof options.execute === 'function' && options.outputSchema) {
+      const { outputSchema, execute, ...rest } = options;
+      return register({ ...rest, execute: checkedOutput(outputSchema, execute) }, needed);
+    }
+    if (options.kind === ToolKind.Action && typeof options.toModelOutput === 'function' && options.outputSchema) {
+      const { outputSchema, toModelOutput, ...rest } = options;
+      return register({ ...rest, toModelOutput: checkedOutput(outputSchema, toModelOutput) }, needed);
+    }
+    throw new TypeError('Only reads and projected actions accept outputSchema');
+  }
   if (options.kind === ToolKind.Read && options.paginate) {
     const { inputSchema, execute, paginate, ...rest } = options;
     if (typeof execute !== 'function') throw new TypeError('A tool needs an execute handler');
@@ -202,19 +215,19 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
   } satisfies ToolOperation);
 }
 
-type Protected<S extends ToolInput, Result, C, P extends string> = Explicit<S, Result, C> & {
+type Protected<S extends ToolInput, Result, C, P extends string, Output = Result, Raw = unknown> = Explicit<S, Result, C, Output, Raw> & {
   permissions: readonly [P, ...P[]];
 };
 
 export interface PermissionedTool<P extends string> {
-  <S extends ToolInput, Result, C extends object | undefined = undefined>(
-    options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read; paginate?: false },
-  ): PortableRead<C extends object ? C : object, Result, true>;
-  <S extends ToolInput, Result, C extends object | undefined = undefined>(
-    options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read; paginate: boolean },
-  ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, true>;
-  <S extends ToolInput, Result, C extends object | undefined = undefined>(
-    options: Protected<S, Result, C, P>,
+  <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
+    options: Protected<S, Result, C, P, Output, Raw> & { kind: typeof ToolKind.Read; paginate?: false },
+  ): PortableRead<C extends object ? C : object, Output, true>;
+  <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
+    options: Protected<S, Result, C, P, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean },
+  ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, true>;
+  <S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
+    options: Protected<S, Result, C, P, unknown, Raw> & { kind: 'action' | 'proposal' },
   ): ToolOperation<C extends object ? C : object, true>;
 }
 

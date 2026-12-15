@@ -532,3 +532,58 @@ createAgent({ provider: defineProvider(service) });
 defineProvider({ ...service, models: 'missing' });
 // @ts-expect-error Overrides cannot introduce undeclared model IDs.
 createAgent({ provider: defineProvider(service), models: { routine: 'typo' } });
+
+const checkedRead = { description: 'Read', kind: 'read', inputSchema: z.object({}), outputSchema: z.string().transform(Number) } as const;
+const transformedRead = portable({ ...checkedRead, execute: () => '2' });
+// @ts-expect-error The read returns the transformed value.
+const wrongRead: typeof transformedRead = portable({ ...checkedRead, outputSchema: z.string(), execute: () => '2' });
+// @ts-expect-error The executor must produce valid schema input.
+portable({ ...checkedRead, execute: () => 2 });
+// @ts-expect-error Actions require an explicit public projection.
+portable({ ...checkedRead, kind: 'action', approve: () => true, execute: () => 'private', outputSchema: z.object({}) });
+// @ts-expect-error Proposals never execute.
+portable({ ...checkedRead, kind: 'proposal' });
+const outputShape = z.object({ n: z.number() });
+const badAction = {
+  ...checkedRead, kind: 'action', outputSchema: outputShape, execute: async () => 'ok',
+  approve: () => true, toModelOutput: () => ({ n: 'wrong' }),
+} as const;
+// @ts-expect-error Projections produce schema input, not arbitrary fields.
+portable(badAction);
+// @ts-expect-error Permissioned tools use the same output contract.
+definePermissions({ Read: 'read' }).tool({ ...badAction, permissions: ['read'] });
+declare const addChecked: import('@agent-inside/core/tools').RegisterTool<{}, 'read'>;
+// @ts-expect-error Catalog projections must produce valid fields.
+addChecked({ ...badAction, name: 'bad', permission: 'read' });
+// @ts-expect-error Optional null must be declared in the schema.
+portable({ ...checkedRead, outputSchema: outputShape, execute: () => Math.random() > .5 ? null : { n: 1 } });
+// @ts-expect-error Low-level tools must never silently ignore validation.
+tool({ ...checkedRead, name: 'bad', execute: () => 'ok' });
+const validAction = {
+  ...badAction, execute: async () => ({ id: 2 }), toModelOutput: ({ id }: { id: number }) => ({ n: id }),
+};
+portable(validAction);
+portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
+definePermissions({ Read: 'read' }).tool({ ...validAction, permissions: ['read'] });
+addChecked({ ...validAction, name: 'valid', permission: 'read' });
+const stockOutput = { kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
+portable({ ...stockOutput, execute: ({ sku }) => sku.length });
+definePermissions({ Read: 'read' }).tool({ ...stockOutput, permissions: ['read'], execute: async ({ sku }) => sku.length });
+addChecked({ ...stockOutput, name: 'stock', permission: 'read', execute: async ({ sku }) => sku.length });
+addChecked({ kind:'read', description:'Stock', inputSchema:z.object({sku:z.string()}), outputSchema:z.number(), name:'inline', permission:'read', execute:async ({sku})=>sku.length });
+// @ts-expect-error An unchecked null is not valid catalog output.
+addChecked({ ...stockOutput, kind: 'read', name: 'badRead', permission: 'read', execute: async () => Math.random() > .5 ? null : 2 });
+const conditionalRead = {
+  kind: 'read', name: 'stock', permission: 'read', description: 'Stock', inputSchema: z.object({}),
+  ...(Math.random() > .5 && { outputSchema: z.string().transform(Number) }),
+  execute: async () => '12',
+} as const;
+addChecked(conditionalRead);
+declare const checkedCatalog: import('@agent-inside/core/tools').ToolCatalog<{}, 'read'>;
+const possible: number | string | null = await checkedCatalog.read(conditionalRead, {}, {});
+// @ts-expect-error A conditional transform may still yield a string.
+const definite: number | null = await checkedCatalog.read(conditionalRead, {}, {});
+const { outputSchema: optionalTransform, ...untransformed } = conditionalRead;
+const selectedRead = Math.random() > .5 ? { ...untransformed, outputSchema: z.string().transform(Number) } : untransformed;
+// @ts-expect-error A conditional definition also includes the transformed result.
+const onlyString: string | null = await checkedCatalog.read(selectedRead, {}, {});

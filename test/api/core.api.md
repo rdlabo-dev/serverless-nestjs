@@ -3251,11 +3251,11 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 };
 
 // tools/collection.d.ts
+import { type Projection } from './output.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { type ToolOperation } from './registry.js';
-import { type ActionProjection } from './terminal.js';
 export declare const requiresOwner: unique symbol;
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
     readonly [requiresOwner]: true;
@@ -3279,29 +3279,39 @@ interface Rule<P> {
     permission: P;
     description: string;
 }
-type CatalogRead<C, P, S extends ToolInput, R> = Rule<P> & {
+type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Rule<P> & {
     kind: 'read';
     paginate?: boolean;
     inputSchema: S;
-    execute(input: ArgumentsOf<S>, context: C): Promise<R>;
+    execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
     toModelOutput?: never;
+    outputSchema?: StandardSchemaV1<Raw, Value>;
 };
-export type RegisterTool<C extends object, P extends string> = <S extends ToolInput, R>(definition: CatalogRead<C, P, S, R> | (Rule<P> & {
+type ReadValue<D extends {
+    execute: (...args: never[]) => unknown;
+    outputSchema?: StandardSchemaV1;
+}> = D extends {
+    outputSchema: infer Schema extends StandardSchemaV1;
+} ? StandardSchemaV1.InferOutput<Schema> : Awaited<ReturnType<D['execute']>> | ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
+type CatalogAction<C, P, S extends ToolInput, R, Raw> = Rule<P> & {
     inputSchema: S;
     kind: 'action';
-    toModelOutput?: ActionProjection<R>;
-} & ({
+} & Projection<R, Raw> & ({
     execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>;
     prepare?: never;
 } | {
     execute?: never;
     prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
-}))) => void;
+});
+export interface RegisterTool<C extends object, P extends string> {
+    <S extends ToolInput, R, Value = R, Raw = unknown>(definition: CatalogRead<C, P, S, R, Value, Raw>): void;
+    <S extends ToolInput, R, Raw = unknown>(definition: CatalogAction<C, P, S, R, Raw>): void;
+}
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
     readonly [name: string]: CatalogTool<C>;
 }
 export interface ToolCatalog<C, P> {
-    read<S extends ToolInput, R>(definition: CatalogRead<C, P, S, R>, input: StandardSchemaV1.InferInput<NoInfer<S>>, services: C, signal?: AbortSignal): Promise<NonNullable<R> | null>;
+    read<D extends CatalogRead<C, P, ToolInput, unknown>>(definition: D, input: StandardSchemaV1.InferInput<D['inputSchema']>, services: C, signal?: AbortSignal): Promise<NonNullable<ReadValue<D>> | null>;
     tools: CatalogTools<C>;
     rules: readonly Rule<P>[];
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
@@ -3429,6 +3439,7 @@ type Definition<S extends ToolInput, Name extends string> = {
     description: string;
     inputSchema: S;
     permissions?: never;
+    outputSchema?: never;
     paginate?: never;
     needsApproval?: never;
     constraints?: never;
@@ -3565,6 +3576,23 @@ type Fields = object & {
 export type ToolInput = StandardSchemaV1<Fields, Fields> & StandardJSONSchemaV1;
 export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
 
+// tools/output.d.ts
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+export type Fields = Record<string, unknown>;
+export type OutputPolicy<Output, Raw, Args extends unknown[]> = {
+    outputSchema?: never;
+} | {
+    outputSchema: StandardSchemaV1<Raw, Output>;
+    execute: (...args: Args) => NoInfer<Raw> | Promise<NoInfer<Raw>>;
+};
+export type Projection<Result, Input = Fields> = {
+    outputSchema?: never;
+    toModelOutput?: import('./terminal.js').ActionProjection<Result>;
+} | {
+    outputSchema: StandardSchemaV1<Input, Record<string, unknown>>;
+    toModelOutput: (result: Result) => NoInfer<Input> | Promise<NoInfer<Input>>;
+};
+
 // tools/policies.d.ts
 import type { ToolPolicies } from '../request/options.js';
 import { type PortableRead } from './registry.js';
@@ -3623,7 +3651,8 @@ export declare function approvedAction<T extends object, R, I extends object = o
 };
 
 // tools/registry.d.ts
-import { type ToolInput } from './input.js';
+import { type OutputPolicy, type Projection, type Fields } from './output.js';
+import { type ToolInput, type ArgumentsOf } from './input.js';
 import { pageToolResult } from './result-page.js';
 import { type ReadGuard } from './guard.js';
 import { type CalendarOptions } from './calendar.js';
@@ -3658,12 +3687,19 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 }
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
-type Explicit<S extends ToolInput, Result, C = unknown> = Operation<S, Result, C> & ({
+type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown> = Operation<S, Result, C> & (({
     kind: 'read';
     paginate?: boolean;
-} | {
-    kind: 'proposal' | 'action';
+} & OutputPolicy<Output, Raw, [
+    ArgumentsOf<S>,
+    ToolContext<C>
+]>) | ({
+    kind: 'action';
     paginate?: never;
+} & Projection<Result, Raw>) | {
+    kind: 'proposal';
+    paginate?: never;
+    outputSchema?: never;
 }) & {
     kind: ToolKind;
     description: string;
@@ -3672,35 +3708,38 @@ type Explicit<S extends ToolInput, Result, C = unknown> = Operation<S, Result, C
     needsApproval?: never;
     constraints?: never;
 };
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw> & {
     kind: typeof ToolKind.Read;
     paginate?: false;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Result, false>;
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+}): PortableRead<C extends object ? C : object, Output, false>;
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw> & {
     kind: typeof ToolKind.Read;
     paginate: boolean;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, false>;
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false>;
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw> & {
+    kind: 'action' | 'proposal';
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
-type Protected<S extends ToolInput, Result, C, P extends string> = Explicit<S, Result, C> & {
+type Protected<S extends ToolInput, Result, C, P extends string, Output = Result, Raw = unknown> = Explicit<S, Result, C, Output, Raw> & {
     permissions: readonly [
         P,
         ...P[]
     ];
 };
 export interface PermissionedTool<P extends string> {
-    <S extends ToolInput, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
+    <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Protected<S, Result, C, P, Output, Raw> & {
         kind: typeof ToolKind.Read;
         paginate?: false;
-    }): PortableRead<C extends object ? C : object, Result, true>;
-    <S extends ToolInput, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
+    }): PortableRead<C extends object ? C : object, Output, true>;
+    <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Protected<S, Result, C, P, Output, Raw> & {
         kind: typeof ToolKind.Read;
         paginate: boolean;
-    }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, true>;
-    <S extends ToolInput, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P>): ToolOperation<C extends object ? C : object, true>;
+    }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, true>;
+    <S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Protected<S, Result, C, P, unknown, Raw> & {
+        kind: 'action' | 'proposal';
+    }): ToolOperation<C extends object ? C : object, true>;
 }
 export interface PermissionCatalog<P extends string> {
     readonly tool: PermissionedTool<P>;
@@ -3841,6 +3880,7 @@ interface GuardedTool<S extends ToolInput, Context, Reply, Name extends string> 
     description: string;
     inputSchema: S;
     permissions?: never;
+    outputSchema?: never;
     kind?: never;
     paginate?: never;
     approve?: never;
