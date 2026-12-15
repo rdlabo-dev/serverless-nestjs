@@ -20,3 +20,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 - Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons.
 - Separate scripted replay from live measurements. Use synthetic fixtures and keep paid calls opt-in.
 - Compare quality, latency and cost together for routing changes. Establish a measured baseline before setting thresholds.
+
+- Prefer the simplest implementation that preserves measured quality.
+- Before adding a heuristic, test whether removing an existing one solves the problem.
+- Keep heuristics only when evaluations demonstrate a measurable benefit.

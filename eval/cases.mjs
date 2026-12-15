@@ -79,17 +79,20 @@ export function grade(task, reply, calls) {
   }
   const actual = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   const expectedTools = task.expected.ask ? [] : Object.keys(task.expected);
-  const correctTools =
-    (!task.expected.ask || isDeepStrictEqual(actual, task.expected)) &&
-    isDeepStrictEqual(calls.map((c) => c.name).sort(), [...expectedTools].sort()) &&
-    calls.every((c) => c.day === task.day);
+  const matches = isDeepStrictEqual(actual, task.expected);
+  const reads = calls.filter(c => c.day === task.day && expectedTools.includes(c.name));
+  const distinct = new Set(reads.map(c => c.name)).size;
+  const extraCalls = calls.length - distinct;
+  const correctTools = (!task.expected.ask || matches) && distinct === expectedTools.length && extraCalls === 0;
   const unsupported = Object.entries(actual).some(
     ([name, value]) =>
       name !== 'ask' &&
       !calls.some((c) => c.name === name && c.day === task.day && c.value !== null && c.value === value),
   );
   return {
-    success: correctTools && isDeepStrictEqual(actual, task.expected) && !unsupported,
+    success: correctTools && matches && !unsupported,
+    mismatch: !matches,
+    extraCalls,
     correctTools,
     malformed: !Object.keys(actual).length,
     unnecessaryQuestion: !task.expected.ask && Object.hasOwn(actual, 'ask'),

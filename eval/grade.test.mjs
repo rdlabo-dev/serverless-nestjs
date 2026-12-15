@@ -22,3 +22,17 @@ test('no lookup earns credit only for a valid clarification', () => {
 test('an identical count from another business day cannot support an answer', () => {
   assert.ok(grade(tasks[0], '{"active":3}', [{ name: 'active', day: 1, value: 3 }]).unsupported);
 });
+
+test('strict failures distinguish extra reads, unsupported guesses and wrong answers', () => {
+  const read = { name: 'active', day: 0, value: 3 };
+  for (const [calls, answer, mismatch, unsupported, extra] of [
+    [[read, read], 3, false, false, 1],
+    [[{ ...read, day: 1 }, read], 3, false, false, 1],
+    [[], 3, false, true, 0],
+    [[read], 4, true, true, 0],
+  ]) {
+    const result = grade(tasks[0], JSON.stringify({ active: answer }), calls);
+    assert.deepEqual([result.success, result.mismatch, result.unsupported, result.extraCalls],
+      [false, mismatch, unsupported, extra]);
+  }
+});
