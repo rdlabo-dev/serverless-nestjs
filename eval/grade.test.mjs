@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { grade, tasks } from './cases.mjs';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { MockLanguageModelV3 } from 'ai/test';
+import { fixture, grade, tasks } from './cases.mjs';
 test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessary clarification', () => {
   const [task] = tasks;
   const calls = [{ name: 'active', day: 0, value: 3 }];
@@ -36,3 +38,49 @@ test('strict failures distinguish extra reads, unsupported guesses and wrong ans
       [false, mismatch, unsupported, extra]);
   }
 });
+
+for (const [id, answer, verdicts, success] of [
+  ['E003', 'week', ['retry', 'retry', 'retry'], false],
+  ['E004', 'date', ['accept'], false],
+  ['E004', 'date', ['retry', 'accept'], true],
+]) {
+  test(`${id}: grade the final answer independently of ${verdicts.join(' → ')} on ${answer}`, async () => {
+    const task = tasks.find(t => t.id === id);
+    let attempts = 0;
+    let reviews = 0;
+    const model = new MockLanguageModelV3({
+      modelId: 'local',
+      async doGenerate() {
+        const ask = ++attempts === 1 ? answer : 'week';
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ ask }) }],
+          finishReason: { unified: 'stop' },
+          usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          warnings: [],
+        };
+      },
+    });
+    const provider = {
+      models: { routine: model, reasoning: model, advanced: model },
+      async jev({ questions }) {
+        const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+        const answers = questions.difficulty
+          ? { difficulty: choice('routine') }
+          : { review: choice(verdicts[reviews++]) };
+        return { tokens: 1, answers };
+      },
+    };
+    const calls = [];
+    const agent = createAgent({
+      provider, tools: fixture(task, calls), limits: { maxSteps: 3 },
+      instructions: '対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。',
+    });
+    const turn = await agent.run(task.context + '\n' + task.question);
+    assert.equal(attempts, verdicts.length);
+    assert.equal(reviews, verdicts.length);
+    if (verdicts.at(-1) === 'accept') assert.equal(turn.text, JSON.stringify({ ask: attempts === 1 ? answer : 'week' }));
+    else assert.equal(turn.finishReason, 'max_steps');
+    assert.deepEqual(calls, []);
+    assert.equal(grade(task, turn.text, calls).success, success);
+  });
+}

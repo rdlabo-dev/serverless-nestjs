@@ -89,6 +89,7 @@ for (const [index, task] of tasks.entries()) {
         if (input.questions.review && !mode.endsWith('-reviewed')) return local({ review: choice('accept') });
         const result = await base.jev(input, signal);
         if (input.questions.review) reviews.push({
+          bytes: Buffer.byteLength(JSON.stringify(input)),
           proposal: input.state.proposal,
           verdict: result?.answers?.review?.choice ?? null,
         });
@@ -144,6 +145,9 @@ const summary = modes.map((mode) => {
   return {
     mode,
     n: cases.length,
+    ...(compareReview && {
+      reviewBytes: cases.flatMap(r => r.reviews).reduce((sum, review) => sum + review.bytes, 0),
+    }),
     completion: rate('success'),
     answerMatch: 1 - rate('mismatch'),
     extraCalls: cases.reduce((n, r) => n + r.extraCalls, 0),
