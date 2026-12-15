@@ -9,6 +9,7 @@ export async function replay(scenario: typeof cases[number]) {
   const turn = new Turn(scenario.maxSteps ?? 5, ['stock'], ['reserve']);
   const { calls, stock, reserve } = inventory();
   const tools = { stock, reserve };
+  const approvals = [];
   const prompts: string[] = [];
   const rubrics: string[] = [];
   const reviewed: string[] = [];
@@ -30,12 +31,15 @@ export async function replay(scenario: typeof cases[number]) {
         const p = request.review;
         reviewed.push(p.text ?? p.name + ':' + p.args.sku);
         response = scenario.reviews[reviewed.length - 1][1];
+      } else if ('approve' in request) {
+        approvals.push(request.approve);
+        response = scenario.approved === true;
       } else if ('execute' in request) {
         response = await Promise.all(request.execute.map(
           (call: { name: keyof typeof tools; args: { sku: string } }) => tools[call.name](call.args),
         ));
       } else {
-        return { calls, reviewed, prompts, rubrics, offered, generations, evidence, outcome: request };
+        return { approvals, calls, reviewed, prompts, rubrics, offered, generations, evidence, outcome: request };
       }
     }
   } finally {

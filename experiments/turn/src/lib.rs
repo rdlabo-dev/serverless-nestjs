@@ -52,6 +52,7 @@ enum Phase {
     Review(Vec<Call>, usize),
     Answer(String),
     Read(Vec<Call>),
+    Approve(Call),
     Write,
     End,
 }
@@ -209,13 +210,14 @@ impl Turn {
             }
             Phase::Review(calls, index) => match input.as_str() {
                 Some("accept") if index + 1 < calls.len() => self.review(calls, index + 1),
+                Some("accept") if self.actions.contains(&calls[0].name) => {
+                    let request = json!({"approve":calls[0]});
+                    self.phase = Phase::Approve(calls[0].clone());
+                    request
+                }
                 Some("accept") => {
                     let request = json!({"execute":calls});
-                    self.phase = if self.actions.contains(&calls[0].name) {
-                        Phase::Write
-                    } else {
-                        Phase::Read(calls)
-                    };
+                    self.phase = Phase::Read(calls);
                     request
                 }
                 _ => self.repair(&input, Some(&calls[index]))?,
@@ -233,6 +235,11 @@ impl Turn {
                 self.rejected.clear();
                 self.generate(input)
             }
+            Phase::Approve(call) if input == true => {
+                self.phase = Phase::Write;
+                json!({"execute":[call]})
+            }
+            Phase::Approve(_) => json!({"stop":"confirmation_required"}),
             Phase::Write
                 if matches!(
                     input.as_array().map(Vec::as_slice),
@@ -342,17 +349,40 @@ mod tests {
     }
 
     #[test]
+    fn review_never_approves_a_write() {
+        for decision in [
+            Value::Null,
+            json!(false),
+            json!(1),
+            json!("true"),
+            json!({"approved":true}),
+        ] {
+            let mut turn = start(5, vec![], vec!["reserve".into()]);
+            let call = json!({"name":"reserve","args":{"sku":"red"}});
+            turn.advance(Value::Null).unwrap();
+            turn.advance(json!({"calls":[call]})).unwrap();
+            assert_eq!(
+                turn.advance(json!("accept")).unwrap(),
+                json!({"approve":call})
+            );
+            assert_eq!(
+                turn.advance(decision).unwrap(),
+                json!({"stop":"confirmation_required"})
+            );
+            assert!(turn.advance(json!(true)).is_err());
+        }
+    }
+
+    #[test]
     fn a_write_receipt_closes_the_turn_even_if_malformed() {
         for receipt in [json!(["Reserved red."]), Value::Null] {
             let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
             turn.advance(Value::Null).unwrap();
             turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]}))
                 .unwrap();
-            assert!(turn
-                .advance(json!("accept"))
-                .unwrap()
-                .get("execute")
-                .is_some());
+            let approval = turn.advance(json!("accept")).unwrap();
+            let dispatch = turn.advance(json!(true)).unwrap();
+            assert_eq!(dispatch, json!({"execute":[approval["approve"]]}));
             assert_eq!(turn.advance(receipt.clone()).is_ok(), receipt.is_array());
             assert!(turn.advance(Value::Null).is_err());
         }

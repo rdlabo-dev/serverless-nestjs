@@ -19,6 +19,7 @@
   },
   {
     "question": "Reserve red.",
+    "approved": true,
     "steps": [{"calls":[{"name":"reserve","args":{"sku":"red"}}]}],
     "reviews": [["reserve:red","accept"]],
     "calls": ["reserve:red"],
@@ -119,5 +120,15 @@
     "text": "12本",
     "evidence": [[12]],
     "tokens": {"sdk":209,"workers":209}
+  },
+  {
+    "question": "Reserve white.",
+    "approved": false,
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"white"}}]}],
+    "reviews": [["reserve:white","accept"]],
+    "calls": [],
+    "text": "Confirmation required. No action taken.",
+    "evidence": [],
+    "tokens": {"sdk":71,"workers":71}
   }
 ]

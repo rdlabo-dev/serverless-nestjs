@@ -11,6 +11,7 @@ const inputSchema = z.strictObject({ sku: z.string() });
 
 async function run(scenario, workers) {
   const { calls, counts, stock, reserve } = inventory();
+  const approvals = [];
   const reviewed = [];
   const prompts = [];
   const rubrics = [];
@@ -48,7 +49,11 @@ async function run(scenario, workers) {
     stock: tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock }),
     reserve: tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema,
-      approve: () => true, execute: reserve, reply: receipt => receipt,
+      approve(args) {
+        approvals.push({ name: 'reserve', args });
+        return scenario.approved === true;
+      },
+      execute: reserve, reply: receipt => receipt,
     }),
   };
   const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
@@ -70,8 +75,12 @@ async function run(scenario, workers) {
     assert.ok(tiers.has(model), model);
     return tiers.get(model);
   });
-  const outcome = turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
-  return { calls, reviewed, offered, generations, outcome, prompts, rubrics };
+  // Core renders the stopped tool as a completed reply. Compare the actual tool decision.
+  const pending = turn.trace.some(t => t.stage === 'tool' && t.status === 'confirmation_required');
+  assert.equal(pending, scenario.approved === false);
+  const outcome = pending ? { stop: 'confirmation_required' }
+    : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
+  return { approvals, calls, reviewed, offered, generations, outcome, prompts, rubrics };
 }
 
 export const reference = [];

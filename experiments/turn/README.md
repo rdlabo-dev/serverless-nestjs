@@ -85,7 +85,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 
 ## Evidence
 
-[Twelve synthetic cases](cases.json) run through both [existing replay
+[Thirteen synthetic cases](cases.json) run through both [existing replay
 adapters](../../eval/replay.mjs), a TypeScript host on Node and workerd,
 and Python async functions. The Rust implementation decides when to request
 a generation, review one candidate, dispatch an accepted group or stop.
@@ -96,7 +96,8 @@ the synthetic inventory.
 | --- | --- |
 | Correct the SKU | Only the corrected read runs |
 | Reject the second read, then correct the pair | No partial dispatch, then two results in proposal order |
-| Reserve | One write, host receipt, no more generation |
+| Reserve | Review, host approval of the exact call, one write, receipt, no more generation |
+| Withhold approval | No write after review, even if the model proposed a valid reservation |
 | Retry | The same read can be reconsidered |
 | Repeat a rejected argument at the step limit | No execution, no second review, exhausted budget |
 | Repeat a completed read | One lookup and one read review, then use the existing result |
@@ -113,7 +114,9 @@ the Rust hosts with this baseline for offered business tools, calls, reviews, th
 generation and terminal outcome. The text hosts also match the SDK system
 message and ordered review criteria. Workers uses separate criteria for its
 terminal tools, checked against the corresponding Core definitions.
-Returned evidence is checked separately. The Node probe also compares complete
+The comparison checks approval inputs and the tool outcome. Core renders
+a denied write as a completed explanation. The private hosts surface
+`confirmation_required` with no text. Returned evidence is checked separately. The Node probe also compares complete
 retry sequences directly with Core's `routeModel`.
 Only the reference adapters meter synthetic tokens. The probe has no ledger.
 
