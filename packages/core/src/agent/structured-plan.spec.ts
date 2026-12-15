@@ -602,7 +602,10 @@ it('rebuilds only pending context after overflow and reviews the exact retry inp
   expect(prompts[1]).toContain('verified');
   expect(prompts[1]).toContain('missingHistory');
   expect(prompts[1]).toContain('current');
-  expect(JSON.stringify(decide.mock.calls.at(-1)![0].state.messages)).toBe(prompts[1]);
+  const retry = JSON.parse(prompts[1]!);
+  const state = decide.mock.calls.at(-1)![0].state;
+  expect(retry.pop()).toEqual({ role: 'user', content: state.question });
+  expect(state.messages).toEqual(retry);
   expect(memory.pending[0]?.text).toBe(older);
   expect(result.usage.totalTokens).toBe(7);
 });

@@ -134,7 +134,7 @@ export function decisions(
     },
     async review(
       proposal: { calls: ToolCall[] } | { answer: unknown },
-      messages: unknown,
+      messages: unknown[],
       kind: ReviewKind = 'answer' in proposal ? 'answer' : 'operation',
       description?: string,
       read = false,

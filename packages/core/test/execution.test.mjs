@@ -70,11 +70,12 @@ function rejectFinal(store) {
     return save(key, state);
   };
 }
-function direct(log, hint = 'other') {
+function direct(log, hint = 'other', reviews) {
   const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
   return workersProvider(
     {
       async run(_, body) {
+        if (body.questions?.review) reviews?.push(body.state);
         if (body.questions)
           return {
             result: {
@@ -536,13 +537,15 @@ for (const stage of ['generate', 'review'])
     assert.equal(writes, 0);
     assert.equal(turn.finishReason, 'completed');
     assert.equal(turn.usage.calls.filter((c) => c.stage === 'generate').length, 2);
-    assert.match(JSON.stringify(log.at(-1)), /Only analyze/);
+    const { question, messages } = log.at(-1).state;
+    assert.equal(question, 'reserve\nOnly analyze, do not reserve');
+    assert.doesNotMatch(JSON.stringify(messages), /Only analyze/);
     assert.match(store.rows.values().next().value.recent[0], /Only analyze/);
     assert.equal(execution.steer('too late'), false);
     assert.equal(execution.cancel(), false);
   });
 test('direct steering during an active read becomes a user instruction on the next step', async () => {
-  const log = [];
+  const log = [], reviews = [];
   let accepted;
   const tools = {
     stock: tool({
@@ -555,13 +558,15 @@ test('direct steering during an active read becomes a user instruction on the ne
       },
     }),
   };
-  const agent = createAgent({ provider: direct(log, 'stock'), tools });
+  const agent = createAgent({ provider: direct(log, 'stock', reviews), tools });
   const execution = agent.runStreamed('red');
   const turn = await execution.result;
   assert.equal(accepted, true);
   assert.equal(turn.finishReason, 'completed');
   assert.ok(log.at(-1).tools.some((t) => t.name === 'stock'));
   assert.ok(log.at(-1).input.some((row) => row.role === 'user' && row.content === 'Only French wines'));
+  assert.equal(reviews.at(-1).question, 'red\nOnly French wines');
+  assert.doesNotMatch(JSON.stringify(reviews.at(-1).messages), /Only French wines/);
 });
 test('an execution can cancel independently and rejects steering after write dispatch', async () => {
   let accepted;

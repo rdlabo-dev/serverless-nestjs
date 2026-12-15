@@ -1,3 +1,4 @@
+import { reviewHistory } from '../conversation/control.js';
 import { toolAdmission } from '../usage/policy.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
@@ -227,10 +228,12 @@ export function structuredRuntime<Reply, Context extends object>(
         ledger,
         classify,
         progress,
-        review,
+        review: inspect,
         checkpoint: advance,
       } = decisions(question, { ...config, maxTurnTokens }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
+      const review: typeof inspect = (proposal, messages, ...args) =>
+        inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);
       const classification = turnQuestions(config.classification, plan, constraint, config.dialogue);
       const options = config.prepare ? config : { ...config, ...plan! };
       let settle: TokenGrant['settle'] | undefined = config.settle;
