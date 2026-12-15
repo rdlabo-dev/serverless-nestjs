@@ -1,10 +1,17 @@
 import { z } from 'zod';
+import { objectShape, type ToolInput } from './input.js';
+import { bindSchema } from './calendar-schema.js';
 
 export type SchemaView = 'input' | 'model';
 
-// Both adapters describe what the caller sends. A Zod transform only runs
-// on the server and its output can have an entirely different type.
-export function toolSchema(schema: z.ZodObject, view: SchemaView, strict?: boolean) {
+// Both adapters describe inputs before server-side transforms.
+export function toolSchema(source: ToolInput, view: SchemaView, strict?: boolean) {
+  if (!(source instanceof z.ZodType)) {
+    const parameters = objectShape(source);
+    return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
+  }
+  const schema = bindSchema(source);
+  if (!(source instanceof z.ZodObject)) objectShape(source);
   if (view === 'input') return { parameters: z.toJSONSchema(schema, { io: 'input' }), strict: false };
   const input = z.toJSONSchema(schema, {
     io: 'input',

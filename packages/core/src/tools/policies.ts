@@ -5,7 +5,7 @@ import { checkNoPermissions, type SdkOptions } from './contract.js';
 import type { ModelMessage, Tool, ToolExecutionOptions } from 'ai';
 import type { z } from 'zod';
 import { defineTerminalTool, type ToolContext } from './terminal.js';
-import { bindSchema } from './calendar-schema.js';
+import { bindInput, type ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { fromAiSdkTool, toolProgress } from '../providers/ai-sdk/tool.js';
 import { bindReads, type ScopedRead, type BoundRead } from './scoped-reads.js';
@@ -116,7 +116,7 @@ export function prepareReads<
     if (presentation && read) throw new TypeError('Presentation tools cannot be direct reads');
     const scope = scoped === false ? undefined : guard;
     const tool = readTool ?? (entry as ServerTool<R>);
-    const schema = tool.inputSchema as z.ZodObject;
+    const schema = tool.inputSchema as ToolInput;
     const boundGuard = scope && bindGuard(name, schema, scope);
     const guarded = boundGuard?.schema ?? schema;
 
@@ -136,8 +136,8 @@ export function prepareReads<
 
     const policyFields = { name, enabled, instructions, topic, lookup, presentation, read };
     if (readTool) {
-      const run = async (args: Record<string, unknown>, request: ToolContext<C>) => {
-        const checked = await prepare(args, request);
+      const run = async (args: object, request: ToolContext<C>) => {
+        const checked = await prepare(args as Record<string, unknown>, request);
         if ('blocked' in checked) return checked.blocked;
         const value = await readTool.execute(checked.input, request);
         if (formatted) return formatted.format(value, request.context);
@@ -153,7 +153,7 @@ export function prepareReads<
       return {
         permits: readTool.permits,
         bind(_messages: ModelMessage[], calendar?: CalendarOptions): ScopedRead<C, R> {
-          const operation = defineTerminalTool(name, readTool.description, bindSchema(guarded, calendar), run);
+          const operation = defineTerminalTool(name, readTool.description, bindInput(guarded, calendar), run);
           return {
             ...operation,
             ...policyFields,

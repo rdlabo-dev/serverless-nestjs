@@ -56,7 +56,14 @@ Checkpointed runs accept text only. Approval alone supports typed output.
 Use a trusted Standard Schema validator with a Standard JSON Schema input
 converter for Draft 2020-12. Zod 4.5.4 and later in the 4.x line provide both. With Valibot, pass
 `output: toStandardJsonSchema(schema)` from `@valibot/to-json-schema`.
-A missing converter fails before any model call. The runtime supplies
+A missing converter fails before any model call.
+
+Tool inputs use the same contract. Supply an object schema and keep the
+transformed arguments object-shaped. Both chat and MCP advertise the fields
+before transformation. The handler receives validated values. For example,
+`inputSchema: toStandardJsonSchema(v.strictObject({ sku: v.string() }))`
+rejects extra fields. Use deterministic transforms since a confirmed action
+validates the stored input again before dispatch. The runtime supplies
 the schema to the model, validates the JSON before review and only returns
 the accepted parsed value. Invalid candidates consume generation attempts.
 There is no partial output on failure. Async validation and transforms run before review,

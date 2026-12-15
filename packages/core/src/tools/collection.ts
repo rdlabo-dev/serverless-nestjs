@@ -1,5 +1,6 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ToolInput, ArgumentsOf } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import type { z } from 'zod';
 import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
 import { deferredStart, type ToolContext, type ActionProjection } from './terminal.js';
@@ -30,16 +31,16 @@ interface Rule<P> {
   description: string;
 }
 
-type CatalogRead<C, P, S extends z.ZodObject, R> = Rule<P> & {
+type CatalogRead<C, P, S extends ToolInput, R> = Rule<P> & {
   kind: 'read';
   /** Page model-facing JSON while keeping the trusted catalog.read result intact. */
   paginate?: boolean;
   inputSchema: S;
-  execute(input: z.output<S>, context: C): Promise<R>;
+  execute(input: ArgumentsOf<S>, context: C): Promise<R>;
   toModelOutput?: never;
 };
 
-export type RegisterTool<C extends object, P extends string> = <S extends z.ZodObject, R>(
+export type RegisterTool<C extends object, P extends string> = <S extends ToolInput, R>(
   definition:
     | CatalogRead<C, P, S, R>
     | (Rule<P> & {
@@ -47,10 +48,10 @@ export type RegisterTool<C extends object, P extends string> = <S extends z.ZodO
         kind: 'action';
         toModelOutput?: ActionProjection<R>;
       } & (
-          | { execute(input: z.output<S>, context: C, key: string): Promise<R>; prepare?: never }
+          | { execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>; prepare?: never }
           | {
               execute?: never; /** Read-only checks; return the write to run after a fresh check. */
-              prepare(input: z.output<S>, context: C): Promise<(key: string) => Promise<R>>;
+              prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
             }
         )),
 ) => void;
@@ -61,9 +62,9 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
 
 export interface ToolCatalog<C, P> {
   /** Invoke only an exact registered read. Actions cannot be called through this method. */
-  read<S extends z.ZodObject, R>(
+  read<S extends ToolInput, R>(
     definition: CatalogRead<C, P, S, R>,
-    input: z.input<NoInfer<S>>,
+    input: StandardSchemaV1.InferInput<NoInfer<S>>,
     services: C,
     signal?: AbortSignal,
   ): Promise<NonNullable<R> | null>;
@@ -97,10 +98,10 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       throw new TypeError('Only reads can paginate');
     const rule = Object.freeze({ name, kind, permission, description });
     rules.push(rule);
-    type Input = z.output<typeof inputSchema>;
+    type Input = ArgumentsOf<typeof inputSchema>;
     const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
       if (!visible(rule, request.context)) throw new Error('Operation not permitted');
-      const decision = await options.authorize(rule, structuredClone(input), request.context.services);
+      const decision = await options.authorize(rule, structuredClone(input) as Record<string, unknown>, request.context.services);
       if (decision !== undefined) throw new TypeError('authorize must throw on denial and return nothing on success');
       request.abortSignal?.throwIfAborted();
     };
@@ -171,9 +172,9 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   }
   return {
     /** A trusted host can invoke only the exact registered read, never an action or a look-alike. */
-    async read<S extends z.ZodObject, R>(
+    async read<S extends ToolInput, R>(
       definition: CatalogRead<C, P, S, R>,
-      input: z.input<NoInfer<S>>,
+      input: StandardSchemaV1.InferInput<NoInfer<S>>,
       services: C,
       signal?: AbortSignal,
     ): Promise<NonNullable<R> | null> {
