@@ -77,20 +77,30 @@ test('review comparisons stop on a verdict the runtime cannot use', async () => 
 
 for (const channel of ['sdk', 'workers']) {
   const workers = channel === 'workers';
-  test(channel + ' does not pay for repeated review of the same rejected read without new evidence', async () => {
-    const task = tasks.find(t => t.id === 'N008');
-    const calls = [];
-    let reviews = 0;
-    const provider = replay({
-      next: () => ({ name: 'active', args: { day: -1 } }),
-      review: () => { reviews++; return 'retry'; },
-    }, workers);
-    const agent = createAgent({ provider, tools: fixture(task, calls), limits: { maxSteps: 5 } });
-    const turn = await agent.run(task.context + '\n' + task.question);
-    assert.deepEqual(calls, []);
-    assert.notEqual(turn.finishReason, 'completed');
-    assert.equal(reviews, 1);
-  });
+  for (const parallel of [false, true]) for (const target of ['active', 'cancelled']) {
+    test(channel + ' reconsiders ' + target + ' after one retry in ' + (parallel ? 'parallel' : 'serial') + ' reads', async () => {
+      const task = tasks.find(t => t.id === 'N005');
+      const calls = [];
+      const plan = script(task, calls);
+      let rejected = false;
+      const provider = replay({
+        ...plan,
+        next: () => parallel && !calls.length
+          ? { calls: Object.keys(task.expected).map(name => ({ name, args: { day: task.day } })) }
+          : plan.next(),
+        review(proposal) {
+          if (rejected || proposal.calls?.[0]?.name !== target) return 'accept';
+          rejected = true;
+          return 'retry';
+        },
+      }, workers);
+      const agent = createAgent({ provider, tools: fixture(task, calls), limits: { maxSteps: 4, maxParallelReads: parallel ? 2 : 1 } });
+      const turn = await agent.run(task.question);
+      assert.ok(rejected);
+      assert.equal(turn.finishReason, 'completed');
+      assert.ok(grade(task, turn.text, calls).success);
+    });
+  }
 
   test(channel + ' A05 replaces a rejected lookup before dispatch', async () => {
     const [task] = tasks;

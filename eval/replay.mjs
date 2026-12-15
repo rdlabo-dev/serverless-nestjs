@@ -34,11 +34,14 @@ export function replay({ next, difficulty = 'routine', read = 'other', review = 
       if (body.questions) {
         return { result: { answers: answers(body), usage: { input_tokens: 1, output_tokens: 1 } } };
       }
-      const { name = 'answer_question', args, text } = next(body);
-      assert.ok(body.tools.some(t => t.name === name), 'Unavailable tool: ' + name);
+      const proposal = next(body);
+      const output = (proposal.calls ?? [proposal]).map(({ name = 'answer_question', args, text }) => {
+        assert.ok(body.tools.some(t => t.name === name), 'Unavailable tool: ' + name);
+        return { type: 'function_call', name, arguments: JSON.stringify(args ?? { message: text }) };
+      });
       return {
         status: 'completed',
-        output: [{ type: 'function_call', name, arguments: JSON.stringify(args ?? { message: text }) }],
+        output,
         usage: { total_tokens: 67 },
       };
     },
@@ -51,12 +54,12 @@ export function replay({ next, difficulty = 'routine', read = 'other', review = 
     model: modelId => new MockLanguageModelV3({
       modelId,
       async doGenerate(input) {
-        const { name, args, text, content } = next(input);
+        const { name, args, text, content, calls = name ? [{ name, args }] : [] } = next(input);
         return {
-          content: content ?? [name
-            ? { type: 'tool-call', toolCallId: 'c' + step++, toolName: name, input: JSON.stringify(args) }
-            : { type: 'text', text }],
-          finishReason: { unified: name ? 'tool-calls' : 'stop', raw: undefined },
+          content: content ?? (calls.length
+            ? calls.map(c => ({ type: 'tool-call', toolCallId: 'c' + step++, toolName: c.name, input: JSON.stringify(c.args) }))
+            : [{ type: 'text', text }]),
+          finishReason: { unified: calls.length ? 'tool-calls' : 'stop', raw: undefined },
           usage: { inputTokens: { total: modelId === ids.routine ? 64 : 4 }, outputTokens: { total: 3 } },
           warnings: [],
         };

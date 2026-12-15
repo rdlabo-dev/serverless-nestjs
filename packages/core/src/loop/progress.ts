@@ -69,7 +69,7 @@ export function turnProgress(restoredReads = false) {
       awaitingReview = false;
       next = nextStep(access === 'answer' && outcome === 'lookup' ? 'exhausted' : outcome, call);
       if (outcome === 'retry') promotions++;
-      if (call && (outcome === 'arguments' || (read && outcome === 'retry'))) rejected.add(signature(call));
+      if (call && outcome === 'arguments') rejected.add(signature(call));
       if (next.status !== 'repair' || access === 'answer') return next.status === 'accepted';
 
       // Restored evidence limits retries, but its calls can still replay from the journal.
