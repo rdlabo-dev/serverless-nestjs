@@ -319,6 +319,11 @@ createAgent(invalidAuth);
 interface Answer { count: number }
 if (projected.finishReason === 'completed') {
   projected.toResponse({ serialize: ({ total }): Answer => ({ count: total }) });
+  projected.toResponse({ serialize: ({ total }) => ({ report: { count: total, optional: undefined } }) });
+  // @ts-expect-error A missing array item changes the meaning of a position.
+  projected.toResponse({ serialize: () => [undefined] });
+  // @ts-expect-error The envelope requires data.
+  projected.toResponse({ serialize: () => undefined });
   // @ts-expect-error Nested asynchronous values cannot be serialized either.
   projected.toResponse({ serialize: value => ({ nested: Promise.resolve(value) }) });
 }

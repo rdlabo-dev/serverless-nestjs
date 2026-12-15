@@ -4142,8 +4142,10 @@ export declare function readAgentRequest(request: Request): Promise<{
 }>;
 
 // transport/projection.d.ts
-export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never : B extends object ? {
+export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never : B extends readonly unknown[] ? {
     [K in keyof B]: JsonBody<B[K]>;
+} : B extends object ? {
+    [K in keyof B]: JsonBody<B[K]> | Extract<B[K], undefined>;
 } : B extends string | number | boolean | null ? B : never;
 
 // transport/reply.d.ts
