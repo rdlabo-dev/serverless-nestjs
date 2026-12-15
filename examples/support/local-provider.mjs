@@ -3,18 +3,22 @@
 import { MockLanguageModelV3 } from 'ai/test';
 
 export function skuProvider(toolName, format) {
+  return offlineProvider(toolName, (prompt) => {
+    const last = prompt.at(-1);
+    if (last.role === 'tool') {
+      const value = last.content[0].output.value;
+      return { type: 'text', text: format(value?.retainedFields ?? value) };
+    }
+    const sku = typeof last.content === 'string' ? last.content : last.content[0].text;
+    return { type: 'tool-call', toolCallId: crypto.randomUUID(), toolName, input: JSON.stringify({ sku }) };
+  });
+}
+
+export function offlineProvider(toolName, next) {
   const model = new MockLanguageModelV3({
     modelId: 'local',
     async doGenerate({ prompt }) {
-      const last = prompt.at(-1);
-      let part;
-      if (last.role === 'tool') {
-        const value = last.content[0].output.value;
-        part = { type: 'text', text: format(value?.retainedFields ?? value) };
-      } else {
-        const sku = typeof last.content === 'string' ? last.content : last.content[0].text;
-        part = { type: 'tool-call', toolCallId: crypto.randomUUID(), toolName, input: JSON.stringify({ sku }) };
-      }
+      const part = next(prompt);
       return {
         content: [part],
         finishReason: { unified: part.type === 'text' ? 'stop' : 'tool-calls', raw: undefined },

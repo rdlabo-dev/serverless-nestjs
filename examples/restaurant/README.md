@@ -30,3 +30,21 @@ directly and checks the result against the chat estimate.
 The offline fixture supplies the staff identity and starts with zero tokens
 used. A deployed route should authenticate each request, enforce a body size
 limit and load the current allowance from server-side accounting.
+
+## From a stock question to an approved order
+
+Run the [second walkthrough](journey.mjs) offline with the same setup.
+
+```sh
+node examples/restaurant/journey.mjs
+```
+
+A manager asks about red wine and requests a suggestion if stock is below
+20. During the first lookup, `run.steer()` adds white wine to the check.
+The scripted model uses the inventory results (12 red, 20 white) to propose
+eight red bottles. A follow-up on the same thread asks to place that order
+without repeating the quantity.
+
+The walkthrough checks that no order exists until approval and that submitting
+the same approval twice records one simulated order. The order list and lock
+are local to one process. No supplier is contacted.
