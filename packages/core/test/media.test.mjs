@@ -198,8 +198,8 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
     if (mode === 'valid') {
       assert.equal(result.finishReason, 'completed');
       assert.equal(reads, 1);
-      assert.ok(log.slice(before).some(prompt => Array.isArray(prompt) &&
-        prompt.some(message => Array.isArray(message.content) && message.content.some(part => part.mediaType === 'image/png'))));
+      assert.equal(log.length, before);
+      assert.equal(result.text, 'Action completed.');
       await thread.resume(decision);
       assert.equal(writes, 1);
     } else {
@@ -250,9 +250,10 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
       }
     } else {
       const final = phase === 'write' ? await thread.resume({ interruptId: result.interrupt.interruptId, approved: true }) : result;
-      assert.equal(final.errorCode, 'thread_conflict');
+      assert.equal(final.finishReason, 'completed');
+      assert.equal(final.text, 'Action completed.');
       assert.equal(writes, 1);
-      assert.equal([...conversations.rows.values()][0].execution.write.state, 'completed');
+      assert.equal([...conversations.rows.values()][0].execution, undefined);
       assert.equal(log.filter(Array.isArray).length, 1);
     }
   });

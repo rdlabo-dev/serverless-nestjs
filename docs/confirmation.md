@@ -2,8 +2,9 @@
 
 Use this when an authenticated person must see the exact proposed change
 before a write. The runtime stops after review and validation, settles the
-run, and persists the command. By default, approval executes that command without
-another model call. [Execution checkpoints](execution.md) opt into a reviewed answer after the write. See the [type-checked example](invocation.mts).
+run, and persists the command. Approval executes it and returns the
+[Action reply](conversations.md#actions-and-existing-tools) without another
+model call. See the [type-checked example](invocation.mts).
 
 ## Define the action
 
@@ -80,9 +81,9 @@ access versions. Supply the same server-derived tool restrictions on resume.
 The default TTL is five minutes. Change `execution.version` when the
 tool implementation or schema changes incompatibly. Arguments must round-trip
 through JSON. The runtime revalidates the original input and checks the
-parsed result against the saved arguments. By default a resume returns a text RunResult
-with zero model usage. The status reply is deterministic. No private result
-or original command appears in the browser response or observer events.
+parsed result against the saved arguments. A successful `resume` returns
+a text RunResult with zero model usage. The first approval uses `reply(result)`
+if configured. Repeated approvals return `Action completed.`
 
 ## Storage and failure recovery
 
@@ -98,16 +99,15 @@ the claim after a write or automatically replay its callback is unsuitable.
 | Pending | The run has settled and released its lock. A new message conflicts until decision or expiry. |
 | Expired, invalidated or declined | The original command can no longer execute. A new request needs a fresh review. |
 | Claimed | The durable claim precedes the write. Never retry an uncertain result. |
-| Completed | Duplicate approval returns the receipt while it remains current. A subsequent turn replaces the receipt. |
+| Completed | Duplicate approval returns `Action completed.` while the receipt remains current. A subsequent turn replaces the receipt. |
 
 After worker loss or a failed receipt save, a claimed thread rejects new
 work. Reconcile the interrupt ID against the business API under the same
-store lock before marking the record completed or invalidated. A lock and
-a receipt cannot guarantee exactly-once effects in an unrelated database.
+store lock before marking the record completed or invalidated.
 
 The server observer receives `interrupt.created` after the pending record
 is saved and `interrupt.resolved` after its first durable decision. Approved
-means the claim was stored, not that the write succeeded. Other outcomes
+marks a stored claim. Other outcomes
 are declined, expired or invalidated. Expiry is observed on access. Events
 are best-effort telemetry without approval IDs and never replace receipts.
 

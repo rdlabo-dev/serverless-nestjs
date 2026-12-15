@@ -73,14 +73,9 @@ export class FailedDecision {
   }
 }
 
-export function requestFailed(
-  error: unknown,
-  record: (usage: ReturnType<typeof failureUsage>) => void,
-  optional = false,
-) {
+export function requestFailed(error: unknown, record: (usage: ReturnType<typeof failureUsage>) => void) {
   const failure = providerFailure(error);
   if (!failure) {
-    if (optional) return { status: 'unavailable' as const, reason: undefined, ...failureUsage(error) };
     record(failureUsage(error));
     throw error;
   }

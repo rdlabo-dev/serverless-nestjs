@@ -93,48 +93,10 @@ Return JSON synchronously from `serialize`. Await any async work before calling
 their default responses. Request handlers use the configured reply projection. All projections must return plain JSON values. Undefined object fields are omitted. The response data itself and array entries must be defined. Convert dates to strings explicitly.
 For application-defined terminal operations use [structured replies](structured.md).
 
-### What completion guarantees
-
-`finishReason: 'completed'` means the runtime produced a reply. HTTP 200
-alone does not establish a booking, payment or other business outcome.
-The provider proposes calls and text. Review checks proposals against the
-request and evidence. Only the host can authorize and commit a write.
-The runtime records the local outcome in the tool trace.
-
-| Local outcome | Meaning |
-| --- | --- |
-| Action completed | The approved handler returned successfully. The host must signal failure by throwing. |
-| Confirmation required | Approval returned false. The handler never ran. |
-| Proposal prepared | A proposal changes no business state. |
-| Interrupted | Approval is pending. Resume with the matching decision. |
-| Handler threw | The outcome may be unknown. Reconcile before retrying. |
-
-For a proposal or an unapproved Action the runtime returns a fixed
-no-action notice without asking the model to describe the outcome.
-A required structured answer still needs schema validation.
-For executed Actions, generated explanations can be inaccurate. Use
-the host record to check that the whole request was fulfilled.
-If no operation reached local dispatch, there is no receipt. Free-form
-text can still claim an operation occurred. Do not use it to trigger
-a subsequent write or to mark an order as placed.
-
-For text runs, the AI SDK and Workers keep the accepted answer after a write. If a local
-Action completes on the last step or reply generation fails afterwards,
-both return `Action completed.` with `finishReason: 'completed'` and HTTP 200.
-This receipt confirms only that Action. It uses no additional inference.
-A Read or a provider-reported result cannot establish that a write succeeded.
-If approval returns `false`, the reply says
-`Confirmation required. No action taken.`
-
-Cancellation, timeouts, budget stops and required structured output keep
-their own contracts. A failed run can still contain a completed write.
-Check the Action's tool entry in the server-side `trace` before retrying.
-Failed generation attempts retain their trace entries and reported usage.
-An exception from the Action itself leaves its outcome uncertain.
-
-A paused action ends the run. By default, resuming returns a deterministic text receipt.
-With [checkpoints](execution.md), approval can start a separately metered
-answer. Supply the original budget account and updated balances.
+For a [chat Action](conversations.md#actions-and-existing-tools) with an
+`output` schema, return matching JSON from the tool's `reply` function,
+for example `reply: result => JSON.stringify({ remaining: result.quantity })`.
+The runtime validates this text directly.
 
 ## Observe one lifecycle
 

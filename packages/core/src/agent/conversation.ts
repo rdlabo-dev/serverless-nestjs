@@ -101,7 +101,7 @@ export function bindAgent(
       if (
         request.limits?.maxOutputTokens !== undefined &&
         runtime.supportsMaxOutputTokens === false &&
-        (command.kind === 'start' || options.execution?.checkpoints)
+        command.kind !== 'resume'
       )
         throw new InvalidAdmission('This provider does not support maxOutputTokens');
       if (control) request.signal = control.bind(request.signal);
@@ -144,8 +144,7 @@ export function bindAgent(
             media,
             context,
             observation,
-            allowedTools:
-              restored && state?.execution?.write ? [] : allowedTools === runtime.names ? undefined : allowedTools,
+            allowedTools: allowedTools === runtime.names ? undefined : allowedTools,
           });
         } catch (error) {
           if (error instanceof TurnError && error.cause instanceof ExpiredAttachment)
@@ -176,16 +175,16 @@ export function bindAgent(
         signal?.throwIfAborted();
         if (result.errorCode)
           return finishTurn(id, result, { errorCode: result.errorCode, maxStepsReached: result.maxStepsReached });
-        const structured = request.output?.result(result.reply);
+        const output = request.output;
+        if (output && observation.receipt) {
+          await output.validate(result.reply);
+          signal?.throwIfAborted();
+        }
+        const structured = output?.result(result.reply);
         if (request.output && !structured) return finishTurn(id, result, { errorCode: 'exhausted' });
         control?.close();
         const committed = control?.commit(result.state, message) ?? result.state;
-        if (id !== null) await store.save(
-          key,
-          restored && state?.interrupt?.state === 'completed'
-            ? { ...committed, interrupt: state.interrupt }
-            : committed,
-        );
+        if (id !== null) await store.save(key, committed);
         fresh = false;
         return finishTurn(id, result, { text: result.reply, structured });
       }

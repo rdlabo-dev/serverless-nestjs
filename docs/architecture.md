@@ -83,7 +83,8 @@ flowchart TD
   F -->|No| X
   F -->|Yes| G["Tool checks permissions and runs"]
   G -->|Rejected| X
-  G -->|Success| H["Feed back result at the same tier"]
+  G -->|Read| H["Feed back result at the same tier"]
+  G -->|Action or proposal| T["Return the host reply, status or confirmation request"]
   D -->|Text| I{"Jev approves the answer?"}
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
@@ -114,9 +115,8 @@ flowchart TD
 - **Keep progress.** A successful read, corrected argument, new lookup,
   clarification or explanation stays at the current tier. Invalid model
   output, a misunderstood task, unsupported facts or faulty reasoning can
-  promote one tier. A rejected draft after an action uses the existing
-  evidence. A `lookup` verdict may request another authorized read before a
-  write. The reviewer cannot grant new permissions.
+  promote one tier. A `lookup` verdict may request another authorized read
+  before a write.
 - **Count every generation.** The managed assistant defaults to four steps.
   Structured plans default to two proposals with room for a final draft.
   An explicit `maxSteps` includes drafts and corrections.
@@ -125,7 +125,6 @@ flowchart TD
   Throwing from a tool ends
   the turn. Returning `undefined` rejects the call, so do that before any
   side effects. The host must authorize operations and make writes idempotent.
-  Jev can misjudge a proposal and cannot guarantee factual accuracy.
 
 Jev receives the question, recent messages and prior-context flag for classification.
 Review sends model-visible messages, including tool results, and the

@@ -139,86 +139,116 @@ for (const channel of ['sdk', 'workers']) {
     });
   }
 
-  for (const [scenario, limits, reason, status, text] of [
-    ['offline', {}, 'completed', 200, 'Action completed.'],
-    ['invalid usage', {}, 'error', 503],
-    ['503', {}, 'completed', 200, 'Action completed.'],
-    ['last step', { maxSteps: 1 }, 'completed', 200, 'Action completed.'],
-    ['read first', { maxSteps: 2 }, 'completed', 200, 'Action completed.'],
-    ['normal', {}, 'completed', 200, 'Reserved red.'],
-    ['structured', { maxSteps: 1 }, 'max_steps', 422],
-    ...(!workers ? [['remote', { maxSteps: 1 }, 'max_steps', 422]] : []),
-    ['read only', { maxSteps: 1 }, 'max_steps', 422],
-    ['uncertain write', {}, 'error', 500],
-    ['cancel', {}, 'cancelled', 499],
-    ['timeout', { timeoutMs: 1000 }, 'cancelled', 499],
-    ['budget', { maxTokens: 75, maxRetries: 1 }, 'budget_exceeded', 429],
+  for (const [scenario, limits, text] of [
+    ['lying model', {}, 'Action completed.'],
+    ['last step', { maxSteps: 1 }, 'Action completed.'],
+    ['read first', { maxSteps: 2 }, 'Action completed.'],
+    ['host reply', {}, 'Reserved red.'],
+    ['throwing reply', {}, 'Action completed.'],
+    ['structured', {}],
+    ['uncertain write', {}],
   ]) {
-    test(channel + ' A06 ' + scenario, async t => {
-      const controller = new AbortController();
-      if (scenario === 'timeout') t.mock.method(AbortSignal, 'timeout', () => controller.signal);
+    test(channel + ' A06 ' + scenario, async () => {
       const inputs = [];
-      const read = scenario.startsWith('read');
-      const dispatched = !['read only', 'remote'].includes(scenario);
+      let reviews = 0;
+      let writes = 0;
+      let replies = 0;
+      const read = scenario === 'read first';
       const provider = replay({
         next(input) {
           inputs.push(input);
-          if (scenario === 'remote') {
-            const remote = { toolCallId: 'r1', toolName: 'reserve', providerExecuted: true };
-            return { name: 'reserve', content: [
-              { type: 'tool-call', ...remote, input: '{}' },
-              { type: 'tool-result', ...remote, result: { status: 'completed' } },
-            ] };
-          }
           if (read && inputs.length === 1) return { name: 'check', args: {} };
-          if (inputs.length === (read ? 2 : 1)) return { name: 'reserve', args: {} };
-          if (scenario === 'normal') return { text: 'Reserved red.' };
-          if (scenario === 'cancel') controller.abort();
-          if (scenario === 'timeout') controller.abort(new DOMException('Deadline', 'TimeoutError'));
-          if (scenario === 'offline') throw Error('offline');
-          throw Object.assign(Error('busy'), { status: 503, usage: { total_tokens: scenario === 'invalid usage' ? Number.MAX_SAFE_INTEGER : 9, cost: 0.001 } });
+          if (writes) return { text: 'Reservation failed.' };
+          return { name: 'reserve', args: {} };
+        },
+        review() {
+          reviews++;
+          return 'accept';
         },
       }, workers);
       const inputSchema = z.strictObject({});
       const check = tool({
         kind: ToolKind.Read, description: 'Check', inputSchema,
-        execute: () => ({ status: 'completed' }),
+        execute: () => ({ available: true }),
       });
-      let writes = 0;
+      const custom = scenario === 'host reply' || scenario === 'throwing reply';
       const reserve = tool({
         kind: ToolKind.Action, description: 'Reserve', inputSchema,
         approve: () => true,
         execute() {
           writes++;
           if (scenario === 'uncertain write') throw Error('unknown');
-          return { privateId: 'never-publish' };
+          return { sku: 'red', privateId: 'never-publish' };
         },
+        ...(custom && {
+          reply(result) {
+            replies++;
+            if (scenario === 'throwing reply') throw Error(result.privateId);
+            return `Reserved ${result.sku}.`;
+          },
+        }),
       });
-      const agent = createAgent({ provider, tools: { check, reserve }, limits: { maxRetries: 0, ...limits } });
+      const agent = createAgent({ provider, tools: { check, reserve }, limits });
       const turn = await agent.run('reserve red', {
         scope: ['owner'],
-        ...(scenario === 'cancel' && { signal: controller.signal }),
         ...(scenario === 'structured' && { output: z.strictObject({ sku: z.string() }) }),
       });
-      if (scenario === 'structured') assert.ok(!('output' in turn));
       const response = turn.toResponse();
       const body = await response.json();
-      assert.equal(writes, Number(dispatched));
-      assert.deepEqual([turn.finishReason, response.status], [reason, status]);
-      assert.equal(inputs.length, limits.maxSteps ?? (scenario === 'uncertain write' ? 1 : 2));
+      assert.equal(writes, 1);
+      const operation = turn.trace.find(entry => entry.stage === 'tool' && entry.name === 'reserve');
+      assert.equal(operation.status, scenario === 'uncertain write' ? 'failed' : 'completed');
       assert.doesNotMatch(JSON.stringify({ turn, body, inputs }), /never-publish/);
       if (text) {
         assert.equal(turn.text, text);
-        assert.deepEqual(body.data, { text, finishReason: reason });
-      } else assert.notEqual(turn.text, 'Action completed.');
-      const operation = turn.trace.find(entry => entry.stage === 'tool' && entry.name === 'reserve');
-      if (dispatched) assert.equal(operation.status, scenario === 'uncertain write' ? 'failed' : 'completed');
-      if (scenario === 'offline' || scenario === '503')
-        assert.ok(turn.trace.some(entry => entry.stage === 'generate' && entry.status === 'failed'));
-      if (scenario === '503' || scenario === 'budget') {
-        const charge = turn.usage.calls.at(-1);
-        assert.deepEqual([charge.tokens, charge.cost, turn.usage.totalTokens], [9, 0.001, 80]);
+        assert.equal(response.status, 200);
+        assert.deepEqual(body.data, { text, finishReason: 'completed' });
+      } else if (scenario === 'structured') {
+        assert.deepEqual([turn.finishReason, turn.errorCode, response.status], ['error', 'exhausted', 422]);
+        assert.ok(!('output' in turn));
+        assert.equal(body.message, 'Action completed.');
+      } else {
+        assert.deepEqual([turn.finishReason, response.status], ['error', 500]);
+        assert.equal(turn.text, 'Action outcome unknown. Check before retrying.');
+        assert.equal(body.message, turn.text);
       }
+      assert.equal(replies, Number(custom));
+      assert.equal(inputs.length, read ? 2 : 1);
+      assert.equal(reviews, inputs.length);
+    });
+  }
+
+  for (const source of workers ? ['read'] : ['read', 'provider']) {
+    test(channel + ' A06 ' + source + ' result cannot stand in for a local action', async () => {
+      let calls = 0;
+      const provider = replay({
+        next() {
+          if (calls++) return { text: 'Reservation completed.' };
+          if (source === 'read') return { name: 'check', args: {} };
+          const remote = { toolCallId: 'r1', toolName: 'reserve', providerExecuted: true };
+          return { name: 'reserve', content: [
+            { type: 'tool-call', ...remote, input: '{}' },
+            { type: 'tool-result', ...remote, result: { status: 'completed' } },
+          ] };
+        },
+      }, workers);
+      let writes = 0;
+      const inputSchema = z.strictObject({});
+      const check = tool({
+        kind: ToolKind.Read, description: 'Check', inputSchema,
+        execute: () => ({ status: 'completed' }),
+      });
+      const reserve = tool({
+        kind: ToolKind.Action, description: 'Reserve', inputSchema,
+        approve: () => true, execute: () => ++writes,
+      });
+      const agent = createAgent({ provider, tools: { check, reserve }, limits: { maxSteps: source === 'provider' ? 2 : 1 } });
+      const turn = await agent.run('reserve red', { scope: ['owner'] });
+      assert.equal(writes, 0);
+      assert.equal(calls, 1);
+      assert.notEqual(turn.finishReason, 'completed');
+      assert.equal(turn.toResponse().status, 422);
+      assert.notEqual(turn.text, 'Action completed.');
     });
   }
 

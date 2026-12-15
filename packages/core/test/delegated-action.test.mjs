@@ -16,7 +16,11 @@ function fixture(budget) {
         return writes.some(write => write.idempotencyKey === idempotencyKey) ? 'completed' : 'unknown';
       },
       approve: () => approval,
-      execute: ({ sku }, { context, idempotencyKey }) => writes.push({ sku, idempotencyKey, context }),
+      execute: ({ sku }, { context, idempotencyKey }) => {
+        writes.push({ sku, idempotencyKey, context });
+        return { sku, privateId: 'never-publish' };
+      },
+      reply: ({ sku }) => 'Reserved ' + sku + '.',
     });
     const child = createAgent({ provider: actionSdk(calls), tools: { reserve } });
     return createAgent({
@@ -43,7 +47,9 @@ test('one parent claim survives restart and concurrent approval without model ca
   const { interruptId } = result.interrupt;
   const approve = () => build().resumeThread(result.threadId, options).resume({ interruptId, approved: true });
   const replies = await Promise.all([approve(), approve()]);
-  assert.ok(replies.some(r => r.finishReason === 'completed'));
+  assert.deepEqual(replies.map(r => r.text).sort(), ['Action completed.', 'Reserved red.']);
+  assert.ok(replies.every(r => r.finishReason === 'completed' && r.usage.totalTokens === 0));
+  assert.doesNotMatch(JSON.stringify([replies, calls, events]), /never-publish/);
   assert.deepEqual(writes, [{ sku: 'red', idempotencyKey: interruptId, context: undefined }]);
   assert.equal(calls.length, count);
 });

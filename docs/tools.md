@@ -176,7 +176,6 @@ distinguish actual stock from a target or a proposed change. The operation
 review checks the proposed values against the conversation before execution.
 For sensitive inputs ask for the source excerpt too. Validate that it occurs
 in the request and verify the record, unit and business constraints in the tool.
-A matching number alone does not establish what the user meant.
 
 ## Share a catalog across requests
 
@@ -196,8 +195,8 @@ and executor. Keep user data and services in the request context.
 Declare a single `permission` per definition. Put access checks in `authorize`
 and pass approval to `catalog.access(services, approve)`. Registration rejects
 `permissions`, `approve`, `needsApproval`, `constraints` and `reconcile`, including
-options copied from another tool. Only actions accept `toModelOutput` and
-can supply `prepare` in place of `execute`. Only reads support `paginate`.
+options copied from another tool. Actions can set `reply` for chat and
+`toModelOutput` for MCP. They can supply `prepare` in place of `execute`. Only reads support `paginate`.
 
 Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
 chat, create the agent once with `tools: catalog.tools`. Bind the conversation
@@ -246,7 +245,7 @@ For a user who can edit just one of several shops, use these checks.
    the runtime calls `execute(input, services, key)` after the access checks.
 
 Enforce ownership, revisions and idempotency in the business transaction.
-Select additional public fields with `toModelOutput`.
+Select public fields for standalone and MCP calls with `toModelOutput`.
 
 ### Use an existing AI SDK model and message table
 
@@ -336,6 +335,7 @@ const stock = tool({
 ```
 
 For actions, `outputSchema` validates only the fields explicitly selected by
-`toModelOutput`. If projection or validation fails after the write, chat and
-MCP receive only `{ status: 'completed' }`. The write is never repeated to fix
-its presentation. Proposals cannot have an output schema.
+`toModelOutput`. If projection or validation fails after the write, standalone
+and MCP calls receive only `{ status: 'completed' }`. For chat, use an
+[Action reply](conversations.md#actions-and-existing-tools).
+Proposals cannot have an output schema.

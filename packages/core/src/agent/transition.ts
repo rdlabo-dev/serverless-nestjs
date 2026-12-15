@@ -1,6 +1,7 @@
 import { Journal, matchesCheckpoint, type Policy } from '../conversation/checkpoint.js';
 import { blocksNewRun, type StateStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
+import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
 import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
@@ -16,7 +17,7 @@ interface ReadyTurn {
   restored: boolean;
 }
 
-// Only a fresh question or a verified continuation can reach model inference.
+// Only a fresh question or a recovered read can reach model inference.
 export async function prepareTurn(
   id: string | null,
   command: RunCommand,
@@ -42,25 +43,33 @@ export async function prepareTurn(
     (state.interrupt?.state === 'claimed' || state.execution?.write?.state === 'claimed')
   ) {
     const target = command.kind === 'resume' ? command.decision : { runId: command.runId };
-    return execution.reconcile(id, key, state, target, allowedTools, context, signal, budgetScope);
+    return execution.reconcile(id, key, state, target, allowedTools, context, observation, signal, budgetScope);
   }
   if (command.kind === 'recover') {
     const row = state?.execution;
     if (
-      !row ||
+      !execution || !state || !row ||
       row.runId !== command.runId ||
       !matchesCheckpoint(policy, row, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
       row.expiresAt <= Date.now() ||
-      state?.interrupt?.state === 'pending'
+      state.interrupt?.state === 'pending'
     )
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (!(await restoreMedia(row))) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+    if (row.write) {
+      if (row.write.state !== 'completed' || !policy?.writes.has(row.write.name) ||
+          (allowedTools && !allowedTools.includes(row.write.name)))
+        return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+      observation.receipt = completedAction;
+      await execution.finishWrite(key, state, row.message, completedAction);
+      return finishTurn(id, undefined, { text: completedAction });
+    }
     return { message: row.message, state, restored: true };
   }
   if (command.kind === 'resume') {
     if (!execution || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-    const resumed = await execution.resume(
+    return execution.resume(
       id,
       key,
       state,
@@ -72,10 +81,6 @@ export async function prepareTurn(
       restoreMedia,
       budgetScope,
     );
-    if (!('continuation' in resumed)) return resumed;
-    state = resumed.continuation;
-    signal?.throwIfAborted();
-    return { message: state.execution!.message, state, restored: true };
   }
   if (blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
   if (state?.interrupt?.state === 'pending') {

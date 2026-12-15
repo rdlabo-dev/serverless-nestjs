@@ -20,8 +20,9 @@ async function journey(redCount, expected) {
     approve: ({ sku, bottles }) => ({ summary: `Order ${bottles} bottles of ${sku}?`, version: '1' }),
     execute(input) {
       orders.push(input);
-      return 'Ordered.';
+      return input;
     },
+    reply: result => `Ordered ${result.bottles} bottles of ${result.sku}.`,
   });
 
   // Script only the model. Each step depends on what actually reached its prompt.
@@ -86,8 +87,14 @@ async function journey(redCount, expected) {
   assert.deepEqual(orders, []);
   console.log(pending.interrupt.summary);
   const decision = { interruptId: pending.interrupt.interruptId, approved: true };
-  assert.equal((await thread.resume(decision)).finishReason, 'completed');
-  await thread.resume(decision);
+  const confirmed = await thread.resume(decision);
+  assert.equal(confirmed.finishReason, 'completed');
+  assert.equal(confirmed.text, `Ordered ${expected} bottles of red.`);
+  assert.equal(confirmed.usage.totalTokens, 0);
+  console.log(confirmed.text);
+  const repeated = await thread.resume(decision);
+  assert.equal(repeated.text, 'Action completed.');
+  assert.equal(repeated.usage.totalTokens, 0);
   assert.deepEqual(orders, [{ sku: 'red', bottles: expected }]);
   console.log('Approval submitted twice. One simulated order recorded.');
 }

@@ -18,13 +18,9 @@ export function sdkInference(options: {
   signal?: AbortSignal;
 }) {
   const { ledger, generation, live, limits, signal } = options;
-  const failed = (stage: 'generate' | 'compact', model: string, optional = false) => (error: unknown) => {
+  const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) => {
     const status = signal?.aborted ? 'cancelled' : 'failed';
-    const result = requestFailed(
-      error,
-      usage => ledger.add({ stage, model, ...usage }, status),
-      optional,
-    );
+    const result = requestFailed(error, usage => ledger.add({ stage, model, ...usage }, status));
     const { reason, tokens, usageStatus, cost, inputTokens, outputTokens } = result;
     ledger.add({
       stage, model, failure: reason, tokens, ...(usageStatus && { usageStatus }), cost, inputTokens, outputTokens,
@@ -46,7 +42,6 @@ export function sdkInference(options: {
     messages: ModelMessage[],
     instructions: string | undefined,
     selection: { tools: ToolSet; required: boolean },
-    optional: boolean,
   ) {
     const { tools: advertised, required } = selection;
     const modelId = typeof model === 'string' ? model : model.modelId;
@@ -63,7 +58,7 @@ export function sdkInference(options: {
         abortSignal: signal,
         maxOutputTokens: options.maxOutputTokens,
         maxRetries: 0,
-      }).catch(failed('generate', modelId, optional));
+      }).catch(failed('generate', modelId));
       if ('reason' in result) return result;
       // Warning feature names are provider-defined. A text reviewer cannot
       // establish whether the generator actually saw the attachment.

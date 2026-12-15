@@ -94,7 +94,8 @@ Keep the `stock` read from the [first conversation](../README.md#first-conversat
 and add a second entry in the same map. The key supplies the tool name.
 `ToolKind.Read`, `ToolKind.Proposal` and `ToolKind.Action` are the same
 values as `'read'`, `'proposal'` and `'action'`. Use `ToolKind.Proposal`
-without an execution handler to prepare a draft. The chat reply confirms that no change was made.
+without an execution handler to prepare a draft. Chat returns
+`Proposal prepared. No action taken.`
 For writes, verify an authenticated confirmation against the exact arguments.
 The host owns authorization, receipt expiry and idempotency.
 
@@ -105,28 +106,19 @@ const reserve = tool({
   inputSchema: z.strictObject({ sku: z.string(), quantity: z.number().int().positive() }),
   approve: (args) => receipts.consumeIfConfirmed(user, args),
   execute: (args) => inventory.reserveOnce(user, requestId, args),
-  toModelOutput: (result) => ({ remainingStock: result.quantity }),
+  reply: result => `Reserved. ${result.quantity} bottles remain.`,
 });
 const agent = createAgent({ provider, tools: { stock, reserve } });
 ```
 
-The example consumes a receipt managed by the host. For a built-in approval
-flow, [pause and resume the exact reviewed command](confirmation.md). Configure
-`execution.interrupts` with a locking store and return a summary and version from
-`approve`. An ordinary boolean refusal reports
-`confirmation_required` and skips the handler and projector.
-For every `createAgent` provider, an approved action exposes only
-`{ status: 'completed' }` by default. The example additionally publishes
-`remainingStock` from the resolved result. The raw result, including any
-internal receipt or customer ID, stays private. The action arguments were
-already supplied by the model and can appear in history.
+An Action ends the turn. After `execute` succeeds, the runtime returns
+`Action completed.` or the string from `reply(result)`. Select only public
+data for this text. No model call follows the Action.
 
-Return a JSON object from `toModelOutput`. Treat every selected field as
-visible to reviewers, users and later turns. The runtime owns `status`.
-Invalid output or a thrown projection falls back to status alone, without
-repeating the write. A read exposes its result as evidence. Use
-[structured terminal tools](structured.md) when the host needs the original
-result or a proposal. The host controls delivery of those typed replies.
+Return `false` from `approve` to skip execution and return
+`Confirmation required. No action taken.` To [pause for confirmation](confirmation.md),
+return a summary and version and enable `execution.interrupts` with a locking store.
+Use [structured terminal tools](structured.md) for typed application replies.
 
 On AI SDK connections, register existing AI SDK tools by name in
 the same map. They stay outside the direct read shortlist. The runtime

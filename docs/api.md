@@ -97,7 +97,7 @@ in history, summaries, checkpoints or events. A model may copy it into a
 saved answer or tool argument. Keep secrets in private `context`.
 
 Authenticated resume and recovery accept `ephemeral`, `signal`, `limits` and, with checkpoints,
-`budget`. Pass the original budget account for separately metered continuation.
+`budget`. Pass the original budget account. Read recovery meters new model calls.
 
 Send one nonempty string. The runtime restores history. TypeScript infers
 the tool names and required service context from the registered tools.
@@ -170,9 +170,8 @@ Check each call's `usageStatus` before treating reported totals as a complete bi
 | Cancelled      | `cancelled`       | Stop displaying progress and account for work already done                    |
 | Error          | `error`           | Check `errorCode`, e.g. `thread_not_found`, `unavailable` or `internal_error` |
 
-Completed and interrupted runs persist their state. A tool may already
-have written to your service before cancellation, a failed save or an error.
-Check its receipt before retrying. Use idempotency keys for writes.
+Completed and interrupted runs persist their state. Use idempotency keys
+for writes and [reconcile uncertain outcomes](confirmation.md#reconcile-an-uncertain-write).
 A rejected reservation may have no balance. A settlement failure retains
 observed usage but cannot confirm a balance. Reconcile it with your store.
 
@@ -225,9 +224,8 @@ correlate progress with `turn.trace`. IDs are diagnostic, never credentials.
 | `run.completed` | One final status after settlement and any history write, including failures and cancellation. Includes totalTokens and a stable errorCode when available. |
 
 `startedAt` is Unix time in milliseconds. `durationMs` measures elapsed time.
-Nested work can reference an enclosing tool with `parentStepId`. A write
-can succeed even if the final answer or save fails. Never replay a write
-based on the turn status. A confirmation request performs no write.
+Nested work can reference an enclosing tool with `parentStepId`.
+Use `tool.completed.status` to inspect a local Action.
 See [confirmation and resume](confirmation.md).
 
 The observer receives metadata only. Keep model and tool names free of

@@ -1,17 +1,23 @@
 import { approvalKey } from './confirmation.js';
 
+export const unknownAction = 'Action outcome unknown. Check before retrying.';
 export const completedAction = 'Action completed.';
 
-// Only a committed operation may be followed by a generated explanation.
-export function operationReceipt(output: unknown) {
+export const renderReceipt = Symbol('action reply');
+
+export function operationReceipt(output: unknown): string | undefined {
   if (!output || typeof output !== 'object' || !('status' in output)) return;
   switch (output.status) {
     case 'confirmation_required':
-      return { executed: false, text: 'Confirmation required. No action taken.' };
+      return 'Confirmation required. No action taken.';
     case 'proposed':
-      return { executed: false, text: 'Proposal prepared. No action taken.' };
+      return 'Proposal prepared. No action taken.';
+    case 'failed':
+      return unknownAction;
     case 'completed':
-      return { executed: true, text: completedAction };
+      return renderReceipt in output && typeof output[renderReceipt] === 'function'
+        ? output[renderReceipt]()
+        : completedAction;
   }
 }
 

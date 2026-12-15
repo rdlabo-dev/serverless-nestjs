@@ -1,3 +1,4 @@
+import { operationReceipt } from '../tools/receipt.js';
 import { delegatedProposals } from '../tools/confirmation.js';
 import { dispatches } from '../agent/delegation.js';
 import { Meter } from '../usage/records.js';
@@ -44,6 +45,7 @@ export class Observation {
   calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   journal?: Journal;
+  receipt?: string;
   control?: import('./control.js').Control;
   tokens = 0;
   budgetStopped = false;
@@ -184,7 +186,7 @@ export class Observation {
       },
     };
   }
-  async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>) {
+  async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>, operation = false) {
     const { name } = call;
     const step = this.step(),
       elapsed = clock();
@@ -193,10 +195,11 @@ export class Observation {
     const parent = this.parent;
     const before = precedingReads(call);
     if (!before) this.parent = step.stepId;
-    const end = (status: ToolStatus) => {
+    const end = (status: ToolStatus, localOperation = operation) => {
       if (!toolOutcomes.delete(call)) return;
       entry.durationMs = elapsed();
       entry.status = status;
+      if (localOperation) this.receipt = operationReceipt(entry);
       this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, name, status });
     };
     toolOutcomes.set(call, end);

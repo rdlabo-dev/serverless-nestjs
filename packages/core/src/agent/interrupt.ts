@@ -1,4 +1,4 @@
-import { completedAction } from '../tools/receipt.js';
+import { completedAction, unknownAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
@@ -79,9 +79,17 @@ export function executionFor(
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
+  // A completed checkpoint survives loss of the final history save. Recovery
+  // acknowledges the write without reloading private results or running a model.
+  const finishWrite = (key: string, state: ThreadState, message: string, text: string) =>
+    store.save(key, {
+      ...append(recentCount, state, message, text),
+      interrupt: state.interrupt,
+    });
   return {
     checkpoints,
     interrupts,
+    finishWrite,
     async reconcile(
       id: string,
       key: string,
@@ -89,6 +97,7 @@ export function executionFor(
       input: InterruptDecision | { runId: string },
       allowed: readonly string[] | undefined,
       context: object | undefined,
+      observation: Observation,
       signal?: AbortSignal,
       budgetScope?: string,
     ) {
@@ -120,13 +129,15 @@ export function executionFor(
       if (!name || !idempotencyKey || (allowed && !allowed.includes(name))) return conflict();
       const action = catalog.find((t) => t.name === name);
       const reconcile = action && reconcilers.get(action);
+      observation.receipt = unknownAction;
       if (!reconcile) return conflict();
       signal?.throwIfAborted();
       const outcome = await reconcile({ idempotencyKey, context, abortSignal: signal });
-      signal?.throwIfAborted();
       if (outcome !== 'completed' && outcome !== 'not_executed') return conflict();
       const text =
         outcome === 'completed' ? completedAction : 'Action was not executed. Submit a new request to proceed.';
+      observation.receipt = text;
+      signal?.throwIfAborted();
       await store.save(key, {
         ...append(recentCount, state, row?.message ?? 'Confirmed.', text),
         ...(pending && {
@@ -254,22 +265,22 @@ export function executionFor(
       // Persist the claim before crossing the external write boundary. Never replay
       // an indeterminate result, even if the worker dies before saving the receipt.
       try {
-        const executed = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
+        const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
           const accepted = await handler(command, { context, abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
             if (Date.now() >= command.expiresAt) throw new Expired();
           });
-          return accepted ? true : undefined;
-        });
+          return accepted || undefined;
+        }, true);
         if (observation.budgetStopped) return fail('budget_exceeded');
-        if (!executed) {
+        if (!text) {
           await save('invalidated');
           return fail(signal?.aborted ? 'cancelled' : 'forbidden');
         }
-        const next = await save('completed', completedAction);
-        if (next.execution) return { continuation: next };
-        return done(completedAction);
+        const next = await save('completed', text);
+        if (next.execution) await finishWrite(key, next, next.execution.message, text);
+        return done(text);
       } catch (error) {
         if (error instanceof Expired) {
           await save('expired');

@@ -176,6 +176,11 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : reply;
     }
+    // Remote execution cannot produce a receipt for a locally dispatched tool.
+    if (result.calls.some(call => call.providerExecuted && query.tools.some(tool => tool.name === call.name))) {
+      options.onRejected?.('unavailable');
+      return canceled() ? (options.aborted?.() ?? options.exhausted()) : options.exhausted();
+    }
     result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent', options.calendar)) };
     // 'single' counts every proposed call — provider-executed calls are the
     // exception: they were never proposed for local dispatch.

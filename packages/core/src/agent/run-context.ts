@@ -1,3 +1,4 @@
+import { agentError } from '../transport/errors.js';
 import type { Control } from '../conversation/control.js';
 import type { Observation } from '../conversation/observation.js';
 import type { ThreadState } from '../conversation/thread-store.js';
@@ -37,8 +38,13 @@ export class RunContext {
 
   finish(result: RunResult): RunResult {
     const usage = { ...result.usage, entries: this.observation.meter.snapshot() };
-    // A confirmed write can precede admission for the answer and its ledger.
+    // Approval can dispatch a tool without starting a model ledger.
     const trace = result.trace.length ? result.trace : this.observation.trace();
-    return { ...result, usage, trace, runId: this.originalId ?? this.runId };
+    const run = { ...result, usage, trace, runId: this.originalId ?? this.runId };
+    // A failed response, settlement or save must not erase a dispatched operation.
+    const code = result.errorCode;
+    const text = this.observation.receipt;
+    if (!code || !text) return run;
+    return { ...run, text, toResponse: () => agentError(code, text) };
   }
 }

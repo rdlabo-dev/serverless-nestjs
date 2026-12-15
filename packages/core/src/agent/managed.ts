@@ -1,5 +1,3 @@
-import { isOperation } from '../tools/terminal.js';
-import { operationReceipt } from '../tools/receipt.js';
 import { toolAdmission } from '../usage/policy.js';
 import { mediaRouter, type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
@@ -226,22 +224,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               : undefined,
         });
         let errorCode: ConversationResult['errorCode'];
-        function receipt() {
-          // Only the local dispatcher can attest to an operation. A Read
-          // can return any status, and a remote result can reuse the name.
-          for (const entry of ledger.observation.entries) {
-            if (entry.stage !== 'tool') continue;
-            const tool = active.find(tool => tool.name === entry.name);
-            if (!tool || isRead(tool) || !isOperation(tool)) continue;
-            const outcome = operationReceipt(entry);
-            // A write still needs the requested schema. A no-action notice
-            // ends generation and goes through the normal output check.
-            return outcome?.executed && thread?.output ? undefined : outcome;
-          }
-        }
         function failure(fallback: 'exhausted' | 'unavailable') {
-          const outcome = receipt();
-          if (outcome && !signal?.aborted) return outcome.text;
           errorCode = progress.stopped ?? fallback;
           if (ledger.total().budgetStopped) return 'The turn reached its token budget.';
           return errorCode === 'unavailable'
@@ -303,15 +286,13 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             unavailable: () => failure('unavailable'),
             async infer({ model, system, messages, tools, signal }) {
               if (model === undefined) throw new Error('Missing routed model');
-              const outcome = receipt();
-              if (signal?.aborted || (outcome && !outcome.executed)) return { status: 'unavailable', tokens: 0 };
+              if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
               const correction = progress.repair?.reason;
               const offered = selection.offer(tools);
               if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
                 return { status: 'unavailable', tokens: 0 };
               const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
-              const optional = !!outcome;
-              return offered.restrict(await inference.generate(model, messages, instructions, offered, optional));
+              return offered.restrict(await inference.generate(model, messages, instructions, offered));
             },
           },
           progress,

@@ -10,7 +10,7 @@ it('recovers the last matching read by nested object content while preserving ar
     { version: '1', runId: 'id', message: 'stock', expiresAt: Date.now() + 5000, totalTokens: 0, facts },
     async () => {},
   );
-  expect(journal.evidence()).toEqual([facts[1]]);
+  expect(journal.restored).toEqual([facts[1]]);
   const observer = new Observation();
   observer.journal = journal;
   expect(

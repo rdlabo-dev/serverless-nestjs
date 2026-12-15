@@ -44,6 +44,7 @@ type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Defin
   execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
   prepare?: never;
   toModelOutput?: never;
+  reply?: never;
   outputSchema?: StandardSchemaV1<Raw, Value>;
 };
 
@@ -56,6 +57,7 @@ type ReadValue<D extends { execute: (...args: never[]) => unknown; outputSchema?
 type CatalogAction<C, P, S extends ToolInput, R, Raw> = Definition<P> & {
   inputSchema: S;
   kind: 'action';
+  reply?: (result: R) => string;
   paginate?: never;
 } & Projection<R, Raw> & (
   | { execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>; prepare?: never }
@@ -125,8 +127,8 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       request.abortSignal?.throwIfAborted();
     };
     if (kind === 'read') {
-      if ('prepare' in definition || 'toModelOutput' in definition)
-        throw new TypeError('Only catalog actions support prepare or toModelOutput');
+      if ('prepare' in definition || 'toModelOutput' in definition || 'reply' in definition)
+        throw new TypeError('Only catalog actions support prepare or toModelOutput or reply');
       const { execute: handler, outputSchema } = definition;
       if (typeof handler !== 'function') throw new TypeError('Catalog reads require an execute function');
       const readHandler = handler.bind(definition);
@@ -189,6 +191,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
         description,
         inputSchema,
         ...action,
+        ...(definition.reply && { reply: definition.reply }),
         ...(project && { toModelOutput: project }),
       });
     }

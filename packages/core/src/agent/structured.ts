@@ -364,11 +364,7 @@ export function structuredRuntime<Reply, Context extends object>(
           outputBytes,
           signal,
         });
-        const endWithoutAnswer = () => {
-          observation.maxStepsReached = generation.remaining === 0;
-          return exhausted();
-        };
-        const reply = await runTurn<Context & AnswerStep, Reply, ReturnType<typeof selection.query>>({
+        return runTurn<Context & AnswerStep, Reply, ReturnType<typeof selection.query>>({
           // The final draft slot may instead carry a reviewed clarification.
           // It cannot authorize another read or action. Explicit limits still win.
           maxSteps: plan ? generations : maxSteps,
@@ -411,12 +407,13 @@ export function structuredRuntime<Reply, Context extends object>(
           },
           unavailable: () =>
             draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable(),
-          exhausted: endWithoutAnswer,
+          exhausted: () => {
+            observation.maxStepsReached = generation.remaining === 0;
+            return exhausted();
+          },
           aborted,
           answer: exhausted,
         });
-        // A text receipt cannot satisfy a required structured draft.
-        return output && draft.started && progress.stopped ? endWithoutAnswer() : reply;
       }
       const { value: reply, budget } = await withSettlement(
         ledger,

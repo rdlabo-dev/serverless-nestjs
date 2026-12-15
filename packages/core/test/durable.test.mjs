@@ -137,7 +137,9 @@ for (const [approval, checkpoints] of [
       store.save = async () => {
         throw Error('offline');
       };
-      assert.equal((await retry()).errorCode, 'internal_error');
+      const failed = await retry();
+      assert.equal(failed.errorCode, 'internal_error');
+      assert.match(failed.text, outcome === 'completed' ? /completed/ : /not executed/);
       store.save = save;
       const [turn] = await Promise.all([retry(), retry()]);
       assert.match(turn.text, outcome === 'completed' ? /completed/ : /not executed/);

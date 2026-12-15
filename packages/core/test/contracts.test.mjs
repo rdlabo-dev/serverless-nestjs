@@ -183,7 +183,7 @@ function actionWorkers(log) {
 }
 
 function testAgentContract(name, connect) {
-  for (const mode of ['private', 'projected', 'denied', 'projection error', 'invalid output']) {
+  for (const mode of ['projected', 'denied']) {
     test(name + ' action output ' + mode, async () => {
       const log = [],
         saved = new Map();
@@ -198,16 +198,10 @@ function testAgentContract(name, connect) {
           writes++;
           return { quantity: 7, privateId: 'never-publish' };
         },
-        ...(mode === 'private'
-          ? {}
-          : {
-              ...(mode === 'invalid output' && { outputSchema: z.never() }),
-              toModelOutput(result) {
-                projects++;
-                if (mode === 'projection error') throw new Error('never-publish');
-                return { status: 'spoofed', operation: 'public-operation', remainingStock: result.quantity };
-              },
-            }),
+        toModelOutput(result) {
+          projects++;
+          return { remainingStock: result.quantity };
+        },
       });
       const observed = [];
       const agent = createAgent({
@@ -237,18 +231,12 @@ function testAgentContract(name, connect) {
       );
       assert.doesNotMatch(JSON.stringify(observed), /remainingStock|never-publish|public-operation|Reserve one/);
       assert.equal(observed.at(-1).totalTokens, turn.usage.totalTokens);
-      const wire = JSON.stringify(log);
-      if (mode === 'denied') {
-        assert.equal(turn.text, 'Confirmation required. No action taken.');
-        assert.doesNotMatch(wire, /confirmation_required/);
-      } else assert.match(wire, /completed/);
-      assert.equal(wire.includes('remainingStock'), mode === 'projected');
-      assert.equal(wire.includes('public-operation'), mode === 'projected');
+      assert.equal(turn.text, mode === 'denied' ? 'Confirmation required. No action taken.' : 'Action completed.');
       const next = await agent.runStreamed('Check again', { ...options, threadId: turn.threadId }).result;
       assert.equal(next.finishReason, 'completed');
       assert.equal(next.budget.usedTokens, turn.usage.totalTokens + next.usage.totalTokens);
       assert.equal(writes, mode === 'denied' ? 0 : 1);
-      assert.equal(projects, ['private', 'denied'].includes(mode) ? 0 : 1);
+      assert.equal(projects, 0);
       assert.deepEqual(JSON.parse([...saved.values()][0]).state.recent, ['Reserve one', turn.text, 'Check again', next.text]);
       assert.doesNotMatch(JSON.stringify([log, ...saved.values(), turn, next]), /never-publish|spoofed|privateId/);
     });
@@ -805,7 +793,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       reopen: (owner = scope) => create().resumeThread(thread.id, { scope: owner }),
     };
   }
-  test(name + ' preserves the completed write when the answer budget is denied', async () => {
+  test(name + ' finishes a checkpointed approval without spending an answer budget', async () => {
     const { thread, writes, log } = interruptFixture(true);
     const budget = { accountId: 'shop', limitTokens: 50000 };
     const first = await thread.run('reserve red', { budget });
@@ -813,12 +801,14 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     const calls = log.length;
     const decision = { interruptId: first.interrupt.interruptId, approved: true };
     const result = await thread.resume(decision, { budget: { ...budget, limitTokens: 0 } });
-    assert.equal(result.finishReason, 'budget_exceeded');
+    assert.equal(result.finishReason, 'completed');
+    assert.equal(result.text, 'Action completed.');
+    assert.equal(result.usage.totalTokens, 0);
     assert.equal(log.length, calls);
     assert.equal(writes.length, 1);
     assert.deepEqual(result.usage.entries.map(e => e.metric), ['tool.dispatch']);
     assert.deepEqual(result.trace.map(e => [e.stage, e.name, e.status]), [['tool', 'reserve', 'completed']]);
-    assert.equal((await thread.recover(first.runId, { budget })).finishReason, 'completed');
+    assert.equal((await thread.recover(first.runId, { budget })).errorCode, 'thread_conflict');
     assert.equal(writes.length, 1);
   });
 
@@ -921,7 +911,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     assert.equal(conversations.rows.values().next().value.interrupt.state, 'invalidated');
     assert.equal(writes.length, 0);
   });
-  test(name + ' passes output instructions through post-write drafts', async () => {
+  test(name + ' validates a host receipt without generating a draft', async () => {
     const log = [];
     let writes = 0;
     const reserve = portable({
@@ -930,11 +920,22 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       inputSchema: z.object({ sku: z.string() }),
       approve: () => true,
       execute: () => ++writes,
+      reply: count => JSON.stringify({ count }),
     });
     const agent = createAgent({ provider: connect(log), tools: { reserve } });
-    const turn = await agent.run('reserve', { output: z.object({ ok: z.boolean() }) });
+    const turn = await agent.run('reserve', { output: z.object({ count: z.number() }) });
     assert.equal(writes, 1);
-    assert.deepEqual(turn.output, { ok: true });
+    assert.deepEqual(turn.output, { count: 1 });
+    const controller = new AbortController();
+    const aborted = await createAgent({ provider: connect([]), tools: { reserve } }).run('reserve', {
+      signal: controller.signal,
+      output: z.object({ count: z.number() }).refine(async () => {
+        controller.abort();
+        return true;
+      }),
+    });
+    assert.equal(aborted.finishReason, 'cancelled');
+    assert.equal(aborted.text, 'Action completed.');
   });
   for (const mode of ['decline', 'stale', 'expired', 'lost receipt']) {
     test(name + ' stops replay after ' + mode, async () => {
@@ -1019,7 +1020,7 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
   );
 }
 
-test('direct validates continuation limits before committing a confirmed write', async () => {
+test('direct approval needs no model output capability', async () => {
   let writes = 0;
   const reserve = portable({
     kind: ToolKind.Action,
@@ -1037,13 +1038,13 @@ test('direct validates continuation limits before committing a confirmed write',
   const thread = agent.startThread({ scope: ['tenant'] });
   const turn = await thread.run('Reserve red');
   const input = { interruptId: turn.interrupt.interruptId, approved: true };
-  await assert.rejects(thread.resume(input, { limits: { maxOutputTokens: 20 } }), /maxOutputTokens/);
-  assert.equal(writes, 0);
-  assert.equal((await thread.resume(input)).finishReason, 'completed');
+  const confirmed = await thread.resume(input, { limits: { maxOutputTokens: 20 } });
+  assert.equal(confirmed.finishReason, 'completed');
+  assert.equal(confirmed.usage.totalTokens, 0);
   assert.equal(writes, 1);
 });
 
-test('direct carries steering through the action draft exactly once', async () => {
+test('direct applies steering before dispatch exactly once', async () => {
   const log = [];
   const reserve = portable({
     kind: ToolKind.Action,
@@ -1057,7 +1058,7 @@ test('direct carries steering through the action draft exactly once', async () =
   assert.equal(execution.steer('Reply in French'), true);
   assert.equal((await execution.result).finishReason, 'completed');
   const requests = log.filter((body) => body.input && body.tools);
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
   for (const body of requests) assert.equal(body.input.filter((row) => row.content === 'Reply in French').length, 1);
 });
 

@@ -98,7 +98,7 @@ export interface StructuredThread<Reply> {
 export function threadText(reply: object | string): string {
   if (typeof reply === 'string') return reply;
   if ('message' in reply && typeof reply.message === 'string' && reply.message.trim()) return reply.message;
-  return operationReceipt(reply)?.text ?? 'Structured reply returned.';
+  return operationReceipt(reply) ?? 'Structured reply returned.';
 }
 
 type Execute<R> = (
