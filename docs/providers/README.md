@@ -179,3 +179,31 @@ text-only fallback.
 
 For a custom review callback, declare the provider with `satisfies ModelProvider`
 from `@agent-inside/core/ai-sdk` so TypeScript infers the decision input and signal.
+
+## Verify attachment support
+
+After building, run `node --test packages/core/test/media-providers.test.mjs`.
+This checks the serialized requests from OpenAI Chat and Responses, Gemini,
+Vertex Express, Anthropic and OpenRouter with an offline transport. It covers
+JPEG, PNG, ordered pairs, action and answer review, and refusal to execute
+after an invalid review. WAV checks cover Chat, Gemini, Vertex and OpenRouter.
+An adapter accepting bytes does not establish a particular model's capabilities.
+
+For a **paid**, opt-in check, prepare two synthetic solid blue images of the
+same item. Supply a model configured for image input, tool calls and structured
+review. Run each case separately under your provider's spending limits.
+
+```js
+import { readFile } from 'node:fs/promises';
+import { checkLabels } from './eval/media.mjs';
+
+const jpg = { mediaType: 'image/jpeg', data: await readFile('blue.jpg') };
+const png = { mediaType: 'image/png', data: await readFile('blue.png') };
+for (const images of [[jpg], [png], [jpg, png]]) {
+  console.log(await checkLabels(model, images));
+}
+```
+
+The check requires exactly one lookup for blue and a final count of 17.
+For multiple images, say whether they show different products or different
+views of one product. A completed run alone cannot establish a correct lookup.
