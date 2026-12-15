@@ -1,3 +1,5 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import { validateInput } from '../validate.js';
 import type { TurnResponse, TokenReport } from './wire.js';
 import type { Checkpoint } from '../context/compaction.js';
 
@@ -9,7 +11,7 @@ type InvalidReply<R> = R extends readonly unknown[] | PromiseLike<unknown> | Fun
   : Extract<keyof Metadata, keyof R> extends never
     ? never
     : R;
-export type ReplySchema<R extends object> = { parse(value: unknown): R } & ([InvalidReply<R>] extends [never]
+export type ReplySchema<R extends object> = StandardSchemaV1<unknown, R> & ([InvalidReply<R>] extends [never]
   ? unknown
   : never);
 
@@ -23,10 +25,10 @@ function count(value: unknown): number {
 
 // Validate transport metadata independently of the app's reply schema.
 // Clients must never advance a transcript on an incomplete response.
-export function parseReply(
+export async function parseReply(
   raw: object,
-  schema?: { parse(value: unknown): object },
-): (TurnResponse & Metadata) | Metadata {
+  schema?: StandardSchemaV1<unknown, object>,
+): Promise<(TurnResponse & Metadata) | Metadata> {
   if (!record(raw)) throw new TypeError();
   const { usage, budget, checkpoint, ...payload } = raw;
   const metadata: Metadata = {};
@@ -48,10 +50,12 @@ export function parseReply(
     metadata.checkpoint = { through: checkpoint.through, summary: checkpoint.summary };
   }
   if (schema) {
-    const reply = schema.parse(payload);
+    const parsed = await validateInput(schema, payload);
+    if (parsed.issues) throw new TypeError();
+    const reply = parsed.value;
     if (!record(reply)) throw new TypeError();
     if (typeof reply.then === 'function') {
-      // JavaScript callers can still supply an async parser. Consume its rejection.
+      // A parser may resolve asynchronously but its payload must be a plain record.
       void Promise.resolve(reply).catch(() => undefined);
       throw new TypeError();
     }

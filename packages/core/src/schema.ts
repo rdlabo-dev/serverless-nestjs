@@ -14,14 +14,3 @@ export function inputShape(schema: ModelSchema) {
   // Converters may attach non-enumerable metadata. Only the JSON view goes to the model.
   return encode(structuredClone(shape));
 }
-
-// Zod probes synchronously before retrying async transforms through ~standard.
-// Use its async entry point once, including for transforms that throw.
-export async function validateInput(schema: ModelSchema, value: unknown): Promise<StandardSchemaV1.Result<unknown>> {
-  const spec = schema['~standard'];
-  if (spec.vendor === 'zod' && 'safeParseAsync' in schema && typeof schema.safeParseAsync === 'function') {
-    const parsed = await schema.safeParseAsync(value);
-    return parsed.success ? { value: parsed.data } : { issues: parsed.error.issues };
-  }
-  return spec.validate(value);
-}

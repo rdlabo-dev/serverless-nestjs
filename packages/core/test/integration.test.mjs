@@ -233,7 +233,7 @@ test('the client only advances history after a whole reply and rejects duplicate
   decoder.cumulative(frame);
   decoder.cumulative(frame);
   assert.throws(() => decoder.feed(frame), AgentClientError);
-  assert.throws(() => decoder.finish(), AgentClientError);
+  await assert.rejects(decoder.finish(), AgentClientError);
 });
 
 test('cached input affects the estimate while reported charges take precedence', async () => {
@@ -324,17 +324,16 @@ for (const mode of ['json', 'sse']) {
     await assert.rejects(custom.send('test'), { status: 502 });
     const controller = new AbortController();
     for (const parse of [() => new Date(), () => Promise.reject(new Error('private')), () => ({ budget: {} })]) {
-      const invalid = createAgentClient({ ...options, replySchema: { parse } });
+      const invalid = createAgentClient({ ...options, replySchema: z.unknown().transform(parse) });
       await assert.rejects(invalid.send('test'), { status: 502 });
     }
     const cancelling = createAgentClient({
       ...options,
-      replySchema: {
-        parse() {
-          controller.abort();
-          return { message: 'late' };
-        },
-      },
+      replySchema: z.unknown().transform(async () => {
+        await Promise.resolve();
+        controller.abort();
+        return { message: 'late' };
+      }),
     });
     await assert.rejects(cancelling.send('test', { signal: controller.signal }), { name: 'AbortError' });
     assert.equal(advanced, 0);
@@ -346,26 +345,26 @@ for (const mode of ['json', 'sse']) {
   });
 }
 
-test('custom transports validate JSON and SSE with the same payload and accounting contract', () => {
+test('custom transports validate JSON and SSE with the same payload and accounting contract', async () => {
   const replySchema = z.strictObject({ stock: z.number() });
   const reply = { stock: 12, usage: { totalTokens: 42 } };
   const decoder = createReplyDecoder({ replySchema });
   decoder.feed('event: reply\ndata: ' + JSON.stringify(reply) + '\n\n');
-  assert.deepEqual(decoder.finish(), reply);
-  assert.deepEqual(createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), reply);
+  assert.deepEqual(await decoder.finish(), reply);
+  assert.deepEqual(await createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), reply);
   for (const invalid of [{ stock: '12' }, { stock: 12, usage: { totalTokens: -1 } }, { stock: 12, budget: {} }]) {
-    assert.throws(() => createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
+    await assert.rejects(createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
       status: 502,
       code: 'invalid_response',
     });
   }
 });
 
-test('a malformed stream cannot later publish a prior valid reply', () => {
+test('a malformed stream cannot later publish a prior valid reply', async () => {
   const decoder = createReplyDecoder({ replySchema: z.object({ stock: z.number() }) });
   decoder.feed('event: reply\ndata: {"stock":12}\n\n');
   assert.throws(() => decoder.feed('event: reply\ndata: {"stock":13}\n\n'), AgentClientError);
-  assert.throws(() => decoder.finish(), AgentClientError);
+  await assert.rejects(decoder.finish(), AgentClientError);
 });
 
 test('XHR and fetch agree on stream type and error envelopes', () => {
@@ -376,4 +375,32 @@ test('XHR and fetch agree on stream type and error envelopes', () => {
     assert.equal(AgentClientError.fromResponse(429, body).code, 'busy');
   }
   assert.equal(AgentClientError.fromResponse(502, 'proxy').code, 'unknown');
+});
+
+test('client accepts async Valibot validation without a model converter', async () => {
+  const v = await import('valibot');
+  const replySchema = v.pipeAsync(v.strictObject({ n: v.number() }), v.transformAsync(async ({ n }) => ({ count: n })));
+  const decoder = createReplyDecoder({ replySchema });
+  decoder.feed('event: reply\ndata: {"n":2,"usage":{"totalTokens":4}}\n\n');
+  assert.deepEqual(await decoder.finish(), { count: 2, usage: { totalTokens: 4 } });
+  await assert.rejects(decoder.finish(), AgentClientError);
+});
+
+test('cancellation settles a pending reply without waiting for validation or advancing history', async () => {
+  const controller = new AbortController();
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const client = createAgentClient({
+    endpoint: '/chat', fetch: async () => Response.json({ message: 'ok' }),
+    replySchema: z.unknown().transform(async () => {
+      started.resolve();
+      return pending.promise;
+    }),
+    history: { prepare: () => ({ body: {}, transcript: { advance: assert.fail } }) },
+  });
+  const result = client.send('stock', { signal: controller.signal });
+  await started.promise;
+  controller.abort();
+  await assert.rejects(result, { name: 'AbortError' });
+  pending.reject(new Error('late failure'));
 });

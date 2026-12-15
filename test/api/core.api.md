@@ -1224,7 +1224,7 @@ export declare class AgentClientError extends Error {
 interface Decoder<R> {
     feed(chunk: string): void;
     cumulative(text: string): void;
-    finish(json?: string): R;
+    finish(json?: string): Promise<R>;
 }
 export declare function createReplyDecoder(options?: {
     onProgress?: Progress;
@@ -3920,6 +3920,7 @@ export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never : B 
 } : B extends string | number | boolean | null ? B : never;
 
 // transport/reply.d.ts
+import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { TurnResponse, TokenReport } from './wire.js';
 import type { Checkpoint } from '../context/compaction.js';
 type Metadata = Partial<TokenReport> & {
@@ -3927,9 +3928,7 @@ type Metadata = Partial<TokenReport> & {
 };
 export type StructuredClientReply<R extends object> = R & Metadata;
 type InvalidReply<R> = R extends readonly unknown[] | PromiseLike<unknown> | Function | Date ? R : Extract<keyof Metadata, keyof R> extends never ? never : R;
-export type ReplySchema<R extends object> = {
-    parse(value: unknown): R;
-} & ([
+export type ReplySchema<R extends object> = StandardSchemaV1<unknown, R> & ([
     InvalidReply<R>
 ] extends [
     never

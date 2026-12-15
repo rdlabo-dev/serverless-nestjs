@@ -190,7 +190,7 @@ Keep enforcement in the inventory service as well.
 Use `createToolCatalog` from `@agent-inside/core/tools` when many operations
 share the same target checks. Register each group synchronously at startup.
 A group receives a typed `RegisterTool<Context, Permission>` function. Each
-definition supplies a name, kind, permission, description, Zod object schema
+definition supplies a name, kind, permission, description, object input schema
 and executor. Keep user data and services in the request context.
 
 Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app

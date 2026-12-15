@@ -391,7 +391,7 @@ const dictionary = z.record(z.string(), z.string());
 createReplyDecoder({ replySchema: dictionary });
 // @ts-expect-error the fetch client shares the same reserved metadata
 createAgentClient({ endpoint: '/screen', replySchema: dictionary });
-const decoded = createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
+const decoded = await createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
 const stock: number = decoded.stock;
 void stock;
 
