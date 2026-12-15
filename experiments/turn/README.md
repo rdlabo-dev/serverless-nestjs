@@ -23,6 +23,10 @@ python3 -m pip install maturin==1.16.0
 sh experiments/turn/build.sh
 ```
 
+After the root build, Cargo uses Node to embed the existing Core prompt text.
+Rust selects the review criteria and composes each system message. Neither
+binary needs Node to load these strings at runtime.
+
 The script checks Rust and TypeScript, compiles Wasm, builds a wheel, installs
 it offline into a separate virtual environment, and runs the comparison.
 Use a separate Cargo target directory for each checkout. No npm package loads
@@ -53,10 +57,10 @@ arguments can be str, bool or integers in the JavaScript safe range. Type
 hints and docstrings produce the provider schema. Read results must be JSON
 values. Use async functions for nontrivial I/O as sync functions run inline.
 
-- `provider.generate(question, *, tools, history, promoted)` returns a
+- `provider.generate(question, *, tools, history, promoted, system)` returns a
   `{"text":"..."}` or `{"calls":[{"name":"stock","args":{"sku":"red"}}]}`
   proposal. Each run has its own history of proposals, verdicts and results.
-- `provider.review(question, proposal, *, tools, history)` reviews one call
+- `provider.review(question, proposal, *, tools, history, rubric)` reviews one call
   or answer. Both support `accept`, `retry`, `clarify`, `blocked` and `lookup`.
   Only calls support `arguments`. Clarifications and blockers allow only
   replies for the rest of the turn. A lookup requires a successful read
@@ -98,7 +102,9 @@ the synthetic inventory.
 [baseline.mjs](baseline.mjs) checks the SDK and Workers against explicit
 expectations, including token totals. [compare.mjs](compare.mjs) compares
 the Rust hosts with this baseline for offered business tools, calls, reviews, model promotion per
-generation and terminal outcome. It checks returned evidence separately.
+generation and terminal outcome. The text hosts also match the SDK system
+message and ordered review criteria. Workers uses separate criteria for its
+terminal tools, checked against the corresponding Core definitions. It checks returned evidence separately.
 Only the reference adapters meter synthetic tokens. The probe has no ledger.
 
 ## What can be shared?

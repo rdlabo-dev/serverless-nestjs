@@ -4,8 +4,24 @@
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
+
+#[derive(Deserialize)]
+struct Prompts {
+    language: String,
+    evidence: String,
+    repairs: std::collections::HashMap<String, String>,
+    read: String,
+    action: String,
+    answer: String,
+}
+
+static PROMPTS: LazyLock<Prompts> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/prompts.json")))
+        .expect("invalid prompt catalog")
+});
 
 #[derive(Deserialize, Serialize, PartialEq, Clone)]
 struct Call {
@@ -46,6 +62,7 @@ pub struct Turn {
     phase: Phase,
     remaining: u32,
     promoted: bool,
+    correction: Option<&'static str>,
     scope: Scope,
     rejected: Vec<Call>,
     completed: Vec<Call>,
@@ -67,7 +84,16 @@ impl Turn {
         }
         self.remaining -= 1;
         self.phase = Phase::Generate;
-        json!({"generate":{"promoted":self.promoted, "evidence":evidence, "tools":self.tools()}})
+        let mut system = PROMPTS.language.clone();
+        if !self.reads.is_empty() || !self.actions.is_empty() {
+            system.push(' ');
+            system.push_str(&PROMPTS.evidence);
+        }
+        if let Some(correction) = self.correction {
+            system.push(' ');
+            system.push_str(correction);
+        }
+        json!({"generate":{"system":system, "promoted":self.promoted, "evidence":evidence, "tools":self.tools()}})
     }
 
     fn repair(&mut self, verdict: &Value, call: Option<&Call>) -> Result<Value, &'static str> {
@@ -100,6 +126,9 @@ impl Turn {
             }
             _ => return Err("unsupported verdict"),
         }
+        self.correction = verdict
+            .as_str()
+            .map(|reason| PROMPTS.repairs[reason].as_str());
         Ok(self.generate(Value::Null))
     }
 
@@ -107,7 +136,12 @@ impl Turn {
         if self.rejected.contains(&calls[index]) {
             return json!({"stop": if self.remaining == 0 {"max_steps"} else {"error"}});
         }
-        let request = json!({"review":calls[index]});
+        let rubric = if self.reads.contains(&calls[index].name) {
+            &PROMPTS.read
+        } else {
+            &PROMPTS.action
+        };
+        let request = json!({"review":calls[index], "rubric":rubric});
         self.phase = Phase::Review(calls, index);
         request
     }
@@ -125,7 +159,7 @@ impl Turn {
                 return Ok(self.regenerate())
             }
             Proposal::Answer { text } if !matches!(self.scope, Scope::Correct(_)) => {
-                let request = json!({"review":{"text":text}});
+                let request = json!({"review":{"text":text}, "rubric":PROMPTS.answer});
                 self.phase = Phase::Answer(text);
                 return Ok(request);
             }
@@ -183,6 +217,7 @@ impl Turn {
                 if matches!(self.scope, Scope::Lookup | Scope::Correct(_)) {
                     self.scope = Scope::Reads;
                 }
+                self.correction = None;
                 self.completed.extend(calls);
                 self.rejected.clear();
                 self.generate(input)
@@ -217,6 +252,7 @@ fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
         phase: Phase::Start,
         remaining,
         promoted: false,
+        correction: None,
         scope: Scope::All,
         rejected: vec![],
         completed: vec![],

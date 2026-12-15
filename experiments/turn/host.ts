@@ -9,6 +9,8 @@ export async function replay(scenario: typeof cases[number]) {
   const turn = new Turn(scenario.maxSteps ?? 5, ['stock'], ['reserve']);
   const { calls, stock, reserve } = inventory();
   const tools = { stock, reserve };
+  const prompts: string[] = [];
+  const rubrics: string[] = [];
   const reviewed: string[] = [];
   const generations: boolean[] = [];
   const evidence = [];
@@ -18,11 +20,13 @@ export async function replay(scenario: typeof cases[number]) {
     for (;;) {
       const request = JSON.parse(turn.step(JSON.stringify(response)));
       if ('generate' in request) {
+        prompts.push(request.generate.system);
         offered.push(request.generate.tools);
         generations.push(request.generate.promoted);
         if (request.generate.evidence) evidence.push(request.generate.evidence);
         response = scenario.steps[generations.length - 1];
       } else if ('review' in request) {
+        rubrics.push(request.rubric);
         const p = request.review;
         reviewed.push(p.text ?? p.name + ':' + p.args.sku);
         response = scenario.reviews[reviewed.length - 1][1];
@@ -31,7 +35,7 @@ export async function replay(scenario: typeof cases[number]) {
           (call: { name: keyof typeof tools; args: { sku: string } }) => tools[call.name](call.args),
         ));
       } else {
-        return { calls, reviewed, offered, generations, evidence, outcome: request };
+        return { calls, reviewed, prompts, rubrics, offered, generations, evidence, outcome: request };
       }
     }
   } finally {
