@@ -5,13 +5,6 @@ import { restrictInference } from '../loop/generation.js';
 import type { decisions } from '../loop/decisions.js';
 import { isRead } from '../tools/reads.js';
 
-function hasNextPage(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false;
-  if ('nextCursor' in value) return typeof value.nextCursor === 'string' && value.nextCursor.length > 0;
-  return 'nextOffset' in value && typeof value.nextOffset === 'number' &&
-    Number.isSafeInteger(value.nextOffset) && value.nextOffset > 0;
-}
-
 // Each turn owns its own selection. Review may narrow the offered catalog,
 // but an action that has run can never be offered again through a repair.
 export function managedTools(
@@ -68,12 +61,12 @@ export function managedTools(
   return {
     tools,
     review: check,
-    observed(call: import('../loop/turn.js').ToolCall, value: unknown) {
+    observed(call: import('../loop/turn.js').ToolCall) {
       progress.observed(call);
       if (!offered) return;
-      // A selected read may need another page. Never force it or reopen writes.
-      optional = hasNextPage(value);
-      offered = optional ? [call.name] : [];
+      // The first read is a hint. Further evidence is optional and never reopens writes.
+      optional = true;
+      offered = readNames;
     },
     retryRead: () => progress.repair?.target === 'reads' && !!offered?.length,
     select(name?: string) {

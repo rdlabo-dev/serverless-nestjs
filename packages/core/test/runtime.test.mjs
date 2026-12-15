@@ -521,3 +521,24 @@ test('an empty call list cannot suppress a billed token record', async () => {
   }), /Inconsistent/);
   assert.equal((await budget.reserve(1)).reply.status, 429);
 });
+
+test('a successful replacement read ends the read-only repair', async () => {
+  const { provider, queries } = fixture(
+    [['stock', { day: 0 }], ['sales', { day: 0 }], answer('Seven sold')],
+    ['lookup', 'accept', 'accept'],
+    'stock',
+  );
+  const executed = [];
+  const agent = createStructuredAgent({
+    provider,
+    models,
+    tools: [
+      defineRead('stock', 'Stock', schema, () => executed.push('stock')),
+      defineRead('sales', 'Sales', schema, () => { executed.push('sales'); return 7; }),
+    ],
+  });
+  const result = await agent.ask('How many sold?');
+  assert.deepEqual(executed, ['sales']);
+  assert.ok(queries[2].tools.some(tool => tool.name === ReplyTool.Answer));
+  assert.deepEqual(result.reply, { message: 'Seven sold' });
+});

@@ -9,6 +9,9 @@
 Define your business logic and permissions once. Your app can answer questions
 in chat and let external AI clients call the same operations over MCP.
 
+For chat, start with `createAgent` from `@agent-inside/core/ai-sdk`.
+For your own provider without the AI SDK, import `createAgent` from `@agent-inside/core`.
+
 [Set up the offline examples](#try-it-offline) once, then choose a starting point.
 These commands need no API key.
 

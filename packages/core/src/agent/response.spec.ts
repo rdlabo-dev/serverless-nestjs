@@ -254,9 +254,9 @@ it('turns a single read into a reviewed reply, never returns the evidence or rep
     const proposal = input.state.proposal as { answer?: string };
     return { tokens: 1, answers: { review: decision(proposal.answer === '11' ? 'retry' : 'accept') } };
   };
-  const transport = vi.fn<StructuredTransport>().mockImplementation(async ({ required, input, model }) => {
+  const transport = vi.fn<StructuredTransport>().mockImplementation(async ({ required, input, model, tools }) => {
     if (required === 'stock') return { status: 'calls', tokens: 2, calls: [{ name: 'stock', args: {} }] };
-    expect(required).toBe(ReplyTool.Answer);
+    expect(tools.map(tool => tool.name)).toContain(ReplyTool.Answer);
     expect(JSON.stringify(input)).toContain('ledger');
     return {
       status: 'calls',
@@ -540,7 +540,7 @@ it('bounds live evidence for generation and review but saves the complete observ
     return {
       status: 'calls',
       tokens: 1,
-      calls: [{ name: required!, args: required === ReplyTool.Answer ? { message: 'Narrow the search' } : {} }],
+      calls: [{ name: required ?? ReplyTool.Answer, args: required ? {} : { message: 'Narrow the search' } }],
     };
   };
   const assistant = createStructuredAgent({

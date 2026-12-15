@@ -35,7 +35,7 @@ export function structuredTools<Context extends object, Reply>(options: {
   // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
     if (options.observation.control?.instructions.length) return { read: 'other' };
-    if (options.observation.journal?.restored.length) return { ...options.metadata, read: 'other' };
+    if (successfulSteps.size || options.observation.journal?.restored.length) return { ...options.metadata, read: 'other' };
     return options.metadata ?? {};
   }
   function query(step: number) {
@@ -48,6 +48,9 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
+    if (successfulSteps.size && catalog && options.metadata?.read && options.metadata.read !== 'other') {
+      tools = tools.filter((tool) => lookup in tool || replyKind(tool) !== undefined);
+    }
     const input = [...prepared.input];
     const facts = options.observation.journal?.evidence();
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
@@ -88,7 +91,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       required = undefined;
     } else if (scope) {
       target = scope.required;
-    } else if (catalog && evidence.length && ((metadata?.read && metadata.read !== 'other') || correction)) {
+    } else if (catalog && evidence.length && correction) {
       target ??= ReplyTool.Answer;
     }
     if (target) {
@@ -140,6 +143,7 @@ export function structuredTools<Context extends object, Reply>(options: {
           lookup in tool
             ? (call) => {
                 successfulSteps.add(step);
+                plan?.readCompleted();
                 progress.observed(call);
               }
             : undefined,

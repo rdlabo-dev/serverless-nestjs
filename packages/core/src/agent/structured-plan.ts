@@ -211,6 +211,9 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
       const read = required ?? rejectedRead;
       return read && names.has(read) ? plan.tools.find((tool) => tool.name === target && replyKind(tool)) : undefined;
     },
+    readCompleted() {
+      rejectedRead = undefined;
+    },
     reconsiderRead(required?: string) {
       if (required && names.has(required)) rejectedRead = required;
     },
