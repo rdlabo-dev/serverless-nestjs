@@ -10,7 +10,7 @@ import type { TurnUsage, TraceEntry } from './accounting.js';
 
 /** One scoped account row: settled charges plus pending reservations. */
 export interface MonthlyAccount {
-  /** Persisted review outcomes riding with usage for cost-aware routing. */
+  /** Per-model usage and reviewer decisions. */
   outcomes?: Outcomes;
   /** Settled token spend. */
   tokens: number;
@@ -68,8 +68,6 @@ export interface ReservedBudget<Reply = Response> extends ReservationLimits {
 
 /** An accepted reservation; `settle` commits the turn's actual usage. */
 export interface TokenGrant {
-  /** Review outcomes observed before the grant. */
-  outcomes?: Outcomes;
   grantedTokens?: number;
   /** Commit actual usage and recover the unused reservation. */
   settle(usage: TurnUsage): Promise<void | TokenBudget>;
@@ -229,7 +227,7 @@ function createBudget(
         if (tokens <= 0 || tokens > remaining) return 0;
         if (monthlyUSD !== undefined && (row.unpriced > 0 || exceeds(monthlyUSD, [row.usd, reserveUSD, ...holds.map(h => h.usd)]))) return 0;
         row.holds[id] = { tokens, usd: reserveUSD, createdAt, expiresAt: createdAt + holdTtlMs };
-        return { grantedTokens: tokens, outcomes: row.outcomes ?? {} };
+        return { grantedTokens: tokens };
       });
       if (!grant)
         return {
@@ -338,7 +336,7 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
         if (result) return balance(limitTokens, result.usedTokens);
       };
       let pending: ReturnType<typeof commit> | undefined;
-      return { outcomes: hold.outcomes, settle: (usage: TurnUsage) => (pending ??= commit(usage)) };
+      return { settle: (usage: TurnUsage) => (pending ??= commit(usage)) };
     },
   };
 }

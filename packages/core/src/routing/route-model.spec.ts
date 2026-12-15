@@ -69,15 +69,8 @@ it('uses prices per successful attempt without guessing an input/output mix or l
   ).toBe('reasoning');
 });
 
-it('uses token counts only while both candidates are unpriced', async () => {
-  const { modelHistory } = await import('./outcomes.js');
-  const history = modelHistory({
-    [JSON.stringify(['routine', 'small'])]: { attempts: 10, accepted: 10, cost: null, tokens: 500 },
-    [JSON.stringify(['routine', 'large'])]: { attempts: 10, accepted: 10, cost: null, tokens: 400 },
-  });
-  expect((await routeModel({ models, history }, 'stock', context)).tier).toBe('advanced');
-  for (const name of ['small', 'large']) {
-    const rates = { [name]: { input: 500, output: 500 } };
-    expect((await routeModel({ models, history, rates }, 'stock', context)).tier).toBe('routine');
-  }
+it('keeps ineligible tiers out of pricing and retries', async () => {
+  const rates = { small: { input: 1, output: 2 }, medium: { input: 0, output: 0 } };
+  const route = await routeModel({ models, rates, eligible: ['routine', 'advanced'] }, 'stock', context);
+  expect([0, 1, 2].map(route.modelForAttempt)).toEqual(['small', 'large', 'large']);
 });

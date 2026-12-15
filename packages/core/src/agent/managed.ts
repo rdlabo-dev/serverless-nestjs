@@ -11,7 +11,7 @@ import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js'
 import { turnGeneration, turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/outputs.js';
 import { tokenAllowance, type TokenAllowance, type TokenGrant } from '../usage/budget.js';
-import { modelHistory, recordRoutingOutcome, type ModelHistory } from '../routing/outcomes.js';
+import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
 import { repairs } from '../loop/repair.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 export type { ConversationStore } from '../conversation/store.js';
@@ -71,7 +71,7 @@ export interface ManagedOptions
   jev: JevDecision;
   /** Per-model prices for cost-aware routing. */
   rates?: Rates;
-  /** Persisted review outcomes used to adjust model selection. */
+  /** Optional record of model usage and reviewer decisions. */
   modelHistory?: ModelHistory;
   /** Messages kept verbatim in `state.recent`. Prompt selection depends on context limits. @default 6 */
   recentCount?: number;
@@ -131,7 +131,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (typeof model === 'string' ? !model.trim() : typeof model?.doGenerate !== 'function')
       throw new TypeError('Missing or invalid model for ' + tier);
   }
-  const history = options.modelHistory ?? options.storage?.modelHistory ?? modelHistory();
+  const history = options.modelHistory ?? options.storage?.modelHistory;
   if (options.sdkTools !== undefined)
     throw new TypeError('Register all tools in the tools map with tool or defineTool');
   checkNoRequest(options);
@@ -190,15 +190,12 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     );
     const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
-    let routingHistory = history;
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
       ledger,
       admission ? (usage) => admission.settle(usage) : undefined,
       async () => {
         signal?.throwIfAborted();
         if (admission) ledger.observation.admitTool = toolAdmission(admission, allowance);
-        if (!options.modelHistory && !options.storage?.modelHistory && admission?.outcomes)
-          routingHistory = modelHistory(admission.outcomes);
         if (admission?.grantedTokens !== undefined) ledger.limit(admission.grantedTokens);
         if (prices && rates && maxTurnTokens !== 0) {
           // Catalog outages must not prevent a turn. Fall back to configured tiers.
@@ -271,7 +268,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               models,
               eligible: thread?.media?.tiers,
               rates,
-              history: routingHistory,
               onRoute: ledger.route,
               reasoningSignal: options.reasoningSignal,
               async classify(question, prior) {
@@ -330,7 +326,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         trace: ledger.trace(),
       }),
     );
-    await recordRoutingOutcome(routingHistory, ledger.total());
+    if (history) await recordModelUsage(history, ledger.total());
     if (balance) result.budget = balance;
     return result;
   }

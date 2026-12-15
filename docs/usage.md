@@ -37,7 +37,7 @@ a JSON representation of a scope. Use the same account ID and store at startup
 or on a run to share a balance across agents. Store keys are opaque.
 
 Only the transactional account settles usage. The optional `modelHistory.record`
-callback feeds future routing. If that callback fails, the settled turn retains
+callback records model statistics. If that callback fails, the settled turn retains
 its answer, trace and usage. Report statistics failures inside your callback.
 Use a stable, unique billing key and expose the totals only to authorized
 users. Configure `storage.usage` with a transactional store across processes.
@@ -73,7 +73,7 @@ reservations or a dollar limit.
 
 ```js
 import { monthlyBudget } from '@agent-inside/core';
-import { modelHistory } from '@agent-inside/core/experimental/agent';
+import { modelHistory } from '@agent-inside/core/structured';
 
 const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
 const history = modelHistory();
@@ -106,21 +106,21 @@ share one promise. Late work can take usage above the limit. Reconcile
 provider records if a worker dies before reporting usage or settlement fails.
 External reservation adapters manage their own expiry and deduplication.
 
-## Routing history
+## Model usage and reviewer decisions
 
-The default assistant remembers reviewed generations in memory. For
-shared storage, pass `storage: { conversations, usage }` with a scoped
+Pass `modelHistory()` to collect generation tokens, costs and review counts
+by difficulty and model. Persist `history.snapshot()` and pass it back to
+`modelHistory(snapshot)` to restore it. The reviewer decides whether to accept
+a generation. Measure task success independently. These statistics never
+change the selected model or override the configured prices.
+
+For shared storage, pass `storage: { conversations, usage }` with a scoped
 `ThreadStore` and an atomic `BudgetStore`, plus a budget with `limitTokens`.
 A reservation can return `outcomes` (initially `{}`) to `reservedTokens`.
 Its store then receives a fifth settlement argument with only this turn’s
 statistics. Use `mergeOutcomes` once inside the same transaction as usage.
 
-The router compares spend per accepted generation for the same difficulty after
-ten reviewed generations per pair. Persist `history.snapshot()` and pass it
-back to `modelHistory(snapshot)` to restore it. Acceptance is a proxy for
-quality. Measure task success separately. With no comparable prices the
-router can compare tokens per acceptance when both models are unpriced.
-It never selects below the required tier. The OpenRouter catalog
+The router never selects below the required tier. The OpenRouter catalog
 is cached for one hour per provider and excludes fixed request fees and
 models without tool support. It also reads the cache price when available.
 
@@ -204,7 +204,7 @@ lock that account, then await `change(account)`. Initialize new
 accounts with `{ tokens: 0, reservations: [] }`. Persist the mutated account and
 return the callback result. Roll back all changes together on failure.
 Include `outcomes: null` or `outcomes: {}` on new accounts to accumulate
-routing statistics. Omit the field to store only charges and reservations.
+model statistics. Omit the field to store only charges and reservations.
 
 Holds release capacity after 120 seconds (configurable with `holdTtlMs`).
 By default they stay in the row until settled, so a late charge can still

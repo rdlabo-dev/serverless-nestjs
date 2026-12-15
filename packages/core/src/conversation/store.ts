@@ -77,19 +77,19 @@ export interface ArtifactStore {
 }
 
 // A shared account persists review outcomes with its usage. A separate
-// modelHistory is optional, for example when learning across billing cycles.
+// modelHistory is optional, for example when reporting across billing cycles.
 export interface AssistantStorage {
   artifacts?: ArtifactStore;
   /** Persists resumable threads. */
   conversations?: ThreadStore;
   /** Shared transactional store for usage admission across workers. */
   usage?: BudgetStore;
-  /** Persists review outcomes used by cost-aware routing. */
+  /** Records model usage and reviewer decisions. */
   modelHistory?: ModelHistory;
 }
 export function checkModelHistory(history: ModelHistory | undefined, field: string) {
   if (history === undefined) return;
-  for (const key of ['rates', 'record', 'observed', 'snapshot'] as const)
+  for (const key of ['record', 'snapshot'] as const)
     if (typeof history?.[key] !== 'function') throw new TypeError('Expected ' + field + '.' + key);
 }
 
