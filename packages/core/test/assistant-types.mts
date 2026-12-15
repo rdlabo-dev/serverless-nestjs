@@ -203,15 +203,15 @@ if (completed.finishReason === FinishReason.Completed) {
 // @ts-expect-error A budget account is distinct from a conversation scope.
 shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
 
-import { createAgentClient, createReplyDecoder, type StructuredClientReply } from '@agent-inside/core/client';
+import { createAgentClient, createReplyDecoder, type ClientResult } from '@agent-inside/core/client';
 const browser = await createAgentClient({ endpoint: '/chat' }).send('red');
-const spent: number = browser.usage.totalTokens;
-const remaining: number | undefined = browser.budget?.remainingTokens;
+const spent: number = browser.meta.usage.totalTokens;
+const remaining: number | undefined = browser.meta.budget?.remainingTokens;
 // @ts-expect-error Old structured field names are invalid on a text turn.
-browser.usage.tokens;
+browser.meta.usage.tokens;
 // @ts-expect-error A type argument cannot validate an unknown network payload.
 createAgentClient<{ message: string }>({ endpoint: '/screen' });
-const screenReply: StructuredClientReply<{ message: string }> = await createAgentClient({
+const screenReply: ClientResult<{ message: string }> = await createAgentClient({
   endpoint: '/screen',
   replySchema: z.object({ message: z.string() }),
 }).send('red');
@@ -330,6 +330,7 @@ agent.startThread(misplacedAuth);
 agent.run(req, misplacedAuth);
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/ai-sdk';
+import { immediateReply } from '@agent-inside/core/http';
 declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
 const custom = createAgentHandler(screenOptions);
 const requestResult = await custom.run({message:'test'});
@@ -393,7 +394,9 @@ const dictionary = z.record(z.string(), z.string());
 createReplyDecoder({ replySchema: dictionary });
 createAgentClient({ endpoint: '/screen', replySchema: dictionary });
 const decoded = await createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
-const stock: number = decoded.data.stock;
+// @ts-expect-error Confirmations do not carry business data.
+decoded.data;
+const stock: number = decoded.finishReason === 'completed' ? decoded.data.stock : 0;
 void stock;
 
 import type { TurnContext } from '@agent-inside/core/ai-sdk';
@@ -432,6 +435,15 @@ createAgentHandler({ ...conversationOptions, prepare: () => ({ context: {}, mess
 createAgentHandler({ ...conversationOptions, prepare: () => ({ context: {}, history: [] }) });
 
 const { transcript: reader, ...plainOptions } = conversationOptions;
+createAgentHandler({ ...plainOptions, prepare: () => immediateReply({ message: 'ready' }) });
+createAgentHandler({ ...conversationOptions, prepare: async () => immediateReply({ message: 'ready' }) });
+createAgentHandler({ ...plainOptions, prepare: () => new Response(null, { status: 403 }) });
+// @ts-expect-error Early replies match the configured public reply type.
+createAgentHandler({ ...plainOptions, prepare: () => immediateReply({ count: 42 }) });
+// @ts-expect-error A transcript cannot bypass the same reply type.
+createAgentHandler({ ...conversationOptions, prepare: async () => immediateReply({ message: 42 }) });
+// @ts-expect-error Resolve asynchronous work before selecting public data.
+immediateReply(Promise.resolve({ message: 'later' }));
 createAgentHandler({
   ...plainOptions,
   prepare(input) {

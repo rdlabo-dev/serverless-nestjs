@@ -25,6 +25,8 @@ import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } 
 import type { Rates } from '../usage/accounting.js';
 import { agentError } from '../transport/errors.js';
 import type { Memory } from '../context/compaction.js';
+import { immediate, type ImmediateReply } from './immediate.js';
+import { replyResponse } from '../transport/http.js';
 
 export interface RequestCatalog<Reply extends object, Context extends object = object> extends Pick<
   RequestPlanOptions<BoundRead<Reply>>,
@@ -103,11 +105,10 @@ export type RequestHandlerOptions<
   format?: (value: import('../tools/controls.js').Step) => Reply;
   /**
    * Build the authorized turn from validated input — never spread the request into it.
-   * Return a ready `Response` for an immediate reply.
+   * Return immediateReply(data) for success or an HTTP error Response.
    */
-  tools(
-    input: Input,
-  ): Promise<AuthorizedTurn<Reply, Context, Scope> | Response> | AuthorizedTurn<Reply, Context, Scope> | Response;
+  tools(input: Input): AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response
+    | Promise<AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response>;
 };
 
 type Delivery = Omit<DeliveryOptions, 'signal'> & { onEvent?: never };
@@ -139,7 +140,12 @@ export function bindRequestHandler<
   async function resolve(input: Input & RequestInput) {
     if (!provider) return agentError('unavailable');
     const turn = await options.tools(input);
-    if (turn instanceof Response) return turn;
+    if (turn instanceof Response) {
+      if (turn.status < 400 || turn.status >= 600)
+        throw new TypeError('Return immediateReply(data) for success or a 4xx/5xx Response from prepare');
+      return turn;
+    }
+    if (immediate in turn) return replyResponse(turn[immediate], { usage: { totalTokens: 0 } });
     checkHostAccess(turn);
     checkPlanLimits(turn);
     const {

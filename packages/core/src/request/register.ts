@@ -11,6 +11,7 @@ import type { GuardFields } from '../tools/guard.js';
 import { bindRequestHandler, type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import { prepareReads, type RequestTool, type ReadRegistry } from '../tools/policies.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
+import { immediate } from './immediate.js';
 
 export type RequestAgentOptions<
   I extends object,
@@ -22,7 +23,7 @@ export type RequestAgentOptions<
   Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 > = RequestConnection<I, R> &
-  RequestSource<I, Q, HostTurn<C, R, Facts, Scope>> &
+  RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>> &
   Omit<ReadRegistry<C, R, T, Fields>, 'reply'> &
   (Step extends R
     ? { reply?: ReadRegistry<C, R, T, Fields>['reply'] }
@@ -121,7 +122,7 @@ function bindRequestAgent(options: RequestAgentOptions<object, object, object>) 
     allow: typeof allow === 'function' ? allow.bind(options) : allow,
     async tools(input) {
       const prepared = await prepare(input);
-      if (prepared instanceof Response) return prepared;
+      if (prepared instanceof Response || immediate in prepared) return prepared;
       const admitted = await admitTurn(prepared, budget);
       if (admitted instanceof Response) return admitted;
       const { turn, context, permissions, calendar, facts, selectedRecord } = admitted;

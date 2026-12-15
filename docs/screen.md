@@ -8,7 +8,13 @@ permissions, localization, confirmation and submission. Plain conversation
 and structured text replies require no screen configuration.
 
 Start with the [inventory screen](../examples/screen.mjs) to reuse a permissioned MCP read.
-Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. It can return an immediate `Response`. Build its result from trusted settings and never spread the request into it.
+Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
+
+For an answer that needs no model call, import `immediateReply` from
+`@agent-inside/core/http` and return `immediateReply(data)` from `prepare`.
+Supply the public reply fields your client expects. The handler sends JSON
+with `meta.threadId` set to `null` and zero tokens, even when the client
+accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
 - `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate read tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
 - `facts` contains public routing hints. Use `selection: { kind: "invoice" }` for a selected record even on the first turn. The runtime does not infer selection from field names.

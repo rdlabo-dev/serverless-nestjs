@@ -72,14 +72,15 @@ export const screenClient = createAgentClient({ endpoint, replySchema });
 const screen = await screenClient.send('stock?');
 // @ts-expect-error A Date cannot represent a top-level JSON object.
 createAgentClient({ endpoint, replySchema: z.object({}).transform(() => new Date()) });
-if (screen.data.kind === 'stock') screen.data.count.toFixed();
+if (screen.finishReason === 'interrupted') screen.interrupt.summary.toUpperCase();
+else if (screen.data.kind === 'stock') screen.data.count.toFixed();
 else screen.data.question.toUpperCase();
 interface Quote {
   message: string;
 }
 const quote = v.pipeAsync(v.object({ message: v.string() }), v.transformAsync(async (reply): Promise<Quote> => reply));
 const answer = await createAgentClient({ endpoint, replySchema: quote }).send('quote?');
-answer.data.message.toUpperCase();
+if (answer.finishReason === 'completed') answer.data.message.toUpperCase();
 createAgentClient({ endpoint, replySchema: z.union([replySchema, z.object({ usage: z.string() })]) });
 createAgentClient({ endpoint, replySchema: z.array(z.string()) });
 

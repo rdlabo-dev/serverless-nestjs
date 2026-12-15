@@ -55,7 +55,7 @@ test('multipart preserves ordered input and snapshots views before preparing tex
   const result = client.send({ content }, { context: { shop: 2 } });
   content[1].data.fill(0);
   content.reverse();
-  assert.equal((await result).text, 'Done');
+  assert.equal((await result).data.text, 'Done');
   assert.equal(advanced, 1);
 });
 

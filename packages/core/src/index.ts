@@ -1,3 +1,4 @@
+export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
 export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
@@ -20,7 +21,7 @@ export type {
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeTurn } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
-export { FinishReason, type RunResult, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
+export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export {
