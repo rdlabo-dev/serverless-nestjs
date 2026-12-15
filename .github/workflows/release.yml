@@ -36,6 +36,8 @@ jobs:
           test "$COMMIT" = "$GITHUB_SHA"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$VERSION" = "$(node -p "require('./packages/core/package.json').version")"
+          tags=$(git ls-remote origin "refs/tags/v$VERSION")
+          [[ -z "$tags" || "${tags%%[[:space:]]*}" == "$GITHUB_SHA" ]]
       - run: npm ci
       - run: npm run verify
       - name: Test the release archives
@@ -109,4 +111,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Agent Inside $VERSION" --notes-file notes.md
+          refs="repos/$GITHUB_REPOSITORY/git"
+          tag=$(gh api "$refs/matching-refs/tags/v$VERSION" | jq -r '.[] | select(.ref == ("refs/tags/v" + env.VERSION)) | .object.sha')
+          if [[ -z "$tag" ]]; then
+            gh api "$refs/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
+          else
+            test "$tag" = "$GITHUB_SHA"
+          fi
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Agent Inside $VERSION" --notes-file notes.md
