@@ -2,6 +2,7 @@ import { readChoice } from '@agent-inside/core/experimental/agent';
 import { modelHistory } from '@agent-inside/core/structured';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
+import { wrapLanguageModel } from 'ai';
 import { parseArgs } from 'node:util';
 import { tasks, fixture, grade, instructions } from './cases.mjs';
 
@@ -32,22 +33,42 @@ for (const [index, task] of tasks.entries()) {
     const fixed = compareReview ? 'reasoning' : mode;
     const models = auto ? ids : Object.fromEntries(tiers.map(t => [t, ids[fixed]]));
     const reviews = [];
-    const provider = compareReview ? {
+    const proposals = [];
+    const rejections = [];
+    const provider = {
       ...base,
+      model: id => wrapLanguageModel({
+        model: base.model(id),
+        middleware: {
+          specificationVersion: 'v3',
+          async wrapGenerate({ doGenerate }) {
+            // Keep a slot for failed attempts so later events retain their generation number.
+            const index = proposals.push(null) - 1;
+            const result = await doGenerate();
+            proposals[index] = result.content.filter(c => c.type === 'tool-call')
+              .map(c => ({ name: c.toolName, input: c.input }));
+            return result;
+          },
+        },
+      }),
       async jev(input, signal) {
-        if (input.questions.difficulty && !auto) return local({ difficulty: choice('reasoning') });
-        if (input.questions.review && !mode.endsWith('-reviewed')) return local({ review: choice('accept') });
+        if (compareReview && input.questions.difficulty && !auto) return local({ difficulty: choice('reasoning') });
+        if (compareReview && input.questions.review && !mode.endsWith('-reviewed')) return local({ review: choice('accept') });
         const result = await base.jev(input, signal);
         if (input.questions.review) reviews.push({
+          generation: proposals.length,
           bytes: Buffer.byteLength(JSON.stringify(input)),
           proposal: input.state.proposal,
           verdict: readChoice(result?.answers, 'review', input.questions.review)?.choice ?? null,
         });
         return result;
       },
-    } : base;
+    };
     const assistant = createAgent({
       provider,
+      onEvent(event) {
+        if (event.type === 'tool.rejected') rejections.push({ generation: proposals.length, reason: event.reason });
+      },
       models,
       rates: offline?.rates,
       tools: fixture(task, calls),
@@ -71,7 +92,9 @@ for (const [index, task] of tasks.entries()) {
       id: task.id,
       mode,
       ...judged,
-      ...(compareReview && { reviews }),
+      proposals,
+      rejections,
+      reviews,
       success: !error && judged.success,
       models: modelsUsed,
       escalated: new Set(modelsUsed).size > 1,
