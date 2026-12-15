@@ -139,10 +139,11 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       throw error;
     }
     options.usage(result.tokens);
-    if (options.control?.stale) continue;
+    // Steering replaces a draft. It cannot reopen a terminal provider failure.
     if (result.status === 'unavailable') {
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : options.unavailable();
     }
+    if (options.control?.stale) continue;
     if (result.status === 'answer') {
       // A sampled answer is recorded even when the signal landed first —
       // the trajectory keeps what the model produced; the reply stays

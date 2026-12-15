@@ -256,3 +256,54 @@ for (const phase of ['proposal', 'save', 'write']) {
     }
   });
 }
+
+class MockLanguageModelV2 extends MockLanguageModelV3 { specificationVersion = 'v2'; }
+for (const [Model, warning, write] of [
+  [MockLanguageModelV3, { type: 'unsupported', feature: 'file' }, false],
+  [MockLanguageModelV3, { type: 'unsupported', feature: 'image' }, true],
+  [MockLanguageModelV2, { type: 'unsupported-setting', setting: 'file' }, true],
+  [MockLanguageModelV2, { type: 'unsupported-tool', tool: { type: 'function', name: 'reserve' } }, true],
+]) {
+  test('unsupported attachment stops ' + (write ? 'writes' : 'answers') + ' with ' + warning.type, async () => {
+    let calls = 0;
+    let approvals = 0;
+    let writes = 0;
+    let stream;
+    let steered;
+    const model = new Model({
+      modelId: 'vision',
+      async doGenerate() {
+        calls++;
+        if (write && calls === 1) steered = stream.steer('Continue');
+        return {
+          content: [write
+            ? { type: 'tool-call', toolCallId: '1', toolName: 'reserve', input: '{}' }
+            : { type: 'text', text: 'Unverified' }],
+          finishReason: Model === MockLanguageModelV2 ? 'tool-calls' : { unified: write ? 'tool-calls' : 'stop' },
+          usage: Model === MockLanguageModelV2 ? { inputTokens: 5, outputTokens: 2, totalTokens: 7 } : { inputTokens: { total: 5 }, outputTokens: { total: 2 } },
+          warnings: calls === 1 ? [warning] : [],
+        };
+      },
+    });
+    const agent = createAgent({
+      provider: {
+        models: { routine: model, reasoning: model, advanced: model },
+        media: { vision: { mediaTypes: ['image/png'], maxBytes: 8 } },
+        jev: localProvider.jev,
+      },
+      tools: {
+        reserve: tool({
+          kind: 'action', description: 'Reserve', inputSchema: z.object({}),
+          approve: () => { approvals++; return true; },
+          execute: () => { writes++; },
+        }),
+      },
+    });
+    stream = agent.runStreamed({ content: [image()] });
+    const result = await stream.result;
+    if (write) assert.equal(steered, true);
+    assert.notEqual(result.finishReason, 'completed');
+    assert.equal(result.usage.calls.find(c => c.stage === 'generate').tokens, 7);
+    assert.deepEqual({ calls, approvals, writes }, { calls: 1, approvals: 0, writes: 0 });
+  });
+}

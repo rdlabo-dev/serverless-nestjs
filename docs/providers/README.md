@@ -130,6 +130,9 @@ Use trusted, validated bytes (`Uint8Array`) for image, audio and file parts.
 The host verifies the file matches its declared MIME type. Each request accepts
 up to 32 parts and 10 MiB of binary data. Provider prompt limits still apply.
 If no model accepts all attachments, the request rejects before loading history.
+For requests with attachments, any SDK `unsupported` warning stops generation.
+Usage still counts. The runtime discards the answer and any proposed operations
+because providers choose their own warning labels and the reviewer only sees text.
 If the difficulty exceeds the available tiers, generation stops.
 
 Only the generation model receives the bytes. Text reviewers can check relevance
