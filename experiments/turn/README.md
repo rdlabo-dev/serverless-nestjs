@@ -57,8 +57,10 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   `{"text":"..."}` or `{"calls":[{"name":"stock","args":{"sku":"red"}}]}`
   proposal. Each run has its own history of proposals, verdicts and results.
 - `provider.review(question, proposal, *, tools, history)` reviews one call
-  or answer. Supported call verdicts are `accept`, `retry` and `arguments`.
-  Answers support `accept` and `retry`. After a rejected answer with read
+  or answer. Both support `accept`, `retry`, `clarify`, `blocked` and `lookup`.
+  Only calls support `arguments`. Clarifications and blockers allow only
+  replies for the rest of the turn. A lookup requires a successful read
+  and rules out writes. After a rejected answer with read
   evidence, the next generation can use the evidence or request more reads.
   Writes are no longer available for the rest of that turn. If review
   rejects an additional lookup with `retry`, another read must succeed
@@ -71,7 +73,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 
 ## Evidence
 
-[Nine synthetic cases](cases.json) run through both [existing replay
+[Twelve synthetic cases](cases.json) run through both [existing replay
 adapters](../../eval/replay.mjs), a TypeScript host on Node and workerd,
 and Python async functions. The Rust implementation decides when to request
 a generation, review one candidate, dispatch an accepted group or stop.
@@ -89,6 +91,9 @@ the synthetic inventory.
 | Correct a Japanese answer | Reject 4, reuse the count of 12 and answer without a second read |
 | Reject the last answer | Stop at the step limit without showing the rejected count |
 | Recover an incomplete comparison | Require a new read after a rejected lookup, then use both results |
+| Missing reservation details | Ask which wine without reserving anything |
+| Unsupported deletion | Explain the blocker without a side effect |
+| Redirect a lookup | Only read the requested red wine |
 
 [baseline.mjs](baseline.mjs) checks the SDK and Workers against explicit
 expectations, including token totals. [compare.mjs](compare.mjs) compares

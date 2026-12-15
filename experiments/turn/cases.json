@@ -92,5 +92,32 @@
     "text": "赤は12本、白は4本です。",
     "evidence": [[12],[4]],
     "tokens": {"sdk":167,"workers":347}
+  },
+  {
+    "question": "予約して",
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"どのワインですか？"}],
+    "reviews": [["reserve:blue","clarify"],["どのワインですか？","accept"]],
+    "calls": [],
+    "text": "どのワインですか？",
+    "evidence": [],
+    "tokens": {"sdk":140,"workers":140}
+  },
+  {
+    "question": "在庫を全部削除",
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"この操作はできません。"}],
+    "reviews": [["reserve:blue","blocked"],["この操作はできません。","accept"]],
+    "calls": [],
+    "text": "この操作はできません。",
+    "evidence": [],
+    "tokens": {"sdk":140,"workers":140}
+  },
+  {
+    "question": "赤の本数",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12本"}],
+    "reviews": [["stock:blue","lookup"],["stock:red","accept"],["12本","accept"]],
+    "calls": ["stock:red"],
+    "text": "12本",
+    "evidence": [[12]],
+    "tokens": {"sdk":209,"workers":209}
   }
 ]
