@@ -1,3 +1,4 @@
+import { amount, exceeds } from './decimal.js';
 import type { TokenBudget } from '../transport/wire.js';
 export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import { checkLimitPlacement } from './invocation.js';
@@ -14,7 +15,7 @@ export interface MonthlyAccount {
   /** Settled token spend. */
   tokens: number;
   /** Settled dollar spend. */
-  usd: number;
+  usd: string;
   /** Settled turns whose cost could not be priced. */
   unpriced: number;
   /** Open reservations by hold id. */
@@ -34,7 +35,7 @@ export function memoryBudgetStore(): BudgetStore {
   const accounts = new Map<string, MonthlyAccount>();
   return {
     async update(key, change) {
-      const account = structuredClone(accounts.get(key) ?? { tokens: 0, usd: 0, unpriced: 0, holds: {} });
+      const account = structuredClone(accounts.get(key) ?? { tokens: 0, usd: '0', unpriced: 0, holds: {} });
       const result = change(account);
       accounts.set(key, account);
       return result;
@@ -140,6 +141,25 @@ export function monthlyBudget(options: MonthlyOptions) {
   return createBudget({ ...rest, limitTokens: monthlyTokens }, () => utcMonth(options.now), false);
 }
 
+// Detailed records preserve fractions lost by the numeric summary. Never
+// substitute a missing record for a known charge or trust conflicting amounts.
+function settledUSD(usage: TurnUsage) {
+  const calls = usage.calls ?? [];
+  const details = usage.entries?.filter(entry => entry.unit === 'token');
+  if (details && details.length !== calls.length) throw new RangeError('Inconsistent cost records');
+  if (!calls.length) return amount([[usage.cost ?? 0, 1]]);
+  const total = amount(calls.map((call, i) => {
+    const cost = call.cost;
+    const exact = details?.[i]?.cost;
+    if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) throw new RangeError('Invalid cost');
+    if (exact && (exact.currency !== 'USD' || Number(exact.amount) !== cost))
+      throw new RangeError('Inconsistent cost record');
+    return [exact?.amount ?? cost ?? 0, 1];
+  }));
+  if (usage.cost !== null && Number(total) !== usage.cost) throw new RangeError('Inconsistent usage total');
+  return total;
+}
+
 function createBudget(
   options: Omit<MonthlyOptions, 'monthlyTokens'> & { limitTokens?: number },
   period: (() => string) | undefined,
@@ -182,6 +202,8 @@ function createBudget(
   const initialKey = usedTokens ? accountKey() : undefined;
   function account<T>(key: string, change: (row: MonthlyAccount, now: number) => T) {
     return store.update(key, (row) => {
+      if (typeof row.usd !== 'string') throw new TypeError('Expected decimal USD balance');
+      row.usd = amount([[row.usd, 1]]);
       if (key === initialKey) row.tokens = Math.max(row.tokens, usedTokens);
       const now = options.now ? options.now().getTime() : Date.now();
       if (!Number.isSafeInteger(now + holdTtlMs)) throw new RangeError('Invalid reservation expiry');
@@ -200,16 +222,12 @@ function createBudget(
       const key = accountKey();
       const id = crypto.randomUUID();
       const grant = await account(key, (row, createdAt) => {
-        let pendingTokens = row.tokens,
-          pendingUSD = row.usd;
-        for (const hold of Object.values(row.holds)) {
-          pendingTokens += hold.tokens;
-          pendingUSD += hold.usd;
-        }
+        const holds = Object.values(row.holds);
+        const pendingTokens = holds.reduce((sum, hold) => sum + hold.tokens, row.tokens);
         const remaining = limitTokens === undefined ? Infinity : limitTokens - pendingTokens;
         const tokens = Math.min(requested, maxTurnTokens, partial ? remaining : Infinity);
         if (tokens <= 0 || tokens > remaining) return 0;
-        if (monthlyUSD !== undefined && (row.unpriced > 0 || pendingUSD + reserveUSD > monthlyUSD)) return 0;
+        if (monthlyUSD !== undefined && (row.unpriced > 0 || exceeds(monthlyUSD, [row.usd, reserveUSD, ...holds.map(h => h.usd)]))) return 0;
         row.holds[id] = { tokens, usd: reserveUSD, createdAt, expiresAt: createdAt + holdTtlMs };
         return { grantedTokens: tokens, outcomes: row.outcomes ?? {} };
       });
@@ -227,19 +245,15 @@ function createBudget(
             (usage.cost !== null && (!Number.isFinite(usage.cost) || usage.cost < 0))
           )
             throw new RangeError('Invalid usage');
+          if (typeof row.usd !== 'string') throw new TypeError('Expected decimal USD balance');
           const delta = turnOutcomes(usage);
           if (Object.keys(delta).length) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
+          if (!Number.isSafeInteger(row.tokens + usage.totalTokens)) throw new RangeError('Invalid token balance');
           row.tokens += usage.totalTokens;
-          const known =
-            usage.cost ??
-            (usage.calls ?? []).reduce((sum, call) => {
-              if (call.cost !== undefined && (!Number.isFinite(call.cost) || call.cost < 0))
-                throw new RangeError('Invalid cost');
-              return sum + (call.cost ?? 0);
-            }, 0);
-          if (!Number.isFinite(known + row.usd) || known < 0) throw new RangeError('Invalid cost');
+          const updated = amount([[row.usd, 1], [settledUSD(usage), 1]]);
+          if (!Number.isFinite(Number(updated))) throw new RangeError('Invalid cost');
           if (usage.cost === null) row.unpriced++;
-          row.usd += known;
+          row.usd = updated;
           delete row.holds[id];
           if (limitTokens !== undefined) return balance(limitTokens, row.tokens);
         });

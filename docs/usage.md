@@ -83,6 +83,9 @@ const agent = createAgent({ provider, tools, budget, modelHistory: history });
 Reuse these objects across turns within the same scope. The default store
 is in memory. For shared quotas, implement atomic `BudgetStore.update`.
 Accounting uses UTC months.
+The budget store persists settled `usd` as a nonnegative decimal string.
+Initialize empty accounts with `usd: "0"`. Admission compares the exact sum
+of settled charges and open reservations with the configured limit.
 Dollar admission requires both `monthlyUSD` and a positive `reserveUSD`.
 Actual charges can exceed the reservation. Unpriced usage blocks further
 dollar admissions for that period.

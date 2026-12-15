@@ -4131,7 +4131,7 @@ import type { TurnUsage, TraceEntry } from './accounting.js';
 export interface MonthlyAccount {
     outcomes?: Outcomes;
     tokens: number;
-    usd: number;
+    usd: string;
     unpriced: number;
     holds: Record<string, {
         tokens: number;
