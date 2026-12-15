@@ -37,7 +37,12 @@ function register(inventory: Inventory) {
 export type Services = ReturnType<typeof register>;
 
 @Module({
-  imports: [AgentInsideModule.forRootAsync({ imports: [StockModule], inject: [Inventory], useFactory: register })],
+  imports: [AgentInsideModule.forRootAsync({
+    provides: ['agent', 'mcp'],
+    imports: [StockModule],
+    inject: [Inventory],
+    useFactory: register,
+  })],
   controllers: [InventoryController],
 })
 export class InventoryModule {}

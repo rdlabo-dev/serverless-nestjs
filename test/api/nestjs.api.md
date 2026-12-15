@@ -26,12 +26,44 @@ type AgentInstance = {
 type ServerInstance = {
     handle: (...args: never[]) => Promise<Response>;
 };
+type Instances = {
+    agent: AgentInstance;
+    mcp: ServerInstance;
+};
 type Services = {
     agent: AgentInstance;
     mcp?: ServerInstance;
 } | {
     agent?: AgentInstance;
     mcp: ServerInstance;
+};
+type Declaration = readonly [
+    'agent'
+] | readonly [
+    'mcp'
+] | readonly [
+    'agent',
+    'mcp'
+] | readonly [
+    'mcp',
+    'agent'
+];
+type Declared<P extends Declaration> = P extends readonly [
+    'agent'
+] ? {
+    agent: AgentInstance;
+    mcp?: never;
+} : P extends readonly [
+    'mcp'
+] ? {
+    agent?: never;
+    mcp: ServerInstance;
+} : Instances;
+type FactoryOptions<Args extends unknown[], T extends Services> = {
+    name?: string;
+    imports?: ModuleMetadata['imports'];
+    inject?: FactoryProvider['inject'];
+    useFactory: (...args: Args) => T | Promise<T>;
 };
 export declare function getAgentToken(name?: string): symbol;
 export declare function getMcpToken(name?: string): symbol;
@@ -41,11 +73,9 @@ export declare class AgentInsideModule {
     static forRoot<T extends Services>(services: T & {
         name?: string;
     }): DynamicModule;
-    static forRootAsync<T extends Services, Args extends unknown[]>(options: {
-        name?: string;
-        imports?: ModuleMetadata['imports'];
-        inject?: FactoryProvider['inject'];
-        useFactory: (...args: Args) => T | Promise<T>;
+    static forRootAsync<const P extends Declaration, Args extends unknown[]>(options: FactoryOptions<Args, Declared<P>> & {
+        provides: P;
     }): DynamicModule;
+    private static register;
 }
 ```

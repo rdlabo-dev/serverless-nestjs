@@ -28,6 +28,7 @@ test('resolves imported providers once before exposing the registration', async 
   let calls = 0;
   await check(
     AgentInsideModule.forRootAsync({
+      provides: ['agent', 'mcp'],
       imports: [{ module: class Inventory {}, providers: [{ provide: 'stock', useValue: 12 }], exports: ['stock'] }],
       inject: ['stock'],
       useFactory: async (stock) => {
@@ -39,7 +40,7 @@ test('resolves imported providers once before exposing the registration', async 
     services,
   );
   assert.equal(calls, 1);
-  await assert.rejects(check(AgentInsideModule.forRootAsync({ useFactory: async () => ({}) })), /Provide an Agent/);
+  await assert.rejects(check(AgentInsideModule.forRootAsync({ provides: ['agent'], useFactory: async () => ({}) })), /Provide an Agent/);
 });
 
 import { InjectAgent, InjectMcpServer, getAgentToken, getMcpToken } from '../dist/index.js';
@@ -48,10 +49,42 @@ const open = (imports, providers = []) => NestFactory.createApplicationContext(
   { module: class Root {}, imports, providers }, { logger: false, abortOnError: false },
 );
 
+test('omitted tokens fail required injection and support @Optional()', async () => {
+  for (const [registration, inject, token] of [
+    [AgentInsideModule.forRoot({ agent }), InjectMcpServer(), getMcpToken()],
+    [AgentInsideModule.forRootAsync({ name: 'staff', provides: ['mcp'], useFactory: async () => ({ mcp }) }),
+      InjectAgent('staff'), getAgentToken('staff')],
+  ]) {
+    class Consumer {
+      constructor(value) { this.value = value; }
+    }
+    inject(Consumer, undefined, 0);
+    await assert.rejects(open([registration], [Consumer]), /resolve dependencies of the Consumer/);
+    Optional()(Consumer, undefined, 0);
+    const app = await open([registration], [Consumer]);
+    try {
+      assert.throws(() => app.get(token), /could not find/i);
+      assert.equal(app.get(Consumer).value, undefined);
+    } finally { await app.close(); }
+  }
+});
+
+test('async services must match a nonempty declaration with unique keys', async () => {
+  for (const provides of [undefined, [], ['agent', 'agent'], ['unknown'], 'agent'])
+    assert.throws(() => AgentInsideModule.forRootAsync({ provides, useFactory: () => ({ agent }) }), /provides/);
+  for (const [provides, result] of [
+    [['agent'], { mcp }], [['mcp'], { agent, mcp }], [['mcp', 'agent'], { agent }],
+  ]) {
+    const registration = AgentInsideModule.forRootAsync({ provides, useFactory: async () => result });
+    await assert.rejects(open([registration]), /must match/);
+  }
+});
+
 test('named and default services share one factory per registration and application', async () => {
   const staff = { async run() {} };
   let count = 0;
   const named = AgentInsideModule.forRootAsync({
+    provides: ['agent', 'mcp'],
     name: 'staff', useFactory: async () => { count++; return { agent: staff, mcp }; },
   });
   class Controller {
@@ -78,7 +111,7 @@ test('rejects invalid and duplicate names, including mixed factory registrations
   for (const name of ['', ' other', null]) assert.throws(() => AgentInsideModule.forRoot({ name, agent }));
   for (const name of ['staff', undefined]) {
     const sync = AgentInsideModule.forRoot({ name, agent });
-    const asyncModule = AgentInsideModule.forRootAsync({ name, useFactory: async () => ({ mcp }) });
+    const asyncModule = AgentInsideModule.forRootAsync({ name, provides: ['mcp'], useFactory: async () => ({ mcp }) });
     await assert.rejects(open([sync, asyncModule]), /Duplicate Agent Inside/);
   }
 });
@@ -97,11 +130,12 @@ test('a local provider can replace a named agent without changing its MCP server
   } finally { await app.close(); }
 });
 
-import { Scope } from '@nestjs/common';
+import { Optional, Scope } from '@nestjs/common';
 
 test('request-scoped dependencies fail during bootstrap before any factory invocation', async () => {
   let calls = 0;
   await assert.rejects(open([AgentInsideModule.forRootAsync({
+    provides: ['agent'],
     imports: [{
       module: class Auth {},
       providers: [{ provide: 'user', scope: Scope.REQUEST, useFactory: () => 'alice' }],
@@ -116,7 +150,7 @@ test('request-scoped dependencies fail during bootstrap before any factory invoc
 test('deep-hash distinguishes independent registrations from a shared module', async () => {
   for (const name of ['staff', undefined]) {
     let calls = 0;
-    const build = () => AgentInsideModule.forRootAsync({ name, useFactory() { calls++; return { agent }; } });
+    const build = () => AgentInsideModule.forRootAsync({ name, provides: ['agent'], useFactory() { calls++; return { agent }; } });
     const shared = build();
     const start = imports => NestFactory.createApplicationContext({ module: class Root {}, imports },
       { logger: false, abortOnError: false, moduleIdGeneratorAlgorithm: 'deep-hash' });

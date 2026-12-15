@@ -15,8 +15,9 @@ export class AppModule {}
 ```
 
 Supply either entry point or both. The module does not install routes or require an MCP runtime.
-For dependency injection use
-`forRootAsync({ imports, inject, useFactory })` with a factory returning the same shape.
+For dependency injection use `forRootAsync({ provides, imports, inject, useFactory })`.
+Declare `provides: ['agent']`, `['mcp']`, or `['agent', 'mcp']` so Nest can register the tokens before the factory runs.
+The factory must return exactly the declared services. A mismatch fails at startup.
 Annotate the injected value with `Awaited<ReturnType<typeof factory>>` to keep its overloads.
 Nest resolves tokens at runtime and cannot verify a manually written parameter annotation.
 
@@ -26,7 +27,7 @@ See the [Lambda example](../../examples/serverless-nestjs/).
 ## Named instances
 
 ```ts
-import { Injectable, Module } from '@nestjs/common';
+import { Injectable, Module, Optional } from '@nestjs/common';
 import { AgentInsideModule, InjectAgent, InjectMcpServer } from '@agent-inside/nestjs';
 
 @Injectable()
@@ -35,6 +36,7 @@ class Inventory {
     @InjectAgent('customer') readonly customerAgent: typeof customer,
     @InjectAgent('staff') readonly staffAgent: typeof staff,
     @InjectMcpServer('staff') readonly staffServer: typeof server,
+    @Optional() @InjectMcpServer('customer') readonly customerServer?: typeof server,
   ) {}
 }
 
@@ -43,6 +45,7 @@ class Inventory {
     AgentInsideModule.forRoot({ name: 'customer', agent: customer }),
     AgentInsideModule.forRootAsync({
       name: 'staff',
+      provides: ['agent', 'mcp'],
       useFactory: async () => ({ agent: staff, mcp: server }),
     }),
   ],
@@ -54,5 +57,6 @@ export class InventoryModule {}
 Choose a unique name per application. Register the default once by omitting the name.
 Import the same dynamic module object in multiple places to share one registration.
 Separate registrations with the same name fail during bootstrap. Use singleton dependencies. Request-scoped dependencies fail at startup. The factory runs once per registration in each application.
-Only inject services you provide. An omitted service resolves to `undefined`.
+Only supplied services have injection tokens. Required injection of a missing service fails at startup.
+Use Nest's `@Optional()` to receive `undefined` when the service is absent.
 Use `getAgentToken(name)` and `getMcpToken(name)` in factory dependencies or test overrides.
