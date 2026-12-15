@@ -7,7 +7,7 @@ from agent_inside import Agent
 
 
 async def replay(case):
-    calls, reviewed, generations, evidence = [], [], [], []
+    calls, reviewed, generations, evidence, offered = [], [], [], [], []
 
     async def stock(sku: str) -> int:
         calls.append("stock:" + sku)
@@ -21,6 +21,7 @@ async def replay(case):
         def generate(self, question, *, history, promoted, tools):
             if history and "results" in history[-1]:
                 evidence.append(history[-1]["results"])
+            offered.append(list(tools))
             generations.append(promoted)
             return case["steps"][len(generations) - 1]
 
@@ -32,7 +33,7 @@ async def replay(case):
     agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=lambda *_: True)
     result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5))
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
-    return dict(calls=calls, reviewed=reviewed, generations=generations,
+    return dict(calls=calls, reviewed=reviewed, offered=offered, generations=generations,
                 evidence=evidence, outcome=outcome)
 
 

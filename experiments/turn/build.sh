@@ -7,7 +7,7 @@ cargo build --locked --release --target wasm32-unknown-unknown
 wasm-bindgen target/wasm32-unknown-unknown/release/turn_probe.wasm --target web --out-dir dist
 echo '{"type":"module","private":true}' > dist/package.json
 maturin build --locked --release --out dist/python --interpreter python3
-../../node_modules/.bin/tsc --skipLibCheck --noEmit --strict --resolveJsonModule --module preserve --target es2022 host.ts
+../../node_modules/.bin/tsc --skipLibCheck --noEmit --strict --allowImportingTsExtensions --resolveJsonModule --module preserve --target es2022 host.ts
 python3 -m venv .venv
 .venv/bin/python -m pip install --force-reinstall --no-index --find-links dist/python agent-inside-turn-probe==0.0.0
 .venv/bin/python -I test_agent.py

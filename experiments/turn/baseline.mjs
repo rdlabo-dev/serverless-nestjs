@@ -3,50 +3,56 @@ import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../../eval/replay.mjs';
+import { inventory } from './fixture.ts';
 import cases from './cases.json' with { type: 'json' };
 
-for (const workers of [false, true]) for (const scenario of cases) {
-  let generated = 0;
+const inputSchema = z.strictObject({ sku: z.string() });
+
+async function run(scenario, workers) {
+  const { calls, counts, stock, reserve } = inventory();
   const reviewed = [];
-  const calls = [];
-  const evidence = [];
+  const offered = [];
   const provider = replay({
-    next: () => structuredClone(scenario.steps[generated++]),
+    next(input) {
+      // Workers also advertises built-in reply tools.
+      offered.push(input.tools.map(t => t.name).filter(name => Object.hasOwn(tools, name)));
+      return structuredClone(scenario.steps[offered.length - 1]);
+    },
     review(proposal) {
       const call = proposal.calls?.[0];
       reviewed.push(call ? call.name + ':' + call.args.sku : proposal.answer);
       return scenario.reviews[reviewed.length - 1][1];
     },
   }, workers);
-  const inputSchema = z.strictObject({ sku: z.string() });
   const tools = {
-    stock: tool({
-      kind: ToolKind.Read, description: 'Count stock', inputSchema,
-      async execute({ sku }) {
-        calls.push('stock:' + sku);
-        const count = sku === 'red' ? 12 : 4;
-        evidence.push(count);
-        return count;
-      },
-    }),
+    stock: tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock }),
     reserve: tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema,
-      approve: () => true,
-      async execute({ sku }) {
-        calls.push('reserve:' + sku);
-        return { sku };
-      },
-      reply: ({ sku }) => 'Reserved ' + sku + '.',
+      approve: () => true, execute: reserve, reply: receipt => receipt,
     }),
   };
   const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
   const turn = await createAgent({ provider, tools, limits }).run(scenario.question, { scope: ['owner'] });
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
-  assert.deepEqual(evidence, scenario.evidence.flat());
-  assert.equal(generated, scenario.steps.length);
+  assert.deepEqual(counts, scenario.evidence.flat());
+  assert.equal(offered.length, scenario.steps.length);
   assert.equal(turn.text, scenario.text);
   assert.equal(turn.finishReason, scenario.error ? 'max_steps' : 'completed');
   assert.equal(turn.errorCode, scenario.error);
   assert.equal(turn.usage.totalTokens, scenario.tokens[workers ? 'workers' : 'sdk']);
+
+  // Replays start at the routine tier. Compare actual promotion timing, not a price estimate.
+  const models = turn.usage.calls.filter(c => c.stage === 'generate').map(c => c.model);
+  assert.equal(models.length, offered.length);
+  const generations = models.map(model => model !== models[0]);
+  const outcome = turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
+  return { calls, reviewed, offered, generations, outcome };
+}
+
+export const reference = [];
+for (const scenario of cases) {
+  const sdk = await run(scenario, false);
+  assert.deepEqual(await run(scenario, true), sdk, scenario.question);
+  reference.push(sdk);
 }

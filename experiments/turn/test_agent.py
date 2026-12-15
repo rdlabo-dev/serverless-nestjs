@@ -131,6 +131,53 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await Agent(provider, tools=[count]).run("compare")
         self.assertEqual(completed, ["red"])
 
+    async def test_answer_retry_preserves_evidence_and_cannot_become_a_write(self):
+        def stock(sku: str):
+            return 12
+
+        def reserve(sku: str):
+            self.fail("unexpected write")
+
+        class Provider(Script):
+            async def generate(self, question, *, tools, history, **kwargs):
+                if history and history[-1].get("verdicts") == ["retry"]:
+                    self.offered = list(tools)
+                    self.results = [h["results"] for h in history if "results" in h]
+                return next(self.steps)
+
+            def review(self, question, proposal, **kwargs):
+                return "retry" if "text" in proposal else "accept"
+
+        provider = Provider({"calls": [call("stock", sku="red")]}, {"text": "4"},
+                            {"calls": [call("reserve", sku="red")]})
+        agent = Agent(provider, tools=[stock], actions=[reserve], approve=lambda *_: True)
+        with self.assertRaises(ValueError):
+            await agent.run("count red")
+        self.assertEqual(provider.offered, ["stock"])
+        self.assertEqual(provider.results, [[12]])
+
+    async def test_retry_of_second_lookup_cannot_report_a_partial_answer(self):
+        calls = []
+
+        def stock(sku: str):
+            calls.append(sku)
+            return 12
+
+        class Provider(Script):
+            def review(self, question, proposal, **context):
+                self.reviews.append(proposal)
+                if proposal.get("text") == "4" or proposal.get("args") == {"sku": "blue"}:
+                    return "retry"
+                return "accept"
+
+        provider = Provider({"calls": [call("stock", sku="red")]}, {"text": "4"},
+                            {"calls": [call("stock", sku="blue")]}, {"text": "12"})
+        result = await Agent(provider, tools=[stock]).run("red and white", max_steps=4)
+        self.assertEqual(result.finish_reason, "max_steps")
+        self.assertIsNone(result.text)
+        self.assertEqual(len(provider.reviews), 3)
+        self.assertEqual(calls, ["red"])
+
     async def test_reject_ambiguous_registration(self):
         def count(qty: int):
             return qty

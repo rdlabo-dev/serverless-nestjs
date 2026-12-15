@@ -57,7 +57,11 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   proposal. Each run has its own history of proposals, verdicts and results.
 - `provider.review(question, proposal, *, tools, history)` reviews one call
   or answer. Supported call verdicts are `accept`, `retry` and `arguments`.
-  The answer path only supports acceptance in this experiment.
+  Answers support `accept` and `retry`. After a rejected answer with read
+  evidence, the next generation can use the evidence or request more reads.
+  Writes are no longer available for the rest of that turn. If review
+  rejects an additional lookup with `retry`, another read must succeed
+  before an answer can be reviewed.
 - Register reads in `tools`. Register writes in `actions` and supply
   `approve(name, args)`. Only literal True permits dispatch. Otherwise the
   result is `confirmation_required` with no saved approval. The application
@@ -66,7 +70,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 
 ## Evidence
 
-[Six synthetic cases](cases.json) run through both [existing replay
+[Nine synthetic cases](cases.json) run through both [existing replay
 adapters](../../eval/replay.mjs), a TypeScript host on Node and workerd,
 and Python async functions. The Rust implementation decides when to request
 a generation, review one candidate, dispatch an accepted group or stop.
@@ -81,40 +85,32 @@ the synthetic inventory.
 | Retry | The same read can be reconsidered |
 | Repeat a rejected argument at the step limit | No execution, no second review, exhausted budget |
 | Repeat a completed read | One lookup and one read review, then use the existing result |
+| Correct a Japanese answer | Reject 4, reuse the count of 12 and answer without a second read |
+| Reject the last answer | Stop at the step limit without showing the rejected count |
+| Recover an incomplete comparison | Require a new read after a rejected lookup, then use both results |
 
-Both reference paths check the user-facing text and usage. The Rust hosts
-compare review targets, generated steps, executed calls, evidence and terminal
-receipt or stop reason. The host owns localized error messages. Token totals
-on the probe side are projections using the scripted charges in replay.mjs.
-They test promotion and call counts, not pricing or a replacement ledger.
+[baseline.mjs](baseline.mjs) checks the SDK and Workers against explicit
+expectations, including token totals. [compare.mjs](compare.mjs) compares
+the Rust hosts with this baseline for offered business tools, calls, reviews, model promotion per
+generation and terminal outcome. It checks returned evidence separately.
+Only the reference adapters meter synthetic tokens. The probe has no ledger.
 
-A negative control is to put the current call in the rejected set on
-`retry` in an isolated copy. The fourth case must fail on both bindings.
-A fixed final answer alone would miss this regression.
+## What can be shared?
 
-## Adoption decision
+Follow a correction from [cases.json](cases.json) through [host.ts](host.ts)
+or [host.py](host.py) to [Turn::advance](src/lib.rs). Rust decides which
+tools remain available, when to retry and when to stop. The hosts validate
+arguments, check permissions and format receipts. Try changing a retry to
+blacklist the call in an isolated copy. The fourth case must fail.
 
-One Linux x86-64 run with Node 24 and CPython 3.12 produced 142,963 Wasm
-bytes (56,030 gzip), 1,114,112 bytes of initial linear memory and a 237,338
-byte wheel. Initialization is reported per run and includes compilation in
-Node. There is no equivalent production Wasm cost today. This is a partial
-loop, so comparing its speed with the full TypeScript agent would be misleading.
+The first candidate for removing TypeScript code is the completed-read
+check in [managed-tools.ts](../../packages/core/src/agent/managed-tools.ts)
+and [structured-tools.ts](../../packages/core/src/agent/structured-tools.ts).
+Keep it and [progress.ts](../../packages/core/src/loop/progress.ts) until
+transforms, signatures, recovery and user steering work on both bindings.
 
-The sixth case exposed a second review of an already completed read.
-The Rust turn now records successful calls and suppresses repeats before
-review. This is the first candidate for removing a duplicated check from
-[managed-tools.ts](../../packages/core/src/agent/managed-tools.ts) and
-[structured-tools.ts](../../packages/core/src/agent/structured-tools.ts).
-Both currently call `progress.completed` after validation. The matching
-`observed` and rejected-argument rules live in
-[progress.ts](../../packages/core/src/loop/progress.ts).
-
-Keep those TypeScript checks until the replacement also covers transformed
-inputs, signature equality, restored evidence, and a user redirect allowing
-a fresh read. Keep host validation, application authorization and receipt
-formatting in the hosts. This probe cannot replace the full turn loop.
-
-The SQLite example does not measure live accuracy. No streaming, durable
-approval, persisted history, recovery or billing is included. The JSON
-exchange is internal. Retain the existing [conformance checks](../../test/README.md)
-and measure a packaged replacement in a real consumer before adoption.
+The [existing journeys](../../eval/README.md) cover corrections, fresh
+lookups, clarification and stale approvals on TypeScript. Keep those and
+the [conformance suite](../../test/README.md) as regression checks.
+These fixed proposals cannot measure live accuracy or latency. Streaming,
+billing, persisted history and recovery remain outside the probe.
