@@ -250,13 +250,14 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           signal,
         });
 
+        const system = thread?.output ? guidance + '\n' + thread.output.instructions : guidance;
         const assistant = modelAssistant<Observation>(
           {
             onTool: selection.onTool,
             tools: selection.tools,
             sdkTools: activeSdk,
             context: thread?.context,
-            system: thread?.output ? guidance + '\n' + thread.output.instructions : guidance,
+            system,
             contextBytes,
             maxToolOutputBytes: outputBytes,
             pack: {
@@ -279,7 +280,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               },
             },
             maxSteps,
-            review: selection.review,
+            // The SDK sends system guidance separately from the message history.
+            review: (proposal, messages) => selection.review(proposal, [{ role: 'system', content: system }, ...messages]),
             exhausted: () => failure('exhausted'),
             unavailable: () => failure('unavailable'),
             async infer({ model, system, messages, tools, signal }) {
