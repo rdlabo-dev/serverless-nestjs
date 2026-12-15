@@ -141,7 +141,7 @@ test('budget holds are scoped, settled once and charged to their original UTC mo
   await Promise.all([first.settle({ totalTokens: 13, cost: 0.15 }), first.settle({ totalTokens: 13, cost: 0.15 })]);
   assert.equal((await a.snapshot()).tokens, 0);
   date = new Date('2026-12-31T23:59:59Z');
-  assert.deepEqual(await a.snapshot(), { tokens: 13, usd: 0.15, unpriced: 0, holds: {} });
+  assert.deepEqual(await a.snapshot(), { tokens: 13, usd: '0.15', unpriced: 0, holds: {} });
   const second = await a.reserve(80);
   await second.settle({ totalTokens: 1, cost: null });
   assert.equal((await a.reserve(1)).reply.status, 429);
@@ -159,7 +159,7 @@ test('metering includes retries and learns only after enough reviewed observatio
   }
   const row = await budget.snapshot();
   assert.equal(row.tokens, 21);
-  assert.ok(Math.abs(row.usd - 0.039) < 1e-8);
+  assert.equal(row.usd, '0.039');
   assert.deepEqual(modelHistory(history.snapshot(), 2).rates('advanced', prices), prices);
   assert.equal(prices.small.successRate, undefined);
 });
@@ -168,7 +168,7 @@ test('an exception releases a reservation after charging completed steps', async
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
   await assert.rejects(createStructuredAgent({ models, provider, budget }).ask('fail'));
   const { outcomes, ...balance } = await budget.snapshot();
-  assert.deepEqual(balance, { tokens: 1, usd: 0.001, unpriced: 1, holds: {} });
+  assert.deepEqual(balance, { tokens: 1, usd: '0.001', unpriced: 1, holds: {} });
   assert.equal(outcomes['["routine","small"]'].attempts, 0);
 });
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {
@@ -429,7 +429,7 @@ test('expired reservations release tokens and USD, late usage settles once in th
   assert.equal((await a.snapshot()).tokens, 0);
   time -= 60000;
   assert.equal((await a.snapshot()).tokens, 19);
-  assert.equal((await a.snapshot()).usd, 0.2);
+  assert.equal((await a.snapshot()).usd, '0.2');
   assert.equal(Object.keys((await a.snapshot()).holds).length, 1);
   await replacement.settle({ totalTokens: 90, cost: 0.4 });
   assert.equal((await a.snapshot()).tokens, 109);
@@ -464,4 +464,48 @@ test('encrypted exchanges expire together and reject partial or delayed records'
   t.mock.method(Date, 'now', () => expiresAt);
   assert.equal(await store.load(), undefined);
   await assert.rejects(store.save(state));
+});
+
+test('dollar reservations admit exact decimal boundaries across pending and settled work', async () => {
+  const store = memoryBudgetStore();
+  const account = reserveUSD => monthlyBudget({ monthlyUSD: 0.3, maxTurnTokens: 10, reserveUSD, store });
+  const a = await account(0.1).reserve(1);
+  const b = await account(0.2).reserve(1);
+  assert.equal((await account(1e-18).reserve(1)).reply.status, 429);
+  await a.settle({ totalTokens: 1, cost: 0.1 });
+  await b.settle({ totalTokens: 1, cost: 0.2 });
+  assert.equal((await account(0.1).snapshot()).usd, '0.3');
+  assert.equal((await account(1e-18).reserve(1)).reply.status, 429);
+});
+
+test('a small settled charge is retained alongside a much larger charge', async () => {
+  const budget = monthlyBudget({ maxTurnTokens: 10, monthlyUSD: 2, reserveUSD: 1 });
+  for (const cost of [1e-18, 1]) {
+    const grant = await budget.reserve(1);
+    await grant.settle({ totalTokens: 1, cost });
+  }
+  assert.equal((await budget.snapshot()).usd, '1.000000000000000001');
+  assert.equal((await budget.reserve(1)).reply.status, 429);
+});
+
+test('unpriced records cannot erase reported charges or override the settlement total', async () => {
+  for (const cost of [undefined, { amount: '0', currency: 'USD' }]) {
+    const budget = monthlyBudget({ maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
+    const grant = await budget.reserve(1);
+    const result = grant.settle({
+      totalTokens: 1, cost: 1, calls: [{ tokens: 1, cost: 1 }], entries: [{ unit: 'token', cost }],
+    });
+    if (cost) await assert.rejects(result, /Inconsistent/);
+    else {
+      await result;
+      assert.equal((await budget.snapshot()).usd, '1');
+    }
+    assert.equal((await budget.reserve(1)).reply.status, 429);
+  }
+});
+
+test('a malformed persisted dollar balance cannot escape as a typed snapshot', async () => {
+  const store = { async update(_, work) { return work({ tokens: 0, usd: 0.2, unpriced: 0, holds: {} }); } };
+  const budget = monthlyBudget({ store, maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
+  await assert.rejects(budget.snapshot(), /decimal USD/);
 });
