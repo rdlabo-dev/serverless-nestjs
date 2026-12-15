@@ -517,7 +517,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
   });
   const result = await assistant.ask('red stock');
   expect(result.reply).toBe('12');
-  expect(h.offered).toEqual([1, 2, 0, 0]);
+  expect(h.offered).toEqual([1, 2, 2, 0]);
   expect(wrong).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
   expect(h.read).toHaveBeenCalledOnce();
@@ -544,7 +544,7 @@ it('mixes SDK tools and catalog reads while restricting an evidence retry to aut
   });
   const result = await assistant.ask('stock?');
   expect(result.reply).toBe('verified');
-  expect(h.offered).toEqual([2, 1, 0]);
+  expect(h.offered).toEqual([2, 1, 1]);
   expect(h.read).toHaveBeenCalledOnce();
   expect(other).not.toHaveBeenCalled();
 });

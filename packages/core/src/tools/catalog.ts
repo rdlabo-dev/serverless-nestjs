@@ -1,13 +1,12 @@
 import { checkBoundTool } from './contract.js';
 import type { ToolPolicy } from '../request/options.js';
 import type { GuardFields, GuardValues, ReadGuard } from './guard.js';
-import type { Evidence } from './evidence.js';
 import { DraftRead, FormattedRead, type ChatRead } from './rendering.js';
 import { guardReads, portableRead, type GuardedReads, type PortableRead } from './registry.js';
 
 type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
   ({ shared: true; enabled?: never } | { shared?: false }) & {
-    tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R> | DraftRead<C>;
+    tool: ChatRead<C, R>;
     guard?: { fields: GuardFields };
     onError?:
       | ((error: unknown, context: C) => R | Promise<R>)

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+import { MockLanguageModelV3 } from 'ai/test';
+import { z } from 'zod';
 import { defineProvider } from '@agent-inside/core/provider';
 
 const capable = { tools: true, maxOutputTokens: true };
@@ -60,3 +63,73 @@ test('per-run output limits use only compatible models after overrides', async (
   await restricted.run('Stock?', { limits });
   assert.deepEqual(calls, [['small', undefined], ['large', 32], ['large', 32]]);
 });
+
+for (const path of ['direct', 'sdk']) {
+  test(path + ' can complete a two-read question after a single-read classification', async () => {
+    const executed = [];
+    const offers = [];
+    const read = (name, result) => tool({
+      kind: ToolKind.Read,
+      description: 'Read ' + name,
+      inputSchema: z.strictObject({ sku: z.string() }),
+      execute({ sku }) {
+        executed.push([name, sku]);
+        return result;
+      },
+    });
+    const tools = { stock: read('stock', { availableUnits: 12 }), sales: read('sales', { soldUnits: 7 }) };
+    const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+    let classified = false;
+    async function decide({ questions }) {
+      if (questions.difficulty && questions.read) classified = true;
+      return {
+        tokens: 1,
+        answers: questions.difficulty
+          ? { difficulty: choice('routine'), read: choice('stock') }
+          : { review: choice('accept') },
+      };
+    }
+    // Never fabricate a call that the provider was not offered.
+    function next(declarations, input) {
+      const names = declarations.map((t) => t.name);
+      offers.push(names);
+      const evidence = JSON.stringify(input).replaceAll('\\', '');
+      const stock = evidence.includes('"availableUnits":12');
+      const sales = evidence.includes('"soldUnits":7');
+      if (!stock && names.includes('stock')) return { name: 'stock', args: { sku: 'red' } };
+      if (!sales && names.includes('sales')) return { name: 'sales', args: { sku: 'red' } };
+      const message = stock && sales ? '12 available, 7 sold' : 'Incomplete';
+      return { name: 'answer_question', args: { message } };
+    }
+    const direct = defineProvider({
+      models: 'local',
+      capabilities: { local: capable },
+      decide,
+      async generate({ tools, input }) {
+        return { status: 'calls', calls: [next(tools, input)], tokens: 2 };
+      },
+    });
+    const model = new MockLanguageModelV3({
+      modelId: 'local',
+      async doGenerate({ tools = [], prompt }) {
+        const { name, args } = next(tools, prompt);
+        const answer = name === 'answer_question';
+        return {
+          content: [answer
+            ? { type: 'text', text: args.message }
+            : { type: 'tool-call', toolCallId: name, toolName: name, input: JSON.stringify(args) }],
+          finishReason: { unified: answer ? 'stop' : 'tool-calls' },
+          usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          warnings: [],
+        };
+      },
+    });
+    const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
+    const agent = path === 'direct' ? createAgent({ provider: direct, tools }) : createSdkAgent({ provider: sdk, tools });
+    const result = await agent.run('How many red bottles are available and how many sold?');
+    assert.ok(classified);
+    assert.deepEqual(executed, [['stock', 'red'], ['sales', 'red']], JSON.stringify(offers));
+    assert.equal(result.finishReason, 'completed');
+    assert.equal(result.text, '12 available, 7 sold');
+  });
+}

@@ -128,7 +128,8 @@ test('routing honors confidence and allows a selected read to finish paging with
     assert.equal(count, 2);
     assert.deepEqual(seen[1].names, ['stock']);
     assert.notEqual(seen[1].choice, 'required');
-    if (confidence === 1) assert.deepEqual(seen[2].names, []);
+    assert.deepEqual(seen[2].names, ['stock']);
+    assert.notEqual(seen[2].choice, 'required');
   }
 });
 

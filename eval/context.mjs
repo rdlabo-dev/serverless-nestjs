@@ -45,12 +45,10 @@ for (const [size, selected] of [
   const result = await agent.run('red');
   assert.equal(result.text, 'red: 12 bottles');
   const generations = stages.filter((s) => s.stage === 'generate');
-  if (selected)
-    assert.deepEqual(
-      generations.map((s) => s.names),
-      [['stock'], []],
-    );
-  else assert.equal(generations[0].names.length, size);
+  assert.deepEqual(generations.map(s => s.names), [
+    selected ? ['stock'] : Object.keys(tools),
+    Object.keys(tools),
+  ]);
   assert.deepEqual(systems[0], systems[1]);
   console.log(
     JSON.stringify({
