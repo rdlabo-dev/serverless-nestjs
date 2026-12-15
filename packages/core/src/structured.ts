@@ -4,7 +4,7 @@ export { createStructuredAgent } from './agent/response.js';
 export type { StructuredAgent, StructuredResult, RequestPlan } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export { defineTool, ToolKind } from './tools/define.js';
-export { defineTerminalTool } from './tools/terminal.js';
+export { defineTerminalTool, type ToolDefinition, type ToolDeclaration, type ReadTool } from './tools/terminal.js';
 export { screenReply, localizedConstraints } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
@@ -22,3 +22,4 @@ export {
 } from './conversation/thread.js';
 export { mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
+export type { ToolCall } from './tools/call.js';

@@ -181,6 +181,7 @@ try {
       execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });
       copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', '--declaration', '--emitDeclarationOnly', 'shared.mts');
+      assert.doesNotMatch(readFileSync(join(cwd, 'shared.d.mts'), 'utf8'), /node_modules|core\/dist\//);
       continue;
     }
     const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';

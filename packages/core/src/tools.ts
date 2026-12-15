@@ -10,6 +10,7 @@ export {
   type PermissionCatalog,
   type PermissionedTool,
   type PortableRead,
+  type GuardedReads,
   type PortableAction,
   type PortableTools,
   type ToolServices,
