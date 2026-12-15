@@ -4,7 +4,7 @@ import { messageHistory } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { actionSdk } from './action-fixture.mjs';
 
-async function render(turns, question, checkpoint, contextBytes) {
+async function render(turns, question, checkpoint, contextBytes, recall) {
   const rows = turns.map((content, i) => ({ id: String(i), content, role: i % 2 ? 'assistant' : 'user' }));
   const history = messageHistory(rows, checkpoint);
   const provider = actionSdk([]);
@@ -21,6 +21,7 @@ async function render(turns, question, checkpoint, contextBytes) {
   const agent = createAgent({
     provider,
     contextBytes,
+    recall,
     tools: {},
     compaction: { bytes: 50000 },
     storage: { conversations: history.conversations },
@@ -30,13 +31,15 @@ async function render(turns, question, checkpoint, contextBytes) {
   return prompt;
 }
 
-test('a matching pending turn survives truncation of unrelated backlog', async () => {
-  const prompt = await render(
-    ['My parcel number is 123', 'ok', 'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok'],
-    'parcel?',
-    undefined,
-    1000,
-  );
+test('an explicit search can restore a parcel number outside the default tail', async () => {
+  const turns = ['My parcel number is 123', 'ok', 'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok'];
+  const tail = await render(turns, 'parcel?', undefined, 1000);
+  assert.match(tail, /missingHistory/);
+  assert.doesNotMatch(tail, /My parcel number is 123/);
+  const prompt = await render(turns, 'parcel?', undefined, 1000, {
+    activeBudget: 500,
+    searchable: (entry) => typeof entry === 'string' ? entry : entry.text,
+  });
   assert.match(prompt, /My parcel number is 123/);
 });
 
@@ -72,12 +75,40 @@ for (const checkpoint of [true, false]) {
   );
 }
 
-test('a search hit keeps the next correction across a later gap', async () => {
+test('an unavailable correction never leaves its original request behind', async () => {
   const prompt = await render([
     'France only', 'French', 'Correction to Italy only', 'Italian',
     'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok',
   ], 'France?', undefined, 1000);
   assert.match(prompt, /missingHistory/);
-  assert.match(prompt, /France only/);
-  assert.ok(prompt.indexOf('Italy only') > prompt.indexOf('France only'));
+  assert.doesNotMatch(prompt, /France only/);
+});
+
+test('a keyword hit cannot revive a superseded request across a gap', async () => {
+  const turns = [
+    '配送先は東京都', '了解', '別件', '了解', '訂正、札幌へ', '了解',
+    'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok',
+  ];
+  for (const question of ['配送先は？', 'どこへ送る？']) {
+    const prompt = await render(turns, question, undefined, 1000);
+    assert.match(prompt, /missingHistory/);
+    assert.doesNotMatch(prompt, /東京都/);
+    const withCorrection = await render(turns, question, undefined, 1250);
+    assert.match(withCorrection, /札幌/);
+  }
+});
+
+test('a transcript restores the same authorized tail regardless of Japanese wording', async () => {
+  const { transcriptFormat } = await import('@agent-inside/core/context');
+  const chat = transcriptFormat({
+    tags: { user: 'Q ', assistant: 'A ' },
+    historyBytes: 450, maxTextLength: 200, metadata: () => ({}), facts: () => ({}),
+  });
+  const rows = ['配送先は東京', '了解', 'private', 'hidden', '訂正、札幌へ', '了解', '続き', 'はい']
+    .map((text, i) => ({ id: String(i), text, speaker: i % 2 ? 'assistant' : 'user', time: i }));
+  const restore = (question) => chat.restore(rows, question, String, (row) => row.id !== '2');
+  const latest = restore('どこへ送る？');
+  assert.deepEqual(restore('配送先は？'), latest);
+  assert.match(JSON.stringify(latest), /札幌/);
+  assert.doesNotMatch(JSON.stringify(latest), /private|hidden/);
 });

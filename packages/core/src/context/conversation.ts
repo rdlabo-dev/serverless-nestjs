@@ -1,9 +1,9 @@
-import { signature } from '../tools/arguments.js';
+import { jsonBytes } from './outputs.js';
 import { batchSources } from './retention.js';
 import { liveHistory } from './live-history.js';
 import { planCompaction, fitPending } from './compaction.js';
 import type { Checkpoint, CompactionOptions } from './compaction.js';
-import { indexObservations, type Entry, type PackedTurns } from './history.js';
+import { indexObservations, type PackedTurns } from './history.js';
 
 /** Non-text context attached to a turn: rendered role, tool outcomes, app-only references. */
 export interface Observation {
@@ -81,11 +81,21 @@ export function snapshot(state: PackedTurns<Observation>, count: number, checkpo
   };
 }
 
-export function subjectKeys(row: Entry<Observation>) {
-  if (typeof row === 'string') return [];
-  return (row.context.tools ?? [])
-    .filter((call) => call.result !== undefined)
-    .map(signature);
+// Keep only a suffix of complete, dated observations. References stay app-only.
+export function pastEvidence(rows: (Observation & { turn: number })[], budget = 8192, selected?: Set<number>) {
+  const pastObservations = [];
+  let used = jsonBytes({ pastObservations: [] });
+  // Retain the structured path's 4 KiB target, permitting a larger latest observation.
+  for (const { turn, tools } of rows.filter(row => row.tools?.length).sort((a, b) => b.turn - a.turn)) {
+    if (selected && !selected.has(turn)) continue;
+    const row = { historicalEvidence: { turn, tools } };
+    used += jsonBytes(row) + (pastObservations.length ? 1 : 0);
+    if (selected && used > budget) return;
+    if (!selected && used > Math.min(budget, pastObservations.length ? 4096 : 8192)) break;
+    pastObservations.push(row);
+  }
+  if (pastObservations.length)
+    return { role: 'user' as const, content: JSON.stringify({ pastObservations: pastObservations.reverse() }) };
 }
 
 export function prepareConversation(
@@ -110,40 +120,30 @@ export function prepareConversation(
       countTokens: compaction?.countTokens,
     });
   const live = liveHistory();
-  function projectHistory(indices: number[], recentStart: number, checkpoint?: Checkpoint) {
-    if (indices.at(-1) !== messages.length) throw new RangeError('The current question exceeds the conversation budget');
-    // Only a contiguous suffix can be replayed as dialogue. Keep recalled
-    // prose in chronological order, and never reissue a summarized request.
-    const start = boundary(checkpoint, messages.length);
-    const offset = indices.findIndex(index => index >= Math.max(start, recentStart));
-    const archived = new Set(indices.slice(0, offset));
-    const end = indices[offset]!;
-    const omitted = (memory.incomplete ? (memory.pending ?? []) : turns.slice(start / 2)).filter(
-      turn => Number(turn.id) < end,
-    );
-    // Reserve the retrieved pairs (already priced by packTurns). Spend
-    // spare backlog space on their immediate follow-ups, which can correct
-    // the match without repeating its search terms. Keep the newest tail.
+  const recentStart = Math.max(boundary(memory.checkpoint, messages.length), messages.length - 2 * Math.ceil(count / 2));
+  const dialogueStart = (checkpoint?: Checkpoint, search = false) =>
+    Math.max(boundary(checkpoint, messages.length), search && !memory.incomplete ? 0 : recentStart);
+  function projectHistory(first: number, packedBytes: number, checkpoint?: Checkpoint, recalled?: Set<number>) {
+    const start = memory.incomplete ? recentStart : boundary(checkpoint, messages.length);
+    const omitted = turns.slice(start / 2, first / 2);
     const tail = fitPending(omitted, 3 * budget);
-    let pending = tail.pending;
-    if (tail.incomplete && archived.size) {
-      const older = omitted.slice(0, omitted.length - pending.length);
-      const followUps = older.filter(turn => archived.has(Number(turn.id) - 2) && !archived.has(Number(turn.id)));
-      const keep = new Set(fitPending([...followUps, ...pending], 3 * budget).pending);
-      pending = omitted.filter(turn => archived.has(Number(turn.id)) || keep.has(turn));
-    }
+    // An explicit recall policy may have reserved space for a non-contiguous match.
+    const pending = recalled && tail.incomplete
+      ? omitted.filter((turn, i) => i >= omitted.length - tail.pending.length || recalled.has(Number(turn.id)))
+      : tail.pending;
     const prefix = live.render({
       checkpoint,
       pending,
       incomplete: memory.incomplete || pending.length < omitted.length,
     });
-    const pastObservations = (restored?.observations ?? [])
-      .filter(({ turn, tools }) => archived.has(turn) && tools?.length)
-      .sort((a, b) => a.turn - b.turn)
-      .map(({ turn, tools }) => ({ historicalEvidence: { turn, tools } }));
+    const evidence = pastEvidence(
+      (restored?.observations ?? []).filter(row => row.turn < first && (!memory.incomplete || row.turn >= recentStart)),
+      budget - packedBytes,
+      recalled,
+    );
     const context = prefix ? [prefix] : [];
-    if (pastObservations.length) context.push({ role: 'user', content: JSON.stringify({ pastObservations }) });
-    return { prefix: context, offset };
+    if (evidence) context.push(evidence);
+    return context;
   }
-  return { restored, memory, projectHistory, live };
+  return { restored, memory, projectHistory, live, recentStart, dialogueStart };
 }

@@ -1576,7 +1576,7 @@ export declare function fitMemory(memory: Memory, visible: ReadonlySet<string>, 
 
 // context/conversation.d.ts
 import type { Checkpoint, CompactionOptions } from './compaction.js';
-import { type Entry, type PackedTurns } from './history.js';
+import { type PackedTurns } from './history.js';
 export interface Observation {
     role?: string;
     tools?: {

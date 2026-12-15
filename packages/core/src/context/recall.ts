@@ -45,7 +45,7 @@ export function recallTurns<Row, Output>(rows: readonly Row[], question: string,
     turns.pop();
   }
   const recent = active.reverse().flat();
-  if (!turns.length) return { archived: [], recent };
+  if (!turns.length || !question) return { archived: [], recent };
 
   const segmenter = new Intl.Segmenter(policy.locale, { granularity: 'word' });
   const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(policy.locale ?? 'und');

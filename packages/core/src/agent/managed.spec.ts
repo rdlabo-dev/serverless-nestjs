@@ -1084,3 +1084,19 @@ it('keeps the ninth correction verbatim and advances after reviewing the previou
   expect(turn.state.checkpoint?.constraints).toEqual([...constraints.slice(1), 'Italy only']);
   expect(constraints[0]).toBe('constraint 0');
 });
+
+it('charges explicitly recalled observations only once against the history budget', async () => {
+  const h = setup(['ok']);
+  const assistant = managedFixture({
+    models: h.models, jev: h.decide, contextBytes: 1000,
+    recall: { activeBudget: 100, searchable: row => typeof row === 'string' ? row : row.text },
+  });
+  const messages = ['parcel', 'ok', 'other', 'x'.repeat(300), 'latest', 'ok'];
+  const result = 'e'.repeat(600);
+  const observations = [
+    { turn: 1, tools: [{ name: 'stock', args: {}, result }] },
+    { turn: 3, tools: [{ name: 'other', args: {}, result: 'x'.repeat(1100) }] },
+  ];
+  await assistant.ask('parcel?', { history: { messages, observations }, recent: messages });
+  expect(JSON.stringify(h.prompts[0]).split(result)).toHaveLength(2);
+});

@@ -9,6 +9,7 @@ import { generateText } from 'ai';
 import type { LanguageModel, ModelMessage, Tool, ToolSet } from 'ai';
 import { fromAiSdkResult, toModelMessages } from '../providers/ai-sdk/messages.js';
 import type { Entry, PackedTurns } from '../context/history.js';
+import { jsonBytes } from '../context/outputs.js';
 import { recallTurns } from '../context/recall.js';
 import type { ContextPolicy } from '../context/recall.js';
 import { routeModel } from '../routing/route-model.js';
@@ -152,8 +153,8 @@ export function modelAssistant<T extends object>(
   progress?: { generation(): number; redirect(): void; observed(call: ToolCall, value: unknown): void },
   observation?: RunObservation,
   dialogue?: {
-    start: number;
-    project(indices: number[], recentStart: number): { prefix: ModelMessage[]; offset: number };
+    start(): number;
+    project(first: number, bytes: number, recalled?: Set<number>): ModelMessage[];
   },
   media?: import('./input.js').MediaInput,
 ) {
@@ -208,13 +209,20 @@ export function modelAssistant<T extends object>(
       session = openSession(assistant, state);
       const historyMessages = (question: string) => {
         if (options.contextBytes === undefined) return session.entries.map(renderEntry);
-        if (!options.recall) return unpackTurns(session.pack(options.contextBytes)).map(renderEntry);
         const pack = assistant.pack!;
         const entries = session.entries;
         const policy = options.recall;
-        const archiveIndices: number[] = [];
-        // Preserve positions through retrieval even when two turns have identical text.
-        const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(dialogue?.start ?? 0), question, {
+        const start = dialogue?.start() ?? 0;
+        const render = (packed: PackedTurns<T>, recent = packed.messages.length, recalled?: Set<number>) => {
+          const rendered = unpackTurns(packed).map(renderEntry);
+          if (!dialogue) return rendered;
+          if (!rendered.length) throw new RangeError('The current question exceeds the conversation budget');
+          const suffix = rendered.slice(-recent);
+          return [...dialogue.project(entries.length - suffix.length, jsonBytes(suffix), recalled), ...suffix];
+        };
+        if (!policy) return render(packTurns(entries.slice(start), options.contextBytes, pack));
+        const recalled = new Set<number>();
+        const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(start), question, {
           activeBudget: policy.activeBudget,
           locale: policy.locale,
           startsTurn: (index) => {
@@ -224,7 +232,7 @@ export function modelAssistant<T extends object>(
           searchable: (index) => policy.searchable(entries[index]!),
           subjects: (index) => policy.subjects?.(entries[index]!) ?? [],
           project: (index, archived) => {
-            if (archived) archiveIndices.push(index);
+            if (archived) recalled.add(index);
             return entries[index]!;
           },
         });
@@ -232,12 +240,7 @@ export function modelAssistant<T extends object>(
           ...pack,
           archived: (_, index) => index < archived.length,
         });
-        const rendered = unpackTurns(packed).map(renderEntry);
-        if (!dialogue) return rendered;
-        const positions = archiveIndices.concat(recent.map((_, index) => entries.length - recent.length + index));
-        const indices = positions.slice(positions.length - rendered.length);
-        const { prefix, offset } = dialogue.project(indices, entries.length - recent.length);
-        return [...prefix, ...rendered.slice(offset)];
+        return render(packed, recent.length, packed.messages.length > recent.length ? recalled : undefined);
       };
       return {
         entries: session.entries,

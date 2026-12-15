@@ -74,7 +74,7 @@ Checks consume tokens but do not consume generation steps.
 
 ```mermaid
 flowchart TD
-  A["Restore history and recall relevant evidence"] --> B["Jev difficulty and confidence"]
+  A["Restore recent history and bounded evidence"] --> B["Jev difficulty and confidence"]
   B --> C["Sample the chosen model"]
   C --> D{"Proposal"}
   D -->|Tool calls| E{"One offered call with valid input?"}
