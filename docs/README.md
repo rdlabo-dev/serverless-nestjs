@@ -56,7 +56,7 @@ is never executed locally by the model session.
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
-| `createAgent` with a request schema | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgentHandler` from `/http` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
 
@@ -101,10 +101,25 @@ operations, `/client` and `/errors` in the browser, `/context` for transcripts,
 `/structured` for typed replies and `/presentation` for read-only cards. Connection adapters
 live under `/cloudflare`, `/openrouter`, `/vercel` and `/ai-sdk`.
 
-Paths under `@agent-inside/core/experimental/` are outside the compatibility
-commitment and may change in any release. These cover custom loops (`agent`),
-raw transport (`responses`) and custom
-request planning (`structured`). Internal files have no import contract.
+## Compatibility before 1.0
+
+Public entry points preserve source compatibility within a minor series.
+Experimental entry points may change in any release. These include
+`/context`, `/context/schema`, `/presentation` and all paths under
+`/experimental/`. Internal files are excluded from package exports.
+Detailed routing decisions in `turn.trace` and the monthly ledger layout
+are experimental. Use `onEvent` for lifecycle notifications. The versioned
+thread format has a separate [storage contract](execution.md).
+
+The [API reports](../test/api/) list the status of every entry point.
+
+| Core import | Install alongside Core |
+| --- | --- |
+| `/client`, `/errors` | Nothing |
+| `/context` | Zod 4 for TypeScript only |
+| `/tools`, `/context/schema`, `/presentation`, `/cloudflare`, `/structured`, `/experimental/structured`, `/experimental/responses` | Zod 4 |
+| Root, `/http`, `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
+| `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 
 Before changing an exported type, run `npm run api:update` and review the
 [declaration reports](../test/api/). `npm run verify` checks for drift and installs

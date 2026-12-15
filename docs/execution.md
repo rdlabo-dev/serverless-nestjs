@@ -116,17 +116,16 @@ already in flight. The turn waits for them to settle.
 
 ## JSON storage
 
-Use `threadSnapshot` from `@agent-inside/core`. Store
-`threadSnapshot.encode(state)` under the exact server-provided key and
-return `threadSnapshot.decode(data)` from load. Fail closed on invalid data.
-The codec validates structure and cross-record links. Authenticate and
+Store the exact string passed to `save(key, snapshot)` and return it unchanged
+from `load(key)`. Return `undefined` only for a missing key. Core validates
+the version and cross-record links before execution. Authenticate and
 encrypt stored data separately. Keep lock and save atomic across workers.
 
 Version 1 uses camelCase JSON, finite numbers, safe integer counters and
 Unix milliseconds for deadlines. Treat generated UUIDs as opaque,
 case-sensitive strings. The summary boundary is a zero-based decimal
 assistant message index. Preserve ordering and each entire tool exchange.
-Use `threadSnapshot.schema()` for JSON Schema and
+Use
 [the portable fixture](../packages/core/test/snapshot.v1.json) for other runtimes.
 Reject unknown versions. Migrate a copy under lock using an explicit reader
 for its original version before replacing the record. Never reset a claim.

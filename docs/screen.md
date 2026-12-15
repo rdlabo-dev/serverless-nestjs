@@ -38,6 +38,7 @@ Only `shared: true` entries are included in `shared`. All entries are available
 to chat subject to the current grants. A group is an object of defaults.
 
 ```ts
+import { createAgentHandler } from '@agent-inside/core/http';
 import { defineReads, formatReply } from '@agent-inside/core';
 import { screenReply } from '@agent-inside/core/structured';
 
@@ -51,7 +52,7 @@ const { chat, shared } = defineReads<Services, Reply>()({
   previousCount: { tool: previousCount, enabled: ctx => !!ctx.previous },
 });
 
-const agent = createAgent({ ...chat, provider, schema, prepare });
+const agent = createAgentHandler({ ...chat, provider, schema, prepare });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
 ```
 
@@ -144,7 +145,7 @@ for a civil day increment. The application determines opening days.
 
 Use `createAgent({ provider, tools })` for text and managed threads. For an
 app with its own authorized transcript, register `schema` and `prepare` on
-`createAgent`. Core uses `screenReply` by default. Supply `reply` when your
+`createAgentHandler`. Core uses `screenReply` by default. Supply `reply` when your
 response requires additional fields. This mode uses a structured
 provider. It accepts a typed request object, and the host owns authorization
 and history. Do not supply `auth`, server thread storage or durable execution
@@ -325,7 +326,7 @@ const presentation = cards.presentation<{ imageUrl: string }>({
 });
 ```
 
-Pass `presentation` to the typed `createAgent` configuration. Use
+Pass `presentation` to the typed `createAgentHandler` configuration. Use
 `cards.schema` to validate the optional reply surface on the client.
 The model can arrange text, layout and known source IDs. Only the
 application can supply media and links. Resolve public values using

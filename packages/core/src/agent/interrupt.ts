@@ -1,6 +1,6 @@
 import { checkpointPolicy, matchesBudget } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
-import type { ThreadStore, ThreadState, Receipt } from '../conversation/thread-store.js';
+import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import {
   reconcilers,
@@ -39,7 +39,7 @@ export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
 export function executionFor(
   settings: ExecutionConfig | undefined,
   { catalog, names, recentCount }: Runtime,
-  store?: ThreadStore,
+  store?: StateStore,
 ) {
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')

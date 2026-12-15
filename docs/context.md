@@ -56,9 +56,8 @@ readable, but previously discarded text requires the original transcript.
 For a server that already persists conversation state, configure `storage.conversations` on the agent.
 When the client owns the encrypted transcript, import `openTranscript` from
 `@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
-Install AI SDK 6 for the root entry, `/experimental/agent`, `/ai-sdk`, `/openrouter` and `/vercel`.
-Install Zod 4 for the root entry, `/experimental/agent`, `/ai-sdk`, `/cloudflare`, `/structured`, `/experimental/structured`, `/presentation`, `/context/schema`, `/tools` and `/experimental/responses`.
-Both are optional peers so context-only consumers can omit them.
+See [required peers by entry point](README.md#compatibility-before-10).
+
 Pass authorized rows in chronological order. A row has an `id` and a `speaker`
 (`user` or `assistant`). Replies may include `replyTo` and a saved `checkpoint`.
 Project only fields that the model is allowed to see.
@@ -272,7 +271,7 @@ Keep the archive separate from scroll pagination.
 
 ### Follow up on a numbered list
 
-For typed requests, set `transcript: format` on `createAgent`. Core reads the
+For typed requests, set `transcript: format` on `createAgentHandler` from `@agent-inside/core/http`. Core reads the
 validated input once, rejects a blank or missing final user message before
 `prepare(input, question)`, and supplies the message and history automatically.
 Return authorized tool context from `prepare` and omit `message` and `history`.

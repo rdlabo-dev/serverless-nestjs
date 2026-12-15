@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { MockLanguageModelV3 } from 'ai/test';
-import { createAgent, threadSnapshot, tool } from '@agent-inside/core';
+import { threadSnapshot } from '../packages/core/dist/context/snapshot.js';
+import { createAgent, tool } from '@agent-inside/core';
 import { localProvider } from '../examples/support/local-provider.mjs';
 import { lookup } from '../examples/support/inventory.mjs';
 
@@ -21,14 +22,14 @@ const tools = { stock: tool({ ...lookup, execute: ({ sku }) => ({ sku, count: 12
 let wire;
 const conversations = {
   async load() {
-    return wire && threadSnapshot.decode(wire);
+    return wire;
   },
   async save(_, state) {
-    wire = threadSnapshot.encode(state);
+    wire = state;
   },
 };
 const build = () => createAgent({ provider, tools, storage: { conversations } });
-let thread = build().startThread();
+let thread = build().startThread({ scope: ['local'] });
 const rows = [];
 for (let turns = 1; turns <= 100; turns++) {
   const turn = await thread.run('red');
@@ -53,6 +54,6 @@ for (let turns = 1; turns <= 100; turns++) {
     through: checkpoint?.through,
     decodeMs: +decodeMs.toFixed(2),
   });
-  thread = build().resumeThread(turn.threadId);
+  thread = build().resumeThread(turn.threadId, { scope: ['local'] });
 }
 console.table(rows);

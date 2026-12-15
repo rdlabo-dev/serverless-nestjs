@@ -1,7 +1,8 @@
+import { createAgentHandler } from '@agent-inside/core/http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { createAgent, ToolKind, tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { screenStep } from '@agent-inside/core/context/schema';
 import { transcriptFormat } from '@agent-inside/core/context';
@@ -28,7 +29,7 @@ test('load a selected record once after access, before inference, without sharin
       return { amount: 42 };
     },
   };
-  const plan = await createAgent({
+  const plan = await createAgentHandler({
     ...base,
     prepare: () => ({ message: 'this?', context, selection, data: { currency: 'USD' } }),
   }).plan(input);
@@ -43,12 +44,12 @@ test('load a selected record once after access, before inference, without sharin
     () => new Response(null, { status: 403 }),
     () => ({ message: 'no', context: null, selection }),
   ]) {
-    assert.equal((await createAgent({ ...base, prepare }).plan(input)).status, 403);
+    assert.equal((await createAgentHandler({ ...base, prepare }).plan(input)).status, 403);
   }
   assert.equal(calls, 1);
   const missing = { ...selection, load: async () => undefined };
   assert.equal(
-    (await createAgent({ ...base, prepare: () => ({ message: 'gone', context, selection: missing }) }).plan(input))
+    (await createAgentHandler({ ...base, prepare: () => ({ message: 'gone', context, selection: missing }) }).plan(input))
       .status,
     403,
   );
@@ -61,7 +62,7 @@ test('isolation defaults discard wider memory while retaining authorized dialogu
     { role: 'user', content: 'red' },
   ];
   const plan = (settings) =>
-    createAgent({ ...base, prepare: () => ({ message: 'red', history, ...settings }) }).plan(input);
+    createAgentHandler({ ...base, prepare: () => ({ message: 'red', history, ...settings }) }).plan(input);
   const selection = { kind: 'item', load: async () => ({ color: 'red' }) };
   for (const settings of [{ context: null }, { context: {}, selection }]) {
     const isolated = await plan(settings);
@@ -71,14 +72,14 @@ test('isolation defaults discard wider memory while retaining authorized dialogu
     assert.deepEqual((await plan({ ...settings, isolated: false })).memory, input.memory);
   }
   assert.deepEqual((await plan({ context: {}, selection: { kind: 'item' } })).memory, input.memory);
-  const single = await createAgent({ ...base, prepare: () => ({ context: null, message: 'hello' }) }).plan(input);
+  const single = await createAgentHandler({ ...base, prepare: () => ({ context: null, message: 'hello' }) }).plan(input);
   assert.equal(single.hasPriorContext, false);
 });
 
 test('step schema supplies the default answer length and prepare can override it', async () => {
   const stepSchema = screenStep({ maxLength: 80 });
   const plan = (maxLength) =>
-    createAgent({ ...base, stepSchema, prepare: () => ({ context: null, message: 'hello', maxLength }) }).plan({});
+    createAgentHandler({ ...base, stepSchema, prepare: () => ({ context: null, message: 'hello', maxLength }) }).plan({});
   assert.equal((await plan()).maxAnswerLength, 80);
   assert.equal((await plan(40)).maxAnswerLength, 40);
 });
@@ -96,7 +97,7 @@ test('only enabled lookup tools supply classifier facts and collisions are rejec
     stock: { enabled: (c) => c.enabled, lookup: () => ({ key: 'stock', facts: { lastItem: 'red' } }) },
   };
   const plan = (enabled, facts) =>
-    createAgent({ ...base, tools, policies, prepare: () => ({ message: 'stock?', context: { enabled }, facts }) }).plan(
+    createAgentHandler({ ...base, tools, policies, prepare: () => ({ message: 'stock?', context: { enabled }, facts }) }).plan(
       {},
     );
   assert.deepEqual((await plan(false, { region: 'north' })).classification.context, { region: 'north' });
@@ -141,7 +142,7 @@ test('one transcript supplies the authorized question and the model dialogue', a
   });
   const options = { ...base, transcript, schema: z.object({ messages: z.array(z.string()) }) };
   let prepared = 0;
-  const agent = createAgent({
+  const agent = createAgentHandler({
     ...options,
     prepare(input, question) {
       prepared++;
@@ -162,11 +163,11 @@ test('one transcript supplies the authorized question and the model dialogue', a
   assert.ok(!JSON.stringify(plan).includes('UI click'));
   for (const override of [{ message: 'replacement' }, { history: [] }]) {
     await assert.rejects(
-      createAgent({ ...options, prepare: () => ({ context: {}, ...override }) }).plan(request),
+      createAgentHandler({ ...options, prepare: () => ({ context: {}, ...override }) }).plan(request),
       /transcript supplies/,
     );
   }
-  const denied = createAgent({ ...options, prepare: () => new Response(null, { status: 403 }) });
+  const denied = createAgentHandler({ ...options, prepare: () => new Response(null, { status: 403 }) });
   assert.equal((await denied.plan(request)).status, 403);
 });
 
@@ -183,7 +184,7 @@ test('screen reply defaults survive explicit undefined values', async () => {
 
 test('one business clock for scoped and general reads, with explicit evidence boundaries', async () => {
   const read = tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.object({}), execute: () => 'ok' });
-  const plan = await createAgent({
+  const plan = await createAgentHandler({
     ...base,
     timeZone: 'Asia/Tokyo',
     tools: { stock: read, details: read, guide: read },
@@ -214,7 +215,7 @@ test('one business clock for scoped and general reads, with explicit evidence bo
 
 test('a configured clock preserves implicit lookup data and explicit field values', async () => {
   const stock = tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.object({}), execute: () => 'ok' });
-  const plan = await createAgent({
+  const plan = await createAgentHandler({
     ...base,
     tools: { stock },
     timeZone: 'Asia/Tokyo',
@@ -228,7 +229,7 @@ test('a configured clock preserves implicit lookup data and explicit field value
 
 test('standalone thanks use normal generation unless the host supplies a reply', async () => {
   for (const [locale, message] of [['ja-JP', 'ありがとう'], ['en', 'Thanks'], ['ar', 'شكراً']]) {
-    const plan = await createAgent({ ...base, prepare: () => ({ message, context: {}, locale }) }).plan({});
+    const plan = await createAgentHandler({ ...base, prepare: () => ({ message, context: {}, locale }) }).plan({});
     assert.equal(plan.constraints?.thanks, undefined);
   }
 });
@@ -252,13 +253,13 @@ test('request defaults respect class policies and never infer sharing from trans
     }
   }
   const settings = new Config();
-  const plan = await createAgent(settings).plan({});
+  const plan = await createAgentHandler(settings).plan({});
   assert.ok(!JSON.stringify(plan).includes('UI private'));
   assert.ok(!plan.tools.some((t) => t.name === 'hidden'));
   assert.ok(plan.instructions.endsWith('Default\nSelected'));
   assert.deepEqual(plan.constraints.thanks.reply, { fields: [], action: null, message: 'Cu plăcere!' });
   settings.transcript.shareEvents = true;
-  const visible = await createAgent(settings).plan({});
+  const visible = await createAgentHandler(settings).plan({});
   assert.deepEqual(visible.data.screenEvents, [{ turn: 0, event: 'UI private' }]);
   assert.ok(!JSON.stringify(visible.classification).includes('UI private'));
 });
@@ -285,7 +286,7 @@ test('reject duplicate observations before calling the host or a provider', asyn
     metadata: () => ({}),
     facts: (row) => row,
   });
-  const agent = createAgent({
+  const agent = createAgentHandler({
     ...base,
     schema: z.object({ messages: z.array(z.string()), observations: z.array(z.object({ turn: z.number() })) }),
     transcript,
@@ -309,7 +310,7 @@ test('inspect an authorized read without depending on routing or calling the pro
       return { message: context.label + sku };
     },
   });
-  const agent = createAgent({
+  const agent = createAgentHandler({
     ...base,
     tools: { stock },
     policies: { stock: { routing: 'model' } },

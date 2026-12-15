@@ -62,7 +62,7 @@ const checkpoint = (store) => Array.from(store.rows.values())[0].execution;
 function rejectFinal(store) {
   const save = store.save;
   store.save = async (key, state) => {
-    if (!state.execution && !state.interrupt) {
+    if (!JSON.parse(state).state.execution && !JSON.parse(state).state.interrupt) {
       store.save = save;
       throw Error('offline');
     }
@@ -280,9 +280,9 @@ for (const mode of ['abort', 'expire'])
     };
     store.save = async (key, row) => {
       await save(key, row);
-      if (row.execution?.write?.state === 'claimed') {
+      if (JSON.parse(row).state.execution?.write?.state === 'claimed') {
         if (mode === 'abort') ctrl.abort();
-        else t.mock.method(Date, 'now', () => row.execution.expiresAt);
+        else t.mock.method(Date, 'now', () => JSON.parse(row).state.execution.expiresAt);
       }
     };
     const thread = register(actionSdk([]), tools, store).startThread({ scope });
@@ -307,8 +307,8 @@ test('direct recovery retains the aggregate output cap and clears stale approval
   const thread = agent.resumeThread(crypto.randomUUID(), { scope });
   const state = { history: { messages: [] }, recent: [] };
   const load = store.load;
-  store.load = async (key) => (await load(key)) ?? state;
-  state.interrupt = { state: 'pending', expiresAt: 1, interruptId: 'old' };
+  store.load = async (key) => (await load(key)) ?? JSON.stringify({ schemaVersion: 1, state });
+  state.interrupt = { state: 'pending', expiresAt: 1, interruptId: 'old', name: 'reserve', version: '1', resourceVersion: '1', summary: 'old', input: '{}', args: '{}' };
   rejectFinal(store);
   const first = await thread.run('red');
   const id = first.trace[0].runId;
@@ -380,7 +380,7 @@ test('a checkpoint cannot move its startup budget to another worker account or d
   assert.equal(writes, 0);
   const failSave = store.save;
   store.save = async (key, row) => {
-    if (!row.execution) throw Error('offline');
+    if (!JSON.parse(row).state.execution) throw Error('offline');
     await failSave(key, row);
   };
   assert.equal((await thread.resume(decision)).errorCode, 'internal_error');
@@ -865,7 +865,7 @@ for (const kind of ['direct', 'sdk'])
       provider: kind === 'direct' ? direct(log) : sdk,
       storage: {
         conversations: {
-          load: async () => state,
+          load: async () => JSON.stringify({ schemaVersion: 1, state }),
           save: async (_, saved) => {
             state = saved;
           },
@@ -1022,7 +1022,7 @@ test('discard only the exact authorized read checkpoint after cancellation', asy
   const save = store.save;
   store.save = async (key, state) => {
     await save(key, state);
-    if (state.execution) controller.abort();
+    if (JSON.parse(state).state.execution) controller.abort();
   };
   const agent = register(
     direct([]),

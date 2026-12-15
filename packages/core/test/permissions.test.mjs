@@ -1,3 +1,4 @@
+import { createAgentHandler } from '@agent-inside/core/http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
@@ -189,7 +190,7 @@ test('only createAgent accepts an auth policy, including inherited configuration
   const auth = createAuth({ authorize: async () => null });
   for (const create of [
     createStructuredAgent,
-    (config) => createAgent(Object.assign(Object.create(config), { schema: z.object({}), prepare() {} })),
+    (config) => createAgentHandler(Object.assign(Object.create(config), { schema: z.object({}), prepare() {} })),
     bindRequestHandler,
   ]) {
     for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
@@ -227,7 +228,7 @@ test('screen factories reject misplaced policies before preparing any reads', as
   const input = { message: 'red' };
   const config = { provider: {}, schema: z.object({ message: z.string() }) };
   for (const access of [{ auth: {} }, { allowedTools: [] }, { principal }, { scope: ['tenant'] }]) {
-    const screen = createAgent({
+    const screen = createAgentHandler({
       ...config,
       tools: {},
       reply: (message) => ({ message }),
@@ -262,8 +263,8 @@ test('structured plans and screen preparation reject unsupported ceilings before
   ]) {
     const plan = { provider, tools: [], ...ceiling };
     assert.throws(() => createStructuredAgent(plan), /limit/i);
-    assert.throws(() => createAgent({ ...config, prepare() {}, ...ceiling }), /limit/i);
-    const screen = createAgent({
+    assert.throws(() => createAgentHandler({ ...config, prepare() {}, ...ceiling }), /limit/i);
+    const screen = createAgentHandler({
       ...config,
       tools: {},
       reply: (message) => ({ message }),

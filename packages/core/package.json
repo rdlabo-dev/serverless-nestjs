@@ -26,6 +26,10 @@
       "types": "./dist/presentation.d.ts",
       "default": "./dist/presentation.js"
     },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "default": "./dist/http.js"
+    },
     "./client": {
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"

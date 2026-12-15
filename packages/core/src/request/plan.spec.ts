@@ -1,5 +1,6 @@
 import { bindReads, requestPlan, bindRequestHandler } from './index.js';
-import { tool, createAgent as appAssistant } from '../index.js';
+import { createAgentHandler as appAssistant } from '../http.js';
+import { tool } from '../index.js';
 import { tool as portable } from '../tools/registry.js';
 import { toolContext } from '../ai-sdk.js';
 import { preparePlan } from '../agent/structured-plan.js';

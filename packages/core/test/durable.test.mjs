@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { threadSnapshot as codec } from '@agent-inside/core';
+import { threadSnapshot as codec } from '../dist/context/snapshot.js';
 const fixture = readFileSync(new URL('./snapshot.v1.json', import.meta.url), 'utf8');
 test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite numbers and conflicting receipts', () => {
   const state = codec.decode(fixture);
@@ -13,7 +13,11 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
   const raw = fixture.replace('"sku"', '"__proto__":1,"sku"');
   assert.deepEqual(codec.decode(raw), JSON.parse(raw).state);
   const op = state.history.observations[0].tools[0];
-  for (const result of [NaN, Infinity, undefined]) {
+  op.result = [{ stock: 12, note: undefined }];
+  const restored = codec.decode(codec.encode(state));
+  assert.deepEqual(restored.history.observations[0].tools[0].result, [{ stock: 12 }]);
+  assert.ok(Object.hasOwn(op.result[0], 'note'));
+  for (const result of [NaN, Infinity, undefined, [undefined], { stock: Infinity }]) {
     op.result = result;
     assert.throws(() => codec.encode(state));
   }
@@ -216,10 +220,10 @@ for (const route of ['sdk', 'workers'])
       'recent',
       'value',
     ];
-    await store.save(JSON.stringify(['local', threadId]), {
+    await store.save(JSON.stringify(['local', threadId]), codec.encode({
       history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
       recent: messages.slice(-6),
-    });
+    }));
     const seen = [],
       models = [];
     const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
@@ -290,7 +294,7 @@ for (const route of ['sdk', 'workers'])
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
     }
     assert.equal(models.length, 4);
-    const state = await store.load(JSON.stringify(['local', threadId]));
+    const state = codec.decode(await store.load(JSON.stringify(['local', threadId])));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
     assert.deepEqual(state.history.observations.find((r) => r.turn === 1).references, [{ id: 'internal-7' }]);
     assert.match(JSON.stringify(seen.at(-1)), /Italy only/);

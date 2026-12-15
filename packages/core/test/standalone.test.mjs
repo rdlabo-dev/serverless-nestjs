@@ -91,8 +91,8 @@ test('public ask API checks actions and replies, then returns a metered conversa
   assert.deepEqual(checks, ['difficulty', 'action', 'answer']);
   assert.equal(usage.totalTokens, 32);
   assert.ok(Math.abs(usage.cost - 0.007) < 1e-10);
-  assert.equal(state.history.observations[0].tools[0].result.count, 12);
-  assert.deepEqual(state.recent, ['stock?', '12']);
+  assert.equal(JSON.parse(state).state.history.observations[0].tools[0].result.count, 12);
+  assert.deepEqual(JSON.parse(state).state.recent, ['stock?', '12']);
 });
 
 test('direct Worker example accepts omitted IDs but never executes calls with invalid IDs', async () => {

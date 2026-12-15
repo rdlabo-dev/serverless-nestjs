@@ -1,3 +1,4 @@
+import { threadSnapshot } from '../context/snapshot.js';
 import { threadKey } from '../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import { createAgent } from '../index.js';
@@ -374,7 +375,7 @@ it('uses the OpenRouter connection for Jev and model selection', async () => {
 
 it('serializes a public thread and settles each reservation once', async () => {
   const h = setup(['one', 'two', 'three']);
-  let saved: import('../index.js').Conversation | undefined;
+  let saved: string | undefined;
   const save = vi.fn(async (_key: string, state: NonNullable<typeof saved>) => {
     saved = state;
   });
@@ -389,10 +390,10 @@ it('serializes a public thread and settles each reservation once', async () => {
   }).startThread({ scope: ['local'] });
   const [first, second] = await Promise.all([thread.run('first'), thread.run('next')]);
   expect([first.text, second.text]).toEqual(['one', 'two']);
-  expect(saved?.recent).toEqual(['first', 'one', 'next', 'two']);
+  expect(threadSnapshot.decode(saved!).recent).toEqual(['first', 'one', 'next', 'two']);
   expect(reserve.mock.calls).toEqual([[100], [100]]);
   expect((await thread.run('final')).text).toBe('three');
-  expect(saved?.recent).toEqual(['first', 'one', 'next', 'two', 'final', 'three']);
+  expect(threadSnapshot.decode(saved!).recent).toEqual(['first', 'one', 'next', 'two', 'final', 'three']);
   expect(save).toHaveBeenCalledTimes(3);
   expect(settle).toHaveBeenCalledTimes(3);
 });
@@ -646,12 +647,12 @@ it('threads keep the approved conversation and hide the server-side state over H
 
 it('threads persist a reviewed checkpoint independently of the six recent messages after a restart', async () => {
   const h = setup([...Array(9).fill('ok'), 'approved handoff', 'done', 'resumed']);
-  const rows = new Map<string, import('../index.js').Conversation>();
+  const rows = new Map<string, string>();
   const threads = {
     async load(id: string) {
       return rows.get(id);
     },
-    async save(id: string, state: import('../index.js').Conversation) {
+    async save(id: string, state: string) {
       rows.set(id, state);
     },
   };
@@ -660,8 +661,8 @@ it('threads persist a reviewed checkpoint independently of the six recent messag
   for (let i = 0; i < 9; i++) await thread.run('turn-' + i);
   const turn = await thread.run('summarize');
   expect(turn.usage.calls.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
-  expect(rows.get(threadKey(thread.id, ['local']))?.checkpoint?.summary).toBe('approved handoff');
-  expect(rows.get(threadKey(thread.id, ['local']))?.recent).toEqual(['turn-7', 'ok', 'turn-8', 'ok', 'summarize', 'done']);
+  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).checkpoint?.summary).toBe('approved handoff');
+  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).recent).toEqual(['turn-7', 'ok', 'turn-8', 'ok', 'summarize', 'done']);
   const resumed = await create().resumeThread(thread.id, { scope: ['local'] }).run('next');
   expect(resumed.text).toBe('resumed');
   expect(JSON.stringify(h.prompts.at(-1))).toContain('approved handoff');

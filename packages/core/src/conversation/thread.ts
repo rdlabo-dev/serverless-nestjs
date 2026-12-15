@@ -13,7 +13,7 @@ import {
   blocksNewRun,
   enqueue,
   withThreadLock,
-  memoryThreadStore,
+  memoryThreadStore, stateStore,
   serialize,
   threadKey,
   type ThreadStore,
@@ -126,7 +126,7 @@ export function threadMethods<R extends object | string>(
     if (fixed)
       throw new TypeError('Threads own conversation history. Use threads instead of a fixed memory or dialogue.');
     const key = threadKey(id, scope);
-    const store = (repository ??= memoryThreadStore());
+    const store = stateStore(repository ??= memoryThreadStore());
     async function turn(
       message: string,
       observation: Observation,

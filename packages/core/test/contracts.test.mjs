@@ -1,3 +1,4 @@
+import { createAgentHandler } from '@agent-inside/core/http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, definePermissions, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -241,7 +242,7 @@ function testAgentContract(name, connect) {
       assert.equal(next.budget.usedTokens, turn.usage.totalTokens + next.usage.totalTokens);
       assert.equal(writes, mode === 'denied' ? 0 : 1);
       assert.equal(projects, ['private', 'denied'].includes(mode) ? 0 : 1);
-      assert.deepEqual([...saved.values()][0].recent, ['Reserve one', turn.text, 'Check again', next.text]);
+      assert.deepEqual(JSON.parse([...saved.values()][0]).state.recent, ['Reserve one', turn.text, 'Check again', next.text]);
       assert.doesNotMatch(JSON.stringify([log, ...saved.values(), turn, next]), /never-publish|spoofed|privateId/);
     });
   }
@@ -347,7 +348,7 @@ test('screen admission runs before prepare for class and plain configurations', 
   }
   for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
     let prepared = 0;
-    const screen = createAgent(
+    const screen = createAgentHandler(
       Object.assign(policy, {
         provider: workers(),
         schema: z.object({}),
@@ -415,7 +416,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
 test('screen isolation survives a class-based turn and reads the gate only once', async () => {
   let reads = 0;
-  const screen = createAgent({
+  const screen = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -480,7 +481,7 @@ test('screen plans filter portable reads on every request', async () => {
     execute: () => '12',
   });
   let permissions;
-  const screen = createAgent({
+  const screen = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: { stock },
@@ -662,7 +663,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 test('screen observes execution only after HTTP admission', async () => {
   const events = [];
-  const screen = createAgent({
+  const screen = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -816,13 +817,17 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       const { thread, conversations } = interruptFixture();
       await thread.run('reserve');
       const command = conversations.rows.values().next().value.interrupt;
-      command.state = phase;
+      if (phase === 'claimed') {
+        const { name, version, interruptId } = command;
+        conversations.rows.values().next().value.interrupt = { name, version, interruptId, state: phase };
+      }
+      const expected = structuredClone(conversations.rows.values().next().value.interrupt);
       const other = createStructuredAgent({ provider: workers(), threads: conversations }).thread({
         scope: ['tenant', 'owner'],
         id: thread.id,
       });
       await assert.rejects(other.run('overwrite'), (asyncError) => asyncError.response.status === 409);
-      assert.deepEqual(conversations.rows.values().next().value.interrupt, command);
+      assert.deepEqual(conversations.rows.values().next().value.interrupt, expected);
     });
   }
   test(name + ' retains charges if interrupt persistence fails', async () => {
@@ -845,7 +850,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     const save = conversations.save;
     conversations.save = async (key, value) => {
       await save(key, value);
-      if (value.interrupt.state === 'claimed') controller.abort();
+      if (JSON.parse(value).state.interrupt.state === 'claimed') controller.abort();
     };
     const turn = await thread.resume(
       { interruptId: interrupt.interruptId, approved: true },
@@ -881,7 +886,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       if (mode === 'lost receipt') {
         const save = conversations.save;
         conversations.save = async (key, value) => {
-          if (value.interrupt.state === 'completed') throw Error('offline');
+          if (JSON.parse(value).state.interrupt.state === 'completed') throw Error('offline');
           await save(key, value);
         };
       }
@@ -1070,7 +1075,7 @@ test('custom requests share validation, admission, execution and safe delivery',
   const events = [];
   let calls = 0;
   let allowed = false;
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     tools: {},
     schema: z.strictObject({ message: z.string().trim().min(1) }),
@@ -1104,7 +1109,7 @@ test('custom requests share validation, admission, execution and safe delivery',
 
 test('run rejects misplaced authorization and limits before preparing a request', async () => {
   let prepared = 0;
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -1129,7 +1134,7 @@ test('run rejects misplaced authorization and limits before preparing a request'
   assert.equal((await agent.handle(new Request('https://test', { method: 'POST', body: '{}' }))).status, 400);
 });
 test('built-in replies use the host formatter and preserve verified proposals', async () => {
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},
@@ -1148,7 +1153,7 @@ test('built-in replies use the host formatter and preserve verified proposals', 
 });
 
 test('host replies retain validated edits and clarification choices', async () => {
-  const agent = createAgent({
+  const agent = createAgentHandler({
     provider: workers(),
     schema: z.object({}),
     tools: {},

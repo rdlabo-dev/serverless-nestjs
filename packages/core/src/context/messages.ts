@@ -1,3 +1,5 @@
+import { threadSnapshot } from './snapshot.js';
+import { snapshot } from './conversation.js';
 import type { Checkpoint } from './compaction.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
 
@@ -26,11 +28,11 @@ export function messageHistory(
     async load(key) {
       if (owner !== undefined) throw new Error('Create a new message history for each run');
       owner = key;
-      return { history: { messages }, recent: messages.slice(-6), ...(checkpoint ? { checkpoint } : {}) };
+      return threadSnapshot.encode(snapshot({ messages }, 6, checkpoint));
     },
     async save(key, state) {
       if (owner !== key) throw new Error('Unexpected conversation');
-      const next = state.checkpoint;
+      const next = threadSnapshot.decode(state).checkpoint;
       if (!next) return;
       const through = ids[(Number(next.through) - 1) / 2];
       if (through && through !== previous?.through) accepted = { ...next, through };

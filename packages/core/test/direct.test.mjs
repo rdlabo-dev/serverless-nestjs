@@ -469,6 +469,6 @@ test('direct async read validation is reused for execution and zero recent does 
   assert.equal((await agent.run('red stock?', { scope: ['local'] })).text, '12 bottles');
   assert.equal(checks, 1);
   assert.equal(reads, 1);
-  assert.deepEqual(saved.recent, []);
-  assert.equal(saved.history.messages.length, 2);
+  assert.deepEqual(JSON.parse(saved).state.recent, []);
+  assert.equal(JSON.parse(saved).state.history.messages.length, 2);
 });

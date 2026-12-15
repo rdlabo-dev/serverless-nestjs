@@ -4,6 +4,8 @@
 
 Built-in agent runtime, authorization, and conversation management.
 
+Install `ai@^6.0.191` and `zod@4` for the root import. The [peer table](../../docs/README.md#compatibility-before-10) covers standalone entry points.
+
 ```js
 import { createAgent } from '@agent-inside/core';
 

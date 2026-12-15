@@ -325,9 +325,10 @@ const misplacedAuth = { auth, scope: ['shop'] };
 agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.
 agent.run(req, misplacedAuth);
-import { createAgent, type RequestAgentOptions } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
+import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/http';
 declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
-const custom = createAgent(screenOptions);
+const custom = createAgentHandler(screenOptions);
 const requestResult = await custom.run({message:'test'});
 if (!(requestResult instanceof Response) && requestResult.finishReason==='completed') requestResult.output.message.toUpperCase();
 const invalidRun = {signal:new AbortController().signal, allowedTools:[]};
@@ -335,11 +336,11 @@ const invalidRun = {signal:new AbortController().signal, allowedTools:[]};
 custom.run({message:'test'},invalidRun);
 const invalidRequestPlanOptions = { ...screenOptions, auth };
 // @ts-expect-error Screen authorization belongs to prepare.
-createAgent(invalidRequestPlanOptions);
+createAgentHandler(invalidRequestPlanOptions);
 
 const prepared = { message: 'red', context: {}, allowedTools: [] };
 // @ts-expect-error Only permissions are supported by prepare.
-createAgent({ ...screenOptions, prepare: () => prepared });
+createAgentHandler({ ...screenOptions, prepare: () => prepared });
 const misplacedData = { provider: preset, ephemeral: { screen: 'home' } };
 // @ts-expect-error temporary data belongs to one invocation
 connect(misplacedData);
@@ -398,7 +399,7 @@ const decoded = createReplyDecoder({ replySchema: z.object({ stock: z.number() }
 const stock: number = decoded.stock;
 void stock;
 
-import type { TurnContext } from '@agent-inside/core';
+import type { TurnContext } from '@agent-inside/core/http';
 const selection: TurnContext<{team:string},{message:string}>['selection'] = {
   kind:'order',
   async load(context) {
@@ -419,7 +420,7 @@ const conversationOptions = {
   tools: {},
   reply: (message: string) => ({ message }),
 };
-createAgent({
+createAgentHandler({
   ...conversationOptions,
   prepare(input, question) {
     const event: string | undefined = question.events[0];
@@ -429,12 +430,12 @@ createAgent({
   },
 });
 // @ts-expect-error The transcript owns the message.
-createAgent({ ...conversationOptions, prepare: () => ({ context: {}, message: 'replacement' }) });
+createAgentHandler({ ...conversationOptions, prepare: () => ({ context: {}, message: 'replacement' }) });
 // @ts-expect-error The transcript owns the history.
-createAgent({ ...conversationOptions, prepare: () => ({ context: {}, history: [] }) });
+createAgentHandler({ ...conversationOptions, prepare: () => ({ context: {}, history: [] }) });
 
 const { transcript: reader, ...plainOptions } = conversationOptions;
-createAgent({
+createAgentHandler({
   ...plainOptions,
   prepare(input) {
     // @ts-expect-error The schema has no secret field.
@@ -445,7 +446,7 @@ createAgent({
 
 const privateReader = { read(input: {messages:string[];secret:string}) { return {latest:input.secret.trim(),history:[]}; } };
 // @ts-expect-error The input schema does not guarantee secret.
-createAgent({...plainOptions, transcript: privateReader,prepare:()=>({context:{}})});
+createAgentHandler({...plainOptions, transcript: privateReader,prepare:()=>({context:{}})});
 
 const standardRequest = {
   schema: z.object({ message: z.string() }),
@@ -453,7 +454,7 @@ const standardRequest = {
   tools: {},
   prepare: ({ message }: { message: string }) => ({ message, context: {} }),
 };
-const standardTurn = await createAgent(standardRequest).run({ message: 'test' });
+const standardTurn = await createAgentHandler(standardRequest).run({ message: 'test' });
 if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'completed') {
   standardTurn.output.fields.map(field => field.id);
 }
