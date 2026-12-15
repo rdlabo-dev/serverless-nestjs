@@ -1,3 +1,4 @@
+import { completedAction, unknownAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
@@ -78,9 +79,17 @@ export function executionFor(
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
+  // A completed checkpoint survives loss of the final history save. Recovery
+  // acknowledges the write without reloading private results or running a model.
+  const finishWrite = (key: string, state: ThreadState, message: string, text: string) =>
+    store.save(key, {
+      ...append(recentCount, state, message, text),
+      interrupt: state.interrupt,
+    });
   return {
     checkpoints,
     interrupts,
+    finishWrite,
     async reconcile(
       id: string,
       key: string,
@@ -88,6 +97,7 @@ export function executionFor(
       input: InterruptDecision | { runId: string },
       allowed: readonly string[] | undefined,
       context: object | undefined,
+      observation: Observation,
       signal?: AbortSignal,
       budgetScope?: string,
     ) {
@@ -119,13 +129,15 @@ export function executionFor(
       if (!name || !idempotencyKey || (allowed && !allowed.includes(name))) return conflict();
       const action = catalog.find((t) => t.name === name);
       const reconcile = action && reconcilers.get(action);
+      observation.receipt = unknownAction;
       if (!reconcile) return conflict();
       signal?.throwIfAborted();
       const outcome = await reconcile({ idempotencyKey, context, abortSignal: signal });
-      signal?.throwIfAborted();
       if (outcome !== 'completed' && outcome !== 'not_executed') return conflict();
       const text =
-        outcome === 'completed' ? 'Action completed.' : 'Action was not executed. Submit a new request to proceed.';
+        outcome === 'completed' ? completedAction : 'Action was not executed. Submit a new request to proceed.';
+      observation.receipt = text;
+      signal?.throwIfAborted();
       await store.save(key, {
         ...append(recentCount, state, row?.message ?? 'Confirmed.', text),
         ...(pending && {
@@ -194,9 +206,8 @@ export function executionFor(
       if (!command || command.interruptId !== interruptId) return fail('invalid_request');
       const done = (text: string) =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { text });
-      const completed = 'Action completed.',
-        declined = 'Action declined. No action taken.';
-      if (command.state === 'completed' && approved) return done(completed);
+      const declined = 'Action declined. No action taken.';
+      if (command.state === 'completed' && approved) return done(completedAction);
       if (command.state === 'declined' && !approved) return done(declined);
       if (command.state !== 'pending') return fail('thread_conflict');
       if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
@@ -254,22 +265,24 @@ export function executionFor(
       // Persist the claim before crossing the external write boundary. Never replay
       // an indeterminate result, even if the worker dies before saving the receipt.
       try {
-        const executed = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
+        const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
           const accepted = await handler(command, { context, abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
             if (Date.now() >= command.expiresAt) throw new Expired();
+            observation.receipt = unknownAction;
           });
-          return accepted ? true : undefined;
+          return accepted || undefined;
         });
         if (observation.budgetStopped) return fail('budget_exceeded');
-        if (!executed) {
+        if (!text) {
           await save('invalidated');
           return fail(signal?.aborted ? 'cancelled' : 'forbidden');
         }
-        const next = await save('completed', completed);
-        if (next.execution) return { continuation: next };
-        return done(completed);
+        observation.receipt = completedAction;
+        const next = await save('completed', text);
+        if (next.execution) await finishWrite(key, next, next.execution.message, text);
+        return signal?.aborted ? fail('cancelled') : done(text);
       } catch (error) {
         if (error instanceof Expired) {
           await save('expired');

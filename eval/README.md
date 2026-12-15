@@ -24,14 +24,22 @@ node -p "require('/tmp/assistant-replay.json').summary"
 | A03 | 審査中に補足が届いたら古い提案を採用しない | [provider](../packages/core/test/provider.test.mjs) |
 | A04 | 再確認の指示で同じ対象を読み直す | [provider](../packages/core/test/provider.test.mjs) |
 | A05 | 人数の照会を実行前に却下し、件数だけを取得する | [grade](grade.test.mjs) |
-| A06 | 書き込み後の回答生成が失敗しても二重実行せず、完了記録を残す | [grade](grade.test.mjs) |
+| A06 | 書き込みの実行結果をモデルの誤答で上書きしない | [grade](grade.test.mjs) |
 | A07 | 古い承認で新しい依頼を実行できない | [durable](../packages/core/test/durable.test.mjs) |
 | A08 | 実行中の照会にキャンセルを伝え、観測を一度だけ終える | [execution](../packages/core/test/execution.test.mjs) |
 | A09 | 日付・週が不明なら照会せず必要な項目だけ聞く | [E001〜E004](cases.mjs)・[grade](grade.test.mjs) |
 | A10 | ステップ上限やトークン枯渇でも完了した照会を追える | [grade](grade.test.mjs) |
 
 `node --test eval/grade.test.mjs` で A05・A06・A10 を AI SDK と Workers の両経路で再生できる。
-A06 では書き込みの完了と生成失敗を個別に確認する。SDK はエラー、Workers は完了の定型文を返すため、最終応答だけでは書き込みの成否を判定できない。
+
+A06 では、予約後にもう一度生成すると「予約に失敗した」と答え、審査もその誤答を受理する台本を使う。
+予約が成功した時点で生成と審査を終え、ホストの `reply(result)` が返す文面を表示する。
+`reply` が未指定の場合や例外を投げた場合は `Action completed.` を返す。
+書き込みが1回だけであること、非公開の値が回答や実行履歴に漏れないことも確認する。
+
+未承認の操作と提案は未実行と明示する。照会結果やプロバイダーが報告する完了状態だけでは、ホストの書き込み成功を通知しない。
+構造化出力を要求し、出力用のデータがない場合は、書き込みの完了記録を保持し、`exhausted`（HTTP 422）を返す。
+
 A10 は同じ2件の照会で、2ステップなら回答前に停止し、3ステップなら回答まで進む。3ステップでもトークン予算を使い切ると停止する。
 照会値はホスト側の記録で確認し、実行履歴では照会名と完了状態を確認する。
 

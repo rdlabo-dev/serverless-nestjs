@@ -12,7 +12,7 @@ import { createAgentClient } from '@agent-inside/core/client';
 import { immediateReply, readAgentRequest } from '@agent-inside/core/http';
 import { skuProvider } from './support/local-provider.mjs';
 
-const provider = skuProvider('reserve', () => 'Done');
+const provider = skuProvider('reserve', () => assert.fail('Unexpected generation after approval'));
 /** @param {string} message */
 const reply = (message) => ({ message });
 const selection = createAgentHandler({
@@ -76,6 +76,8 @@ console.log(result.interrupt.summary);
 const thread = agent.resumeThread(result.meta.threadId, { scope: [shop, 'staff'] });
 const confirmed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
 assert.equal(confirmed.finishReason, 'completed');
+assert.equal(confirmed.text, 'Action completed.');
+assert.equal(confirmed.usage.totalTokens, 0);
 assert.equal(reservations.size, 1);
 console.log(confirmed.text);
 await rm(directory, { recursive: true });

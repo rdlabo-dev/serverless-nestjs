@@ -685,7 +685,7 @@ it('threads do not execute a rejected read or save the exhausted fallback', asyn
 it.each([false, true])(
   'keeps actions out of the read shortlist and checks approval before writes (%s)',
   async (approved) => {
-    const h = setup([[{ ...call('red'), toolName: 'reserve' }], approved ? 'Reserved' : 'Confirm?']);
+    const h = setup([[{ ...call('red'), toolName: 'reserve' }], 'Reserved']);
     const inputSchema = z.strictObject({ sku: z.string() });
     const approve = vi.fn(() => approved);
     const write = vi.fn(() => ({ changed: true }));
@@ -699,7 +699,7 @@ it.each([false, true])(
     const turn = await agent.startThread().run('Reserve red');
     expect(approve).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, abortSignal: expect.any(AbortSignal) });
     expect(write).toHaveBeenCalledTimes(approved ? 1 : 0);
-    expect(turn.text).toBe(approved ? 'Reserved' : 'Confirm?');
+    expect(turn.text).toBe(approved ? 'Action completed.' : 'Confirmation required. No action taken.');
     expect(vi.mocked(h.decide).mock.calls[0]![0].questions.read).toBeUndefined();
   },
 );

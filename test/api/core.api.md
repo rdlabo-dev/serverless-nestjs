@@ -3419,6 +3419,7 @@ type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Defin
     execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
     prepare?: never;
     toModelOutput?: never;
+    reply?: never;
     outputSchema?: StandardSchemaV1<Raw, Value>;
 };
 type ReadValue<D extends {
@@ -3430,6 +3431,7 @@ type ReadValue<D extends {
 type CatalogAction<C, P, S extends ToolInput, R, Raw> = Definition<P> & {
     inputSchema: S;
     kind: 'action';
+    reply?: (result: R) => string;
     paginate?: never;
 } & Projection<R, Raw> & ({
     execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>;
@@ -3534,17 +3536,20 @@ export type Operation<S extends ToolInput, T, C = unknown> = {
     approve?: never;
     reconcile?: never;
     toModelOutput?: never;
+    reply?: never;
 } | {
     kind: typeof ToolKind.Proposal;
     execute?: never;
     approve?: never;
     reconcile?: never;
     toModelOutput?: never;
+    reply?: never;
 } | {
     kind: typeof ToolKind.Action;
     approve: Handle<S, boolean | Confirmation, C>;
     execute: Handle<S, T, C>;
     reconcile?: import('./confirmation.js').Reconcile<C>;
+    reply?: (result: T) => string;
     toModelOutput?: ActionProjection<T>;
 };
 type Definition<S extends ToolInput, Name extends string> = {
@@ -4065,6 +4070,7 @@ export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promi
 export declare function defineAction<S extends ToolInput, Name extends string, Result>(name: Name, description: string, schema: S, options: {
     permissions?: never;
     reconcile?: import('./confirmation.js').Reconcile<unknown>;
+    reply?: (result: Result) => string;
     toModelOutput?: ActionProjection<Result>;
     approve(args: ArgumentsOf<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
     execute(args: ArgumentsOf<S>, options: ToolContext<unknown>): Result | Promise<Result>;

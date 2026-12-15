@@ -127,7 +127,8 @@ flowchart TD
   C --> D{"What did it propose?"}
   D -->|Tool call| E{"Allowed tool, valid input and Jev approval?"}
   E -->|Yes| F["Run the tool with app permissions and any required approval"]
-  F -->|Evidence| C
+  F -->|Read result| C
+  F -->|Action| L["Return the app reply or pause for confirmation"]
   D -->|Answer| G{"Does Jev accept it given the evidence?"}
   G -->|Yes| H["Return the reviewed answer, usage and trace"]
   E -->|No| I{"Can we recover within limits?"}
@@ -140,7 +141,7 @@ flowchart TD
 - **Wrong argument?** Retry at the same tier. In the [offline demo](#watch-a-mistake-get-caught),
   only the corrected red lookup reaches the app.
 - **Right data, wrong reasoning?** Reuse the evidence. The loop can move to a
-  stronger model without repeating a completed write.
+  stronger model to revise the answer.
 - **Missing information?** Ask the user and wait for the next turn. Repeated
   rejected arguments without new evidence stop the loop.
 - **Out of budget?** Once the limit is reached, the next call is blocked.
@@ -328,8 +329,8 @@ safe to repeat. For writes, [require confirmation](docs/conversations.md#actions
 
 For writes, [pause for confirmation](docs/confirmation.md) and use
 `thread.resume({ interruptId, approved })` to decide the exact reviewed action.
-The runtime checks permissions again and skips inference by default. With checkpoints enabled,
-approval can start a separately billed answer after the write.
+The runtime rechecks permissions and returns the [Action reply](docs/conversations.md#actions-and-existing-tools)
+without another model call.
 
 See [execution controls](docs/execution.md) for recovery, steering, cancellation and parallel reads.
 

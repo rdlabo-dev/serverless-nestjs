@@ -43,8 +43,10 @@ A manager asks about red wine and requests a suggestion if stock is below
 20. During the first lookup, `run.steer()` adds white wine to the check.
 The scripted model uses the inventory results (12 red, 20 white) to propose
 eight red bottles. A follow-up on the same thread asks to place that order
-without repeating the quantity.
+without repeating the quantity. A second run starts with 15 red bottles and
+checks that both approval and execution use the new proposal of five.
 
-The walkthrough checks that no order exists until approval and that submitting
-the same approval twice records one simulated order. The order list and lock
-are local to one process. No supplier is contacted.
+The first approval records a simulated order and formats the quantity with
+`reply(result)`. Repeating it returns `Action completed.` and leaves the
+order count at one. Both responses use zero model tokens. The order list
+and lock are local to one process.

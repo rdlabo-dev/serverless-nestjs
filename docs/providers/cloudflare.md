@@ -25,10 +25,8 @@ console.log(turn.text, turn.usage.totalTokens);
 Keep imports at module scope and run the example inside your handler.
 Replace the sample inventory with an authorized
 service and [scope the store](../conversations.md#continue-a-thread)
-for follow-ups. Use `turn.text` for display. After an action, the model
-drafts a reply from the operation name, public status and any fields explicitly selected by `toModelOutput`. Reviewing or
-correcting that draft cannot repeat the write. If the draft is unavailable,
-the runtime uses a short status message.
+for follow-ups. Use `turn.text` for display. Configure an [Action reply](../conversations.md#actions-and-existing-tools)
+to format a successful write.
 
 To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/worker.mjs)
 with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request

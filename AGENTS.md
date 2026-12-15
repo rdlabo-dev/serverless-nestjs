@@ -16,6 +16,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 - Reproduce an observable failure with a failing integration test first.
 - Compute reliable answers deterministically when possible.
 - Bound model-visible inputs, review unusually large items and preserve stable prompt prefixes where possible.
+- Let models propose actions. Keep execution facts authoritative across providers, even when both generation and review are wrong.
 - Treat reviewer acceptance as a decision. Verify factual claims against independent evidence.
 
 ## Evaluation

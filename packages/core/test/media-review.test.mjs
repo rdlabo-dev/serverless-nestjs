@@ -30,7 +30,7 @@ function setup(reviewMedia) {
 
 const rule = { mediaTypes: ['image/png', 'audio/wav'], maxBytes: 6 };
 
-test('only the selected reviewer sees a fresh copy on each operation and answer review', async () => {
+test('only the selected reviewer sees a copy before the operation', async () => {
   const reviews = [];
   const { agent, actions, log, events } = setup({
     ...rule,
@@ -44,13 +44,13 @@ test('only the selected reviewer sees a fresh copy on each operation and answer 
   const result = await thread.run({ content });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(actions, ['approve', 'write']);
-  assert.deepEqual(reviews.map(input => input.media), [content, content]);
+  assert.deepEqual(reviews.map(input => input.media), [content]);
   assert.ok(reviews[0].state.proposal.calls);
-  assert.ok(reviews[1].state.proposal.answer);
-  assert.deepEqual(result.usage.calls.filter(c => c.stage === 'review').map(c => c.tokens), [7, 7]);
+  assert.deepEqual([...content[0].data], [87, 88, 89, 90]);
+  assert.deepEqual(result.usage.calls.filter(c => c.stage === 'review').map(c => c.tokens), [7]);
   const later = await thread.run('Was that done?');
   assert.equal(later.finishReason, 'completed');
-  assert.equal(reviews.length, 2);
+  assert.equal(reviews.length, 1);
   assert.doesNotMatch(JSON.stringify([events, log.filter(entry => !Array.isArray(entry))]), /image\/png|audio\/wav|V1hZWg/);
 });
 

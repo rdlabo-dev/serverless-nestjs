@@ -1,4 +1,5 @@
-import { modelOutput } from '../../tools/terminal.js';
+import { operationReceipt } from '../../tools/receipt.js';
+import { isOperation } from '../../tools/terminal.js';
 import { checkSdkOptions, checkBoundTool } from '../../tools/contract.js';
 import { isRead, answerRead } from '../../tools/reads.js';
 import { tool, type Tool, type ToolSet } from 'ai';
@@ -105,11 +106,12 @@ export async function normalizeTools(tools: Catalog): Promise<{
     // Managed sessions already bound the read to a progress-aware executor.
     if (definition.execute) {
       const bound = definition as TurnTool<ModelContext, string>;
-      if ('confirmation' in definition || 'presentation' in definition) {
+      if (isOperation(definition)) {
         turnTools.push({
           ...bound,
+          terminal: true,
           async execute(call, context) {
-            return modelOutput(definition, await bound.execute(call, context));
+            return operationReceipt(await bound.execute(call, context));
           },
         });
       } else turnTools.push(bound);

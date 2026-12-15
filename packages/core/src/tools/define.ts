@@ -13,13 +13,15 @@ export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
 
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown> =
-  | { kind?: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never }
-  | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; reconcile?: never; toModelOutput?: never }
+  | { kind?: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
+  | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
   | {
       kind: typeof ToolKind.Action;
       approve: Handle<S, boolean | Confirmation, C>;
       execute: Handle<S, T, C>;
       reconcile?: import('./confirmation.js').Reconcile<C>;
+      /** Public chat receipt after successful execution. */
+      reply?: (result: T) => string;
       toModelOutput?: ActionProjection<T>;
     };
 
@@ -72,6 +74,8 @@ export function bindOperation<S extends ToolInput, Name extends string, Result>(
   checkToolOptions(options);
   if ('reconcile' in options && (options.kind !== ToolKind.Action || typeof options.reconcile !== 'function'))
     throw new TypeError('Only actions accept a reconcile handler');
+  if ('reply' in options && (options.kind !== ToolKind.Action || typeof options.reply !== 'function'))
+    throw new TypeError('Expected an action reply formatter');
   if ('toModelOutput' in options && options.kind !== ToolKind.Action)
     throw new TypeError('Only actions accept toModelOutput');
   if (options.kind === ToolKind.Proposal) {

@@ -53,7 +53,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     const scope = progress.scope;
     if (scope === 'reads') tools = tools.filter(tool => lookup in tool || replyKind(tool) !== undefined);
     const input = [...prepared.input];
-    const facts = options.observation.journal?.evidence();
+    const facts = options.observation.journal?.restored;
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
     if (combined.length) {
       const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);

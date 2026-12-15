@@ -59,14 +59,12 @@ export class Journal {
     return this.policy.reads.has(call.name) ? this.snapshots.get(signature(call)) : undefined;
   }
   private readonly previous: number;
-  private readonly restoredWrite: ExecutionCheckpoint['write'];
   private queue = Promise.resolve();
   constructor(
     readonly policy: Policy,
     readonly row: ExecutionCheckpoint,
     private readonly persist: (row?: ExecutionCheckpoint) => Promise<void>,
   ) {
-    this.restoredWrite = structuredClone(row.write);
     this.previous = row.totalTokens;
     // Keep the most recent matching snapshot in evidence order, including after a restart.
     for (const fact of structuredClone(row.facts)) {
@@ -144,10 +142,9 @@ export class Journal {
     this.row.write!.state = 'completed';
     await this.save(tokens);
   }
-  // Replayed calls already carry their result. Keep each restored read once,
-  // and reserve write receipts for the live prompt.
-  items(current: readonly Item[], purpose: 'prompt' | 'history'): readonly Item[] {
-    const facts = purpose === 'prompt' ? this.evidence() : this.restored;
+  // Replayed calls already carry their result. Keep each restored read once.
+  items(current: readonly Item[]): readonly Item[] {
+    const facts = this.restored;
     if (!facts.length) return current;
     const present = new Set<string>();
     for (const [index, item] of current.entries()) {
@@ -172,12 +169,5 @@ export class Journal {
         ];
       });
     return [...restored, ...current];
-  }
-  evidence() {
-    const write = this.restoredWrite;
-    return [
-      ...this.restored,
-      ...(write?.state === 'completed' ? [{ name: write.name, args: {}, result: { status: 'completed' } }] : []),
-    ];
   }
 }

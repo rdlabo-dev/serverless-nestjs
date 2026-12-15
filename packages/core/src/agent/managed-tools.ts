@@ -26,15 +26,7 @@ export function managedTools(
         execute: tool.read.bind(tool),
       };
     }
-    if (!('confirmation' in tool) || !tool.confirmation || !tool.execute) return tool;
-    const execute = tool.execute.bind(tool);
-    return {
-      ...tool,
-      async execute(call, ctx) {
-        if (!progress.seal()) return undefined;
-        return execute(call, ctx);
-      },
-    };
+    return tool;
   }
   const tools = catalog.map(bindTool);
 

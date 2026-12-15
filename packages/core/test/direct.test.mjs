@@ -216,11 +216,11 @@ test('Workers binds approval, execution and token settlement to one scoped reque
   };
   const response = await handleAgent(assistant, post(), session);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).meta.budget.usedTokens, 20);
+  assert.equal((await response.json()).meta.budget.usedTokens, 15);
   assert.deepEqual(seen, [session.context, session.context]);
   assert.doesNotMatch(JSON.stringify(requests), /never-send/);
   const before = requests.length;
-  const denied = await handleAgent(assistant, post(), { ...session, budget: { limitTokens: 20 } });
+  const denied = await handleAgent(assistant, post(), { ...session, budget: { limitTokens: 15 } });
   assert.equal(denied.status, 429);
   assert.equal(requests.length, before);
 });
@@ -228,7 +228,6 @@ test('Workers binds approval, execution and token settlement to one scoped reque
 test('a proposal yields only a safe public status and cancelled approval never writes', async () => {
   const { provider } = workers([
     ['draft', { sku: 'red' }],
-    ['answer_question', { message: 'Draft only.' }],
     ['reserve', { sku: 'red' }],
   ]);
   const draft = defineTool({ ...stock, name: 'draft', kind: ToolKind.Proposal });
@@ -245,46 +244,11 @@ test('a proposal yields only a safe public status and cancelled approval never w
   });
   const assistant = createAgent({ provider, tools: { draft, reserve } });
   const result = await assistant.startThread().run('draft');
-  assert.equal(result.text, 'Draft only.');
+  assert.equal(result.text, 'Proposal prepared. No action taken.');
   assert.doesNotMatch(JSON.stringify(result.text), /sku/);
   assert.equal((await assistant.startThread().run('reserve', { signal: controller.signal })).finishReason, 'cancelled');
   assert.ok(controller.signal.aborted);
   assert.equal(writes, 0);
-});
-
-test('revises the public answer after an action without replaying it or leaking its result', async () => {
-  const { provider, requests } = workers(
-    [
-      ['reserve', { sku: 'red' }],
-      ['answer_question', { message: 'Draft' }],
-      ['answer_question', { message: 'Reserved.' }],
-    ],
-    ['accept', 'retry', 'accept'],
-  );
-  let writes = 0;
-  const reserve = tool({
-    ...stock,
-    kind: ToolKind.Action,
-    approve: () => true,
-    execute: () => {
-      writes++;
-      return { privateId: 'secret-value' };
-    },
-  });
-  const assistant = createAgent({ provider, tools: { reserve } });
-  const result = await assistant.startThread({ scope: ['venue', 'alice'] }).run('reserve');
-  assert.equal(result.text, 'Reserved.');
-  assert.equal('output' in result, false);
-  assert.equal(writes, 1);
-  assert.equal(result.usage.totalTokens, 17);
-  assert.doesNotMatch(JSON.stringify([requests, result]), /secret-value/);
-  assert.deepEqual(
-    requests
-      .filter((r) => r.body.tools)
-      .slice(1)
-      .map((r) => r.body.tools.map((t) => t.name)),
-    [['answer_question'], ['answer_question']],
-  );
 });
 
 test('root direct preset uses text replies in run, HTTP, and streamed turns', async () => {

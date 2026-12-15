@@ -30,6 +30,7 @@ Use `createAgent({ provider, tools })` with `tool({ kind: ToolKind.Read, ... })`
 A simple `budget: { limitTokens, usedTokens }` works across presets.
 
 The root API returns a string in `text` for both `agent.run` and `thread.run`.
+Both transports return [Action replies](../conversations.md#actions-and-existing-tools) directly.
 Use [typed replies](../structured.md) for application-specific results.
 
 ## When the transport matters
@@ -37,7 +38,6 @@ Use [typed replies](../structured.md) for application-specific results.
 |                       | AI SDK models, OpenRouter, Vercel            | Direct Workers binding                                                                                                 |
 | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Existing AI SDK tools | Accepted with SDK semantics                  | Declare the operation with `ToolKind`                                                                  |
-| Action                | Status and fields allowed by `toModelOutput` | Same [action output](../conversations.md#actions-and-existing-tools). A rejected draft can fall back to a status message. |
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../examples/worker.mjs).

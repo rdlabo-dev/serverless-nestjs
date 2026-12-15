@@ -1,6 +1,6 @@
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
-import { receiptApprovals, receiptKeys } from './receipt.js';
+import { completedAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
@@ -179,14 +179,15 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
 const project = Symbol('public action fields');
 
+export function isOperation(tool: object) {
+  return ('confirmation' in tool && tool.confirmation === true) ||
+    ('presentation' in tool && tool.presentation === true);
+}
+
 // Host-facing terminal replies can contain private results. Every model adapter must
 // cross this boundary before preparing evidence or recording observations.
 export async function modelOutput(tool: object, outcome: unknown): Promise<unknown> {
-  if (
-    !('confirmation' in tool && tool.confirmation === true) &&
-    !('presentation' in tool && tool.presentation === true)
-  )
-    return outcome;
+  if (!isOperation(tool)) return outcome;
   if (!outcome || typeof outcome !== 'object' || !('status' in outcome)) return undefined;
   const { status } = outcome;
   if (status === 'confirmation_required' || status === 'proposed') return { status };
@@ -218,7 +219,7 @@ function tracked<T extends { status: 'completed' | 'proposed' | 'confirmation_re
 ) {
   return async (call: ToolCall, ctx: unknown) => {
     const value = await execute(call, ctx);
-    if (value) toolOutcomes.get(call)?.(value.status);
+    if (value) toolOutcomes.get(call)?.(value.status, true);
     return value;
   };
 }
@@ -229,6 +230,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   options: {
     permissions?: never;
     reconcile?: import('./confirmation.js').Reconcile<unknown>;
+    reply?: (result: Result) => string;
     toModelOutput?: ActionProjection<Result>;
     approve(args: ArgumentsOf<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
     execute(args: ArgumentsOf<S>, options: ToolContext<unknown>): Result | Promise<Result>;
@@ -236,6 +238,16 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   io: SchemaView = 'model',
 ) {
   checkNoPermissions(options);
+  function reply(result: Result) {
+    try {
+      const text: unknown = options.reply?.(result);
+      if (text instanceof Promise) void text.catch(() => {});
+      if (typeof text === 'string' && text.trim()) return text;
+    } catch {
+      // Formatting cannot undo the write.
+    }
+    return completedAction;
+  }
   const boundary = Symbol();
   const proposalOnly = Symbol();
   const waiting = new WeakMap<object, Confirmation>();
@@ -269,8 +281,8 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       else notify?.();
       request.abortSignal?.throwIfAborted();
       const result = await options.execute(args, request);
-      await journal?.complete();
       const outcome = { status: 'completed' as const, result };
+      if (options.reply) Object.defineProperty(outcome, renderReceipt, { value: () => reply(result) });
       const projectResult = options.toModelOutput;
       if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
       return outcome;
@@ -285,7 +297,14 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     async execute(call: ToolCall, ctx: unknown) {
       const input = agentInput(call);
       const journal = writeBoundary.get(call);
-      const result = await execute(call, delegatedProposals.has(call) ? { ...(ctx as object), [proposalOnly]: true } : journal ? { ...(ctx as object), [boundary]: journal } : ctx);
+      const context = delegatedProposals.has(call)
+        ? { ...(ctx as object), [proposalOnly]: true }
+        : journal ? { ...(ctx as object), [boundary]: journal } : ctx;
+      const result = await execute(call, context).catch(error => {
+        toolOutcomes.get(call)?.('failed', true);
+        throw error;
+      });
+      if (result?.status === 'completed') await journal?.complete();
       const confirmation = result && waiting.get(result);
       if (input !== undefined && confirmation) {
         const stored = calendarFactory(schema) ? { input, calendar: callCalendar(call) } : input;
@@ -314,12 +333,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     request.abortSignal?.throwIfAborted();
     await claim();
     if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
-    await options.execute(parsed.data, {
+    const result = await options.execute(parsed.data, {
       ...request,
       idempotencyKey: command.interruptId,
       expectedVersion: command.resourceVersion,
     });
-    return true;
+    return reply(result);
   });
   return action;
 }

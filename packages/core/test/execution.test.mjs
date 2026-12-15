@@ -254,12 +254,21 @@ for (const uncertain of [true, false])
     };
     if (!uncertain) rejectFinal(store);
     const thread = register(actionSdk(log), tools, store).startThread({ scope });
-    await thread.run('reserve');
+    const first = await thread.run('reserve');
+    assert.equal(first.text, uncertain ? 'Action outcome unknown. Check before retrying.' : 'Action completed.');
     const row = checkpoint(store);
     assert.equal(await thread.discard(row.runId), false);
     assert.equal(row.write.state, uncertain ? 'claimed' : 'completed');
     assert.doesNotMatch(JSON.stringify(row), /private/);
+    const before = log.length;
+    if (!uncertain) {
+      rejectFinal(store);
+      const failed = await thread.recover(row.runId);
+      assert.equal(failed.errorCode, 'internal_error');
+      assert.equal(failed.text, 'Action completed.');
+    }
     const turn = await thread.recover(row.runId);
+    assert.equal(log.length, before);
     if (uncertain) assert.equal(turn.errorCode, 'thread_conflict');
     else assert.equal(turn.finishReason, 'completed');
     assert.equal(calls, 1);
@@ -323,7 +332,7 @@ test('direct recovery retains the aggregate output cap and clears stale approval
 });
 
 for (const approved of [true, false])
-  test('checkpointed approval continues only after consent: ' + approved, async () => {
+  test('checkpointed approval ends without inference: ' + approved, async () => {
     const store = lockedStore(),
       log = [];
     let writes = 0;
@@ -337,6 +346,7 @@ for (const approved of [true, false])
           writes++;
           return { privateId: 'hidden-id' };
         },
+        reply: () => 'Red reserved.',
       }),
     };
     const agent = register(actionSdk(log), tools, store);
@@ -346,12 +356,15 @@ for (const approved of [true, false])
     const decision = { interruptId: first.interrupt.interruptId, approved };
     const runId = checkpoint(store).runId;
     assert.equal((await thread.recover(runId)).errorCode, 'thread_conflict');
+    const before = log.length;
     const second = await agent.resumeThread(thread.id, { scope }).resume(decision);
     assert.equal(second.finishReason, 'completed');
     assert.equal(writes, approved ? 1 : 0);
-    assert.equal(second.usage.totalTokens > 0, approved);
-    assert.doesNotMatch(JSON.stringify([second, log]), /hidden-id/);
-    if (approved) assert.match(second.text, /Handled/);
+    assert.equal(second.usage.totalTokens, 0);
+    assert.equal(log.length, before);
+    assert.doesNotMatch(JSON.stringify([second, log, [...store.rows.values()]]), /hidden-id/);
+    assert.equal(second.text, approved ? 'Red reserved.' : 'Action declined. No action taken.');
+    assert.deepEqual([...store.rows.values()][0].recent, ['reserve', second.text]);
     assert.equal(checkpoint(store), undefined);
     assert.equal((await thread.resume(decision)).usage.totalTokens, 0);
     assert.equal(writes, approved ? 1 : 0);
@@ -424,7 +437,7 @@ for (const kind of ['sdk', 'direct'])
     assert.match(turn.text, /12/);
   });
 
-test('restored reads compact even when no tool can be offered after a confirmed action', async () => {
+test('a confirmed action does not resubmit large reads for generation', async () => {
   const store = lockedStore(),
     log = [];
   const provider = actionSdk(log);
@@ -471,8 +484,9 @@ test('restored reads compact even when no tool can be offered after a confirmed 
   log.length = 0;
   const result = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });
   assert.equal(result.finishReason, 'completed');
-  assert.match(JSON.stringify(log), /retainedFields/);
-  assert.doesNotMatch(JSON.stringify(log), /ZZZZ/);
+  assert.deepEqual(log, []);
+  assert.equal(result.text, 'Action completed.');
+  assert.doesNotMatch(JSON.stringify([...store.rows.values()]), /ZZZZ/);
 });
 for (const kind of ['sdk', 'direct'])
   test(kind + ' falls back to a complete omission notice when scalar fields exceed context', async () => {

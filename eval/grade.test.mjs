@@ -102,34 +102,155 @@ for (const channel of ['sdk', 'workers']) {
     assert.ok(grade(task, turn.text, calls).success);
   });
 
-  test(channel + ' A06 answer generation fails after one committed action', async () => {
-    let writes = 0;
-    let failures = 0;
-    const provider = replay({
-      next() {
-        if (!writes) return { name: 'reserve', args: { sku: 'red' } };
-        failures++;
-        throw Error('offline');
-      },
-    }, workers);
-    const reserve = tool({
-      kind: ToolKind.Action,
-      description: 'Reserve',
-      inputSchema: z.strictObject({ sku: z.string() }),
-      approve: () => true,
-      execute() {
-        writes++;
-        return { privateId: 'never-publish' };
-      },
+  for (const kind of [ToolKind.Action, ToolKind.Proposal]) {
+    test(channel + ' A06 ' + kind + ' cannot report an unexecuted reservation', async () => {
+      const action = kind === ToolKind.Action;
+      let generations = 0;
+      let writes = 0;
+      const provider = replay({
+        next: () => generations++ ? { text: 'Reserved red.' } : { name: 'reserve', args: {} },
+        review: () => 'accept',
+      }, workers);
+      const reserve = tool({
+        kind, description: 'Reserve', inputSchema: z.strictObject({}),
+        ...(action && { approve: () => false, execute: () => ++writes }),
+      });
+      const agent = createAgent({ provider, tools: { reserve } });
+      const turn = await agent.run('Reserve red', { scope: ['owner'] });
+      assert.equal(writes, 0);
+      assert.deepEqual(turn.trace.filter(t => t.stage === 'tool').map(t => t.status),
+        [action ? 'confirmation_required' : 'proposed']);
+      const text = action ? 'Confirmation required. No action taken.' : 'Proposal prepared. No action taken.';
+      assert.equal(turn.text, text);
+      assert.deepEqual((await turn.toResponse().json()).data, { text, finishReason: 'completed' });
+      assert.equal(generations, 1);
+
+      // The notice is not schema data or a retryable provider outage.
+      for (const maxSteps of [1, 2]) {
+        generations = 0;
+        const result = await agent.run('Reserve red', {
+          scope: ['owner'], output: z.strictObject({ sku: z.string() }), limits: { maxSteps },
+        });
+        assert.deepEqual([result.finishReason, result.errorCode, result.toResponse().status], ['error', 'exhausted', 422]);
+        assert.ok(!('output' in result));
+        assert.equal(generations, 1);
+        assert.equal(writes, 0);
+      }
     });
-    const agent = createAgent({ provider, tools: { reserve } });
-    const turn = await agent.run('reserve red', { scope: ['owner'] });
-    assert.equal(writes, 1);
-    assert.ok(failures > 0);
-    assert.deepEqual(turn.trace.filter(t => t.stage === 'tool').map(t => [t.name, t.status]), [['reserve', 'completed']]);
-    assert.ok(turn.trace.some(t => t.stage === 'generate' && t.status === 'failed'));
-    assert.doesNotMatch(JSON.stringify(turn), /never-publish/);
-  });
+  }
+
+  for (const [scenario, limits, text] of [
+    ['lying model', {}, 'Action completed.'],
+    ['last step', { maxSteps: 1 }, 'Action completed.'],
+    ['read first', { maxSteps: 2 }, 'Action completed.'],
+    ['host reply', {}, 'Reserved red.'],
+    ['throwing reply', {}, 'Action completed.'],
+    ['structured', {}],
+    ['uncertain write', {}],
+  ]) {
+    test(channel + ' A06 ' + scenario, async () => {
+      const inputs = [];
+      let reviews = 0;
+      let writes = 0;
+      let replies = 0;
+      const read = scenario === 'read first';
+      const provider = replay({
+        next(input) {
+          inputs.push(input);
+          if (read && inputs.length === 1) return { name: 'check', args: {} };
+          if (writes) return { text: 'Reservation failed.' };
+          return { name: 'reserve', args: {} };
+        },
+        review() {
+          reviews++;
+          return 'accept';
+        },
+      }, workers);
+      const inputSchema = z.strictObject({});
+      const check = tool({
+        kind: ToolKind.Read, description: 'Check', inputSchema,
+        execute: () => ({ available: true }),
+      });
+      const custom = scenario === 'host reply' || scenario === 'throwing reply';
+      const reserve = tool({
+        kind: ToolKind.Action, description: 'Reserve', inputSchema,
+        approve: () => true,
+        execute() {
+          writes++;
+          if (scenario === 'uncertain write') throw Error('unknown');
+          return { sku: 'red', privateId: 'never-publish' };
+        },
+        ...(custom && {
+          reply(result) {
+            replies++;
+            if (scenario === 'throwing reply') throw Error(result.privateId);
+            return `Reserved ${result.sku}.`;
+          },
+        }),
+      });
+      const agent = createAgent({ provider, tools: { check, reserve }, limits });
+      const turn = await agent.run('reserve red', {
+        scope: ['owner'],
+        ...(scenario === 'structured' && { output: z.strictObject({ sku: z.string() }) }),
+      });
+      const response = turn.toResponse();
+      const body = await response.json();
+      assert.equal(writes, 1);
+      const operation = turn.trace.find(entry => entry.stage === 'tool' && entry.name === 'reserve');
+      assert.equal(operation.status, scenario === 'uncertain write' ? 'failed' : 'completed');
+      assert.doesNotMatch(JSON.stringify({ turn, body, inputs }), /never-publish/);
+      if (text) {
+        assert.equal(turn.text, text);
+        assert.equal(response.status, 200);
+        assert.deepEqual(body.data, { text, finishReason: 'completed' });
+      } else if (scenario === 'structured') {
+        assert.deepEqual([turn.finishReason, turn.errorCode, response.status], ['error', 'exhausted', 422]);
+        assert.ok(!('output' in turn));
+        assert.equal(body.message, 'Action completed.');
+      } else {
+        assert.deepEqual([turn.finishReason, response.status], ['error', 500]);
+        assert.equal(turn.text, 'Action outcome unknown. Check before retrying.');
+        assert.equal(body.message, turn.text);
+      }
+      assert.equal(replies, Number(custom));
+      assert.equal(inputs.length, read ? 2 : 1);
+      assert.equal(reviews, inputs.length);
+    });
+  }
+
+  for (const source of workers ? ['read'] : ['read', 'provider']) {
+    test(channel + ' A06 ' + source + ' result cannot stand in for a local action', async () => {
+      let calls = 0;
+      const provider = replay({
+        next() {
+          if (calls++) return { text: 'Reservation completed.' };
+          if (source === 'read') return { name: 'check', args: {} };
+          const remote = { toolCallId: 'r1', toolName: 'reserve', providerExecuted: true };
+          return { name: 'reserve', content: [
+            { type: 'tool-call', ...remote, input: '{}' },
+            { type: 'tool-result', ...remote, result: { status: 'completed' } },
+          ] };
+        },
+      }, workers);
+      let writes = 0;
+      const inputSchema = z.strictObject({});
+      const check = tool({
+        kind: ToolKind.Read, description: 'Check', inputSchema,
+        execute: () => ({ status: 'completed' }),
+      });
+      const reserve = tool({
+        kind: ToolKind.Action, description: 'Reserve', inputSchema,
+        approve: () => true, execute: () => ++writes,
+      });
+      const agent = createAgent({ provider, tools: { check, reserve }, limits: { maxSteps: source === 'provider' ? 2 : 1 } });
+      const turn = await agent.run('reserve red', { scope: ['owner'] });
+      assert.equal(writes, 0);
+      assert.equal(calls, 1);
+      assert.notEqual(turn.finishReason, 'completed');
+      assert.equal(turn.toResponse().status, 422);
+      assert.notEqual(turn.text, 'Action completed.');
+    });
+  }
 
   for (const [limits, reason] of [
     [{ maxSteps: 2 }, 'max_steps'],

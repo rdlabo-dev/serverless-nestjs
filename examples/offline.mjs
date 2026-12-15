@@ -56,8 +56,9 @@ await ask('If we use six of those, how many remain?');
 assert.ok(JSON.stringify(prompts[3]).includes(first.text));
 const complex = await ask('How many cases of six cover an order for twelve bottles?');
 assert.ok(complex.trace.some((e) => e.stage === 'generate' && e.model === 'reasoning'));
-await ask('Reserve a red bottle.');
-assert.ok(JSON.stringify(prompts[6]).includes('confirmation_required'));
+const reservation = await ask('Reserve a red bottle.');
+assert.equal(reservation.text, 'Confirmation required. No action taken.');
+assert.equal(prompts.length, 6);
 assert.equal(writes, 0);
 console.log('Writes before confirmation:', writes);
 

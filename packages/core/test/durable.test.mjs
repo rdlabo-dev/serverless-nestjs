@@ -137,7 +137,9 @@ for (const [approval, checkpoints] of [
       store.save = async () => {
         throw Error('offline');
       };
-      assert.equal((await retry()).errorCode, 'internal_error');
+      const failed = await retry();
+      assert.equal(failed.errorCode, 'internal_error');
+      assert.match(failed.text, outcome === 'completed' ? /completed/ : /not executed/);
       store.save = save;
       const [turn] = await Promise.all([retry(), retry()]);
       assert.match(turn.text, outcome === 'completed' ? /completed/ : /not executed/);
@@ -434,3 +436,26 @@ for (const checkpoints of [false, true]) test('dates use the same UTC representa
   const [state] = store.rows.values();
   assert.deepEqual(state.history.observations.at(-1).tools[0].result, [{ when: when.toISOString() }]);
 });
+
+for (const completed of [true, false]) {
+  test('cancelling a dispatched approval preserves its outcome, completed=' + completed, async () => {
+    const controller = new AbortController();
+    let writes = 0;
+    const { thread } = setup({
+      checkpoints: true,
+      execute() {
+        writes++;
+        controller.abort();
+        if (!completed) throw Error('lost receipt');
+      },
+    });
+    const { interrupt } = await thread.run('reserve');
+    const decision = { approved: true, interruptId: interrupt.interruptId };
+    const result = await thread.resume(decision, { signal: controller.signal });
+    assert.equal(result.finishReason, 'cancelled');
+    assert.equal(result.text, completed ? 'Action completed.' : 'Action outcome unknown. Check before retrying.');
+    assert.equal((await result.toResponse().json()).message, result.text);
+    assert.equal((await thread.resume(decision)).text, result.text);
+    assert.equal(writes, 1);
+  });
+}

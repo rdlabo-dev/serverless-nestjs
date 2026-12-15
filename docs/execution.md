@@ -40,7 +40,7 @@ recovery. It returns true only when the matching checkpoint was removed.
 It preserves conversation history and settled charges. A stale ID, different
 owner, approval or write receipt prevents removal. Store failures reject.
 
-Recovery starts a new, separately metered inference segment. Pass the same
+Recovery from a read starts a new, separately metered inference segment. Pass the same
 budget account, fresh balances and appropriate limits on each segment.
 The stored token count covers usage through the last saved tool boundary.
 Use shared budget storage for settlement. A worker crash can leave a hold
@@ -52,8 +52,8 @@ until its TTL expires.
   argument set. Nested object key order is ignored. Array order matters.
   A snapshot reflects the prior run and may be out of date. Recheck current state in the business API before writing.
 - An immediate write records a claim before dispatch. Enforce the provided
-  idempotency key in your API. A completed receipt allows answer generation
-  with no tools. An uncertain claim blocks recovery and new messages until
+  idempotency key in your API. Recovery of a completed write returns
+  `Action completed.` without inference. An uncertain claim blocks recovery and new messages until
   the host reconciles it under the lock.
   With `approvedAction`, return a unique, non-secret business key from the approval
   callback. The journal stores it for reconciliation. Resolve outstanding claims
@@ -70,12 +70,10 @@ until its TTL expires.
 
 Threads expose `resume` when interrupts are enabled and `recover` and `discard` when checkpoints are enabled. TypeScript infers the methods from the configuration.
 
-Enable both capabilities with `execution: { version: "inventory-v1", checkpoints: true, interrupts: true }`. Then `thread.resume({ interruptId, approved: true })`
-rechecks the command, records its receipt and continues to a reviewed
-answer using the prior evidence and completion status. No tools are offered
-after the write. Supply the original budget account on resume. Declining
-and replaying a receipt make no model calls. If answer generation fails,
-use the original run ID with `recover`. Never submit the action again.
+To use both, set `execution: { version: "inventory-v1", checkpoints: true, interrupts: true }`.
+Pass the original budget account on resume. Approval rechecks the command,
+executes it once and returns the [Action reply](confirmation.md). Approval,
+decline and receipt replay use no model calls.
 
 After steering, a checkpoint can contain `execution.replayFrom`, the first
 index in `facts` eligible for replay (default zero). Older preview readers
@@ -104,7 +102,7 @@ input at the next inference boundary. It invalidates a stale proposed write
 or answer and its review. Earlier reads remain evidence. After a correction
 the model can repeat a read with the same arguments. Recovery only reuses
 results obtained since the latest applied correction. All attempts consume the same
-limits. Acceptance means queued, not guaranteed completion. Once a write
+limits. A successful `steer` queues the instruction. Once a write
 or final reply is being dispatched, steering returns false. A later request
 can use a new turn. Use `execution.cancel()` for cooperative cancellation.
 A cancellation cannot roll back an operation already dispatched. Authenticate

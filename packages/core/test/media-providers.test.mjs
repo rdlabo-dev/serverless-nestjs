@@ -156,18 +156,18 @@ for (const [name, build, protocol] of cases) {
         assert.notEqual(result.finishReason, 'completed');
         return;
       }
-      assert.deepEqual(steps, ['generate', 'review', 'write', 'generate', 'review'], result.finishReason);
+      assert.deepEqual(steps, ['generate', 'review', 'write'], result.finishReason);
       assert.equal(result.finishReason, 'completed');
-      assert.equal(result.text, 'Reserved.');
+      assert.equal(result.text, 'Action completed.');
       assert.match(JSON.stringify(requests[0].tools), /reserve/);
-      assert.match(JSON.stringify(requests[2]), /completed/);
+      assert.equal(requests.length, 2);
       assert.doesNotMatch(JSON.stringify(requests), /order-123/);
       const expected = content.map((p) => p.text ?? [p.mediaType, Buffer.from(p.data).toString('base64')]);
       for (const [i, body] of requests.entries()) {
         const sent = parts(body, protocol);
-        if (i % 2) {
+        if (i === 1) {
           const review = JSON.parse(sent.shift());
-          assert.ok(i === 1 ? review.state.proposal.calls : review.state.proposal.answer);
+          assert.ok(review.state.proposal.calls);
         }
         assert.deepEqual(sent, expected);
       }
