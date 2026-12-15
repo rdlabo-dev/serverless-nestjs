@@ -48,3 +48,27 @@ it('keeps a leading orphan visible to compaction after the last page', () => {
   expect(memory.incomplete).toBe(true);
   expect(memory.batch).toBeUndefined();
 });
+
+it('reports retryable gaps separately from pagination and a complete empty archive', async () => {
+  const archive = createTranscriptArchive('next');
+  const boundary = [question, answer, { ...answer, id: 'next', checkpoint: { through: answer.id, summary: 'Prior pair' } }];
+  expect(archive.status()).toBe('pending');
+  expect(archive.canCompact(boundary)).toBe(true);
+  await expect(archive.extend(() => { throw Error('offline'); })).rejects.toThrow('offline');
+  expect(archive.status()).toBe('incomplete');
+  expect(archive.canCompact(boundary)).toBe(false);
+  await archive.extend(async () => ({ items: [] }));
+  expect(archive.status()).toBe('complete');
+  expect(archive.canCompact(boundary)).toBe(true);
+  expect(archive.history([])).toEqual([]);
+  expect(createTranscriptArchive(null, true).status()).toBe('incomplete');
+});
+
+it('an obsolete failed load cannot invalidate a completed archive', async () => {
+  const archive = createTranscriptArchive('older');
+  await expect(archive.extend(async () => {
+    await archive.extend(async () => ({ items: [] }));
+    throw Error('late');
+  })).rejects.toThrow('late');
+  expect(archive.status()).toBe('complete');
+});

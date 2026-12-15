@@ -105,9 +105,10 @@ live under `/cloudflare`, `/openrouter`, `/vercel` and `/ai-sdk`.
 ## Compatibility before 1.0
 
 Public entry points preserve source compatibility within a minor series.
-Experimental entry points may change in any release. These include
-`/context`, `/context/schema`, `/presentation` and all paths under
-`/experimental/`. Internal files are excluded from package exports.
+The [context guide](context.md) lists the public transcript, reply and storage
+helpers. Other exports of `/context` and `/context/schema` are experimental,
+as are `/presentation` and paths under `/experimental/`. Experimental APIs
+may change in any release. Internal files are excluded from package exports.
 Detailed routing decisions in `turn.trace` and the monthly ledger layout
 are experimental. Use `onEvent` for lifecycle notifications. The versioned
 thread format has a separate [storage contract](execution.md).
