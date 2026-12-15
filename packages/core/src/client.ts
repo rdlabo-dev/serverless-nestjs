@@ -1,6 +1,5 @@
 import { start, type AgentInput } from './agent/input.js';
 import { requestBody } from './transport/input.js';
-export { readAgentRequest } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ClientResult } from './transport/wire.js';
 export type { AgentResponse, ClientResult, ResponseMetadata } from './transport/wire.js';

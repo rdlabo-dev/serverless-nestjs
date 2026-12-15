@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
 import { stockAssistant } from '../../../examples/stock.mjs';
-import { answerStock } from '../../../examples/worker.mjs';
 
 test('Node: AI SDK tool feedback, usage and restored state without Workers bindings', async () => {
   const prompts = [];
@@ -93,49 +92,6 @@ test('public ask API checks actions and replies, then returns a metered conversa
   assert.ok(Math.abs(usage.cost - 0.007) < 1e-10);
   assert.equal(JSON.parse(state).state.history.observations[0].tools[0].result.count, 12);
   assert.deepEqual(JSON.parse(state).state.recent, ['stock?', '12']);
-});
-
-test('direct Worker example accepts omitted IDs but never executes calls with invalid IDs', async () => {
-  for (const call_id of [undefined, 'c1', '', '  ']) {
-    const reads = [];
-    const calls = [];
-    const AI = {
-      async run(model, input, options) {
-        calls.push([model, options.gateway.id]);
-        if (model.startsWith('typesafe/')) {
-          const key = input.questions.difficulty ? 'difficulty' : 'review';
-          const answer = { type: 'choice', choice: key === 'difficulty' ? 'routine' : 'accept', confidence: 1 };
-          return { result: { usage: { input_tokens: 1, output_tokens: 1 }, answers: { [key]: answer } } };
-        }
-        return {
-          status: 'completed',
-          output: [{ type: 'function_call', call_id, name: 'stock', arguments: JSON.stringify({ sku: 'red' }) }],
-          usage: { total_tokens: 7 },
-        };
-      },
-    };
-    const env = { AI, GATEWAY_ID: 'stock' };
-    const response = await answerStock(
-      env,
-      new Request('https://example.test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'stock?' }),
-      }),
-      async (sku) => {
-        reads.push(sku);
-        return 12;
-      },
-    );
-    assert.deepEqual(calls[1], ['openai/gpt-6-luna', 'stock']);
-    if (call_id === undefined || call_id.trim()) {
-      assert.deepEqual((await response.json()).data, { message: 'red: 12' });
-      assert.deepEqual(reads, ['red']);
-    } else {
-      assert.equal(response.status, 422);
-      assert.deepEqual(reads, []);
-    }
-  }
 });
 
 test('the documented offline demo exercises the real loop without network access', async () => {

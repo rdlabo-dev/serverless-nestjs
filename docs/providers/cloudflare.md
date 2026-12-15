@@ -49,6 +49,26 @@ delivery. The app selects its accepted HTTP format and maps application
 errors. A single monthly reservation covers classification, retry, review
 and any summary update.
 
+## Use the handler with Hono
+
+In an existing Hono Worker, copy [worker.mjs](../../examples/worker.mjs)
+beside your entry point. Install Core and `zod@4` and configure the direct
+binding above. Register this route after your authentication middleware.
+The middleware must set `readStock` to a function scoped to the current
+user and shop. Leave the request body unread for the handler.
+
+```js
+import { answerStock } from './worker.mjs';
+
+app.post('/stock', (c) => answerStock(c.env, c.req.raw, c.get('readStock')));
+```
+
+Send a JSON POST with `{"message":"How many red bottles?"}` and read
+`data.message` on success. The live route uses Workers AI. To check the
+handler offline from the repository root after `npm ci`, run
+`node --test packages/core/test/worker.test.mjs`. The test supplies a fake
+binding and checks that invalid call IDs prevent inventory reads.
+
 ## Alternative with HTTP credentials
 
 This Worker uses its AI binding for [Jev](https://developers.cloudflare.com/ai/models/typesafe/jev-1.14.0/)
