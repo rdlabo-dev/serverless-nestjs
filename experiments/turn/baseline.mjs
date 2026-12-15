@@ -15,12 +15,20 @@ async function run(scenario, workers) {
   const provider = replay({
     next(input) {
       // Workers also advertises built-in reply tools.
-      offered.push(input.tools.map(t => t.name).filter(name => Object.hasOwn(tools, name)));
-      return structuredClone(scenario.steps[offered.length - 1]);
+      offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
+      const step = scenario.steps[offered.length - 1];
+      // Direct Workers asks for a dedicated terminal tool when no business call remains.
+      if (workers && step.text && offered.at(-1).length === 0) {
+        assert.equal(input.tools.length, 1);
+        const name = input.tools[0].name;
+        assert.equal(name, scenario.reviews[reviewed.length - 1][1] === 'clarify' ? 'ask_user' : 'explain_blocker');
+        return { name, args: { message: step.text } };
+      }
+      return structuredClone(step);
     },
     review(proposal) {
       const call = proposal.calls?.[0];
-      reviewed.push(call ? call.name + ':' + call.args.sku : proposal.answer);
+      reviewed.push(call?.args.message ?? (call ? call.name + ':' + call.args.sku : proposal.answer));
       return scenario.reviews[reviewed.length - 1][1];
     },
   }, workers);

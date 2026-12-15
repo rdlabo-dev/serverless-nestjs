@@ -20,6 +20,14 @@ enum Proposal {
     Answer { text: String },
 }
 
+enum Scope {
+    All,
+    Reads,
+    Lookup,
+    Correct(String),
+    Reply,
+}
+
 enum Phase {
     Start,
     Generate,
@@ -38,34 +46,61 @@ pub struct Turn {
     phase: Phase,
     remaining: u32,
     promoted: bool,
-    needs_read: bool,
+    scope: Scope,
     rejected: Vec<Call>,
     completed: Vec<Call>,
 }
 
 impl Turn {
+    fn tools(&self) -> Vec<&String> {
+        match &self.scope {
+            Scope::All => self.reads.iter().chain(&self.actions).collect(),
+            Scope::Reads | Scope::Lookup => self.reads.iter().collect(),
+            Scope::Correct(name) => vec![name],
+            Scope::Reply => vec![],
+        }
+    }
+
     fn generate(&mut self, evidence: Value) -> Value {
         if self.remaining == 0 {
             return json!({"stop":"max_steps"});
         }
         self.remaining -= 1;
         self.phase = Phase::Generate;
-        let tools: Vec<_> = match self.rejected.last() {
-            Some(call) => vec![&call.name],
-            None => self.reads.iter().chain(&self.actions).collect(),
-        };
-        json!({"generate":{"promoted":self.promoted, "evidence":evidence, "tools":tools}})
+        json!({"generate":{"promoted":self.promoted, "evidence":evidence, "tools":self.tools()}})
     }
 
-    fn retry(&mut self, call: Option<&Call>) -> Value {
-        self.promoted = true;
-        if !self.completed.is_empty() && call.is_none_or(|c| self.reads.contains(&c.name)) {
-            // Retrying an answer can reuse evidence. Retrying a lookup still
-            // requires a successful read before we can consider an answer.
-            self.needs_read = call.is_some();
-            self.actions.clear();
+    fn repair(&mut self, verdict: &Value, call: Option<&Call>) -> Result<Value, &'static str> {
+        match verdict.as_str() {
+            Some("clarify" | "blocked") => self.scope = Scope::Reply,
+            Some("lookup") => {
+                if matches!(self.scope, Scope::Reply) || self.reads.is_empty() {
+                    return Ok(json!({"stop":"max_steps"}));
+                }
+                self.scope = Scope::Lookup;
+            }
+            Some("arguments") => {
+                let call = call.ok_or("expected call")?;
+                self.scope = Scope::Correct(call.name.clone());
+                self.rejected.push(call.clone());
+            }
+            Some("retry") => {
+                self.promoted = true;
+                if matches!(self.scope, Scope::Correct(_))
+                    || (!self.completed.is_empty()
+                        && !matches!(self.scope, Scope::Reply)
+                        && call.is_none_or(|c| self.reads.contains(&c.name)))
+                {
+                    self.scope = if call.is_some() {
+                        Scope::Lookup
+                    } else {
+                        Scope::Reads
+                    };
+                }
+            }
+            _ => return Err("unsupported verdict"),
         }
-        self.generate(Value::Null)
+        Ok(self.generate(Value::Null))
     }
 
     fn review(&mut self, calls: Vec<Call>, index: usize) -> Value {
@@ -77,10 +112,19 @@ impl Turn {
         request
     }
 
+    // A generation that missed a required lookup or repeated a completed
+    // read never reached review. Promote the next attempt in either case.
+    fn regenerate(&mut self) -> Value {
+        self.promoted = true;
+        self.generate(Value::Null)
+    }
+
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
-            Proposal::Answer { .. } if self.needs_read => return Ok(self.generate(Value::Null)),
-            Proposal::Answer { text } if self.rejected.is_empty() => {
+            Proposal::Answer { .. } if matches!(self.scope, Scope::Lookup) => {
+                return Ok(self.regenerate())
+            }
+            Proposal::Answer { text } if !matches!(self.scope, Scope::Correct(_)) => {
                 let request = json!({"review":{"text":text}});
                 self.phase = Phase::Answer(text);
                 return Ok(request);
@@ -98,18 +142,13 @@ impl Turn {
             }
             _ => false,
         };
-        if !allowed
-            || self
-                .rejected
-                .last()
-                .is_some_and(|prior| calls.iter().any(|c| c.name != prior.name))
-        {
+        let tools = self.tools();
+        if !allowed || calls.iter().any(|c| !tools.contains(&&c.name)) {
             return Err("invalid batch");
         }
         // Skip the whole batch before review if any read was already completed.
         if calls.iter().any(|c| self.completed.contains(c)) {
-            self.promoted = true;
-            return Ok(self.generate(Value::Null));
+            return Ok(self.regenerate());
         }
         Ok(self.review(calls, 0))
     }
@@ -134,23 +173,16 @@ impl Turn {
                     };
                     request
                 }
-                Some("arguments") => {
-                    // Correcting a lookup must not reopen writes after it succeeds.
-                    if self.reads.contains(&calls[index].name) {
-                        self.actions.clear();
-                    }
-                    self.rejected.push(calls[index].clone());
-                    self.generate(Value::Null)
-                }
-                Some("retry") => self.retry(Some(&calls[index])),
-                _ => return Err("unsupported verdict"),
+                _ => self.repair(&input, Some(&calls[index]))?,
             },
             Phase::Read(calls)
                 if input
                     .as_array()
                     .is_some_and(|values| values.len() == calls.len()) =>
             {
-                self.needs_read = false;
+                if matches!(self.scope, Scope::Lookup | Scope::Correct(_)) {
+                    self.scope = Scope::Reads;
+                }
                 self.completed.extend(calls);
                 self.rejected.clear();
                 self.generate(input)
@@ -163,8 +195,8 @@ impl Turn {
             {
                 json!({"complete":input[0]})
             }
-            Phase::Answer(_) if input == "retry" => self.retry(None),
             Phase::Answer(text) if input == "accept" => json!({"complete":text}),
+            Phase::Answer(_) => self.repair(&input, None)?,
             _ => return Err("unexpected response or closed turn"),
         })
     }
@@ -185,7 +217,7 @@ fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
         phase: Phase::Start,
         remaining,
         promoted: false,
-        needs_read: false,
+        scope: Scope::All,
         rejected: vec![],
         completed: vec![],
     }
@@ -225,6 +257,42 @@ fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reply_only_survives_retries_and_cannot_reopen_tools() {
+        for verdict in ["clarify", "blocked"] {
+            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
+            turn.advance(Value::Null).unwrap();
+            let answer = json!({"text":"Which wine?"});
+            turn.advance(answer.clone()).unwrap();
+            for response in [verdict, "retry"] {
+                let request = turn.advance(json!(response)).unwrap();
+                assert_eq!(request["generate"]["tools"], json!([]));
+                turn.advance(answer.clone()).unwrap();
+            }
+            assert_eq!(
+                turn.advance(json!("lookup")).unwrap(),
+                json!({"stop":"max_steps"})
+            );
+        }
+    }
+
+    #[test]
+    fn reject_writes_even_if_the_model_ignores_the_repair() {
+        for verdict in ["clarify", "blocked", "lookup"] {
+            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
+            turn.advance(Value::Null).unwrap();
+            turn.advance(json!({"text":"12"})).unwrap();
+            turn.advance(json!(verdict)).unwrap();
+            if verdict == "lookup" {
+                let next = turn.advance(json!({"text":"12"})).unwrap();
+                assert_eq!(next["generate"]["tools"], json!(["stock"]));
+                assert_eq!(next["generate"]["promoted"], true);
+            }
+            let write = json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]});
+            assert!(turn.advance(write).is_err());
+        }
+    }
 
     #[test]
     fn a_write_receipt_closes_the_turn_even_if_malformed() {
