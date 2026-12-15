@@ -18,8 +18,15 @@ export function sdkInference(options: {
   signal?: AbortSignal;
 }) {
   const { ledger, generation, live, limits, signal } = options;
-  const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) =>
-    requestFailed(error, (usage) => ledger.add({ stage, model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'));
+  const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) => {
+    const status = signal?.aborted ? 'cancelled' : 'failed';
+    const result = requestFailed(error, usage => ledger.add({ stage, model, ...usage }, status));
+    const { reason, tokens, usageStatus, cost, inputTokens, outputTokens } = result;
+    ledger.add({
+      stage, model, failure: reason, tokens, ...(usageStatus && { usageStatus }), cost, inputTokens, outputTokens,
+    }, status);
+    return result;
+  };
   function record(
     stage: 'generate' | 'compact',
     model: LanguageModel,
@@ -52,22 +59,7 @@ export function sdkInference(options: {
         maxOutputTokens: options.maxOutputTokens,
         maxRetries: 0,
       }).catch(failed('generate', modelId));
-      if ('reason' in result) {
-        ledger.add(
-          {
-            stage: 'generate',
-            failure: result.reason,
-            tokens: result.tokens,
-            ...(result.usageStatus && { usageStatus: result.usageStatus }),
-            cost: result.cost,
-            inputTokens: result.inputTokens,
-            outputTokens: result.outputTokens,
-            model: modelId,
-          },
-          signal?.aborted ? 'cancelled' : 'failed',
-        );
-        return result;
-      }
+      if ('reason' in result) return result;
       // Warning feature names are provider-defined. A text reviewer cannot
       // establish whether the generator actually saw the attachment.
       if (options.hasAttachments && result.warnings?.some(unsupported)) {
@@ -81,14 +73,8 @@ export function sdkInference(options: {
   }
   async function summarize(system: string, prompt: string) {
     const model = options.routine;
-    if (
-      !live.fit(
-        [{ role: 'user', content: prompt }],
-        limits.get(typeof model === 'string' ? model : model.modelId),
-        system,
-      )
-    )
-      return;
+    const modelId = typeof model === 'string' ? model : model.modelId;
+    if (!live.fit([{ role: 'user', content: prompt }], limits.get(modelId), system)) return;
     const result = await generateText({
       model,
       system,
@@ -96,23 +82,8 @@ export function sdkInference(options: {
       maxOutputTokens: Math.min(1200, options.maxOutputTokens ?? Infinity),
       maxRetries: 0,
       abortSignal: signal,
-    }).catch(failed('compact', typeof model === 'string' ? model : model.modelId));
-    if ('reason' in result) {
-      ledger.add(
-        {
-          stage: 'compact',
-          model: typeof model === 'string' ? model : model.modelId,
-          tokens: result.tokens,
-          ...(result.usageStatus && { usageStatus: result.usageStatus }),
-          cost: result.cost,
-          inputTokens: result.inputTokens,
-          outputTokens: result.outputTokens,
-          failure: result.reason,
-        },
-        signal?.aborted ? 'cancelled' : 'failed',
-      );
-      return;
-    }
+    }).catch(failed('compact', modelId));
+    if ('reason' in result) return;
     record('compact', model, result);
     return result.text;
   }

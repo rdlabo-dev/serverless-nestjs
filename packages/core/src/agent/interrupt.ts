@@ -1,4 +1,4 @@
-import { checkpointPolicy, matchesBudget } from '../conversation/checkpoint.js';
+import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
@@ -104,7 +104,7 @@ export function executionFor(
         return conflict();
       if (
         row &&
-        (!checkpoints || row.version !== version || !matchesBudget(row.budgetScope, budgetScope) || write?.state !== 'claimed')
+        (!matchesCheckpoint(checkpoints, row, budgetScope) || write?.state !== 'claimed')
       )
         return conflict();
       if (
@@ -241,10 +241,7 @@ export function executionFor(
       }
       if (
         state.execution &&
-        (!checkpoints ||
-          !matchesBudget(state.execution.budgetScope, budgetScope) ||
-          state.execution.version !== version ||
-          state.execution.write)
+        (!matchesCheckpoint(checkpoints, state.execution, budgetScope) || state.execution.write)
       )
         return fail('thread_conflict');
       const handler = handlers.get(command.name);

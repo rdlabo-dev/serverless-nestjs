@@ -1,4 +1,4 @@
-import { Journal, matchesBudget, type Policy } from '../conversation/checkpoint.js';
+import { Journal, matchesCheckpoint, type Policy } from '../conversation/checkpoint.js';
 import { blocksNewRun, type StateStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
@@ -47,16 +47,12 @@ export async function prepareTurn(
   if (command.kind === 'recover') {
     const row = state?.execution;
     if (
-      !policy ||
       !row ||
       row.runId !== command.runId ||
-      row.version !== policy.version ||
-      !matchesBudget(row.budgetScope, budgetScope) ||
+      !matchesCheckpoint(policy, row, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
       row.expiresAt <= Date.now() ||
-      row.write?.state === 'claimed' ||
-      state?.interrupt?.state === 'pending' ||
-      state?.interrupt?.state === 'claimed'
+      state?.interrupt?.state === 'pending'
     )
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (!(await restoreMedia(row))) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
@@ -128,8 +124,7 @@ export async function discardCheckpoint(
   const { state, key, budgetScope, signal } = session;
   const row = state?.execution;
   if (
-    !state || !row || row.runId !== runId || row.version !== policy.version ||
-    !matchesBudget(row.budgetScope, budgetScope) ||
+    !state || !row || row.runId !== runId || !matchesCheckpoint(policy, row, budgetScope) ||
     row.write !== undefined || state.interrupt !== undefined ||
     !row.facts.length || !row.facts.every(f => policy.reads.has(f.name))
   ) return false;

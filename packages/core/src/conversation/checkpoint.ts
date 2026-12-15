@@ -35,7 +35,9 @@ export function checkpointPolicy(
 }
 // Named accounts belong to the same ledger wherever they were configured.
 // Keep the v1 scope encoding so existing claims remain recoverable.
-export function matchesBudget(saved?: string, current?: string): boolean {
+export function matchesCheckpoint(policy: Policy | undefined, row: ExecutionCheckpoint, current?: string): boolean {
+  if (!policy || row.version !== policy.version) return false;
+  const saved = row.budgetScope;
   if (saved === current) return true;
   if (!saved || !current) return false;
   const [source, monthly, scope] = JSON.parse(current);

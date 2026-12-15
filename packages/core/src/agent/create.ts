@@ -218,9 +218,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
     requiresScope:
       !!storage?.conversations ||
       (!!config.tools && requiresOwner in config.tools) ||
-      Object.values(config.tools ?? {}).some(
-        (tool) => tool && typeof tool === 'object' && requiresOwner in tool,
-      ),
+      tools.some(tool => requiresOwner in tool),
     timeZone,
     storage,
     budget: account,
