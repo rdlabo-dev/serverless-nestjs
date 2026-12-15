@@ -80,6 +80,10 @@ export function turnProgress() {
           return undefined;
       }
     },
+    // A rejected answer can need more evidence even when review missed the lookup.
+    get revisingAnswer() {
+      return completed.size > 0 && next.status === 'repair' && next.target === 'revise' && !next.call;
+    },
     get repair() {
       return next.status === 'repair' ? next : undefined;
     },

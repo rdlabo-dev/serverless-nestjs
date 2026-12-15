@@ -91,6 +91,9 @@ export function structuredTools<Context extends object, Reply>(options: {
       required = undefined;
     } else if (scope) {
       target = scope.required;
+    } else if (progress.revisingAnswer) {
+      tools = tools.filter((tool) => lookup in tool || replyKind(tool) === 'answer');
+      required = undefined;
     } else if (catalog && evidence.length && correction) {
       target ??= ReplyTool.Answer;
     }

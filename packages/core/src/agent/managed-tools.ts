@@ -68,7 +68,15 @@ export function managedTools(
       optional = true;
       offered = readNames;
     },
-    retryRead: () => progress.repair?.target === 'reads' && !!offered?.length,
+    retryRead() {
+      if (actions.size) return false;
+      if (progress.revisingAnswer) {
+        optional = true;
+        offered = readNames;
+        return offered.length > 0;
+      }
+      return progress.repair?.target === 'reads' && !!offered?.length;
+    },
     select(name?: string) {
       if (name && name !== 'other') offered = [name];
     },

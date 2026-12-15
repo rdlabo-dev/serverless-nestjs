@@ -6,7 +6,7 @@ export const repairs = {
   lookup: 'Wrong lookup or missing evidence. Select the relevant authorized read before answering.',
   clarify: 'The user must supply a missing detail. Ask only for that detail.',
   blocked: 'The request cannot be fulfilled. Explain the limitation without claiming success.',
-  unsupported: 'The proposed answer contradicts the supplied evidence. Rewrite using those facts alone.',
+  unsupported: 'The proposed answer contradicts the supplied evidence. Verify missing facts with available reads and correct the answer.',
   reasoning: 'Reconsider the calculation or reasoning using the verified inputs.',
 } as const;
 export type Repair = keyof typeof repairs;
