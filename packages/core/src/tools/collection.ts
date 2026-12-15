@@ -32,12 +32,17 @@ interface Rule<P> {
   description: string;
 }
 
-type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Rule<P> & {
+// These policies belong to other builders. A spread must not silently drop them.
+const unsupported = ['permissions', 'approve', 'needsApproval', 'constraints', 'reconcile'] as const;
+type Definition<P> = Rule<P> & { [K in (typeof unsupported)[number]]?: never };
+
+type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Definition<P> & {
   kind: 'read';
   /** Page model-facing JSON while keeping the trusted catalog.read result intact. */
   paginate?: boolean;
   inputSchema: S;
   execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
+  prepare?: never;
   toModelOutput?: never;
   outputSchema?: StandardSchemaV1<Raw, Value>;
 };
@@ -48,9 +53,10 @@ type ReadValue<D extends { execute: (...args: never[]) => unknown; outputSchema?
     : Awaited<ReturnType<D['execute']>> |
       ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
 
-type CatalogAction<C, P, S extends ToolInput, R, Raw> = Rule<P> & {
+type CatalogAction<C, P, S extends ToolInput, R, Raw> = Definition<P> & {
   inputSchema: S;
   kind: 'action';
+  paginate?: never;
 } & Projection<R, Raw> & (
   | { execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>; prepare?: never }
   | {
@@ -107,6 +113,13 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     if (!name.trim() || Object.hasOwn(tools, name)) throw new TypeError('Expected a unique tool name');
     if ('paginate' in definition && (kind !== 'read' || typeof definition.paginate !== 'boolean'))
       throw new TypeError('Only reads can paginate');
+    for (const key of unsupported) {
+      if (key in definition) throw new TypeError('Unsupported catalog option ' + key + ' on ' + name);
+    }
+    if (kind === 'read') {
+      if ('prepare' in definition || 'toModelOutput' in definition)
+        throw new TypeError('Only catalog actions support prepare or toModelOutput');
+    }
     const rule = Object.freeze({ name, kind, permission, description });
     rules.push(rule);
     type Input = ArgumentsOf<typeof inputSchema>;
@@ -117,9 +130,10 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       request.abortSignal?.throwIfAborted();
     };
     if (definition.kind === 'read') {
-      const lookup = definition.outputSchema
-        ? checkedOutput(definition.outputSchema, definition.execute.bind(definition))
-        : definition.execute.bind(definition);
+      const { execute: handler, outputSchema } = definition;
+      if (typeof handler !== 'function') throw new TypeError('Catalog reads require an execute function');
+      const readHandler = handler.bind(definition);
+      const lookup = outputSchema ? checkedOutput(outputSchema, readHandler) : readHandler;
       const execute = (input: Input, request: ToolContext<CatalogRequest<C>>) =>
         scope(request.context.services, async () => {
           await check(input, request);
@@ -143,11 +157,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
         return result;
       });
     } else {
+      const { prepare: preflight, execute } = definition;
+      if (('execute' in definition) === ('prepare' in definition) ||
+          typeof ('prepare' in definition ? preflight : execute) !== 'function')
+        throw new TypeError('Catalog actions require exactly one function, execute or prepare');
       const prepare = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
         await check(input, request);
-        const write = definition.prepare
-          ? await definition.prepare(input, request.context.services)
-          : (key: string) => definition.execute(input, request.context.services, key);
+        const write = preflight
+          ? await preflight.call(definition, input, request.context.services)
+          : (key: string) => execute.call(definition, input, request.context.services, key);
         request.abortSignal?.throwIfAborted();
         return write;
       };

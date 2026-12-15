@@ -94,7 +94,7 @@ export async function deliver(
         }),
       );
     }
-    event('progress', detail === undefined ? stage : JSON.stringify({ stage, detail }));
+    event('progress', JSON.stringify({ stage, detail }));
   });
   const response = await Promise.race([started, work]);
   if (output) {

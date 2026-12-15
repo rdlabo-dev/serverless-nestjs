@@ -3,6 +3,54 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { guardReads, tool, definePermissions, approvedAction, createToolCatalog, bindTools } from '@agent-inside/core/tools';
 
+test('catalog registration rejects policies that would be discarded when binding tools', () => {
+  const register = (definition) => createToolCatalog({
+    register: [add => add(definition)], visible: () => true, authorize: async () => {},
+  });
+  for (const kind of ['read', 'action']) {
+    const definition = {
+      name: 'stock', kind, permission: 'view', description: 'Stock',
+      inputSchema: z.object({}), execute: async () => 1,
+    };
+    const policies = {
+      permissions: ['view'], approve: () => false, needsApproval: true, constraints: [], reconcile: assert.fail,
+      ...(kind === 'read' ? { toModelOutput: assert.fail } : {}),
+      prepare: assert.fail,
+    };
+    for (const [key, value] of Object.entries(policies)) {
+      assert.throws(() => register({ ...definition, [key]: value }), TypeError, kind + ': ' + key);
+    }
+  }
+});
+
+test('catalogs require a single callable handler and retain it across fresh authorization checks', async () => {
+  const register = (definition) => createToolCatalog({
+    register: [add => add(definition)], visible: () => true, authorize: async () => {},
+  });
+  const action = { name: 'write', kind: 'action', permission: 'write', description: 'Write', inputSchema: z.object({}) };
+  for (const invalid of [{}, { execute: undefined }, { prepare: true }, { execute: null }, { prepare: undefined }]) {
+    assert.throws(() => register({ ...action, ...invalid }), TypeError);
+  }
+  assert.throws(() => register({ ...action, kind: 'read', execute: true }), TypeError);
+  for (const field of ['execute', 'prepare']) {
+    let calls = 0;
+    const definition = {
+      ...action,
+      async [field]() {
+        assert.equal(this, definition);
+        calls++;
+        return field === 'prepare' ? async () => 1 : 1;
+      },
+    };
+    const catalog = register(definition);
+    definition[field] = assert.fail;
+    const [operation] = bindTools(catalog.tools);
+    const result = await operation.execute({}, catalog.access({}, async () => 'receipt'));
+    assert.equal(result.status, 'completed');
+    assert.equal(calls, field === 'prepare' ? 2 : 1);
+  }
+});
+
 test('shared definitions isolate concurrent credentials and authorize again after approval', async () => {
   let registered = 0;
   const writes = [];

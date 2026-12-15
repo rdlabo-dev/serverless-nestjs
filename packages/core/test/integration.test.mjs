@@ -165,10 +165,40 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
 
 const envelope = (data, meta = {}) => ({ data, meta: { threadId: null, usage: { totalTokens: 1 }, ...meta } });
 
+test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
+  const { structuredResponse } = await import('@agent-inside/core/experimental/structured');
+  const stages = [];
+  const client = createAgentClient({
+    endpoint: 'https://example.test',
+    replySchema: z.object({ message: z.string() }),
+    fetch: () => structuredResponse('stock?', {
+      models,
+      provider: provider(),
+      tools: [{
+        name: ReplyTool.Answer, description: 'Answer', parameters: {},
+        async execute(_, { progress }) {
+          await progress('{検索中}');
+          return { message: 'done' };
+        },
+      }],
+    }, { stream: true }),
+  });
+  const result = await client.send('stock?', { onProgress: stage => stages.push(stage) });
+  assert.ok(stages.includes('{検索中}'));
+  assert.equal(result.data.message, 'done');
+});
+
+test('a progress event requires a JSON stage and an optional string detail', () => {
+  for (const data of ['interpret', '{}', '{"stage":1}', '{"stage":"lookup","detail":false}']) {
+    const decoder = createReplyDecoder();
+    assert.throws(() => decoder.feed('event: progress\ndata: ' + data + '\n\n'), { status: 502 });
+  }
+});
+
 test('the fetch client handles UTF-8 fragments, progress, budget and server JSON errors', async () => {
   const events = [];
   const data = new TextEncoder().encode(
-    'event: progress\ndata: interpret\n\nevent: reply\ndata: {"data":{"message":"完了"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
+    'event: progress\ndata: {"stage":"interpret"}\n\nevent: reply\ndata: {"data":{"message":"完了"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
   );
   const client = createAgentClient({
     replySchema: z.object({ message: z.string() }),
