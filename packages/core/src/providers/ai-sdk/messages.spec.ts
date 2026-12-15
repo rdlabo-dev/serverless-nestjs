@@ -77,6 +77,16 @@ it('fromAiSdkResult never yields executable calls from an unfinished response', 
   ).resolves.toEqual({ status: 'calls', tokens: 9, calls: [] });
 });
 
+it('never expands a custom JSON projection during model feedback', () => {
+  const row = { id: 1, note: 'X'.repeat(5000) };
+  Object.defineProperty(row, 'toJSON', { value: () => ({ id: 1 }) });
+  const items: Item[] = [
+    { kind: 'call', name: 'lookup', args: {}, id: 'c1' },
+    { kind: 'output', name: 'lookup', callId: 'c1', result: [row] },
+  ];
+  expect(() => toModelMessages(items, 128)).toThrow(/toJSON/);
+});
+
 it('toModelMessages renders call and output items, skipping id-less ones', () => {
   const items: Item[] = [
     { kind: 'call', name: 'lookup', args: { q: 'a' }, id: 'c1' },

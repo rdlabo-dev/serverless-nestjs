@@ -21,23 +21,23 @@ type Runner<C, O, E extends Mode = undefined> = true extends (
   ? TextRunner<C, O>
   : StructuredRunner<Omit<O, 'output'>> & TextRunner<C, O>;
 interface StructuredRunner<O> {
-  run<S extends z.ZodType>(message: AgentInput, options: O & { output: S }): Promise<Turn<z.output<S>>>;
-  runStreamed<S extends z.ZodType>(message: AgentInput, options: O & { output: S }): StreamedTurn<z.output<S>>;
+  run: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => Promise<Turn<z.output<S>>>;
+  runStreamed: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => StreamedTurn<z.output<S>>;
 }
 interface TextRunner<C, O> {
   /** Execute one turn. Inspect finishReason before using text. */
-  run(message: AgentInput, ...args: Args<C, O>): Promise<Turn>;
+  run: (message: AgentInput, ...args: Args<C, O>) => Promise<Turn>;
   /** Observe progress and await the same Turn as run(). */
-  runStreamed(message: AgentInput, ...args: Args<C, O>): StreamedTurn;
+  runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedTurn;
 }
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? {
-      resume(input: InterruptDecision, ...args: Args<C, O>): Promise<Turn>;
+      resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Turn>;
     }
   : {}) &
   (E extends { checkpoints: true }
     ? {
-        recover(runId: string, ...args: Args<C, O>): Promise<Turn>;
+        recover: (runId: string, ...args: Args<C, O>) => Promise<Turn>;
         discard(
           runId: string,
           options?: Omit<O, 'context'> & { context?: never; limits?: never; calendar?: never; ephemeral?: never },
@@ -52,8 +52,8 @@ export type Thread<C extends object = object, Name extends string = string, E ex
 > &
   ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
 export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
-  startThread(options?: ThreadOptions): Thread<C, Name>;
-  resumeThread(threadId: string, options?: ThreadOptions): Thread<C, Name>;
+  startThread: (options?: ThreadOptions) => Thread<C, Name>;
+  resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
 }
 type Scoped = { scope: readonly [string, ...string[]] };
 /** A resumable operation must be bound to an owner on its first request. */
@@ -62,8 +62,8 @@ export type ScopedAgent<C extends object, Name extends string, E extends Mode = 
   RunOptions<C, Name> & Scoped,
   E
 > & {
-  startThread(options: ThreadOptions & Scoped): Thread<C, Name, E>;
-  resumeThread(id: string, options: ThreadOptions & Scoped): Thread<C, Name, E>;
+  startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
+  resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
 };
 type ProtectedRun = NoStartupOptions &
   NoTopLevelLimits &
@@ -84,6 +84,6 @@ export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
   AuthenticatedRunOptions<P>,
   E
 > & {
-  startThread(options: Owner<P>): AuthenticatedThread<E>;
-  resumeThread(threadId: string, options: Owner<P>): AuthenticatedThread<E>;
+  startThread: (options: Owner<P>) => AuthenticatedThread<E>;
+  resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
 };

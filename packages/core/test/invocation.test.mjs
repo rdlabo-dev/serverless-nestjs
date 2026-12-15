@@ -176,6 +176,10 @@ for (const kind of ['sdk', 'workers']) {
     assert.equal(result.usage.totalTokens, 14);
     assert.equal(events.filter((e) => e.type === 'review.completed').length, 1);
     assert.throws(() => result.toResponse(), /serialize/);
+    assert.throws(() => result.toResponse({ serialize: async () => ({ ok: true }) }), /synchronously/);
+    assert.throws(() => result.toResponse({ serialize: async () => { throw Error('failed'); } }), /synchronously/);
+    assert.throws(() => result.toResponse({ serialize: () => ({ n: NaN }) }), /synchronously/);
+    assert.throws(() => result.toResponse({ serialize: () => ({ nested: Promise.reject(Error('failed')) }) }), /synchronously/);
     const wire = result.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
     assert.deepEqual(await wire.json(), { available: true });
     assert.equal(wire.headers.get('cache-control'), 'no-store');

@@ -1,4 +1,4 @@
-import { omittedOutputs, outputLimit } from '../../context/outputs.js';
+import { wireValue, omittedOutputs, outputLimit } from '../../context/outputs.js';
 import { reportedCost, tokenCount } from '../../usage/cost.js';
 import { jsonSchema, tool } from 'ai';
 import type { JSONValue, LanguageModel, ModelMessage, ToolSet, generateText } from 'ai';
@@ -189,7 +189,7 @@ function feedback(
   }
   if (error !== undefined)
     return remote ? ({ type: 'error-json', value: error } as const) : ({ type: 'error-text', value: error } as const);
-  return { type: 'json', value: output?.result as JSONValue } as const;
+  return { type: 'json', value: wireValue(output?.result) as JSONValue } as const;
 }
 
 // A call ID is scoped to one inference. Never borrow evidence from another
@@ -249,7 +249,7 @@ export function toModelMessages(items: readonly Item[], maxToolOutputBytes?: num
   if (maxToolOutputBytes !== undefined) {
     const omitted = omittedOutputs(
       paired,
-      ({ output }) => output.error ?? output.result,
+      ({ part }) => part.output.value,
       outputLimit(maxToolOutputBytes),
     );
     for (const [{ part, output, remote }, notice] of omitted) part.output = feedback(output, remote, notice);

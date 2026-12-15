@@ -14,8 +14,8 @@ const action = tool({
   execute: ({ sku }) => sku.toUpperCase(),
 });
 const proposal = tool({ ...base, name: 'draft', kind: 'proposal' });
-const config: AgentOptions = { provider: openRouter('test'), tools: { reserve: action, draft: proposal } };
-const agent: Agent = connect(config);
+const config = { provider: openRouter('test'), tools: { reserve: action, draft: proposal } } satisfies AgentOptions;
+const agent: Agent<object, 'reserve' | 'draft'> = connect(config);
 const response: string = (await agent.startThread().run('reserve one')).text;
 // @ts-expect-error A write cannot run without a confirmation policy.
 tool({ ...base, kind: 'action', execute: () => 1 });
@@ -118,8 +118,8 @@ for (const assistant of deployed) {
   const tokens: number = turn.usage.totalTokens;
 }
 
-const directOptions: AgentOptions = { provider: direct, tools: { check } };
-const selected: Agent = connect(directOptions);
+const directOptions = { provider: direct, tools: { check } } satisfies AgentOptions;
+const selected: Agent<object, 'check'> = connect(directOptions);
 const scopedReply: string = (await selected.startThread({ scope: ['tenant', 'user'] }).run('Check stock')).text;
 // @ts-expect-error Shared thread storage requires an explicit scope.
 selected.startThread({ id: 'conversation' });
@@ -133,7 +133,7 @@ const scopedStock = operation({
   execute: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku),
 });
 const server = connect({ provider: direct, tools: { scopedStock } });
-const typed: Agent<InventoryContext> = server;
+const typed: Agent<InventoryContext, 'scopedStock'> = server;
 const req = 'red';
 server.run(req, {
   scope: ['a'],

@@ -434,7 +434,6 @@ it('keeps reused IDs distinct when retention omits the first result', async () =
   expect(session.entries.at(-1)).toMatchObject({
     context: {
       tools: [
-        { args: { q: 'first' }, result: undefined },
         { args: { q: 'second' }, result: 'found:second' },
       ],
     },

@@ -1,3 +1,4 @@
+import { wireValue } from '../context/outputs.js';
 import type { Item } from '../loop/turn.js';
 import { snapshot } from '../context/conversation.js';
 import { encode, resumable } from '../tools/confirmation.js';
@@ -107,7 +108,7 @@ export class Journal {
   }
   async read(call: ToolCall, value: unknown, tokens: number) {
     if (value === undefined || !this.policy.reads.has(call.name)) return;
-    this.row.facts.push(JSON.parse(encode({ name: call.name, args: call.args, result: value })));
+    this.row.facts.push(JSON.parse(encode({ name: call.name, args: call.args, result: wireValue(value) })));
     await this.save(tokens);
   }
   async claim(name: string, tokens: number, receipt?: string) {

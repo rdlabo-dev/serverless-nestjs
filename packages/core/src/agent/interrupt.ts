@@ -36,6 +36,10 @@ function append(count: number, state: Conversation | undefined, message: string,
 }
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
+const executionKeys = {
+  version: true, ttlMs: true, interrupts: true, checkpoints: true,
+} satisfies Record<keyof ExecutionConfig, true>;
+
 export function executionFor(
   settings: ExecutionConfig | undefined,
   { catalog, names, recentCount }: Runtime,
@@ -44,6 +48,9 @@ export function executionFor(
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
+  for (const key of Object.keys(settings)) {
+    if (!Object.hasOwn(executionKeys, key)) throw new TypeError('Unknown execution setting: ' + key);
+  }
   const { version, ttlMs = 300000, interrupts = false, checkpoints: enabled = false } = settings;
   if (typeof interrupts !== 'boolean' || typeof enabled !== 'boolean' || !(interrupts || enabled))
     throw new TypeError('Enable execution.checkpoints or execution.interrupts');

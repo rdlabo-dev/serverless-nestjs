@@ -3,6 +3,7 @@ import { checkPlanLimits } from '../usage/invocation.js';
 export interface WithoutRequest {
   allow?: never;
   schema?: never;
+  transcript?: never;
   guard?: never;
   policies?: never;
   onToolError?: never;
@@ -11,7 +12,7 @@ export interface WithoutRequest {
 export function checkNoRequest(options: WithoutRequest) {
   if (options.guard !== undefined || options.policies !== undefined || options.onToolError !== undefined)
     throw new TypeError('Screen policies require a request schema');
-  if (options.allow !== undefined || options.schema !== undefined)
+  if (options.allow !== undefined || options.schema !== undefined || options.transcript !== undefined)
     throw new TypeError('Request admission requires a request schema and a screen or HTTP handler');
 }
 
