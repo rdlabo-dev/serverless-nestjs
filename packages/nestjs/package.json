@@ -1,6 +1,6 @@
 {
   "name": "@agent-inside/nestjs",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0",
   "private": false,
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,7 @@
     "README.md"
   ],
   "peerDependencies": {
-    "@agent-inside/core": "0.1.0-alpha.1",
+    "@agent-inside/core": "0.1.0",
     "@nestjs/common": "^12.0.0"
   },
   "devDependencies": {
