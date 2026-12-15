@@ -172,7 +172,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       plan.reconsiderRead(call.name);
       return progress.record('clarify', call);
     }
-    const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description, tool && lookup in tool);
+    const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description, tool && lookup in tool ? tool.parameters : undefined);
     const reason = progress.repair?.reason;
     if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)
       plan?.reconsiderRead(queryInput.required);

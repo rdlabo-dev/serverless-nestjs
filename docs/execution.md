@@ -119,6 +119,12 @@ a partial read. I/O may finish out of order. The next model input and the
 checkpoint retain proposal order. A failing read does not cancel siblings
 already in flight. The turn waits for them to settle.
 
+With one read per step, the OpenAI Chat and Responses SDK adapters request
+one call at a time for local tools. The runtime still checks every proposal.
+A read may supply just one piece of evidence. Its reviewer receives the
+descriptions of supplied top-level arguments whose JSON values survive
+validation unchanged. Describe units, offsets and exclusions on those fields.
+
 ## JSON storage
 
 Store the exact string passed to `save(key, snapshot)` and return it unchanged

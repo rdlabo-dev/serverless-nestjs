@@ -48,12 +48,16 @@ export function sdkInference(options: {
     const replaySafe = Object.values(advertised).every(
       (tool) => tool.type === undefined || tool.type === 'function' || tool.type === 'dynamic',
     );
+    const singleCall = typeof model !== 'string' &&
+      (model.provider === 'openai.responses' || model.provider === 'openai.chat') &&
+      replaySafe && Object.keys(advertised).length > 0 && (ledger.observation.maxParallelReads ?? 1) === 1;
     return generation.run({ model: modelId, messages, system: instructions, replaySafe }, async () => {
       const result = await generateText({
         model,
         system: instructions,
         messages: messages.slice(),
         tools: advertised,
+        ...(singleCall && { providerOptions: { openai: { parallelToolCalls: false } } }),
         ...(required && { toolChoice: 'required' as const }),
         abortSignal: signal,
         maxOutputTokens: options.maxOutputTokens,

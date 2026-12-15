@@ -77,6 +77,36 @@ test('review comparisons stop on a verdict the runtime cannot use', async () => 
 
 for (const channel of ['sdk', 'workers']) {
   const workers = channel === 'workers';
+  test(channel + ' reviews a read with the meaning of its supplied arguments', async () => {
+    const reviews = [];
+    const calls = [];
+    const provider = replay({
+      next: () => calls.length ? { text: JSON.stringify({ active: calls[0].value }) }
+        : { name: 'active', args: { day: 0, index: 0, ids: [3] } },
+      review(proposal, input) {
+        reviews.push(structuredClone(input.state.parameters));
+        return !proposal.calls || input.state.parameters?.day === 'Zero means today.' ? 'accept' : 'arguments';
+      },
+    }, workers);
+    const active = tool({
+      kind: ToolKind.Read,
+      description: 'Active reservations',
+      inputSchema: z.strictObject({
+        day: z.number().describe('Zero means today.'),
+        ids: z.array(z.number()).describe('Included identifiers'),
+        index: z.number().describe('Zero-based index').transform(n => n + 1),
+        locale: z.string().default('en').describe('Language override'),
+      }),
+      execute({ day }) {
+        calls.push({ name: 'active', day, value: 3 });
+        return 3;
+      },
+    });
+    const turn = await createAgent({ provider, tools: { active } }).run(tasks[0].question);
+    assert.deepEqual(reviews, [{ day: 'Zero means today.', ids: 'Included identifiers' }, undefined]);
+    assert.ok(grade(tasks[0], turn.text, calls).success);
+  });
+
   for (const parallel of [false, true]) for (const target of ['active', 'cancelled']) {
     test(channel + ' reconsiders ' + target + ' after one retry in ' + (parallel ? 'parallel' : 'serial') + ' reads', async () => {
       const task = tasks.find(t => t.id === 'N005');
@@ -297,3 +327,24 @@ for (const channel of ['sdk', 'workers']) {
     });
   }
 }
+
+test('OpenAI SDK requests one local tool proposal when the runtime admits only one', async () => {
+  for (const [id, limits, expected] of [
+    ['openai.responses', {}, false],
+    ['openai.chat', { maxParallelReads: 1 }, false],
+    ['openai.responses', { maxParallelReads: 2 }, undefined],
+    ['other', {}, undefined],
+  ]) {
+    const seen = [];
+    const provider = replay({
+      next(input) {
+        seen.push(input.providerOptions?.openai?.parallelToolCalls);
+        return { text: 'Done' };
+      },
+    });
+    const model = provider.model;
+    provider.model = name => Object.assign(model(name), { provider: id });
+    await createAgent({ provider, limits, tools: fixture(tasks[0], []) }).run(tasks[0].question);
+    assert.deepEqual(seen, [expected], id);
+  }
+});
