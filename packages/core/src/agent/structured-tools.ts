@@ -42,8 +42,8 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (progress.stopped) return { tools: [], input: [], required: undefined };
     const repair = progress.repair;
     const correction = repair?.reason;
-    const rejected = repair?.target === 'same' ? repair.call : undefined;
-    const revision = repair?.target === 'revise' ? repair.call?.name : undefined;
+    const rejected = repair?.reason === 'arguments' ? repair.call : undefined;
+    const revision = repair?.reason === 'retry' ? repair.call?.name : undefined;
     const replyRevision = revision === ReplyTool.Ask || revision === ReplyTool.Blocker ? revision : undefined;
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
@@ -100,7 +100,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (target) {
       const allowed =
         available.find((t) => t.name === target && (typeof scope === 'object' || replyKind(t) !== undefined)) ??
-        (repair?.target === 'reply' || replyRevision ? plan?.replyForRead(target, required) : undefined);
+        (reply || replyRevision ? plan?.replyForRead(target, required) : undefined);
       if (allowed) {
         tools = [allowed];
         required = target;
