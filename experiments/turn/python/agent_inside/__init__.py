@@ -78,10 +78,11 @@ class Agent:
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
                 for call in response.get("calls", []):
-                    # JSON would silently coerce non-string property names.
+                    # JSON erases native distinctions such as IntEnum versus int.
                     args = call.get("args") if type(call) is dict else None
-                    if type(args) is not dict or any(type(k) is not str for k in args):
-                        raise ValueError("Expected an argument object")
+                    if (type(args) is not dict or type(call.get("name")) is not str
+                            or any(type(k) is not str or type(v) not in _TYPES for k, v in args.items())):
+                        raise ValueError("Expected a named call with native scalar arguments")
                 history.append({"proposal": deepcopy(response), "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]

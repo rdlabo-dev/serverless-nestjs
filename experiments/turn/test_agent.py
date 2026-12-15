@@ -1,4 +1,5 @@
 import asyncio
+from enum import IntEnum
 import unittest
 
 from agent_inside import Agent
@@ -50,7 +51,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def count(qty: int):
             calls.append(qty)
 
-        for invalid in [call("missing"), call("count"), call("count", qty=True),
+        class Quantity(IntEnum):
+            SECOND = 2
+
+        for invalid in [call("count", qty=Quantity.SECOND), call("count", qty=b"2"),
+                        call("missing"), call("count"), call("count", qty=True),
                         call("count", qty="2"), call("count", qty=2, extra=0),
                         call("count", qty=2**53), call("count", qty=-(2**53)),
                         call("count", qty=1.0), {**call("count", qty=2), "extra": 0}]:
