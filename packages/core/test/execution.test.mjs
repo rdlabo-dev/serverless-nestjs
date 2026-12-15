@@ -47,7 +47,7 @@ for (const kind of ['direct', 'sdk'])
     await thread.run('again');
     assert.doesNotMatch(JSON.stringify(log), /transient-42/);
     await assert.rejects(thread.run('red', { ephemeral: { bad: Infinity } }));
-    await assert.rejects(thread.run('red', { ephemeral: { bad: '界'.repeat(6000) } }));
+    await assert.rejects(thread.run('red', { ephemeral: { bad: '€'.repeat(6000) } }));
   });
 const scope = ['tenant', 'user'];
 const inputSchema = z.object({ sku: z.string() });

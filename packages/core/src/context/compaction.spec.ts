@@ -17,9 +17,9 @@ it('omits empty memory when all pending turns are visible', () => {
 });
 
 it('budgets for the checkpoint, escaped text and gap marker in a JSON request', () => {
-  const request = { messages: ['質問'] };
-  const checkpoint = { through: '0', summary: '要約' };
-  const pending = [{ text: '古い'.repeat(100) }, { text: '直近の"回答"' }];
+  const request = { messages: ['Question'] };
+  const checkpoint = { through: '0', summary: 'Summary' };
+  const pending = [{ text: 'Old €'.repeat(100) }, { text: 'Latest "answer"' }];
   const memory = { checkpoint, pending };
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   const limit = bytes(request) + memoryReserveBytes(memory) + bytes(pending[1]) + 1;
@@ -41,7 +41,7 @@ it('waits for the configured backlog even when it exceeds one batch', () => {
 
 it('counts UTF-8 and JSON escaping only outside the protected tail', () => {
   const turns = [
-    { id: '1', text: 'あ\n' },
+    { id: '1', text: '€\n' },
     { id: '2', text: 'z'.repeat(5000) },
   ];
   expect(planCompaction(turns, undefined, { recentTurns: 1, compaction: { bytes: 9 } }).batch).toBeUndefined();

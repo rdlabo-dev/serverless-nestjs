@@ -4,11 +4,11 @@ import { sourceLinks } from './links.js';
 const url = 'https://example.org';
 const allowed = sourceLinks([{ component: 'Link', text: 'Menu', url }]);
 
-it.each(['。', '.', '،', '؟', '।', '，', '»', ')', '）', '。”'])('accepts trailing punctuation %s', (suffix) => {
+it.each(['．', '.', '،', '؟', '।', '，', '»', ')', '）', '．”'])('accepts trailing punctuation %s', (suffix) => {
   expect(allowed(url + suffix)).toBe(true);
 });
 
-it.each(['。other', '.other', '/other', '?', ':', ';', '?x', '#other', '@other', '، https://other.example'])(
+it.each(['．other', '.other', '/other', '?', ':', ';', '?x', '#other', '@other', '، https://other.example'])(
   'does not accept a different destination %s', (suffix) => {
     expect(allowed(url + suffix)).toBe(false);
   },

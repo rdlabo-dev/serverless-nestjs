@@ -76,5 +76,5 @@ export type Reconcile<C> = (request: {
 export const reconcilers = new WeakMap<object, Reconcile<unknown>>();
 export const resumable = new WeakMap<
   object,
-  (command: Pending, context: ToolContext<unknown>, claim: () => Promise<void>) => Promise<string | false>
+  (command: Pending, context: ToolContext<unknown>, claim: () => Promise<void>, start: () => void) => Promise<string | false>
 >();

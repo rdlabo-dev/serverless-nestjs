@@ -276,7 +276,7 @@ test('a configured clock preserves implicit lookup data and explicit field value
 });
 
 test('standalone thanks use normal generation unless the host supplies a reply', async () => {
-  for (const [locale, message] of [['ja-JP', 'ありがとう'], ['en', 'Thanks'], ['ar', 'شكراً']]) {
+  for (const [locale, message] of [['en-GB', 'Cheers'], ['en', 'Thanks'], ['ar', 'شكراً']]) {
     const plan = await createAgentHandler({ ...base, prepare: () => ({ message, context: {}, locale }) }).plan({});
     assert.equal(plan.constraints?.thanks, undefined);
   }

@@ -412,7 +412,7 @@ it('pairs feedback by step, tool name and ID, including reused provider IDs', ()
   expect(messages[2]).toMatchObject({ content: [{ output: { value: 'ok' } }] });
 });
 it('omits oversized UTF-8 values only from the live view', () => {
-  const result = '魚'.repeat(50);
+  const result = '€'.repeat(50);
   const items: Item[] = [
     { kind: 'call', id: 'x', name: 'a', args: {} },
     { kind: 'output', name: 'a', callId: 'x', result },

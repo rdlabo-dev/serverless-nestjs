@@ -177,14 +177,14 @@ test('SSE progress treats a stage starting with a brace as text and preserves th
       tools: [{
         name: ReplyTool.Answer, description: 'Answer', parameters: {},
         async execute(_, { progress }) {
-          await progress('{検索中}');
+          await progress('{Searching}');
           return { message: 'done' };
         },
       }],
     }, { stream: true }),
   });
   const result = await client.send('stock?', { onProgress: stage => stages.push(stage) });
-  assert.ok(stages.includes('{検索中}'));
+  assert.ok(stages.includes('{Searching}'));
   assert.equal(result.data.message, 'done');
 });
 
@@ -198,7 +198,7 @@ test('a progress event requires a JSON stage and an optional string detail', () 
 test('the fetch client handles UTF-8 fragments, progress, budget and server JSON errors', async () => {
   const events = [];
   const data = new TextEncoder().encode(
-    'event: progress\ndata: {"stage":"interpret"}\n\nevent: reply\ndata: {"data":{"message":"完了"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
+    'event: progress\ndata: {"stage":"interpret"}\n\nevent: reply\ndata: {"data":{"message":"Done ✓"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
   );
   const client = createAgentClient({
     replySchema: z.object({ message: z.string() }),
@@ -218,7 +218,7 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
     },
   });
   const reply = await client.send('hello', { onProgress: (stage) => events.push(stage) });
-  assert.equal(reply.data.message, '完了');
+  assert.equal(reply.data.message, 'Done ✓');
   assert.equal(reply.meta.budget.remainingTokens, 4);
   assert.deepEqual(events, ['interpret']);
   const unavailable = createAgentClient({

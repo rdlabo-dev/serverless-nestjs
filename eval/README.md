@@ -1,6 +1,6 @@
-# ルーティングを比較する
+# Compare routing strategies
 
-Node.js 22 で、リポジトリのルートから実行する。初回は `npm ci` で依存関係を用意する。
+Run these commands from the repository root with Node.js 22. Install dependencies with `npm ci` the first time.
 
 ```sh
 npm run verify
@@ -8,154 +8,215 @@ npm run --silent eval > /tmp/assistant-replay.json
 node -p "require('/tmp/assistant-replay.json').summary"
 ```
 
-`verify` は型検査、ビルド、ランタイム単体のテスト、採点テスト、台本による比較を実行する。2行目は比較結果だけを JSON に保存する。いずれもモデルの API キーは不要。
+`verify` checks types, builds the packages, runs the runtime and grading tests, and replays the comparison.
+The second command saves just the evaluation report as JSON. Neither command needs a model API key.
 
-`source: scripted-replay` では正解から生成した台本と仮の単価を使う。ツール実行、再審査、集計の回帰を検出するためのもので、正答率や料金を実モデルの性能として扱えない。
+Reports marked `source: scripted-replay` use scripts derived from the expected answers and synthetic prices.
+Use them to catch regressions in tool execution, repeated reviews and aggregation. Only live runs can measure model accuracy and cost.
+The script deliberately assigns larger inputs to the routine model to exercise the accounting code.
+It checks which model ran and reports accuracy, cost and latency together for each strategy.
 
-## オフラインで追う実行経路
+## Offline coverage
 
-`npm run verify` で下表のテストを実行する。A01〜A10 は失敗の切り分けに使う索引で、比較の12問には加算しない。
-[台本](replay.mjs) は照会結果から回答を組み立てる。実モデルでのルーティング比較では台本を読み込まない。
+`npm run verify` runs the checks below. Use A01 through A10 to locate a failure. The comparison still has 12 questions.
+The [replay script](replay.mjs) builds answers from lookup results. Live routing comparisons never load it.
 
-| ID | 確認すること | テスト |
+| ID | Expected behavior | Test |
 | --- | --- | --- |
-| A01 | 有効件数と取消件数の両方に根拠がある | [N005](cases.mjs) |
-| A02 | 日付の訂正を次の照会に反映する | [provider](../packages/core/test/provider.test.mjs) |
-| A03 | 審査中に補足が届いたら古い提案を採用しない | [provider](../packages/core/test/provider.test.mjs) |
-| A04 | 再確認の指示で同じ対象を読み直す | [provider](../packages/core/test/provider.test.mjs) |
-| A05 | 人数の照会を実行前に却下し、件数だけを取得する | [grade](grade.test.mjs) |
-| A06 | 書き込みの実行結果をモデルの誤答で上書きしない | [grade](grade.test.mjs) |
-| A07 | 古い承認で新しい依頼を実行できない | [durable](../packages/core/test/durable.test.mjs) |
-| A08 | 実行中の照会にキャンセルを伝え、観測を一度だけ終える | [execution](../packages/core/test/execution.test.mjs) |
-| A09 | 日付・週が不明なら照会せず必要な項目だけ聞く | [E001〜E004](cases.mjs)・[grade](grade.test.mjs) |
-| A10 | ステップ上限やトークン枯渇でも完了した照会を追える | [grade](grade.test.mjs) |
+| A01 | Both the active and cancelled reservation counts have supporting evidence. | [N005](cases.mjs) |
+| A02 | The next lookup uses the corrected date. | [Provider](../packages/core/test/provider.test.mjs) |
+| A03 | New information during review invalidates the old proposal. | [Provider](../packages/core/test/provider.test.mjs) |
+| A04 | A request to check again triggers a fresh read of the same record. | [Provider](../packages/core/test/provider.test.mjs) |
+| A05 | The reviewer rejects a guest count lookup before dispatch. Only the reservation count is fetched. | [Grading](grade.test.mjs) |
+| A06 | A false model claim cannot overwrite the outcome of a write. | [Grading](grade.test.mjs) |
+| A07 | An old approval cannot authorize a new request. | [Durability](../packages/core/test/durable.test.mjs) |
+| A08 | Cancellation reaches an active read and the observer records completion once. | [Execution](../packages/core/test/execution.test.mjs) |
+| A09 | When the date or week is unclear, ask only for the missing detail and skip lookups. | [E001 through E004](cases.mjs) and [grading](grade.test.mjs) |
+| A10 | Completed reads remain traceable after a step or token limit stops the turn. | [Grading](grade.test.mjs) |
 
-`node --test eval/grade.test.mjs` で A05・A06・A10 を AI SDK と Workers の両経路で再生できる。
+Run `node --test eval/grade.test.mjs` to exercise A05, A06 and A10 through both AI SDK and Workers.
 
-A06 では、予約後にもう一度生成すると「予約に失敗した」と答え、審査もその誤答を受理する台本を使う。
-予約が成功した時点で生成と審査を終え、ホストの `reply(result)` が返す文面を表示する。
-`reply` が未指定の場合や例外を投げた場合は `Action completed.` を返す。
-書き込みが1回だけであること、非公開の値が回答や実行履歴に漏れないことも確認する。
+In A06, another generation after a successful reservation would claim that the reservation failed.
+The scripted reviewer would accept that claim. The test checks that generation and review stop when the write succeeds.
+The host supplies the receipt through `reply(result)`. If the callback is missing or throws, the agent returns
+`Action completed.` The test also checks that the write runs once and private values stay out of the reply and trace.
 
-未承認の操作と提案は未実行と明示する。照会結果やプロバイダーが報告する完了状態だけでは、ホストの書き込み成功を通知しない。
-構造化出力を要求し、出力用のデータがない場合は、書き込みの完了記録を保持し、`exhausted`（HTTP 422）を返す。
+Unapproved actions and proposals explicitly say that no action was taken. A read result or a provider reporting
+completion cannot establish that the host performed a write. When the caller requests structured output and the
+receipt cannot supply it, the agent retains the completed write in the trace and returns `exhausted` (HTTP 422).
 
-A10 は同じ2件の照会で、2ステップなら回答前に停止し、3ステップなら回答まで進む。3ステップでもトークン予算を使い切ると停止する。
-照会値はホスト側の記録で確認し、実行履歴では照会名と完了状態を確認する。
+A10 runs the same two lookups with different limits. Two steps stop the turn before the answer.
+Three steps allow an answer unless the token budget runs out. The host log supplies the values,
+and the trace identifies each lookup and its completion status.
 
-## 実モデルで比較する場合のみ
+## Run a live comparison
 
-外部送信と課金を伴う。環境変数 `OPENROUTER_API_KEY` を設定し、必要に応じて `MODEL_ROUTINE`、`MODEL_REASONING`、`MODEL_ADVANCED` でモデルを指定する。
+**Live runs send data to an external service and incur charges.** Set `OPENROUTER_API_KEY`.
+Optionally select models with `MODEL_ROUTINE`, `MODEL_REASONING` and `MODEL_ADVANCED`.
 
 ```sh
 npm run --silent eval -- --live > /tmp/assistant-live.json
 node -p "require('/tmp/assistant-live.json').summary"
 ```
 
-[同梱した設問](cases.mjs) の N001〜N008、E001〜E004 を使う。質問、架空の営業日や対象期間の情報、ツール定義、照会結果を送る。正解や採点用の注記は送らない。店舗 DB は使わない。生成モデルを routine 固定、advanced 固定、自動選択の3通りにし、Jev の判定は全方式で有効にする。質問ごとに順番を変えて計36ターンを実行する。各ターンは最大5生成ステップ、12,000トークンを目安にステップ間で停止判定し、60秒で中断する。判定や再試行も課金対象になり得る。
+The [fixtures](cases.mjs) cover N001 through N008 and E001 through E004. The service receives the questions,
+synthetic business dates and time periods, tool definitions and lookup results. Expected answers and grading notes
+stay local. The fixtures use no restaurant database.
 
-各ターンは会話履歴を共有しない。自動選択には過去のレビュー結果、費用、トークン数を使わない。`calibration` は固定2方式のモデル別・難易度別の集計で、レビュー通過数と回答の正答数は別に扱う。
+Each question runs with three generation strategies. Two pin the model to routine or advanced, and the third
+selects it automatically. Jev makes decisions in all three. The order rotates by question for a total of 36 turns.
+Each turn allows up to five generation steps, checks a 12,000-token budget between steps and times out after
+60 seconds. Decisions and retries may also incur charges.
 
-台本では比較のため routine の入力を意図的に大きくしている。台本で指定したモデルが選ばれることを検査し、各方式の正答率・費用・所要時間を一緒に報告する。
+Every turn starts with fresh conversation history. Automatic routing ignores past reviews, costs and token counts.
+`calibration` groups the two fixed strategies by model and difficulty. Count accepted reviews separately from
+correct answers.
 
-## 結果の読み方
+## Read the report
 
-- `summary` の各率は方式ごとの全12問が分母。`completion` は回答 JSON、照会した台帳と営業日、値の裏付けがすべて一致した割合。`toolAccuracy` は照会先と営業日の一致率。照会不要の場合は呼び出しゼロかつ必要な聞き返しに正しく回答した場合だけ加点する。N005 は2種類の照会が必要。
-- `unnecessaryQuestion` は不要な聞き返し、`unsupported` は同じ台帳・営業日の照会結果にない値、`malformed` は空または JSON オブジェクトとして読めない応答を示す。自然文全般の品質は評価しない。
-- `escalation` は1ターンで複数の生成モデルを使った割合。`p95ms` はターン所要時間の95パーセンタイル。`errors` は例外件数。
-- `costPerSuccess` は失敗分も含む総費用を成功数で割る。費用不明のターンがあれば総費用と成功単価は `null`。成功ゼロでも単価は `null`。
-- `rows` で各問のモデル、ツール引数と値、回答、費用を確認する。例外または台本の不一致で終了コードが非ゼロになる。実モデルの誤答は集計に残るため、終了コードだけで採否を決めない。
+Each rate in `summary` uses all 12 questions for that strategy as its denominator.
 
-## 送信量を監査する
+- `completion` requires the expected JSON answer, exactly the right ledgers and business day, and evidence for every value.
+  `answerMatch` checks the answer alone. In `rows`, `mismatch` flags a different final answer.
+- `toolAccuracy` checks the ledger and business day. N005 requires two distinct lookups. Clarification cases earn
+  credit only for zero calls and the correct question.
+- `extraCalls` counts all calls except the first lookup of each required ledger for the target day.
+  Looking up the wrong day and then correcting it still fails the strict completion check.
+- `unnecessaryQuestion` flags needless clarification. `unsupported` flags values missing from the results for the
+  same ledger and business day. `malformed` flags empty responses or responses that fail to parse as a nonempty
+  JSON object. The grader does not assess general prose quality.
+- `escalation` measures how often a turn uses more than one generation model. `p95ms` is the 95th percentile
+  of turn duration in milliseconds. `errors` counts turns that reported an error or threw an exception.
+- `inputTokens` sums input tokens across all turns and is `null` if a count is missing.
+  `costPerSuccess` divides total cost, including failed turns, by the number of successes. If any cost is unknown,
+  total cost and cost per success are both `null`. Zero successes also gives a `null` cost per success.
 
-`node eval/context.mjs` で合成した読取ツール1件と119件を比較する。モデル通信は行わない。分類・審査は判定入力、生成は SDK のプロンプトとツール定義を別々に JSON 化した UTF-8 バイト数を出力する。プロバイダーの通信量、トークン数、キャッシュヒット率とは異なる。
+Inspect `rows` for each question's models, tool arguments, results, reply and cost.
+Errors and replay mismatches produce a nonzero exit code. Incorrect live answers remain in the report
+even when the command succeeds. Review the scores before choosing a strategy.
 
-- 同じターンの通常生成では system 部分が変わらないことを確認する。再試行時の修正指示や日付変更は別途考慮する。
-- 分類器が選んだ照会先は初回だけに適用する。結果に応じて別の照会もできるよう、次の生成では許可済みの読取候補を再提示する。合成119件では初回282バイト、次回33,804バイトになった。実際に必要なツールだけを権限と用途で選び、定義の長さも確認する。
-- 通常のツール結果は既定で16 KiBを超えると省略される。一覧はページングし、件数は業務側で集計する。モデル入力の上限には別送のツール定義は含まれない。独自の表示用データもホストで制限する。
-- 審査には判断に必要な根拠を残す。親子のエージェントはそれぞれ分類・生成・審査を行う。単純な照会は直接 Read を使い、独立した判断が必要な場合に委任する。
-- [履歴の例](../examples/history.mjs) では以前の回答と現在の照会を区別する。要約済みの発話は再挿入せず、過去のツール結果は観測時点の情報として扱う。
+## Audit model inputs
 
-各行の `mismatch` は最終回答の不一致、`unsupported` は回答中の値の裏付け不足を表す。`extraCalls` は必要な台帳ごとに対象日の最初の1回を除いた照会数。誤った営業日の後に再照会して正解しても、厳格な成功には含めない。方式別の `inputTokens` は全ターンの合計で、欠測があれば null。失敗時も取得できた費用は合計に含める。
+Run `node eval/context.mjs` offline to compare one synthetic read tool with 119.
+The script measures UTF-8 bytes after JSON serialization. It measures decision inputs for classification
+and review, and reports the SDK prompt and tool definitions separately for generation.
+Provider framing, token counts and cache hits are outside this measurement.
 
-`node eval/context.mjs` の末尾では、要約と直近の発言を固定し、明示的に `recallTurns` を加えた場合の追加情報を比較する。検索対象と直近を分けるため直近の枠は最小にしている。固有の照会番号を拾える一方、言い回しが似た別件や、固定した要約と矛盾する古い指示も拾う。これは選択された文字列の比較であり、回答精度や要約の生成品質は測っていない。
+- Check that ordinary generations in a turn share the same system messages. Retry instructions and date changes
+  can alter the prompt.
+- The classifier narrows the first lookup only. The next generation sees all authorized reads so it can follow up
+  on the result. With 119 synthetic tools, the first set of definitions took 282 bytes and the next took 33,804.
+  Limit tools by permission and task, and check the length of each definition.
+- By default, the runtime omits ordinary tool results over 16 KiB. Paginate lists and compute totals in the application.
+  The model input limit excludes tool definitions sent separately. Bound custom display data in the host too.
+- Keep enough evidence for review. Parent and child agents each classify, generate and review. Use a direct Read
+  for a simple lookup and delegate when a task needs independent judgment.
+- The [history example](../examples/history.mjs) distinguishes prior answers from current lookups.
+  Avoid reinserting summarized turns. Treat past tool results as observations made at a particular time.
 
-### ルーティングの比較記録
+The last part of `node eval/context.mjs` holds the summary and most recent exchange constant and shows what
+`recallTurns` adds. A minimal recent window keeps the searchable archive separate. Recall can retrieve a unique
+reference number, an unrelated exchange with similar wording or an old instruction that conflicts with the
+summary. This checks which strings were selected. It does not measure answer accuracy or summary quality.
 
-自動補正を外す前に、合成12問を同じ順で各方式1回ずつ実行した。
-生成は GPT-5.4 nano と mini、判定は Jev 1.14.0。自動選択では reasoning と advanced の両方に mini を指定した。
-履歴ありでは、直前の設問までの固定2方式の実測を引き継いだ。
-通信障害で中断した試行は別にし、完走した比較には再試行とステップ上限による失敗も含めた。
+## Historical routing results
 
-| 方式 | 厳格な成功数 | 余分な照会 | 入力トークン合計 | 平均秒 | 推定USD合計 |
+The following two experiments used the original Japanese fixtures. The English prompts now in the repository
+can change token counts, decisions and costs. Establish a fresh baseline before comparing new results.
+
+Before removing automatic adjustments, we ran each strategy once over the same 12 synthetic questions in the
+same order. GPT-5.4 nano and mini handled generation. Jev 1.14.0 made decisions. Automatic routing used mini for
+both reasoning and advanced. The history variant included measurements from both fixed strategies up to the
+previous question. We set aside attempts interrupted by network failures. Completed runs include retries and
+failures at the step limit.
+
+| Strategy | Strict successes | Extra lookups | Total input tokens | Mean seconds | Estimated total USD |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| nano 固定 | 5 | 1 | 66027 | 5.39 | 0.00716 |
-| mini 固定 | 9 | 0 | 39719 | 4.58 | 0.01236 |
-| 自動 | 7 | 1 | 48822 | 4.13 | 0.01434 |
-| 自動＋履歴 | 6 | 1 | 46582 | 4.41 | 0.01388 |
-| 自動＋短い分類基準 | 5 | 2 | 41710 | 4.58 | 0.01301 |
+| Fixed nano | 5 | 1 | 66,027 | 5.39 | 0.00716 |
+| Fixed mini | 9 | 0 | 39,719 | 4.58 | 0.01236 |
+| Automatic | 7 | 1 | 48,822 | 4.13 | 0.01434 |
+| Automatic with history | 6 | 1 | 46,582 | 4.41 | 0.01388 |
+| Automatic with shorter classification criteria | 5 | 2 | 41,710 | 4.58 | 0.01301 |
 
-短い基準の最終問は通信切断後に単独で再実行した。自動3方式の初回選択はすべて同じで、履歴補正で選択が改善した証拠は得られなかった。
-難易度ごとのサンプル数とモデルの組み合わせが限られ、成功数の差を選択方式の効果とは判断できない。
-別の分類単体の確認では、単純変換・照合・制約付き計画など各3問のうち想定した層との一致が詳細基準8問、短い基準9問で、短い基準は入力が各90トークン少なかった。
-この小標本から品質の合格ラインは設定していない。
+We reran the last question with shorter criteria separately after a disconnect. All three automatic strategies
+made the same initial selections. We found no evidence that history improved those choices. The small samples
+per difficulty level and limited model combinations make it hard to attribute differences in success to routing.
 
-## 初回検索と回答修正の比較
+A separate classification check used three questions per category, including simple conversions, matching and
+planning under constraints. Detailed criteria matched the expected tier on eight questions and shorter criteria
+on nine. Shorter criteria saved 90 input tokens per question. We set no quality threshold from this sample.
 
-e001df4 の合成12問を、条件の順序を設問ごとに入れ替えて各1回実行した。生成は GPT-5.4 nano と mini、分類と審査は Jev 1.14.0。上限は5ステップ、12,000トークン。通信中断の2試行は再実行し、表には完走分を記載した。費用は入力、キャッシュ、出力の単価からの推計。
+### First lookup and answer correction
 
-| 条件 | 厳格成功 | 回答一致 | 照会数（余分） | 入力トークン | 合計 USD | 中央秒 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 変更前 | 6/12 | 7/12 | 8（2） | 44,802 | 0.014353 | 3.57 |
-| 修正理由を retry に統合 | 7/12 | 7/12 | 6（0） | 43,059 | 0.015151 | 3.95 |
-| 変更前から検索先分類だけを省略 | 6/12 | 7/12 | 6（1） | 45,129 | 0.014761 | 3.41 |
-| 分類を省略し mini に固定 | 6/12 | 7/12 | 6（1） | 33,157 | 0.013608 | 2.89 |
+At commit `e001df4`, we ran each condition once per synthetic question and rotated the order across all 12.
+GPT-5.4 nano and mini generated answers. Jev 1.14.0 handled classification and review. The limits were five steps
+and 12,000 tokens. We repeated two interrupted attempts and report completed runs below. Cost estimates use
+input, cache and output prices.
 
-修正理由の統合で E001 の余分な照会が消えた。別途、初回の照会、誤答、却下を台本で固定し、その後を mini と Jev で実行した。依頼の取り違えと根拠との矛盾はそれぞれ両条件で2問中2問成功。計算誤りは1問から2問に増えた。修正後の生成に同じ指示を使えるため、この3分類を retry にまとめた。
+| Condition | Strict successes | Answer matches | Lookups (extra) | Input tokens | Total USD | Median seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 6/12 | 7/12 | 8 (2) | 44,802 | 0.014353 | 3.57 |
+| Combine correction reasons under `retry` | 7/12 | 7/12 | 6 (0) | 43,059 | 0.015151 | 3.95 |
+| Skip only the baseline lookup classification | 6/12 | 7/12 | 6 (1) | 45,129 | 0.014761 | 3.41 |
+| Skip classification and use mini throughout | 6/12 | 7/12 | 6 (1) | 33,157 | 0.013608 | 2.89 |
 
-この規模では同等性や精度向上は断定できない。検索先分類だけを外すと入力と推定費用が増え、固定条件ではモデルも変わる。初回検索の指定は維持する。E003 と E004 では複数回の却下が続いた。回答一致と正しい実行経路を区別し、審査結果だけで品質を判断しない。
+Combining correction reasons removed the extra lookup on E001. In a separate experiment, we scripted the first
+lookup, incorrect answer and rejection, then let mini and Jev handle the remaining steps. Both configurations
+corrected two of two misinterpreted requests and two of two contradictions with the evidence. Arithmetic
+corrections improved from one of two to two of two. All three cases can use the same instructions on the next
+generation, so we grouped them under `retry`.
 
-## Reviewer の有無を比較する
+The sample is too small to establish equivalence or improved accuracy. Skipping lookup classification alone
+increased input tokens and estimated cost. The fixed configuration also changed the model. We kept the initial
+lookup selection. E003 and E004 saw repeated rejections. Check final answers and execution paths separately,
+and verify correctness independently of review decisions.
 
-`node eval/compare.mjs --compare-review` は合成の読み取り専用12問を4条件で再生する。
-固定モデル（`MODEL_REASONING`）と自動選択のそれぞれで、審査を通す場合と省く場合を比較する。
-固定時は難易度と初回検索先の分類も省く。省いた判定はローカルで処理し、費用とトークンをゼロとする。
-審査を省く条件ではツールと回答の提案を常に採用し、通常の入力検証と採点はそのまま行う。
+## Compare runs with and without review
 
-実測には上記の環境変数を設定して `--live` を追加する。外部送信と課金を伴う48ターンの実験になる。
-費用はプロバイダーの報告額を優先し、取得できない場合はカタログ単価による推定額を含む。
-同じモデル条件で `answerMatch`、`completion`、`costPerSuccess`、`p95ms` を比較する。
-固定と自動の間では初回検索先の分類も変わるため、この差からモデル選択単独の効果は判断できない。
-E003・E004 は `rows[].reviews` の提案と判定を順に見て、正しい聞き返しが却下されたかを確認する。
-台本の審査は常に採用するため、台本の結果から審査の効果は判断できない。
+`node eval/compare.mjs --compare-review` replays the 12 read-only questions under four conditions.
+Both fixed and automatic routing run with review enabled and disabled. The fixed strategy uses the reasoning tier
+(`MODEL_REASONING` in live runs) and skips difficulty and initial lookup classification.
+The harness handles skipped decisions locally at zero cost and zero tokens. With review disabled, it accepts
+all proposed calls and answers. Normal input validation and grading still apply.
 
-### キーなしで確認できること
+For a paid comparison, set the environment variables above and add `--live`. This sends 48 turns to external
+services. Costs use provider reports when available and catalog estimates otherwise.
+Compare `answerMatch`, `completion`, `costPerSuccess` and `p95ms` within each routing strategy.
+The fixed and automatic strategies also differ in initial lookup classification, so comparing them cannot isolate
+the effect of model selection. For E003 and E004, inspect the sequence of proposals and verdicts in
+`rows[].reviews` to see whether the reviewer rejected a correct clarification.
+The default replay reviewer always accepts, so replay scores cannot establish the value of review.
 
-`node --test eval/grade.test.mjs` は、E003・E004 の提案と審査結果を固定して実際の SDK 経路を通す。
-正しい週の聞き返しを3回却下するとステップ上限に達する。誤った日付の聞き返しを採用すると採点は失敗し、
-一度却下して週の聞き返しに修正すると成功する。これらの判定が実際に発生する頻度は測っていない。
+### Check the review path without a key
 
-`node eval/compare.mjs --compare-review` の `reviewBytes` は外部審査を行う位置で測った
-判定入力 JSON の UTF-8 バイト数の合計。通信量や課金トークン数とは異なる。
-台本では固定・自動の各12問で21回の審査があり、各方式の合計は48,758 B。
-同じ入力からシステム指示を除いて再集計すると29,639 B、アプリの指示だけを残すと36,116 B。
-この設問では実行時の出力スキーマを指定していない。指示を省いた場合の回答品質は未測定。
+`node --test eval/grade.test.mjs` runs fixed proposals and verdicts for E003 and E004 through the AI SDK.
+Rejecting a correct request for the week three times hits the step limit. Accepting a request for the date fails
+grading. Rejecting it once and asking for the week succeeds. These tests do not measure how often a model makes
+those decisions.
 
-### Cloudflare で回答審査の入力を比較する
+In `node eval/compare.mjs --compare-review`, `reviewBytes` sums the UTF-8 bytes of JSON decision inputs where
+external review would occur. Actual network traffic and billable tokens can differ.
+In the original scripted run, each reviewed strategy made 21 reviews over 12 questions and used 48,758 bytes.
+Recounting those inputs without system instructions gave 29,639 bytes. Keeping only application instructions
+gave 36,116 bytes. That run used no runtime output schema. We did not measure how removing instructions
+affected answer quality.
 
-`node eval/cloudflare-review.mjs` は通信せず、Direct 経路で合成12問の回答審査入力を取得する。
-各問で正答と、数値または聞き返す対象を変えた誤答を用意する。提案・質問・照会結果を揃え、
-通常の指示（full）とアプリの指示だけ（short）を交互の順序で比較する。
-回答審査だけが対象で、ツール実行前の審査や実行時の出力スキーマは対象外。
-オフラインの集計は JSON のバイト数のみ。トークン数や正答率の改善は示さない。
+### Compare answer review inputs on Cloudflare
 
-実測は Node.js で読み込める信頼済みのローカル QA モジュールを指定する。
-`connect()` は Workers AI の `run` と終了時の `close()` を持つセッションを返す。
-認証と予算上限はモジュール側で設定する。次のコマンドは Jev の審査48回だけを課金対象とする。
+`node eval/cloudflare-review.mjs` captures Direct answer review inputs for 12 synthetic questions offline.
+Each question has a correct answer and an incorrect one with a changed number or clarification target.
+For each candidate the proposal, question and lookup results stay fixed. The order alternates between the
+normal instructions (`full`) and application instructions alone (`short`).
+This experiment covers answer review only. It excludes pre-dispatch tool review and runtime output schemas.
+The offline report measures JSON bytes. It cannot establish token savings or accuracy improvements.
+
+For live measurements, provide a trusted local QA module that Node.js can load. Its `connect()` function
+must return a session with a Workers AI `run` method and a `close()` method for cleanup.
+Configure authentication and budget limits in that module. The following command makes 48 paid Jev review calls.
 
 ```sh
 node eval/cloudflare-review.mjs --live ./path/to/qa-runtime.mjs my-gateway
 ```
 
-同じ設問と候補ごとに、誤答の採用（falseAccepts）と正答の却下（falseRejects）の増減を確認する。
-判定を取得できない場合は集計を中止する。
+Compare how often each variant accepts incorrect answers (`falseAccepts`) or rejects correct ones
+(`falseRejects`) for the same questions and candidates. A missing verdict stops aggregation.

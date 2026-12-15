@@ -5,7 +5,7 @@ import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay, script } from './replay.mjs';
 import { compareReviews } from './cloudflare-review.mjs';
-import { fixture, grade, tasks } from './cases.mjs';
+import { fixture, grade, instructions, tasks } from './cases.mjs';
 test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessary clarification', () => {
   const [task] = tasks;
   const calls = [{ name: 'active', day: 0, value: 3 }];
@@ -58,7 +58,7 @@ for (const [id, answer, verdicts, success] of [
     const calls = [];
     const agent = createAgent({
       provider, tools: fixture(task, calls), limits: { maxSteps: 3 },
-      instructions: '対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。',
+      instructions,
     });
     const turn = await agent.run(task.context + '\n' + task.question);
     assert.equal(attempts, verdicts.length);
@@ -77,6 +77,21 @@ test('review comparisons stop on a verdict the runtime cannot use', async () => 
 
 for (const channel of ['sdk', 'workers']) {
   const workers = channel === 'workers';
+  test(channel + ' does not pay for repeated review of the same rejected read without new evidence', async () => {
+    const task = tasks.find(t => t.id === 'N008');
+    const calls = [];
+    let reviews = 0;
+    const provider = replay({
+      next: () => ({ name: 'active', args: { day: -1 } }),
+      review: () => { reviews++; return 'retry'; },
+    }, workers);
+    const agent = createAgent({ provider, tools: fixture(task, calls), limits: { maxSteps: 5 } });
+    const turn = await agent.run(task.context + '\n' + task.question);
+    assert.deepEqual(calls, []);
+    assert.notEqual(turn.finishReason, 'completed');
+    assert.equal(reviews, 1);
+  });
+
   test(channel + ' A05 replaces a rejected lookup before dispatch', async () => {
     const [task] = tasks;
     const calls = [];

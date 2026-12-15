@@ -1,7 +1,7 @@
 {
   "name": "@agent-inside/nestjs",
   "version": "0.1.0-alpha.1",
-  "private": true,
+  "private": false,
   "type": "module",
   "license": "MIT",
   "description": "Inject Agent Inside agents and MCP servers into NestJS applications.",

@@ -34,11 +34,11 @@ describe('openSession', () => {
     const session = openSession<Obs, Reply>(
       {},
       {
-        messages: ['依頼 hi', '案内 hello'],
+        messages: ['User hi', 'Assistant hello'],
         observations: [{ turn: 0, seen: ['a'] }],
       },
     );
-    expect(session.entries).toEqual([{ text: '依頼 hi', context: { seen: ['a'] } }, '案内 hello']);
+    expect(session.entries).toEqual([{ text: 'User hi', context: { seen: ['a'] } }, 'Assistant hello']);
     await session.send(undefined, {
       ...options,
       query: () => ({ tools: [toolDef('do', 'done')] }),
@@ -48,37 +48,37 @@ describe('openSession', () => {
 
   it('encodes user text and the reply as entries on send', async () => {
     const session = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `依頼 ${text}`, reply: (reply) => `案内 ${reply.message}` },
+      encode: { user: (text) => `User ${text}`, reply: (reply) => `Assistant ${reply.message}` },
     }).open();
     const reply = await session.send('hi', {
       ...options,
       query: () => ({ tools: [toolDef('do', 'done')] }),
     });
     expect(reply).toEqual({ message: 'done' });
-    expect(session.entries).toEqual(['依頼 hi', '案内 done']);
-    expect(session.state()).toEqual({ messages: ['依頼 hi', '案内 done'] });
+    expect(session.entries).toEqual(['User hi', 'Assistant done']);
+    expect(session.state()).toEqual({ messages: ['User hi', 'Assistant done'] });
   });
 
   it('defaults the user entry to the raw text without an encode policy', async () => {
-    const session = createAssistant<Obs, Reply>({}).open(['案内 earlier']);
+    const session = createAssistant<Obs, Reply>({}).open(['Assistant earlier']);
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'x')] }) });
-    expect(session.entries).toEqual(['案内 earlier', 'hi']);
+    expect(session.entries).toEqual(['Assistant earlier', 'hi']);
   });
 
   it('round-trips entries through state and reopen', async () => {
     const assistant = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `依頼 ${text}`, reply: (r) => `案内 ${r.message}` },
+      encode: { user: (text) => `User ${text}`, reply: (r) => `Assistant ${r.message}` },
     });
     const session = assistant.open();
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'done')] }) });
     const restored = assistant.open(session.state());
-    expect(restored.entries).toEqual(['依頼 hi', '案内 done']);
+    expect(restored.entries).toEqual(['User hi', 'Assistant done']);
   });
 
   it('keeps context through state for re-opened sessions', async () => {
-    const session = openSession<Obs, Reply>({}, [{ text: '案内 counted', context: { seen: ['milk'] } }]);
+    const session = openSession<Obs, Reply>({}, [{ text: 'Assistant counted', context: { seen: ['milk'] } }]);
     expect(session.state()).toEqual({
-      messages: ['案内 counted'],
+      messages: ['Assistant counted'],
       observations: [{ turn: 0, seen: ['milk'] }],
     });
   });
@@ -87,9 +87,9 @@ describe('openSession', () => {
     const session = createAssistant<Obs, Reply>({
       pack: {
         maxTextLength: 1000,
-        startsTurn: (text) => text.startsWith('依頼 '),
+        startsTurn: (text) => text.startsWith('User '),
       },
-    }).open(['依頼 one', '案内 one', '依頼 two', '案内 two']);
+    }).open(['User one', 'Assistant one', 'User two', 'Assistant two']);
     const packed = session.pack(20);
     expect(packed.messages.length).toBeLessThan(4);
   });
@@ -107,24 +107,24 @@ describe('turn boundaries', () => {
   it('skips the user entry when encode.user returns undefined', async () => {
     const session = createAssistant<Obs, Reply>({
       encode: { user: () => undefined },
-    }).open(['案内 earlier']);
+    }).open(['Assistant earlier']);
     await session.send('ignored', { ...options, query: () => ({ tools: [toolDef('do', 'x')] }) });
-    expect(session.entries).toEqual(['案内 earlier']);
+    expect(session.entries).toEqual(['Assistant earlier']);
   });
 });
 
 describe('send boundaries', () => {
   it('skips the reply entry when encode.reply returns undefined', async () => {
     const session = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `依頼 ${text}`, reply: () => undefined },
+      encode: { user: (text) => `User ${text}`, reply: () => undefined },
     }).open();
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'done')] }) });
-    expect(session.entries).toEqual(['依頼 hi']);
+    expect(session.entries).toEqual(['User hi']);
   });
 
   it('serializes concurrent sends so entries and the trajectory stay ordered', async () => {
     const session = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `依頼 ${text}`, reply: (r) => `案内 ${r.message}` },
+      encode: { user: (text) => `User ${text}`, reply: (r) => `Assistant ${r.message}` },
     }).open();
     const gates: (() => void)[] = [];
     const infer = async () => {
@@ -139,7 +139,7 @@ describe('send boundaries', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     gates[1]!();
     await second;
-    expect(session.entries).toEqual(['依頼 one', '案内 first', '依頼 two', '案内 second']);
+    expect(session.entries).toEqual(['User one', 'Assistant first', 'User two', 'Assistant second']);
     expect(session.items.map(({ kind }) => kind)).toEqual(['call', 'output']);
   });
 

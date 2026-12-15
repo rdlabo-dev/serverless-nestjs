@@ -1,7 +1,7 @@
 {
   "name": "@agent-inside/otel",
   "version": "0.1.0-alpha.1",
-  "private": true,
+  "private": false,
   "type": "module",
   "license": "MIT",
   "description": "Trace Agent Inside runs with OpenTelemetry.",

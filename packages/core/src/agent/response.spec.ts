@@ -421,7 +421,7 @@ it('allows a previously rejected read after new evidence justifies it', async ()
 
 it('keeps the complete oversized turn until every summary fragment passes review', async () => {
   const { createStructuredAgent } = await import('../structured.js');
-  const long = '🍎長'.repeat(3100);
+  const long = '🍎★'.repeat(3100);
   const messages = [long, 'answer', 'q1', 'a1', 'q2', 'a2', 'q3', 'a3'];
   let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
   const memory = {

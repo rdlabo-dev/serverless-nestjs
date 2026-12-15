@@ -234,23 +234,23 @@ it('reviews and reuses the checkpoint separately from the verbatim tail', async 
 });
 
 it('retains the middle of long text until compaction is accepted, including across reload and rejection', async () => {
-  const correction = '始'.repeat(350) + '訂正は木曜日' + '終'.repeat(350);
+  const correction = '■'.repeat(350) + 'Correction: Thursday' + '□'.repeat(350);
   const h = setup(
     [...Array(9).fill('ok'), 'wrong', 'retry reply', 'Thursday', 'done'],
     [...Array(9).fill('accept'), 'retry', 'accept', 'accept', 'accept'],
   );
   const assistant = managedFixture({ models: h.models, jev: h.decide });
   let result = await assistant.ask(correction);
-  for (let i = 1; i < 9; i++) result = await assistant.ask('続き' + i, JSON.parse(JSON.stringify(result.state)));
-  expect(result.state.history.messages[0]).not.toContain('訂正は木曜日');
+  for (let i = 1; i < 9; i++) result = await assistant.ask('Continue ' + i, JSON.parse(JSON.stringify(result.state)));
+  expect(result.state.history.messages[0]).not.toContain('Correction: Thursday');
   expect(result.state.pending?.[0]).toEqual(correction);
   expect(result.state.recent).toHaveLength(6);
-  result = await assistant.ask('いつ？', JSON.parse(JSON.stringify(result.state)));
-  expect(JSON.stringify(h.prompts[9])).toContain('訂正は木曜日');
+  result = await assistant.ask('When?', JSON.parse(JSON.stringify(result.state)));
+  expect(JSON.stringify(h.prompts[9])).toContain('Correction: Thursday');
   expect(result.state.checkpoint).toBeUndefined();
   expect(result.state.pending?.[0]).toEqual(correction);
-  result = await assistant.ask('いつ？', JSON.parse(JSON.stringify(result.state)));
-  expect(JSON.stringify(h.prompts[11])).toContain('訂正は木曜日');
+  result = await assistant.ask('When?', JSON.parse(JSON.stringify(result.state)));
+  expect(JSON.stringify(h.prompts[11])).toContain('Correction: Thursday');
   expect(result.state.checkpoint).toEqual({ summary: 'Thursday', through: '13' });
   expect(result.state.pending).not.toContain(correction);
 });
@@ -259,10 +259,10 @@ it('feeds the unsummarized middle to generation and review even after a rejected
   const h = setup(['incorrect', 'ok'], ['retry', 'accept']);
   const assistant = managedFixture({ models: h.models, jev: h.decide });
   const messages = Array.from({ length: 9 }, (_, i) => [
-    'request-' + i + 'あ'.repeat(1400),
-    'reply-' + i + 'い'.repeat(500),
+    'request-' + i + '€'.repeat(1400),
+    'reply-' + i + '●'.repeat(500),
   ]).flat();
-  const result = await assistant.ask('続き', { history: { messages }, recent: messages.slice(-6) });
+  const result = await assistant.ask('Continue', { history: { messages }, recent: messages.slice(-6) });
   expect(result.state.checkpoint).toBeUndefined();
   for (let i = 0; i < 9; i++) {
     expect(JSON.stringify(h.prompts[1])).toContain('request-' + i);
@@ -273,7 +273,7 @@ it('feeds the unsummarized middle to generation and review even after a rejected
 it('never generates from background alone if the current question cannot fit', async () => {
   const h = setup(['unexpected']);
   const assistant = managedFixture({ models: h.models, jev: h.decide, contextBytes: 128 });
-  await expect(assistant.ask('大'.repeat(200))).rejects.toMatchObject({ cause: expect.any(RangeError) });
+  await expect(assistant.ask('◆'.repeat(200))).rejects.toMatchObject({ cause: expect.any(RangeError) });
   expect(h.seen).toEqual([]);
 });
 
@@ -309,7 +309,7 @@ it('returns an accepted answer when no further work is needed', async () => {
 });
 it('bounds live evidence for generation and review without repeating the read', async () => {
   const h = setup([[call('red')], 'too large']);
-  const sku = '赤'.repeat(6000);
+  const sku = '♥'.repeat(6000);
   h.read.mockResolvedValue({ sku, count: 12 });
   await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('stock?');
   for (const inputs of [h.prompts, vi.mocked(h.decide).mock.calls]) {
@@ -1008,7 +1008,7 @@ it('recovers an SDK generation without repeating the completed read', async () =
 
 it('checks the managed model message size before every generation', async () => {
   const h = setup([[call('red')], 'unexpected']);
-  h.read.mockResolvedValue({ sku: '赤'.repeat(2000), count: 12 });
+  h.read.mockResolvedValue({ sku: '♥'.repeat(2000), count: 12 });
   const result = await managedFixture({
     models: h.models,
     jev: h.decide,
@@ -1022,7 +1022,7 @@ it('checks the managed model message size before every generation', async () => 
 });
 
 it('retains corrections and protected observations across repeated handoffs, rejecting an expanding replacement', async () => {
-  const h = setup(['French only', 'ok', 'French only, red', 'ok', '界'.repeat(500), 'ok']);
+  const h = setup(['French only', 'ok', 'French only, red', 'ok', '★'.repeat(500), 'ok']);
   const agent = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, compaction: { turns: 1 } });
   const messages = Array.from(
     { length: 8 },

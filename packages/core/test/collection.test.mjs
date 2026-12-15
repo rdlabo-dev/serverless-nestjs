@@ -305,7 +305,7 @@ test('a catalog still requires an owner when all registrations are disabled', as
 
 test('paged reads authorize each request and trusted composition keeps the original value', async () => {
   let allowed = true;
-  let value = { rows: ['文'.repeat(360000)] };
+  let value = { rows: ['€'.repeat(360000)] };
   const read = {
     name: 'report', permission: 'read', kind: 'read', paginate: true, description: 'Read report',
     inputSchema: z.strictObject({ id: z.number().int() }),

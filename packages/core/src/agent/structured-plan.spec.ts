@@ -568,7 +568,7 @@ it('compares rejected calls after trimming, defaults and stripping unknown field
 it('uses the verified fallback instead of drafting from incomplete evidence', async () => {
   const { fromEvidence } = await import('../structured.js');
   const execute = vi.fn(() =>
-    fromEvidence({ records: '魚'.repeat(50) }, { instructions: 'Count', fallback: { message: 'verified' } }),
+    fromEvidence({ records: '€'.repeat(50) }, { instructions: 'Count', fallback: { message: 'verified' } }),
   );
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), execute);
   const transport = vi.fn<StructuredTransport>(async () => call('stock'));
@@ -652,7 +652,7 @@ it('refits pending turns when a repair selects a smaller model window', async ()
 it('never removes mandatory input to force a fit', async () => {
   const transport = vi.fn<StructuredTransport>();
   const result = await createStructuredAssistant({ ...common, transport, modelInputBytes: { small: 128 } }).ask(
-    '魚'.repeat(90),
+    '€'.repeat(90),
   );
   expect(transport).not.toHaveBeenCalled();
   expect(result.reply).toBe('offline');

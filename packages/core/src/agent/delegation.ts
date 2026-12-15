@@ -79,8 +79,8 @@ export function asTool(child: object, options: { description: string; action?: s
       };
       delegatedActions.add(operation);
       const resume = resumable.get(action)!;
-      resumable.set(operation, (command, { abortSignal }, claim) =>
-        resume(command, { context: undefined, abortSignal }, claim));
+      resumable.set(operation, (command, { abortSignal }, claim, start) =>
+        resume(command, { context: undefined, abortSignal }, claim, start));
       const reconcile = reconcilers.get(action);
       if (reconcile) reconcilers.set(operation, ({ abortSignal, idempotencyKey }) =>
         reconcile({ context: undefined, abortSignal, idempotencyKey }));

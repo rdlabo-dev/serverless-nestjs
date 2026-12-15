@@ -12,11 +12,11 @@ it('uses classifier confidence independently of wording and keeps auxiliary deci
   const route = await routeModel(policy, 'stock', context);
   expect(route).toMatchObject({ tier: 'routine', metadata: 'stock', tokens: 7 });
   expect([0, 1, 2, 3].map(route.modelForAttempt)).toEqual(['small', 'medium', 'large', 'large']);
-  for (const question of ['比較', '来月の３日', '1kg equivalent to 2g']) {
+  for (const question of ['Compare', 'The ３rd of next month', '1kg equivalent to 2g']) {
     expect((await routeModel(policy, question, context)).tier).toBe('routine');
   }
-  expect((await routeModel(policy, '訂正', context)).tier).toBe('routine');
-  expect((await routeModel(policy, '訂正', { hasPriorContext: true })).tier).toBe('routine');
+  expect((await routeModel(policy, 'Correction', context)).tier).toBe('routine');
+  expect((await routeModel(policy, 'Correction', { hasPriorContext: true })).tier).toBe('routine');
   expect((await routeModel({ ...policy, minConfidence: 0.9 }, 'stock', context)).tier).toBe('reasoning');
   expect((await routeModel(policy, 'stock', { ...context, needsReasoning: true })).tier).toBe('reasoning');
 });
@@ -39,10 +39,10 @@ it('allows an explicit escalation policy while preserving explicit escalation an
     classify: async () => ({ choice: 'routine' as const, confidence: 1, tokens: 2 }),
   };
   expect((await routeModel(policy, 'comparer', context)).tier).toBe('reasoning');
-  expect((await routeModel(policy, '比較', context)).tier).toBe('routine');
-  expect((await routeModel(policy, '比較', { ...context, needsReasoning: true })).tier).toBe('reasoning');
-  expect((await routeModel({ ...policy, classify: async () => undefined }, '比較', context)).tier).toBe('reasoning');
-  expect((await routeModel({ models }, '歩留まり', context)).tier).toBe('routine');
+  expect((await routeModel(policy, 'Compare', context)).tier).toBe('routine');
+  expect((await routeModel(policy, 'Compare', { ...context, needsReasoning: true })).tier).toBe('reasoning');
+  expect((await routeModel({ ...policy, classify: async () => undefined }, 'Compare', context)).tier).toBe('reasoning');
+  expect((await routeModel({ models }, 'Yield', context)).tier).toBe('routine');
 });
 
 it('uses prices per successful attempt without guessing an input/output mix or lowering capability', async () => {

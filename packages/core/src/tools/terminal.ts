@@ -1,6 +1,6 @@
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
-import { completedAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
+import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
@@ -219,7 +219,7 @@ function tracked<T extends { status: 'completed' | 'proposed' | 'confirmation_re
 ) {
   return async (call: ToolCall, ctx: unknown) => {
     const value = await execute(call, ctx);
-    if (value) toolOutcomes.get(call)?.(value.status, true);
+    if (value) toolOutcomes.get(call)?.(value.status, operationReceipt({ status: value.status }));
     return value;
   };
 }
@@ -269,7 +269,6 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
       const key = journal ? await journal.claim(receiptKeys.get(request)) : undefined;
       if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
-        await journal.release();
         throw new Error('Cancelled or expired before dispatch');
       }
       request.abortSignal?.throwIfAborted();
@@ -297,11 +296,19 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     async execute(call: ToolCall, ctx: unknown) {
       const input = agentInput(call);
       const journal = writeBoundary.get(call);
-      const context = delegatedProposals.has(call)
-        ? { ...(ctx as object), [proposalOnly]: true }
-        : journal ? { ...(ctx as object), [boundary]: journal } : ctx;
-      const result = await execute(call, context).catch(error => {
-        toolOutcomes.get(call)?.('failed', true);
+      const observer = toolOutcomes.get(call);
+      // A catalog can still refuse the operation after a durable claim.
+      // Only the actual handler boundary makes the outcome uncertain.
+      let started = false;
+      const context = observer ? {
+        ...(ctx as object),
+        [actionStart]: () => { started = true; },
+        [proposalOnly]: delegatedProposals.has(call),
+        [boundary]: journal,
+      } : ctx;
+      const result = await execute(call, context).catch(async error => {
+        observer?.('failed', started ? unknownAction : unexecutedAction);
+        if (!started) await journal?.release();
         throw error;
       });
       if (result?.status === 'completed') await journal?.complete();
@@ -314,7 +321,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     },
   };
   if (options.reconcile) reconcilers.set(action, options.reconcile);
-  resumable.set(action, async (command, request, claim) => {
+  resumable.set(action, async (command, request, claim, start) => {
     const saved = JSON.parse(command.input);
     if (calendarFactory(schema) && !saved?.calendar?.today) return false;
     const parsed = calendarFactory(schema)
@@ -333,6 +340,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     request.abortSignal?.throwIfAborted();
     await claim();
     if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
+    start();
     const result = await options.execute(parsed.data, {
       ...request,
       idempotencyKey: command.interruptId,
