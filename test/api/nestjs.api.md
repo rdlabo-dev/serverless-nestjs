@@ -8,13 +8,17 @@ Public
 
 - AGENT_INSIDE
 - AgentInsideModule
+- InjectAgent
+- InjectMcpServer
+- getAgentToken
+- getMcpToken
 
 ## Reachable declarations
 
 ```ts
 
 // index.d.ts
-import { type DynamicModule, type FactoryProvider, type ModuleMetadata } from '@nestjs/common';
+import { Inject, type DynamicModule, type FactoryProvider, type ModuleMetadata } from '@nestjs/common';
 export declare const AGENT_INSIDE: unique symbol;
 type AgentInstance = {
     run: (...args: never[]) => Promise<unknown>;
@@ -29,9 +33,16 @@ type Services = {
     agent?: AgentInstance;
     mcp: ServerInstance;
 };
+export declare function getAgentToken(name?: string): symbol;
+export declare function getMcpToken(name?: string): symbol;
+export declare function InjectAgent(name?: string): ReturnType<typeof Inject>;
+export declare function InjectMcpServer(name?: string): ReturnType<typeof Inject>;
 export declare class AgentInsideModule {
-    static forRoot<T extends Services>(services: T): DynamicModule;
+    static forRoot<T extends Services>(services: T & {
+        name?: string;
+    }): DynamicModule;
     static forRootAsync<T extends Services, Args extends unknown[]>(options: {
+        name?: string;
         imports?: ModuleMetadata['imports'];
         inject?: FactoryProvider['inject'];
         useFactory: (...args: Args) => T | Promise<T>;
