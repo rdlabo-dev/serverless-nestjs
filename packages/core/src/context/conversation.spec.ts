@@ -11,8 +11,8 @@ it('round-trips pending originals and a verbatim tail across a checkpoint withou
   expect(saved.recent).toEqual(messages.slice(4));
   const state = JSON.parse(JSON.stringify(saved));
   expect(restore(state)?.messages).toEqual([...saved.history.messages.slice(0, 2), ...messages.slice(2)]);
-  const { historyPrefix } = prepareConversation(state, 2, 16384);
-  const prefix = JSON.stringify(historyPrefix(new Set([5, 6]), checkpoint));
+  const { projectHistory } = prepareConversation(state, 2, 16384);
+  const prefix = JSON.stringify(projectHistory([4, 5, 6], 4, checkpoint).prefix);
   expect(prefix).toContain(messages[2]);
   expect(prefix).not.toContain(messages[4]);
   expect(prefix).toContain('reviewed');
@@ -35,4 +35,18 @@ it('recalls competing stock observations after a store reorders nested keys', ()
   const keys = (call: typeof first) => subjectKeys({ text: '', context: { tools: [call] } });
   expect(keys(first)).toEqual(keys(changed));
   expect(keys(first)).not.toEqual(keys(other));
+});
+
+it('keeps prior quantities as dated evidence when a new summary covers the original exchange', () => {
+  const saved = snapshot({
+    messages: ['old instruction', 'eleven', 'latest', 'now nine'],
+    observations: [{ turn: 1, tools: [{ name: 'stock', args: {}, result: 11 }], references: ['private'] }],
+  }, 2);
+  const { projectHistory } = prepareConversation(saved, 2, 16384);
+  const { prefix, offset } = projectHistory([0, 1, 2, 3, 4], 0, { through: '1', summary: 'Stock checked' });
+  expect(offset).toBe(2);
+  expect(JSON.stringify(prefix)).not.toMatch(/old instruction|eleven|private/);
+  expect(JSON.parse(prefix.at(-1)!.content).pastObservations).toEqual([
+    { historicalEvidence: { turn: 1, tools: [{ name: 'stock', args: {}, result: 11 }] } },
+  ]);
 });

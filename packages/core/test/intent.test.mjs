@@ -74,6 +74,7 @@ for (const [question, mistake, expected, value] of [
     const result = await createAgent({ provider, tools: write ? { lookup, change } : { lookup } }).run(question);
     assert.deepEqual(executed, [expected]);
     assert.equal(result.text, String(value));
+    for (const { messages } of reviews) assert.ok(!JSON.stringify(messages).includes(question));
     assert.deepEqual(
       reviews.map((r) => r.question),
       [question, question, question],

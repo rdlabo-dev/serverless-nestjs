@@ -213,7 +213,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
           signal?.throwIfAborted();
         }
-        const { restored, memory, historyPrefix, live } = prepareConversation(state, count, contextBytes, compaction);
+        const { restored, memory, projectHistory, live } = prepareConversation(state, count, contextBytes, compaction);
         let checkpoint = memory.checkpoint;
         const allowed = thread?.allowedTools;
         const active = allowed ? catalog.filter((tool) => allowed.includes(tool.name)) : catalog;
@@ -292,7 +292,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             review: selection.review,
             exhausted: () => failure('exhausted'),
             unavailable: () => failure('unavailable'),
-            historyPrefix: (retained) => historyPrefix(retained, checkpoint),
             async infer({ model, system, messages, tools, signal }) {
               if (!progress.canGenerate(generation.remaining)) return { status: 'unavailable', tokens: 0 };
               if (model === undefined) throw new Error('Missing routed model');
@@ -306,7 +305,10 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           },
           { generation: progress.generation, redirect: progress.redirect, observed: selection.observed },
           ledger.observation,
-          memory.incomplete ? Math.max(0, (restored?.messages.length ?? 0) - 2 * Math.ceil(count / 2)) : 0,
+          {
+            start: memory.incomplete ? Math.max(0, (restored?.messages.length ?? 0) - 2 * Math.ceil(count / 2)) : 0,
+            project: (indices, recentStart) => projectHistory(indices, recentStart, checkpoint),
+          },
           thread?.media,
         );
         const session = assistant.open(restored);
