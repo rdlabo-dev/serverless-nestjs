@@ -24,6 +24,8 @@ export function fieldNames(schema: ToolInput) {
 }
 
 export async function parseArguments<S extends ToolInput>(schema: S, args: unknown, calendar?: CalendarOptions) {
+  if (!args || typeof args !== 'object' || (Object.getPrototypeOf(args) !== Object.prototype && Object.getPrototypeOf(args) !== null))
+    return { success: false as const, issues: [] };
   // A validator may mutate its input. Recovery needs the original arguments.
   const result = await validateInput(bindInput(schema, calendar), structuredClone(args));
   if (result.issues) return { success: false as const, issues: result.issues };

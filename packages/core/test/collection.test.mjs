@@ -449,3 +449,16 @@ test('calendar dates resolve before an object-level transform', async () => {
   }) });
   assert.equal(await day.execute({ when: 'tomorrow' }, { context: {}, calendar: { today: '2026-12-15' } }), '2026-12-16');
 });
+
+test('fallback validators cannot turn a non-object request into an approved action', async () => {
+  const [operation] = bindTools({ reserve: tool({
+    kind: 'action', description: 'Reserve',
+    inputSchema: z.object({ n: z.number() }).catch({ n: 42 }),
+    approve: assert.fail, execute: assert.fail,
+  }) });
+  for (const args of [null, 'oops', [3], new Date()]) {
+    const fields = [];
+    assert.equal(await operation.execute(args, { context: {}, onInvalidArguments: keys => fields.push(keys) }), undefined);
+    assert.deepEqual(fields, [[]]);
+  }
+});
