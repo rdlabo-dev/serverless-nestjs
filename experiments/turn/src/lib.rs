@@ -112,10 +112,17 @@ impl Turn {
         request
     }
 
+    // A generation that missed a required lookup or repeated a completed
+    // read never reached review. Promote the next attempt in either case.
+    fn regenerate(&mut self) -> Value {
+        self.promoted = true;
+        self.generate(Value::Null)
+    }
+
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
             Proposal::Answer { .. } if matches!(self.scope, Scope::Lookup) => {
-                return Ok(self.generate(Value::Null))
+                return Ok(self.regenerate())
             }
             Proposal::Answer { text } if !matches!(self.scope, Scope::Correct(_)) => {
                 let request = json!({"review":{"text":text}});
@@ -141,8 +148,7 @@ impl Turn {
         }
         // Skip the whole batch before review if any read was already completed.
         if calls.iter().any(|c| self.completed.contains(c)) {
-            self.promoted = true;
-            return Ok(self.generate(Value::Null));
+            return Ok(self.regenerate());
         }
         Ok(self.review(calls, 0))
     }
@@ -281,6 +287,7 @@ mod tests {
             if verdict == "lookup" {
                 let next = turn.advance(json!({"text":"12"})).unwrap();
                 assert_eq!(next["generate"]["tools"], json!(["stock"]));
+                assert_eq!(next["generate"]["promoted"], true);
             }
             let write = json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]});
             assert!(turn.advance(write).is_err());
