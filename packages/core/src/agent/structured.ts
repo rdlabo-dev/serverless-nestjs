@@ -1,3 +1,4 @@
+import { toolAdmission } from '../usage/policy.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import type { OutputContract } from './output.js';
@@ -234,9 +235,8 @@ export function structuredRuntime<Reply, Context extends object>(
       const classification = turnQuestions(config.classification, plan, constraint, config.dialogue);
       const options = config.prepare ? config : { ...config, ...plan! };
       let settle: TokenGrant['settle'] | undefined = config.settle;
-      let grant: number | undefined;
+      let grant: TokenGrant | undefined;
       let routingHistory = history;
-      let priorOutcomes: Parameters<typeof modelHistory>[0];
       if (plan && config.budget && !signal?.aborted && ledger.canStart()) {
         const { budget } = config;
         // Estimate before classification, using the largest offered route.
@@ -259,8 +259,7 @@ export function structuredRuntime<Reply, Context extends object>(
             trace: ledger.trace(),
           };
         settle = (usage) => admission.settle(usage);
-        grant = admission.grantedTokens;
-        if (!config.modelHistory) priorOutcomes = admission.outcomes;
+        grant = admission;
       }
       let checkpoint = options.memory?.checkpoint;
       const inference = structuredInference(
@@ -420,8 +419,11 @@ export function structuredRuntime<Reply, Context extends object>(
         ledger,
         settle,
         async () => {
-          if (priorOutcomes) routingHistory = modelHistory(priorOutcomes);
-          if (grant !== undefined) ledger.limit(grant);
+          if (grant) {
+            ledger.observation.admitTool = toolAdmission(grant, config.budget);
+            if (!config.modelHistory && grant.outcomes) routingHistory = modelHistory(grant.outcomes);
+            if (grant.grantedTokens !== undefined) ledger.limit(grant.grantedTokens);
+          }
           return run();
         },
         unavailable,

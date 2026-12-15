@@ -1,3 +1,4 @@
+import { toolAdmission } from '../usage/policy.js';
 import { mediaRouter, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
 import type { ThreadExecution, Runtime } from './conversation.js';
@@ -196,6 +197,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       admission ? (usage) => admission.settle(usage) : undefined,
       async () => {
         signal?.throwIfAborted();
+        if (admission) ledger.observation.admitTool = toolAdmission(admission, allowance);
         if (!options.modelHistory && !options.storage?.modelHistory && admission?.outcomes)
           routingHistory = modelHistory(admission.outcomes);
         if (admission?.grantedTokens !== undefined) ledger.limit(admission.grantedTokens);

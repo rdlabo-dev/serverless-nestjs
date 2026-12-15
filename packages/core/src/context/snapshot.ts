@@ -29,6 +29,7 @@ const interrupt = z.discriminatedUnion('state', [
     state: z.literal('pending'),
     summary: text,
     expiresAt: count,
+    budgetScope: text.optional(),
     resourceVersion: text,
     input: text,
     args: text,

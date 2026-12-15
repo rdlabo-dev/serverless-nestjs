@@ -591,3 +591,11 @@ const onlyString: string | null = await checkedCatalog.read(selectedRead, {}, {}
 agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
 // @ts-expect-error Remote URLs cannot be substituted for attachment bytes.
 agent.runStreamed({ content: [{ type: 'image', mediaType: 'image/png', data: 'https://invalid.example' }] });
+
+import { createBudget } from '@agent-inside/core';
+connect({
+  provider: openRouter('test'),
+  budget: createBudget({ limits: [{ metric: 'tokens', period: 'day', limit: 100000, reserve: 10000 }] }),
+});
+// @ts-expect-error Only dispatch limits can select a tool.
+createBudget({ limits: [{ metric: 'tokens', period: 'day', limit: 10, reserve: 5, tool: 'stock' }] });

@@ -31,6 +31,7 @@ export class Observation {
   control?: import('./control.js').Control;
   tokens = 0;
   budgetStopped = false;
+  admitTool?: (name: string) => boolean | Promise<boolean>;
   rejected = (reason: import('./event-types.js').Rejection) =>
     this.notify({
       type: 'tool.rejected',
@@ -182,7 +183,13 @@ export class Observation {
             complete: () => journal.complete(this.tokens),
           });
       }
+      if (this.admitTool && !(await this.admitTool(name))) {
+        this.budgetStopped = true;
+        end('rejected');
+        return undefined;
+      }
       this.meter.tool(name);
+      signal?.throwIfAborted();
       const value = await execute();
       if (before) await before;
       if (journal) await journal.read(call, value, this.tokens);
