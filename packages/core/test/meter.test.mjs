@@ -63,4 +63,6 @@ test('failed calls keep partial token counts as a lower bound', () => {
   assert.equal(entries[0].status, 'unknown');
   assert.equal(entries[0].quantity, 3);
   assert.equal(totalTokens, 3);
+  ledger.add({ stage: 'review', tokens: 0, inputTokens: 0, usageStatus: 'unknown' }, 'failed');
+  assert.equal(ledger.total().entries[1].quantity, 0);
 });

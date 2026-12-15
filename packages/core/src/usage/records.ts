@@ -30,7 +30,7 @@ export class Meter {
     this.append({
       source: sample.model ?? 'model',
       metric: 'model.' + sample.stage,
-      quantity: status === 'unknown' && !sample.tokens ? null : sample.tokens,
+      quantity: status === 'unknown' && !sample.tokens && sample.inputTokens !== 0 && sample.outputTokens !== 0 ? null : sample.tokens,
       unit: 'token',
       status,
       ...(sample.cost !== undefined && {
