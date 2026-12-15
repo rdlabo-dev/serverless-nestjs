@@ -108,20 +108,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   const add = <S extends ToolInput, R, Value, Raw>(
     definition: CatalogRead<C, P, S, R, Value, Raw> | CatalogAction<C, P, S, R, Raw>,
   ) => {
-    const { name, kind, permission, description, inputSchema } = definition;
+    const { name, kind, permission, description, inputSchema, paginate } = definition;
     if (kind !== 'read' && kind !== 'action') throw new TypeError('Unsupported tool kind');
     if (!name.trim() || Object.hasOwn(tools, name)) throw new TypeError('Expected a unique tool name');
-    if ('paginate' in definition && (kind !== 'read' || typeof definition.paginate !== 'boolean'))
+    if ('paginate' in definition && (kind !== 'read' || typeof paginate !== 'boolean'))
       throw new TypeError('Only reads can paginate');
     for (const key of unsupported) {
       if (key in definition) throw new TypeError('Unsupported catalog option ' + key + ' on ' + name);
     }
-    if (kind === 'read') {
-      if ('prepare' in definition || 'toModelOutput' in definition)
-        throw new TypeError('Only catalog actions support prepare or toModelOutput');
-    }
     const rule = Object.freeze({ name, kind, permission, description });
-    rules.push(rule);
     type Input = ArgumentsOf<typeof inputSchema>;
     const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
       if (!visible(rule, request.context)) throw new Error('Operation not permitted');
@@ -129,7 +124,9 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       if (decision !== undefined) throw new TypeError('authorize must throw on denial and return nothing on success');
       request.abortSignal?.throwIfAborted();
     };
-    if (definition.kind === 'read') {
+    if (kind === 'read') {
+      if ('prepare' in definition || 'toModelOutput' in definition)
+        throw new TypeError('Only catalog actions support prepare or toModelOutput');
       const { execute: handler, outputSchema } = definition;
       if (typeof handler !== 'function') throw new TypeError('Catalog reads require an execute function');
       const readHandler = handler.bind(definition);
@@ -140,7 +137,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
           return (await lookup(input, request.context.services)) ?? null;
         });
       const read = tool({ kind: 'read', description, inputSchema, execute });
-      tools[name] = definition.paginate
+      tools[name] = paginate
         ? tool({ kind: 'read', description, inputSchema, execute, paginate: true })
         : read;
       // Trusted composition uses the original schema and the same authorization boundary.
@@ -195,6 +192,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
         ...(project && { toModelOutput: project }),
       });
     }
+    rules.push(rule);
   };
   for (const register of options.register) {
     const result: unknown = register(add);

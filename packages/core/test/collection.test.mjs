@@ -51,6 +51,38 @@ test('catalogs require a single callable handler and retain it across fresh auth
   }
 });
 
+test('a changing kind cannot turn an action into a read after registration checks', async () => {
+  let kinds = 0, writes = 0;
+  const catalog = createToolCatalog({
+    register: [add => add({
+      name: 'reserve', permission: 'write', description: 'Reserve', inputSchema: z.object({}),
+      get kind() { return ++kinds === 1 ? 'action' : 'read'; },
+      async execute() { writes++; },
+    })],
+    visible: () => true, authorize: async () => {},
+  });
+  const [op] = bindTools(catalog.tools);
+  const result = await op.execute({}, catalog.access({}, async () => undefined));
+  assert.equal(writes, 0);
+  assert.deepEqual(result, { status: 'confirmation_required' });
+  assert.equal(kinds, 1);
+});
+
+test('catalog pagination uses the value validated at registration', () => {
+  let flags = 0;
+  const catalog = createToolCatalog({
+    register: [add => add({
+      name: 'stock', kind: 'read', permission: 'read', description: 'Stock', inputSchema: z.object({}),
+      get paginate() { return ++flags === 1; },
+      execute: async () => [],
+    })],
+    visible: () => true, authorize: async () => {},
+  });
+  const [op] = bindTools(catalog.tools);
+  assert.ok(op.parameters.properties.cursor);
+  assert.equal(flags, 1);
+});
+
 test('shared definitions isolate concurrent credentials and authorize again after approval', async () => {
   let registered = 0;
   const writes = [];
