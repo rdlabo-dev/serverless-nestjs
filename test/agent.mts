@@ -279,7 +279,7 @@ restored.startThread(owner).resume(decision);
 createAgent({ provider, transcript: {} });
 // @ts-expect-error Misspelled ceilings must not silently disappear.
 createAgent({ provider, limits: { maxTokens: 2, maxStep: 1 } });
-createAgent<{ inventory: number }>({ ...plain }).startThread(owner).run('stock', {
+createAgent(plain).startThread(owner).run('stock', {
   context: { inventory: 1 }, output: z.string(),
 });
 

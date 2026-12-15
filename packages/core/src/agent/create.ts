@@ -33,6 +33,7 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
   budget?: TokenAllowance;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
+type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Durability<C extends object> =
   | { execution?: never }
   | ({
@@ -95,13 +96,6 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
-// Explicit context overloads must never serve as a fallback for invalid inferred settings.
-type ExplicitOptions<C extends object, N extends string> = [C] extends [never] ? never : AgentOptions<NoInfer<C>, N>;
-type Explicit<C extends object, N extends string, E extends ExecutionConfig> =
-  ExplicitOptions<C, N> & { tools: Record<N, unknown>; execution: E };
-type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
-type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
-type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Local<O> = O extends { execution: ExecutionConfig } ? false
   : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
 type ModeOf<O> = O extends { execution: infer E extends ExecutionConfig } ? E : undefined;
@@ -126,8 +120,7 @@ type Registration<O> = O & ExactKeys<O, AgentOptions> & {
     ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
 
-export function createAgent<const O extends AgentOptions>(options: Registration<O>): AgentOf<O>;
-export function createAgent<const O extends AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
+export function createAgent<const O extends AgentOptions | AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
 export function createAgent<
   T extends ProtectedTools,
   P,
@@ -136,25 +129,6 @@ export function createAgent<
 >(
   options: AuthenticatedAgentOptions<T, P> & { execution?: E } & Registration<O>,
 ): AuthenticatedAgent<P, E>;
-// With an explicit context TypeScript cannot infer later type arguments.
-export function createAgent<C extends object = never, N extends string = string>(
-  options: Explicit<NoInfer<C>, N, Both>,
-): ScopedAgent<C, N, Both>;
-export function createAgent<C extends object = never, N extends string = string>(
-  options: Explicit<NoInfer<C>, N, Approval>,
-): ScopedAgent<C, N, Approval>;
-export function createAgent<C extends object = never, N extends string = string>(
-  options: Explicit<NoInfer<C>, N, Recovery>,
-): ScopedAgent<C, N, Recovery>;
-export function createAgent<C extends object = never, Name extends string = string>(
-  options: ExplicitOptions<NoInfer<C>, Name> & LocalHistory & { tools: Record<Name, unknown>; execution?: never },
-): C extends { readonly [requiresOwner]: true } ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
-export function createAgent<C extends object = never, Name extends string = string>(
-  options: ExplicitOptions<NoInfer<C>, Name> & { execution?: never },
-): ScopedAgent<C, Name, undefined>;
-export function createAgent<C extends object = never, Name extends string = string>(
-  options: ExplicitOptions<NoInfer<C>, Name>,
-): ScopedAgent<C, Name, ExecutionConfig>;
 export function createAgent(options: object): unknown {
   return registerAgent(options as AgentOptions);
 }

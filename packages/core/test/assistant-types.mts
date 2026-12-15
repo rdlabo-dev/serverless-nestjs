@@ -360,15 +360,11 @@ server.run(req, wrongScope);
 // @ts-expect-error Thread handles cannot install storage either.
 server.startThread(wrongScope);
 
-const explicitMixed = connect<InventoryContext>({ provider: connection, tools: { scopedStock, legacy } });
-explicitMixed.run(req, { context: scopeOptions.context });
-explicitMixed.startThread().run(req, { context: scopeOptions.context });
+mixedServices.startThread().run(req, { context: scopeOptions.context });
 const mixedDirect = connect({ provider: direct, tools: { scopedStock, reserve: action } });
 mixedDirect.run(req, scopeOptions);
 // @ts-expect-error A bound direct action does not make inventory optional.
 mixedDirect.run(req);
-// @ts-expect-error Explicit service types cannot admit SDK tools on a direct connection.
-connect<InventoryContext>({ provider: direct, tools: { scopedStock, legacy } });
 
 const durableMixed = {
   provider: connection,
@@ -478,15 +474,9 @@ await scopedCatalog.run('red',staff);
 await scopedCatalog.run('red',{...staff,scope:['tenant','user','membership']});
 // @ts-expect-error Manual catalogs require a scope for thread handles too.
 scopedCatalog.startThread();
-const namedCatalog = createAgent<typeof staff.context>({ provider: vercelGateway('test'), tools: catalog.tools });
-// @ts-expect-error Explicit context must not drop the owner requirement.
-namedCatalog.startThread();
 const mixedCatalog = createAgent({ provider: vercelGateway('test'), tools: { ...catalog.tools, extra: portableTools.stock } });
 // @ts-expect-error A merged catalog must not drop the owner requirement.
 mixedCatalog.startThread();
-const explicitCatalog = createAgent<typeof staff.context,string>({provider:vercelGateway('test'), tools:catalog.tools});
-// @ts-expect-error Explicit names must not drop the owner requirement.
-explicitCatalog.startThread();
 const special = operation({
   kind: ToolKind.Read, description:'Special', inputSchema:base.inputSchema,
   execute: (_, {context}: {context:{special:string}}) => context.special,
@@ -499,7 +489,7 @@ await catalogWithSpecialService.run('x',{...staff,context:{...staff.context,spec
 catalogWithSpecialService.startThread();
 // @ts-expect-error The catalog also requires its own context.
 await catalogWithSpecialService.run('x',{...staff,context:{special:'ok'},scope:['tenant','user']});
-const catalogSubset = createAgent<typeof staff.context,'stock'>({provider:preset,tools:{stock:catalog.tools.stock!}});
+const catalogSubset = createAgent({provider:preset,tools:{stock:catalog.tools.stock!}});
 // @ts-expect-error Selecting a single entry does not make it anonymous.
 catalogSubset.startThread();
 const storedAgent = createAgent({ provider: preset, tools: portableTools, storage: {

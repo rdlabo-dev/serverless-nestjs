@@ -1,5 +1,5 @@
 // Compile the examples against the installed packages in strict and exact-optional mode.
-import { createAgent, ToolKind, tool, type Provider, type ThreadStore } from '@agent-inside/core';
+import { createAgent, ToolKind, tool, type Provider, type ToolContext, type ThreadStore } from '@agent-inside/core';
 import { z } from 'zod';
 
 declare const provider: Provider;
@@ -11,37 +11,39 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.object({ quantity: z.number().int().positive() }),
-  approve: ({ quantity }) => ({ summary: 'Reserve ' + quantity + ' bottles?', version: 'v1' }),
+  approve: ({ quantity }, { context }: ToolContext<{ inventory: number }>) =>
+    quantity <= context.inventory && { summary: 'Reserve ' + quantity + ' bottles?', version: 'v1' },
   execute: async ({ quantity }, { idempotencyKey, expectedVersion }) => {
     if (!idempotencyKey || !expectedVersion) throw Error('Missing confirmation');
     await reserveStock(quantity, idempotencyKey, expectedVersion);
   },
 });
-const explicit = createAgent<{ inventory: number }>({
+export const agent = createAgent({
+  limits: { maxSteps: 4 },
   provider,
   tools: { reserve },
   storage: { conversations },
   execution: { interrupts: true, version: 'v1' },
 });
-// @ts-expect-error Explicit context types must preserve the same ownership requirement.
-explicit.startThread();
+// @ts-expect-error Durable execution requires a trusted owner.
+agent.startThread();
 const owner = { scope: ['tenant', 'user'] as const };
-const context = { inventory: 1 };
-const approval = explicit.startThread(owner);
+const context = { inventory: 12 };
+const thread = agent.startThread(owner);
 const decision = { interruptId: 'i', approved: true };
-approval.resume(decision, { context });
-approval.run('stock', { context, output: z.object({ total: z.number() }) });
+thread.resume(decision, { context });
+thread.run('stock', { context, output: z.object({ total: z.number() }) });
 // @ts-expect-error No recovery in approval-only mode.
-approval.recover('r', { context });
+thread.recover('r', { context });
 const common = { provider, tools: { reserve }, storage: { conversations } };
-const recovery = createAgent<typeof context>({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(
+const recovery = createAgent({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(
   owner,
 );
 recovery.recover('r', { context });
 recovery.discard('r');
 // @ts-expect-error No approvals in checkpoint-only mode.
 recovery.resume(decision, { context });
-const both = createAgent<typeof context>({
+const both = createAgent({
   ...common,
   execution: { interrupts: true, checkpoints: true, version: '1' },
 }).startThread(owner);
@@ -50,29 +52,22 @@ both.recover('r', { context });
 // @ts-expect-error Text only while checkpointing.
 both.runStreamed('stock', { context, output: z.string() });
 
-export const agent = createAgent({
-  provider,
-  tools: { reserve },
-  storage: { conversations },
-  execution: { interrupts: true, version: 'v1' },
-  limits: { maxSteps: 4 },
-});
-// @ts-expect-error Resumable manual agents need a trusted owner scope.
-agent.startThread();
 // @ts-expect-error An unscoped run cannot persist a confirmation.
 agent.run('reserve');
-const thread = agent.startThread({ scope: ['tenant', 'user'] });
+// @ts-expect-error The tool requires inventory context.
+thread.run('reserve');
 
-const turn = await thread.run('Reserve six bottles');
+const turn = await thread.run('Reserve six bottles', { context });
 if (turn.finishReason === 'interrupted') {
   const { interruptId } = turn.interrupt;
   const approved = await requestApproval(turn.interrupt);
-  await thread.resume({ interruptId, approved });
+  await thread.resume({ interruptId, approved }, { context });
   // @ts-expect-error Only the stored operation can be executed.
-  await thread.resume({ interruptId, approved, args: { quantity: 12 } });
+  await thread.resume({ interruptId, approved, args: { quantity: 12 } }, { context });
 }
 
 const result = await thread.run('List low stock', {
+  context,
   limits: { maxSteps: 3, maxTokens: 2000 },
   output: z.object({ wines: z.array(z.object({ name: z.string(), remaining: z.number() })) }),
 });
