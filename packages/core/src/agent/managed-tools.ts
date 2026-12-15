@@ -33,7 +33,7 @@ export function managedTools(
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
     if (!call) return review(proposal, messages);
-    return review(proposal, messages, undefined, advertised[call.name]?.description, readNames.includes(call.name));
+    return review(proposal, messages, undefined, advertised[call.name]?.description, reads.find(t => t.name === call.name)?.parameters);
   };
   return {
     tools,
