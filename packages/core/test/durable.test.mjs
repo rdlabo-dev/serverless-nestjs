@@ -436,3 +436,26 @@ for (const checkpoints of [false, true]) test('dates use the same UTC representa
   const [state] = store.rows.values();
   assert.deepEqual(state.history.observations.at(-1).tools[0].result, [{ when: when.toISOString() }]);
 });
+
+for (const completed of [true, false]) {
+  test('cancelling a dispatched approval preserves its outcome, completed=' + completed, async () => {
+    const controller = new AbortController();
+    let writes = 0;
+    const { thread } = setup({
+      checkpoints: true,
+      execute() {
+        writes++;
+        controller.abort();
+        if (!completed) throw Error('lost receipt');
+      },
+    });
+    const { interrupt } = await thread.run('reserve');
+    const decision = { approved: true, interruptId: interrupt.interruptId };
+    const result = await thread.resume(decision, { signal: controller.signal });
+    assert.equal(result.finishReason, 'cancelled');
+    assert.equal(result.text, completed ? 'Action completed.' : 'Action outcome unknown. Check before retrying.');
+    assert.equal((await result.toResponse().json()).message, result.text);
+    assert.equal((await thread.resume(decision)).text, result.text);
+    assert.equal(writes, 1);
+  });
+}

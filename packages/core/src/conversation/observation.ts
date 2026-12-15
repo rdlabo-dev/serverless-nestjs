@@ -186,7 +186,7 @@ export class Observation {
       },
     };
   }
-  async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>, operation = false) {
+  async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>) {
     const { name } = call;
     const step = this.step(),
       elapsed = clock();
@@ -195,7 +195,7 @@ export class Observation {
     const parent = this.parent;
     const before = precedingReads(call);
     if (!before) this.parent = step.stepId;
-    const end = (status: ToolStatus, localOperation = operation) => {
+    const end = (status: ToolStatus, localOperation = false) => {
       if (!toolOutcomes.delete(call)) return;
       entry.durationMs = elapsed();
       entry.status = status;

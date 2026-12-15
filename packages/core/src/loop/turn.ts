@@ -177,7 +177,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : reply;
     }
     // Remote execution cannot produce a receipt for a locally dispatched tool.
-    if (result.calls.some(call => call.providerExecuted && query.tools.some(tool => tool.name === call.name))) {
+    if (result.calls.some(call => call.providerExecuted && query.tools.some(tool => tool.terminal && tool.name === call.name))) {
       options.onRejected?.('unavailable');
       return canceled() ? (options.aborted?.() ?? options.exhausted()) : options.exhausted();
     }

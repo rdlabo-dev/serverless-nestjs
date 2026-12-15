@@ -270,17 +270,19 @@ export function executionFor(
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
             if (Date.now() >= command.expiresAt) throw new Expired();
+            observation.receipt = unknownAction;
           });
           return accepted || undefined;
-        }, true);
+        });
         if (observation.budgetStopped) return fail('budget_exceeded');
         if (!text) {
           await save('invalidated');
           return fail(signal?.aborted ? 'cancelled' : 'forbidden');
         }
+        observation.receipt = completedAction;
         const next = await save('completed', text);
         if (next.execution) await finishWrite(key, next, next.execution.message, text);
-        return done(text);
+        return signal?.aborted ? fail('cancelled') : done(text);
       } catch (error) {
         if (error instanceof Expired) {
           await save('expired');
