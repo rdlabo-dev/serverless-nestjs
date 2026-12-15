@@ -2,7 +2,7 @@ import asyncio
 from enum import IntEnum
 import unittest
 
-from agent_inside import Agent
+from agent_inside import Agent, Metered
 
 
 class Script:
@@ -76,6 +76,31 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         await Agent(provider, tools=[count]).run("count")
         self.assertEqual(provider.reviews[0]["args"], args)
         self.assertEqual(received, [(2**53 - 1, False)])
+
+    async def test_budget_stops_new_work_and_counts_the_whole_response(self):
+        for cap, total in [(0, 0), (1, 2), (3, 69), (70, 71), (71, 71)]:
+            def reserve():
+                self.fail("over-budget write")
+
+            provider = Script(Metered({"calls": [call("reserve")]}, 67), verdict=Metered("accept", 2))
+            agent = Agent(provider, actions=[reserve], approve=lambda *_: self.fail("approval"))
+            routing = Metered({"classification": {}}, 2) if cap else None
+            result = await agent.run("reserve", max_tokens=cap, routing=routing)
+            self.assertEqual((result.finish_reason, result.total_tokens), ("budget_exceeded", total))
+
+    async def test_final_answer_needs_no_further_budget(self):
+        provider = Script(Metered({"text": "12"}, 9), verdict=Metered("accept", 2))
+        result = await Agent(provider).run("count", max_tokens=11)
+        self.assertEqual((result.text, result.total_tokens), ("12", 11))
+
+    async def test_unknown_usage_never_looks_free(self):
+        provider = Script({"text": "12"})
+        self.assertIsNone((await Agent(provider).run("count")).total_tokens)
+        for tokens in [None, -1, True, 2**53]:
+            provider = Script(Metered({"text": "12"}, tokens))
+            with self.assertRaises(ValueError):
+                await Agent(provider).run("count", max_tokens=10)
+            self.assertEqual(provider.reviews, [])
 
     async def test_no_write_without_explicit_approval(self):
         def reserve(sku: str):

@@ -3,10 +3,11 @@ import asyncio
 import json
 import sys
 
-from agent_inside import Agent
+from agent_inside import Agent, Metered
 
 
 async def replay(case):
+    charges = iter(case["charges"])
     approvals = []
     prompts, rubrics = [], []
     calls, reviewed, generations, evidence, offered = [], [], [], [], []
@@ -26,23 +27,24 @@ async def replay(case):
                 evidence.append(history[-1]["results"])
             offered.append(list(tools))
             generations.append(tier)
-            return case["steps"][len(generations) - 1]
+            return Metered(case["steps"][len(generations) - 1], next(charges))
 
         def review(self, question, proposal, **context):
             rubrics.append(json.dumps(context["rubric"], ensure_ascii=False, separators=(",", ":")))
             reviewed.append(proposal["text"] if "text" in proposal else
                             proposal["name"] + ":" + proposal["args"]["sku"])
-            return case["reviews"][len(reviewed) - 1][1]
+            return Metered(case["reviews"][len(reviewed) - 1][1], next(charges))
 
     def approve(name, args):
         approvals.append({"name": name, "args": args})
         return case.get("approved")
 
     agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
-    result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5))
+    result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5),
+                             routing=Metered(None, next(charges)), max_tokens=case.get("maxTokens"))
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
     return dict(approvals=approvals, prompts=prompts, rubrics=rubrics, calls=calls, reviewed=reviewed, offered=offered, generations=generations,
-                evidence=evidence, outcome=outcome)
+                evidence=evidence, totalTokens=result.total_tokens, outcome=outcome)
 
 
 async def main():

@@ -56,14 +56,14 @@ async function run(scenario, workers) {
       execute: reserve, reply: receipt => receipt,
     }),
   };
-  const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
+  const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2, ...(scenario.maxTokens !== undefined && { maxTokens: scenario.maxTokens }) };
   const turn = await createAgent({ provider, tools, limits }).run(scenario.question, { scope: ['owner'] });
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
   assert.equal(offered.length, scenario.steps.length);
   assert.equal(turn.text, scenario.text);
-  assert.equal(turn.finishReason, scenario.error ? 'max_steps' : 'completed');
+  assert.equal(turn.finishReason, scenario.error === 'exhausted' ? 'max_steps' : scenario.error ?? 'completed');
   assert.equal(turn.errorCode, scenario.error);
   assert.equal(turn.usage.totalTokens, scenario.tokens[workers ? 'workers' : 'sdk']);
 
@@ -80,10 +80,12 @@ async function run(scenario, workers) {
   assert.equal(pending, scenario.approved === false);
   const outcome = pending ? { stop: 'confirmation_required' }
     : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
+  if (!workers) charges.push(turn.usage.calls.map(c => c.tokens));
   return { approvals, calls, reviewed, offered, generations, outcome, prompts, rubrics };
 }
 
 export const reference = [];
+export const charges = [];
 for (const scenario of cases) {
   const { prompts, rubrics, ...sdk } = await run(scenario, false);
   assert.deepEqual(await run(scenario, true), { ...sdk, prompts: [], rubrics: [] }, scenario.question);

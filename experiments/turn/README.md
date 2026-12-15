@@ -80,6 +80,12 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   Writes are no longer available for the rest of that turn. If review
   rejects an additional lookup with `retry`, another read must succeed
   before an answer can be reviewed.
+- A provider may return `Metered(value, tokens)` for generation, review
+  or a prior routing result. Counts come from the host, outside the proposal.
+  Without complete reports, `result.total_tokens` is unknown. An optional
+  `max_tokens` requires counts on all model calls. Rust charges the full
+  response before admitting more work, including approval. Accepted final
+  text needs no further work. There is no monetary settlement in this probe.
 - Register reads in `tools`. Register writes in `actions` and supply
   `approve(name, args)`. Only literal True permits dispatch. Otherwise the
   result is `confirmation_required` with no saved approval. The application
@@ -88,7 +94,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 
 ## Evidence
 
-[Thirteen synthetic cases](cases.json) run through both [existing replay
+[Fourteen synthetic cases](cases.json) run through both [existing replay
 adapters](../../eval/replay.mjs), a TypeScript host on Node and workerd,
 and Python async functions. The Rust implementation decides when to request
 a generation, review one candidate, dispatch an accepted group or stop.
@@ -100,6 +106,7 @@ the synthetic inventory.
 | Correct the SKU | Only the corrected read runs |
 | Reject the second read, then correct the pair | No partial dispatch, then two results in proposal order |
 | Reserve | Review, host approval of the exact call, one write, receipt, no more generation |
+| Reach the spending limit in review | Charge all 71 tokens against a cap of 70 and skip approval and execution |
 | Withhold approval | No write after review, even if the model proposed a valid reservation |
 | Retry | The same read can be reconsidered |
 | Repeat a rejected argument at the step limit | No execution, no second review, exhausted budget |
@@ -121,7 +128,9 @@ The comparison checks approval inputs and the tool outcome. Core renders
 a denied write as a completed explanation. The private hosts surface
 `confirmation_required` with no text. Returned evidence is checked separately. The Node probe also compares complete
 retry sequences directly with Core's `routeModel`.
-Only the reference adapters meter synthetic tokens. The probe has no ledger.
+The Rust hosts replay the SDK's individual synthetic usage reports and compare
+the total with the expected SDK count. Workers has its own fixed reference
+totals. These are accounting checks without live inference.
 
 ## What can be shared?
 
