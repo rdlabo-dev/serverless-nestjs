@@ -16,10 +16,9 @@ function compile(cwd, ...flags) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['/client', '/errors', '/provider'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
-    '/tools', '/context', '/context/schema', '/presentation', '/cloudflare', '/structured',
-    '/experimental/structured', '/experimental/responses',
+    '/tools', '/context/schema', '/presentation', '/cloudflare', '/experimental/responses',
   ] },
   runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/http', '/ai-sdk', '/vercel', '/experimental/agent'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
@@ -106,6 +105,9 @@ try {
       continue;
     }
     if (name === 'client') {
+      writeFileSync(join(cwd, 'core-only.mts'), readFileSync('test/core-only.mts'));
+      compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', 'false', '--declaration', 'core-only.mts');
+      execFileSync(process.execPath, ['core-only.mjs'], { cwd });
       copyFileSync('test/provider.mts', join(cwd, 'provider.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', '--declaration', '--emitDeclarationOnly', 'provider.mts');
       execFileSync(

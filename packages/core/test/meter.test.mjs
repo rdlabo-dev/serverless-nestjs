@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { usageLedger } from '../dist/usage/accounting.js';

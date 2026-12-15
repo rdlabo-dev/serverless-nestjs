@@ -2,7 +2,8 @@ import { z } from 'zod';
 import type { StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
-import { createAgent as connect, type Agent, type AgentOptions } from '@agent-inside/core';
+import { type Agent } from '@agent-inside/core';
+import { createAgent as connect, type AgentOptions } from '@agent-inside/core/ai-sdk';
 import { defineTool as tool } from '@agent-inside/core/structured';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { openRouter } from '@agent-inside/core/openrouter';
@@ -48,7 +49,8 @@ workersProvider(workers, 'gw');
 // @ts-expect-error A Jev-only binding cannot generate model responses.
 workersProvider(classifier, 'gw');
 
-import { tool as operation, ToolKind, type ModelProvider } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { tool as operation, type ModelProvider } from '@agent-inside/core/ai-sdk';
 import { tool as sdkTool } from 'ai';
 declare const connection: ModelProvider;
 const check = operation({
@@ -89,7 +91,7 @@ const responseAdmission = { provider, models, allow: async () => false };
 createStructuredAgent(responseAdmission);
 
 const direct = workersProvider(workers, 'gw');
-const providers: import('@agent-inside/core').Provider[] = [direct, preset, connection, vercelGateway('test')];
+const providers: import('@agent-inside/core/ai-sdk').Provider[] = [direct, preset, connection, vercelGateway('test')];
 connect({ provider: direct, tools: { check, note, reserve: action }, budget: { limitTokens: 300 } })
   .startThread()
   .run('stock?');
@@ -234,7 +236,7 @@ const publish = portable({
 connect({ provider: direct, tools: { publish } });
 connect({ provider: preset, tools: { publish } });
 
-import type { Provider } from '@agent-inside/core';
+import type { Provider } from '@agent-inside/core/ai-sdk';
 declare const selectedProvider: Provider;
 connect({ provider: selectedProvider });
 const grants = { scope: ['tenant'], allowedTools: [] };
@@ -280,7 +282,8 @@ const confidential = definePermissions({ Price: 'price.read' }).tool({
 const auth = createAuth({
   authorize: async () => ({ permissions: ['price.read'], accessVersion: '1', context: { prices: { red: 2 } } }),
 });
-import type { AuthenticatedAgentOptions, AuthenticatedRunOptions } from '@agent-inside/core';
+import type { AuthenticatedAgentOptions } from '@agent-inside/core/ai-sdk';
+import type { AuthenticatedRunOptions } from '@agent-inside/core';
 import type { Principal } from '@agent-inside/auth';
 const securedTools = { confidential };
 const protectedOptions = { provider: selectedProvider, tools: securedTools, auth } satisfies AuthenticatedAgentOptions<
@@ -325,7 +328,7 @@ const misplacedAuth = { auth, scope: ['shop'] };
 agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.
 agent.run(req, misplacedAuth);
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/http';
 declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
 const custom = createAgentHandler(screenOptions);

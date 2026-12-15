@@ -1,26 +1,40 @@
-import { z } from 'zod';
+import type { z } from 'zod';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import { inputShape, type ModelSchema } from '../schema.js';
 import { bindSchema } from './calendar-schema.js';
 import type { CalendarOptions } from './calendar.js';
 import { calendarInputs, parseArguments, fieldNames, objectShape, type ToolInput } from './input.js';
 import { validateInput } from '../validate.js';
 
-export type ReadGuard<C, Fields extends z.ZodRawShape, R = string> = {
+export type GuardFields = Readonly<Record<string, ModelSchema>>;
+export type GuardValues<F extends GuardFields> = {
+  -readonly [K in keyof F]: StandardSchemaV1.InferOutput<F[K]>;
+};
+export type ReadGuard<C, Fields extends GuardFields, R = string> = {
   fields: Fields;
-  check(fields: z.output<z.ZodObject<Fields>>, context: C): R | undefined | Promise<R | undefined>;
+  check(fields: GuardValues<Fields>, context: C): R | undefined | Promise<R | undefined>;
 };
 
-// Object-wide predicates and catchalls must never consume adapter fields.
-export function extendInput(schema: ToolInput, fields: z.ZodRawShape, alternative: string) {
-  if (!(schema instanceof z.ZodObject)) return extendStandard(schema, fields);
-  const { checks, catchall } = schema.def;
-  if (checks?.length || (catchall && !(catchall instanceof z.ZodNever)))
-    throw new TypeError('Use ' + alternative + ' for object-wide checks or open schemas');
-  const extended = schema.safeExtend(fields);
-  return schema.meta()?.relative === false ? extended.meta({ relative: false }) : extended;
+// Keep rejecting ambiguous extensions of refined or open Zod objects.
+export function extendInput(schema: ToolInput, fields: GuardFields, alternative: string): ToolInput {
+  if (schema['~standard'].vendor === 'zod') {
+    const object = schema as unknown as z.ZodObject;
+    const def = object.def;
+    if (def?.type === 'object' && (def.checks?.length || (def.catchall && def.catchall._zod.def.type !== 'never')))
+      throw new TypeError('Use ' + alternative + ' for object-wide checks or open schemas');
+    // Let Zod compose nested schemas and resolve references and required
+    // inputs itself when every part belongs to the same schema family.
+    if (def?.type === 'object' && typeof object.safeExtend === 'function' &&
+        Object.values(fields).every(field => field['~standard'].vendor === 'zod')) {
+      const extended = object.safeExtend(fields as unknown as z.ZodRawShape);
+      return object.meta()?.relative === false ? extended.meta({ relative: false }) : extended;
+    }
+  }
+  return extendStandard(schema, fields);
 }
 
 // One schema and field split for portable operations and host-bound SDK reads.
-export function bindGuard<C, Fields extends z.ZodRawShape, R>(
+export function bindGuard<C, Fields extends GuardFields, R>(
   name: string,
   schema: ToolInput,
   guard: ReadGuard<C, Fields, R>,
@@ -38,50 +52,82 @@ export function bindGuard<C, Fields extends z.ZodRawShape, R>(
       const input = keys.length ? { ...args } : args;
       const shared = Object.fromEntries(keys.map((key) => [key, input[key]]));
       for (const key of keys) delete input[key];
-      const blocked = await guard.check(shared as z.output<z.ZodObject<Fields>>, context);
+      const blocked = await guard.check(shared as GuardValues<Fields>, context);
       signal?.throwIfAborted();
       return blocked === undefined ? { input } : { blocked };
     },
   };
 }
 
+// Local JSON pointers in an independently converted guard field are relative
+// to that field, even when pagination wraps the application's schema.
+function embedField(node: unknown, root: string) {
+  if (!node || typeof node !== 'object' || '$id' in node) return;
+  const schema = node as Record<string, unknown>;
+  const ref = schema.$ref;
+  if (typeof ref === 'string' && (ref === '#' || ref.startsWith('#/'))) schema.$ref = root + ref.slice(1);
+  for (const key of ['items', 'contains', 'additionalProperties', 'propertyNames', 'not', 'if', 'then', 'else'])
+    embedField(schema[key], root);
+  for (const key of ['properties', 'patternProperties', 'dependentSchemas', '$defs', 'definitions', 'prefixItems', 'allOf', 'anyOf', 'oneOf']) {
+    const children = schema[key];
+    if (children && typeof children === 'object') for (const child of Object.values(children)) embedField(child, root);
+  }
+}
+
 // Adapter fields never enter an application's validator, even for strict schemas.
-function extendStandard(schema: ToolInput, fields: z.ZodRawShape, calendar?: CalendarOptions): ToolInput {
+function extendStandard(schema: ToolInput, fields: GuardFields): ToolInput {
   const base = objectShape(schema);
-  const extra = bindSchema(z.object(fields), calendar);
-  const keys = Object.keys(fields);
-  const input = objectShape(extra);
+  const entries = Object.entries(fields);
+  const required = [...(base.required ?? [])];
+  const properties = Object.fromEntries(entries.map(([key, field]) => {
+    const { $schema, ...property } = JSON.parse(inputShape(bindSchema(field)));
+    embedField(property, '#/properties/' + encodeURIComponent(key.replaceAll('~', '~0').replaceAll('/', '~1')));
+    // Do not probe missing values by running the application's validators at registration.
+    const optional = field['~standard'].vendor === 'zod'
+      ? Reflect.get(field, '_zod')?.optin
+      : 'optional' in field && field.optional === true;
+    if (!optional) required.push(key);
+    return [key, property];
+  }));
   const shape = {
     ...base,
-    properties: { ...base.properties, ...input.properties },
-    required: [...(base.required ?? []), ...(input.required ?? [])],
+    properties: { ...base.properties, ...properties },
+    required,
   };
-  const extended: ToolInput = {
-    '~standard': {
-      vendor: 'agent-inside',
-      version: 1,
-      jsonSchema: {
-        input: () => shape,
-        output: () => { throw new TypeError('Adapter fields describe input only'); },
+
+  function bind(calendar?: CalendarOptions): ToolInput {
+    return {
+      '~standard': {
+        vendor: 'agent-inside',
+        version: 1,
+        jsonSchema: {
+          input: () => shape,
+          output: () => { throw new TypeError('Adapter fields describe input only'); },
+        },
+        async validate(value) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return { issues: [{ message: 'Expected object' }] };
+          const args: Record<string, unknown> = { ...value };
+          const extension: Record<string, unknown> = Object.create(null);
+          for (const [key, field] of entries) {
+            if (required.includes(key) && !Object.hasOwn(args, key))
+              return { issues: [{ path: [key], message: 'Missing required field' }] };
+            const checked = await validateInput(bindSchema(field, calendar), Object.hasOwn(args, key) ? args[key] : undefined);
+            if (checked.issues) return { issues: checked.issues.map(issue => ({
+              ...issue, path: [key, ...(issue.path ?? [])],
+            })) };
+            extension[key] = checked.value;
+            delete args[key];
+          }
+          const parsed = await parseArguments(schema, args, calendar);
+          if (!parsed.success) return { issues: parsed.issues };
+          if (entries.some(([key]) => Object.hasOwn(parsed.data, key)))
+            throw new TypeError('Adapter field conflicts with transformed input');
+          return { value: { ...parsed.data, ...extension } };
+        },
       },
-      async validate(value) {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return { issues: [{ message: 'Expected object' }] };
-        const args: Record<string, unknown> = { ...value };
-        const extension: Record<string, unknown> = {};
-        for (const key of keys) {
-          if (Object.hasOwn(args, key)) extension[key] = args[key];
-          delete args[key];
-        }
-        const checked = await validateInput(extra, extension);
-        if (checked.issues) return { issues: checked.issues };
-        const parsed = await parseArguments(schema, args, calendar);
-        if (!parsed.success) return { issues: parsed.issues };
-        if (keys.some(key => Object.hasOwn(parsed.data, key)))
-          throw new TypeError('Adapter field conflicts with transformed input');
-        return { value: { ...parsed.data, ...checked.value as object } };
-      },
-    },
-  };
-  calendarInputs.set(extended, next => extendStandard(schema, fields, next));
+    };
+  }
+  const extended = bind();
+  calendarInputs.set(extended, bind);
   return extended;
 }

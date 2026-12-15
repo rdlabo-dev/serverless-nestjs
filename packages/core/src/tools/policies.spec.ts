@@ -4,7 +4,8 @@ import { tool as portable } from './registry.js';
 import { tool } from 'ai';
 import { Evidence } from './evidence.js';
 import { bindTools, definePermissions, guardReads } from './registry.js';
-import { draftReply, formatReply, prepareReads, toolContext } from './policies.js';
+import { prepareReads, toolContext } from './policies.js';
+import { draftReply, formatReply } from './rendering.js';
 
 const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };

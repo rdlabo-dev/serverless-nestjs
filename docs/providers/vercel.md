@@ -11,7 +11,7 @@ Save this module beside `inventory.mjs`. The provider can be shared across
 requests. Create the tools and thread for the authorized conversation.
 
 ```js
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { tools } from './inventory.mjs';
 

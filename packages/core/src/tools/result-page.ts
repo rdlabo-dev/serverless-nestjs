@@ -1,9 +1,23 @@
-import { z } from 'zod';
+import type { ModelSchema } from '../schema.js';
 import { textPage } from '../context/page.js';
 
-export const pageCursor = z.string().max(96).nullish().describe(
-  'Start with null. Pass nextCursor unchanged with identical filters until null. On restart discard earlier excerpts.',
-);
+export const cursorDescription =
+  'Start with null. Pass nextCursor unchanged with identical filters until null. On restart discard earlier excerpts.';
+export const cursorLimit = 96;
+const shape = () => ({ type: ['string', 'null'], maxLength: cursorLimit, description: cursorDescription });
+export const pageCursor: ModelSchema & { optional: true } = {
+  optional: true,
+  '~standard': {
+    vendor: 'agent-inside',
+    version: 1,
+    jsonSchema: { input: shape, output: shape },
+    validate(value) {
+      return value === undefined || value === null || (typeof value === 'string' && value.length <= cursorLimit)
+        ? { value }
+        : { issues: [{ message: 'Invalid cursor' }] };
+    },
+  },
+};
 
 /** Call with a freshly authorized JSON result. A cursor identifies content, never access. */
 export async function pageToolResult<T>(value: T, cursor?: string | null) {

@@ -1,5 +1,5 @@
 import { lookup } from './support/inventory.mjs';
-import { createAgent, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 
 // Define once. No user, credentials or inventory instance is captured.

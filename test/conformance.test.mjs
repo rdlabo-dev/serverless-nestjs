@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createAgent, definePermissions, ToolKind } from '@agent-inside/core';
+import { definePermissions, ToolKind } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';

@@ -1,5 +1,4 @@
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
-import { z } from 'zod';
 import { inputShape } from '../schema.js';
 import { validateInput } from '../validate.js';
 import { bindSchema } from './calendar-schema.js';
@@ -9,8 +8,7 @@ type Fields = object & { readonly [Symbol.iterator]?: never };
 export type ToolInput = StandardSchemaV1<Fields, Fields> & StandardJSONSchemaV1;
 export const calendarInputs = new WeakMap<ToolInput, (calendar: CalendarOptions) => ToolInput>();
 export function bindInput(schema: ToolInput, calendar?: CalendarOptions) {
-  if (schema instanceof z.ZodType) return bindSchema(schema, calendar);
-  return calendar ? calendarInputs.get(schema)?.(calendar) ?? schema : schema;
+  return (calendar && calendarInputs.get(schema)?.(calendar)) ?? bindSchema(schema, calendar);
 }
 export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
 
@@ -21,7 +19,9 @@ export function objectShape(schema: ToolInput) {
 }
 
 export function fieldNames(schema: ToolInput) {
-  return Object.keys(schema instanceof z.ZodObject ? schema.shape : objectShape(schema).properties ?? {});
+  if (schema['~standard']?.vendor === 'zod' && 'shape' in schema && schema.shape && typeof schema.shape === 'object')
+    return Object.keys(schema.shape);
+  return Object.keys(objectShape(schema).properties ?? {});
 }
 
 export async function parseArguments<S extends ToolInput>(schema: S, args: unknown, calendar?: CalendarOptions) {

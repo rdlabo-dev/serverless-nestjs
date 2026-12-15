@@ -165,7 +165,7 @@ test('host reads share validation, scope and live authorization with protocol ca
 });
 
 test('catalog chat binds history to the tenant, user and membership before loading it', async () => {
-  const { createAgent } = await import('@agent-inside/core');
+  const { createAgent } = await import('@agent-inside/core/ai-sdk');
   const { localProvider } = await import('../../../examples/support/local-provider.mjs');
   const catalog = createToolCatalog({
     register: [
@@ -209,7 +209,7 @@ test('catalog chat binds history to the tenant, user and membership before loadi
 });
 
 test('a catalog still requires an owner when all registrations are disabled', async () => {
-  const { createAgent } = await import('@agent-inside/core');
+  const { createAgent } = await import('@agent-inside/core/ai-sdk');
   const { localProvider } = await import('../../../examples/support/local-provider.mjs');
   const empty = createToolCatalog({
     register: [],
@@ -488,4 +488,41 @@ test('output schemas require a supported execution path', async () => {
   assert.throws(() => defineTerminalTool({ ...terminal, name: 'stock' }), /outputSchema/);
   assert.throws(() => tool({ ...options, kind: 'action', approve: () => true }), /outputSchema/);
   assert.throws(() => tool({ ...options, kind: 'proposal' }), /outputSchema/);
+});
+
+test('a missing guard field cannot become a credential through coercion', async () => {
+  const search = tool({
+    kind: 'read', description: 'Search',
+    inputSchema: z.object({ nested: z.object({ id: z.string() }) }),
+    execute: () => assert.fail('Missing scope'),
+  });
+  for (const scope of [z.coerce.string(), z.unknown()]) {
+    const [operation] = bindTools(guardReads({
+      fields: { scope },
+      check: () => assert.fail('Invalid input reached authorization'),
+    }, { search }));
+    assert.equal(operation.parameters.additionalProperties, undefined);
+    assert.equal(await operation.execute({ nested: { id: '1' } }, {}), undefined);
+  }
+});
+
+test('a rounded negative delta does not discard the completed action projection', async () => {
+  const [operation] = bindTools({
+    adjust: tool({
+      kind: 'action', description: 'Adjust stock', inputSchema: z.strictObject({}),
+      approve: () => true,
+      execute: () => -0.1,
+      toModelOutput: delta => ({ id: 'stock', delta: Math.round(delta) }),
+    }),
+  });
+  assert.deepEqual(await operation.execute({}, {}), { status: 'completed', id: 'stock', delta: -0 });
+});
+
+test('recursive guard fields keep their own schema root alongside a page cursor', () => {
+  const scope = z.object({ get children() { return z.array(scope); } });
+  const search = tool({
+    kind: 'read', paginate: true, description: 'Search', inputSchema: z.object({}), execute: () => [],
+  });
+  const [operation] = bindTools(guardReads({ fields: { scope }, check() {} }, { search }));
+  assert.equal(operation.parameters.properties.scope.properties.children.items.$ref, '#/properties/scope');
 });

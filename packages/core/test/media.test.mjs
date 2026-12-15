@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
 
 function setup(configure = () => {}) {
@@ -123,7 +123,8 @@ test('model catalogs may expose tiers through prototype getters', async () => {
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { tool, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { tool } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 
 for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'declined', 'recover', 'reconcile']) {

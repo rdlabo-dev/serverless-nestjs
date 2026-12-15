@@ -1,15 +1,14 @@
 import { checkBoundTool } from './contract.js';
-import type { z } from 'zod';
 import type { ToolPolicy } from '../request/options.js';
-import type { ReadGuard } from './guard.js';
+import type { GuardFields, GuardValues, ReadGuard } from './guard.js';
 import type { Evidence } from './evidence.js';
-import { DraftRead, FormattedRead, type RequestTool } from './policies.js';
+import { DraftRead, FormattedRead, type ChatRead } from './rendering.js';
 import { guardReads, portableRead, type GuardedReads, type PortableRead } from './registry.js';
 
 type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
   ({ shared: true; enabled?: never } | { shared?: false }) & {
     tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R> | DraftRead<C>;
-    guard?: { fields: z.ZodRawShape };
+    guard?: { fields: GuardFields };
     onError?:
       | ((error: unknown, context: C) => R | Promise<R>)
       | {
@@ -42,7 +41,7 @@ type Guards<C extends object, R extends object, F> = {
     guard?: {
       fields: F[K];
       check: (
-        fields: z.output<z.ZodObject<Extract<F[K], z.ZodRawShape>>>,
+        fields: GuardValues<Extract<F[K], GuardFields>>,
         context: C,
       ) => string | undefined | Promise<string | undefined>;
     };
@@ -52,12 +51,12 @@ type Guards<C extends object, R extends object, F> = {
 /** Declare each operation once. Only explicit shared entries leave the chat catalog. */
 export function defineReads<C extends object, R extends object>() {
   return function <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>) {
-    const tools: Record<string, RequestTool<C, R>> = Object.create(null);
+    const tools: Record<string, ChatRead<C, R>> = Object.create(null);
     const policies: Record<string, ToolPolicy<C, R>> = Object.create(null);
     const shared: Record<string, PortableRead<C, unknown>> = Object.create(null);
     const errors = new Map<string, NonNullable<Registration<C, R>['onError']>>();
     for (const [name, entry] of Object.entries(
-      entries as Record<string, Registration<C, R> & { guard?: ReadGuard<C, z.ZodRawShape> }>,
+      entries as Record<string, Registration<C, R> & { guard?: ReadGuard<C, GuardFields> }>,
     )) {
       checkBoundTool(entry);
       if (entry.shared !== undefined && typeof entry.shared !== 'boolean')
@@ -90,7 +89,7 @@ export function defineReads<C extends object, R extends object>() {
       return handle.message(context);
     }
     return {
-      chat: { tools: tools as { [K in keyof T]: RequestTool<C, R> }, policies, onToolError },
+      chat: { tools: tools as { [K in keyof T]: ChatRead<C, R> }, policies, onToolError },
       shared: shared as Shared<T>,
     };
   };

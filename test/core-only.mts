@@ -1,0 +1,54 @@
+import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { defineProvider } from '@agent-inside/core/provider';
+
+const shape = () => ({ type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] });
+type Stock = { sku: string };
+const schema = {
+  '~standard': {
+    version: 1 as const,
+    vendor: 'fixture',
+    jsonSchema: { input: shape, output: shape },
+    validate(input: unknown) {
+      if (input && typeof input === 'object' && 'sku' in input && typeof input.sku === 'string')
+        return { value: { sku: input.sku } };
+      return { issues: [{ message: 'Expected a SKU' }] };
+    },
+  },
+};
+
+const inputSchema: { '~standard': typeof schema['~standard'] & { types?: { input: Stock; output: Stock } } } = schema;
+let reads = 0;
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Check stock',
+  inputSchema,
+  execute({ sku }) {
+    reads++;
+    return sku.toUpperCase() === 'RED' ? 12 : 0;
+  },
+});
+
+const provider = defineProvider({
+  models: 'local',
+  capabilities: { local: { tools: true, maxOutputTokens: true } },
+  async decide({ questions }) {
+    const pick = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
+    return { tokens: 1, answers: questions.difficulty
+      ? { difficulty: pick('routine'), read: pick('other') }
+      : { review: pick('accept') } };
+  },
+  async generate() {
+    const call = reads ? { name: 'answer_question', args: { message: '12 bottles' } }
+      : { name: 'stock', args: { sku: 'red' } };
+    return { tokens: 2, status: 'calls', calls: [call] };
+  },
+});
+
+export const agent = createAgent({ provider, tools: { stock } });
+const result = await agent.run('How many red bottles?');
+if (reads !== 1 || result.text !== '12 bottles') throw new Error('Expected a reviewed stock answer');
+
+const thread = agent.startThread();
+const first = await thread.run('What was the count?');
+const next = await agent.resumeThread(thread.id).run('Repeat that.');
+if (!first.text || !next.text || first.threadId !== next.threadId) throw new Error('Thread failed without peers');

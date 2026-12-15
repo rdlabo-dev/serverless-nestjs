@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBudget, createAgent, asTool, tool, ToolKind } from '@agent-inside/core';
+import { createBudget, asTool, ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 

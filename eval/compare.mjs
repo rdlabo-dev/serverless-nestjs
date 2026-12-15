@@ -1,4 +1,4 @@
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { MockLanguageModelV3 } from 'ai/test';
 import { tasks, fixture, grade } from './cases.mjs';

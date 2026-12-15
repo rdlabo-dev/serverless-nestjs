@@ -64,7 +64,7 @@ It creates a private temporary directory and removes it after the demo.
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { fileThreads } from './examples/file-threads.mjs';
 import { tools } from './examples/support/inventory.mjs';
 import { localProvider as provider } from './examples/support/local-provider.mjs';

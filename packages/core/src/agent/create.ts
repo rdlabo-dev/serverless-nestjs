@@ -1,10 +1,9 @@
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
-import { resumable } from "../tools/confirmation.js";
+import { resumable } from '../tools/confirmation.js';
 import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
-import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
 import {
   checkLimitPlacement,
   type ReservationLimits,
@@ -19,24 +18,13 @@ import { registrationKeys } from './settings.js';
 import { snapshotOptions } from './admission.js';
 import { agentPermissions, type PortableTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
-import { managedRuntime, type AssistantOptions } from './managed.js';
 import type { AgentAuth } from './authorization.js';
 import { bindAgent } from './conversation.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
 
-// A standalone Provider supplies its own model tiers. Custom connections
-// without tiers still require a models map through AssistantOptions.
-export type Provider =
-  Extract<NonNullable<AssistantOptions['provider']>, { models: object }> | DirectAssistantOptions['provider'];
-type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
-  provider: Provider;
-  models?: never;
-  tools?: Record<string, ToolOperation<object, false>>;
-  budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
-};
-type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
+export type Provider = DirectAssistantOptions['provider'];
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Durability<C extends object> =
   | { execution?: never }
@@ -62,7 +50,7 @@ type PublicSettings =
   | 'prepare'
   | 'reply'
   | 'presentation';
-type Config<O, C extends object, N extends string> = O extends Connection
+export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends { tools?: unknown; budget?: unknown }
   ? NoTopLevelLimits &
       Pick<O, Extract<keyof O, PublicSettings>> & {
         limits?: InvocationLimits;
@@ -88,19 +76,20 @@ type Config<O, C extends object, N extends string> = O extends Connection
       } & Durability<C> &
       (object extends C
         ? Pick<O, 'tools'>
-        : { tools: Record<N, O extends AssistantOptions ? ManagedEntry<C> : DirectEntry<C>> })
+        : { tools: Record<N, Entry> })
   : never;
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<Connection, C, Name>;
+export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectAssistantOptions, C, Name>;
 
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
-type Catalog = Record<string, ManagedEntry<never> | DirectEntry<never>>;
+type Catalog = Record<string, object>;
 type PortableEntry<T extends Catalog> = Extract<T[keyof T], ToolOperation<never>>;
 type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
   ? object
   : ToolServices<Record<string, PortableEntry<T>>>;
 type ProtectedTools = Record<string, ToolOperation<never, true>>;
-export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<AgentOptions<never>> & {
+export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = ProtectedOptions<AgentOptions<never>, T, P>;
+export type ProtectedOptions<Options, T extends ProtectedTools, P> = OmitAuth<Options> & {
   tools: T;
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
@@ -146,30 +135,39 @@ type DurableCatalog<O> = O extends { tools: infer T }
         }
     : { execution?: never }
   : unknown;
-type Registration<O> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
+type Registration<O, Options = AgentOptions> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
   [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
     ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
 
-export function createAgent<const O extends AgentOptions | AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
-export function createAgent<
-  T extends ProtectedTools,
-  P,
-  const E extends ExecutionConfig | undefined = undefined,
-  const O extends object = {},
->(
-  options: AuthenticatedAgentOptions<T, P> & { execution?: E } & Registration<O>,
-): AuthenticatedAgent<P, E>;
-export function createAgent(options: object): unknown {
-  return registerAgent(options as AgentOptions);
+// Both entry points infer capabilities and ownership through the same two signatures.
+export interface AgentFactory<Options, Scoped> {
+  <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
+  <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(
+    options: ProtectedOptions<Scoped, T, P> & { execution?: E } & Registration<O, Options>,
+  ): AuthenticatedAgent<P, E>;
 }
 
-function registerAgent(
-  options:
+export function agentFactory<Options, Scoped, Connection extends { budget?: unknown }>(
+  connect: (config: Connection) => import('./conversation.js').Runtime,
+): AgentFactory<Options, Scoped> {
+  // Admission verifies the scope and durable capabilities that narrow the shared runtime.
+  return ((input: object) => registerAgent(input, connect)) as AgentFactory<Options, Scoped>;
+}
+
+export const createAgent = agentFactory<AgentOptions, AgentOptions<never>, DirectAssistantOptions>(config => {
+  if (!isDirect(config)) throw new TypeError('Use @agent-inside/core/ai-sdk for AI SDK models');
+  return directAssistant(config);
+});
+
+function registerAgent<Connection extends { budget?: unknown }>(
+  input: object,
+  connect: (config: Connection) => import('./conversation.js').Runtime,
+) {
+  const options = input as
     | AgentOptions
     | AgentOptions<never>
-    | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> }),
-): unknown {
+    | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> });
   checkPlacement(options, 'agent');
   if ('onUsage' in options) throw new TypeError('Use turn.usage or the run.completed event');
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
@@ -196,10 +194,10 @@ function registerAgent(
     checkLimitPlacement(budget, 'budget');
     if ('scope' in budget) throw new TypeError('Use budget.accountId');
   }
-  const connection = config as AssistantOptions | DirectAssistantOptions;
+  const connection: { budget?: object } = config;
   if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
   const account = connection.budget;
-  const runtime = isDirect(connection) ? directAssistant(connection) : managedRuntime(connection);
+  const runtime = connect(connection as Connection);
   const services = executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations), account);
   if (services?.checkpoints && account && 'reserve' in account)
     throw new TypeError('Checkpoints require an identifiable token allowance');

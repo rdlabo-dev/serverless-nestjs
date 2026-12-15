@@ -2,13 +2,12 @@ import { checkedOutput, type OutputPolicy, type Projection, type Fields } from '
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
-import { extendInput, bindGuard, type ReadGuard } from './guard.js';
+import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall } from './arguments.js';
 import { actionStart, modelOutput, type ToolContext } from './terminal.js';
 import { checkBoundTool, checkNoPermissions } from './contract.js';
-import type { z } from 'zod';
 import { bindOperation, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
@@ -42,11 +41,11 @@ export type GuardedReads<T, C extends object> = {
 /** Apply a shared input check once, before registering reads with chat or MCP. */
 export function guardReads<
   C extends object,
-  Fields extends z.ZodRawShape,
+  Fields extends GuardFields,
   T extends Record<string, PortableRead<never, unknown>>,
 >(guard: ReadGuard<C, Fields>, tools: T): GuardedReads<T, C>;
 export function guardReads(
-  guard: ReadGuard<object, z.ZodRawShape>,
+  guard: ReadGuard<object, GuardFields>,
   tools: Record<string, PortableRead<object, unknown>>,
 ) {
   return Object.fromEntries(

@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { objectShape, type ToolInput } from './input.js';
 import { bindSchema } from './calendar-schema.js';
 
@@ -6,23 +5,22 @@ export type SchemaView = 'input' | 'model';
 
 // Both adapters describe inputs before server-side transforms.
 export function toolSchema(source: ToolInput, view: SchemaView, strict?: boolean) {
-  if (!(source instanceof z.ZodType)) {
+  if (source?.['~standard']?.vendor !== 'zod') {
     const parameters = objectShape(source);
     return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
   }
-  const schema = bindSchema(source);
-  if (!(source instanceof z.ZodObject)) objectShape(source);
-  if (view === 'input') return { parameters: z.toJSONSchema(schema, { io: 'input' }), strict: false };
-  const input = z.toJSONSchema(schema, {
-    io: 'input',
-    override({ zodSchema, jsonSchema }) {
-      // Ordinary z.object strips unknown keys. Keep the closed model contract
-      // while preserving explicit catchall and loose object schemas.
-      if (zodSchema instanceof z.ZodObject && jsonSchema.additionalProperties === undefined)
-        jsonSchema.additionalProperties = false;
+  const parameters = bindSchema(source)['~standard'].jsonSchema.input({
+    target: 'draft-2020-12',
+    libraryOptions: {
+      override({ zodSchema, jsonSchema }: { zodSchema: { type: string }; jsonSchema: Record<string, unknown> }) {
+        // Ordinary z.object strips unknown keys. Keep explicit loose and catchall schemas.
+        if (view === 'model' && zodSchema.type === 'object' && jsonSchema.additionalProperties === undefined)
+          jsonSchema.additionalProperties = false;
+      },
     },
   });
-  return modelSchema(input, strict);
+  if (parameters.type !== 'object') throw new TypeError('Expected a Zod object or equivalent Standard Schema for inputSchema');
+  return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
 }
 
 // JSON Schema describes inputs before defaults are applied. Strict function

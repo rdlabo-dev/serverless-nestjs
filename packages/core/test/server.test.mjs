@@ -3,7 +3,8 @@ import { handleAgent, handleInventory, inventoryAgent } from '../../../examples/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
 
 const post = (body = { message: 'red' }) =>

@@ -2,7 +2,8 @@ import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineReads } from './catalog.js';
 import { bindTools, tool, definePermissions, type PortableRead } from './registry.js';
-import { prepareReads, formatReply, draftReply } from './policies.js';
+import { prepareReads } from './policies.js';
+import { draftReply, formatReply } from './rendering.js';
 
 import { Evidence } from './evidence.js';
 type Context = { shop: string; allowed: boolean };

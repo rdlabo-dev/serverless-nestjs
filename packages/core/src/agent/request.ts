@@ -10,11 +10,12 @@ import {
   type InvocationLimits,
 } from '../usage/invocation.js';
 import { outputContract, type OutputContract } from './output.js';
-import type { z } from 'zod';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import { memoryBudgetStore, tokenAllowance, type TokenAllowance } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & { accountId?: string; scope?: never } : never;
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
@@ -82,7 +83,7 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     budget?: BudgetOptions | undefined;
     limits?: InvocationLimits;
     calendar?: CalendarOptions;
-    ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
+    ephemeral?: Readonly<Record<string, JsonValue>>;
     output?: ModelSchema;
     signal?: AbortSignal;
   } & (object extends C ? { context?: C } : { context: C });

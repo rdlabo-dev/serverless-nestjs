@@ -10,7 +10,8 @@
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
 
 All four use the same [stock tool](../../examples/support/inventory.mjs). Replace the
-fixture with an authorized API call. The common root entry uses AI SDK 6 and Zod 4.
+fixture with an authorized API call. The root entry accepts direct providers without AI SDK or Zod.
+Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models, OpenRouter and Vercel.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
 ## What stays the same
@@ -44,7 +45,7 @@ Use the same instance for all three tiers and for routing and review.
 Each stage still makes its own billable call.
 
 ```ts
-import { createAgent, type AgentTools } from '@agent-inside/core';
+import { createAgent, type AgentTools } from '@agent-inside/core/ai-sdk';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import type { LanguageModel } from 'ai';
 

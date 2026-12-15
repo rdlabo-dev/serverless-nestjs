@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { messageInput } from '../tools/message-input.js';
 import type { Observation } from '../conversation/observation.js';
 import type { RunResult } from './turn.js';
 import type { InvocationLimits } from '../usage/invocation.js';
@@ -43,7 +43,7 @@ export function asTool(child: object, options: { description: string; action?: s
       if (io !== 'model') throw new TypeError('Delegation requires a parent run');
       if (action && name !== action.name) throw new TypeError('Use the child action name');
       const { execute, ...definition } = defineTerminalTool(name, description,
-        z.strictObject({ message: z.string().trim().min(1) }),
+        messageInput('task'),
         async ({ message }, call: ToolCall) => {
           const current = dispatches.get(call);
           if (!current) throw new TypeError('Missing parent run');

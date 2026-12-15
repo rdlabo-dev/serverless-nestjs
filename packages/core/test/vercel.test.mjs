@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { tools } from '../../../examples/support/inventory.mjs';
 

@@ -1,3 +1,4 @@
+import { isJsonRecord, record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
@@ -6,7 +7,6 @@ import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
-import { z } from 'zod';
 import type { ToolCall } from './arguments.js';
 
 // A catalog tool defined from an object schema. The definition is provider-neutral:
@@ -178,11 +178,10 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
 
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
 const project = Symbol('public action fields');
-const fields = z.record(z.string(), z.json());
 
 // Host-facing terminal replies can contain private results. Every model adapter must
 // cross this boundary before preparing evidence or recording observations.
-export async function modelOutput(tool: object, outcome: unknown) {
+export async function modelOutput(tool: object, outcome: unknown): Promise<unknown> {
   if (
     !('confirmation' in tool && tool.confirmation === true) &&
     !('presentation' in tool && tool.presentation === true)
@@ -194,8 +193,9 @@ export async function modelOutput(tool: object, outcome: unknown) {
   if (status !== 'completed') return undefined;
   if (project in outcome && typeof outcome[project] === 'function') {
     try {
-      const parsed = fields.safeParse(await outcome[project]());
-      if (parsed.success) return { ...parsed.data, status };
+      const projection = await outcome[project]();
+      const fields = record(projection) ? structuredClone(projection) : undefined;
+      if (isJsonRecord(fields)) return { ...fields, status };
     } catch {
       // The write already succeeded. Never retry it or expose a projection error.
     }

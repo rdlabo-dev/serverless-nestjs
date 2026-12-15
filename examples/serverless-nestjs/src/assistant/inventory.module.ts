@@ -1,5 +1,6 @@
 import { Module, Injectable } from '@nestjs/common';
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { createMcpServer } from '@agent-inside/mcp';
 import { AgentInsideModule } from '@agent-inside/nestjs';
 import { z } from 'zod';

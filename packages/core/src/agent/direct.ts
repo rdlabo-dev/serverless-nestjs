@@ -10,7 +10,6 @@ import { toolEntries, type ToolOperation } from '../tools/registry.js';
 import { modelOutput, type ReadTool } from '../tools/terminal.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import type { Runtime } from './conversation.js';
-import type { AssistantOptions } from './managed.js';
 import type { bindOperation } from '../tools/define.js';
 import { responseRunner, textPlan, resolveModels, type ResponsePlan, type TextPlan } from './response.js';
 import type { StructuredPreset } from './structured.js';
@@ -36,7 +35,7 @@ export type DirectAssistantOptions = WithoutRequest &
     reply?: never;
   };
 
-export function isDirect(options: AssistantOptions | DirectAssistantOptions): options is DirectAssistantOptions {
+export function isDirect(options: { provider?: unknown }): options is DirectAssistantOptions {
   const provider = options.provider;
   return (
     !!provider &&

@@ -2,7 +2,7 @@ import type { ConversationInput } from './request/transcript.js';
 import { bindRequestAgent, type RequestAgentOptions } from './request/register.js';
 import type { RequestAgent } from './request/handler.js';
 import type { RequestTool } from './tools/policies.js';
-import type { z } from 'zod';
+import type { GuardFields } from './tools/guard.js';
 
 export type { RequestAgentOptions, RequestAgent };
 export type { TurnContext } from './request/options.js';
@@ -15,7 +15,7 @@ export function createAgentHandler<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape = {},
+  Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 >(
   options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
@@ -27,7 +27,7 @@ export function createAgentHandler<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape = {},
+  Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 >(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
 export function createAgentHandler(options: object) {

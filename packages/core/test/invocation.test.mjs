@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { MockLanguageModelV3 } from 'ai/test';
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 
 const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });

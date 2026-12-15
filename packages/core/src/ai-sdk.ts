@@ -11,3 +11,5 @@ export { toolContext } from './tools/policies.js';
 export type { TurnContext, ToolPolicies } from './request/options.js';
 export type { ServerTool } from './tools/policies.js';
 export { aiSdk, aiSdkDecisions } from './providers/ai-sdk/decisions.js';
+export { createAgent, type AgentOptions, type AuthenticatedAgentOptions, type Provider } from './providers/ai-sdk/agent.js';
+export type { ModelProvider } from './agent/managed.js';

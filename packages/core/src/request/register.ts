@@ -7,7 +7,7 @@ import type { HostTurn } from './options.js';
 import { checkBudget } from '../usage/limits.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, snapshotOptions } from '../agent/admission.js';
-import type { z } from 'zod';
+import type { GuardFields } from '../tools/guard.js';
 import { bindRequestHandler, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import { prepareReads, type RequestTool, type ReadRegistry } from '../tools/policies.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
@@ -19,7 +19,7 @@ export type RequestAgentOptions<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape = {},
+  Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 > = RequestConnection<I, R> &
   RequestSource<I, Q, HostTurn<C, R, Facts, Scope>> &

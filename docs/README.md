@@ -55,7 +55,7 @@ is never executed locally by the model session.
 
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `createAgent`             | Portable operations, plus SDK tools on AI SDK providers | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
+| `createAgent`             | Portable operations at the root. The `/ai-sdk` factory also accepts SDK tools. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | `createAgentHandler` from `/http` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
@@ -86,7 +86,7 @@ From a checkout of this directory, run `npm ci` and `npm run verify`. The suite 
 
 ### TypeScript setup
 
-The root entry uses AI SDK 6. Include the matching `@types/node` in development dependencies for Node HTTP and Buffer types. The first conversation is checked with TypeScript 5.9, `strict` and `NodeNext`.
+The root entry runs direct providers with Core alone. Import `createAgent` from `@agent-inside/core/ai-sdk` for SDK models. Include the matching `@types/node` in development dependencies for Node HTTP and Buffer types. The first conversation is checked with TypeScript 5.9, `strict` and `NodeNext`.
 
 With `exactOptionalPropertyTypes` also enabled, AI SDK 6.0.220 reports generic tool type errors in its declaration file. If your project permits it, `skipLibCheck` skips declaration checks while retaining type checks on your application. The direct `/structured` entry avoids the AI SDK dependency and is tested with exact optional properties and full declaration checks.
 
@@ -115,11 +115,12 @@ The [API reports](../test/api/) list the status of every entry point.
 
 | Core import | Install alongside Core |
 | --- | --- |
-| `/client`, `/errors` | Nothing |
-| `/context` | Zod 4 for TypeScript only |
-| `/tools`, `/context/schema`, `/presentation`, `/cloudflare`, `/structured`, `/experimental/structured`, `/experimental/responses` | Zod 4 |
-| Root, `/http`, `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
+| Root, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
+| `/tools`, `/context/schema`, `/presentation`, `/cloudflare`, `/experimental/responses` | Zod 4 |
+| `/http`, `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
+
+Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.
 
 Before changing an exported type, run `npm run api:update` and review the
 [declaration reports](../test/api/). `npm run verify` checks for drift and installs
