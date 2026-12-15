@@ -2,36 +2,22 @@ import { readChoice } from '@agent-inside/core/experimental/agent';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
-import { workersJev, workersProvider } from '@agent-inside/core/cloudflare';
+import { workersJev } from '@agent-inside/core/cloudflare';
 import { tasks, fixture, grade, instructions } from './cases.mjs';
 
-const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+import { script, replay } from './replay.mjs';
 
 // Capture the actual Direct review request. No model calls or store access.
 async function capture(task) {
   const calls = [];
-  const reads = task.expected.ask ? [] : Object.keys(task.expected);
   let request;
-  const provider = workersProvider({
-    async run(model, body) {
-      if (body.questions) {
-        if (body.state.proposal?.answer) request = structuredClone(body);
-        const answers = body.questions.difficulty
-          ? { difficulty: choice('routine'), read: choice(reads.length === 1 ? reads[0] : 'other') }
-          : { review: choice('accept') };
-        return { result: { answers, usage: { input_tokens: 1, output_tokens: 1 } } };
-      }
-      const read = reads[calls.length];
-      const name = read ?? 'answer_question';
-      assert.ok(body.tools.some(t => t.name === name));
-      const args = read ? { day: task.day } : { message: JSON.stringify(task.expected) };
-      return {
-        status: 'completed',
-        output: [{ type: 'function_call', name, arguments: JSON.stringify(args) }],
-        usage: { total_tokens: 2 },
-      };
+  const provider = replay({
+    ...script(task, calls),
+    review(proposal, body) {
+      if (proposal.answer) request = structuredClone(body);
+      return 'accept';
     },
-  }, 'replay');
+  }, true);
   const agent = createAgent({ provider, tools: fixture(task, calls), instructions, limits: { maxSteps: 5 } });
   const turn = await agent.run(task.context + '\n' + task.question);
   assert.ok(grade(task, turn.text, calls).success, task.id);

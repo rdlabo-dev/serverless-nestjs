@@ -29,42 +29,27 @@ export const tasks = cases.map(([id, question, expected, day = 0]) => {
   return { id, question, expected, day, boundary, context };
 });
 export function fixture(task, record) {
-  const bookings = [
-    ['confirmed', 2],
-    ['pending', 3],
-    ['walk_in', 1],
-    ['cancelled', 4],
-  ];
-  const counts = {
-    active: bookings.filter(([state]) => state !== 'cancelled').length,
-    guests: bookings.reduce((n, [state, size]) => n + (state === 'cancelled' ? 0 : size), 0),
-    pending: bookings.filter(([state]) => state === 'pending').length,
-    cancelled: bookings.filter(([state]) => state === 'cancelled').length,
+  const ledger = task.boundary ? { active: [1, 4, 7] } : task.expected.ask ? {} : {
+    active: [null, 3], guests: [null, 6], pending: [null, 1], cancelled: [null, 1],
   };
   return Object.fromEntries(
-    Object.keys(counts).map((name) => [
+    Object.entries({
+      active: '有効予約件数（取消を除く）',
+      guests: '有効予約の合計人数',
+      pending: '承認待ち件数',
+      cancelled: '取消件数',
+    }).map(([name, description]) => [
       name,
       defineTool({
         name,
-        description: {
-          active: '有効予約件数（取消を除く）',
-          guests: '有効予約の合計人数',
-          pending: '承認待ち件数',
-          cancelled: '取消件数',
-        }[name],
+        description,
         inputSchema: z.strictObject({
           day: z.number().int().min(-1).max(1).describe('営業日からの差。前日は-1、当日は0、翌日は1。'),
         }),
         execute: ({ day }) => {
-          const value = task.boundary
-            ? name === 'active'
-              ? [1, 4, 7][day + 1]
-              : null
-            : day === 0 && !task.expected.ask
-              ? counts[name]
-              : null;
-          record.push({ name, day, value });
-          return { name, day, value };
+          const result = { name, day, value: ledger[name]?.[day + 1] ?? null };
+          record.push(result);
+          return result;
         },
       }),
     ]),

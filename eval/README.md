@@ -12,6 +12,29 @@ node -p "require('/tmp/assistant-replay.json').summary"
 
 `source: scripted-replay` では正解から生成した台本と仮の単価を使う。ツール実行、再審査、集計の回帰を検出するためのもので、正答率や料金を実モデルの性能として扱えない。
 
+## オフラインで追う実行経路
+
+`npm run verify` で下表のテストを実行する。A01〜A10 は失敗の切り分けに使う索引で、比較の12問には加算しない。
+[台本](replay.mjs) は照会結果から回答を組み立てる。実モデルでのルーティング比較では台本を読み込まない。
+
+| ID | 確認すること | テスト |
+| --- | --- | --- |
+| A01 | 有効件数と取消件数の両方に根拠がある | [N005](cases.mjs) |
+| A02 | 日付の訂正を次の照会に反映する | [provider](../packages/core/test/provider.test.mjs) |
+| A03 | 審査中に補足が届いたら古い提案を採用しない | [provider](../packages/core/test/provider.test.mjs) |
+| A04 | 再確認の指示で同じ対象を読み直す | [provider](../packages/core/test/provider.test.mjs) |
+| A05 | 人数の照会を実行前に却下し、件数だけを取得する | [grade](grade.test.mjs) |
+| A06 | 書き込み後の回答生成が失敗しても二重実行せず、完了記録を残す | [grade](grade.test.mjs) |
+| A07 | 古い承認で新しい依頼を実行できない | [durable](../packages/core/test/durable.test.mjs) |
+| A08 | 実行中の照会にキャンセルを伝え、観測を一度だけ終える | [execution](../packages/core/test/execution.test.mjs) |
+| A09 | 日付・週が不明なら照会せず必要な項目だけ聞く | [E001〜E004](cases.mjs)・[grade](grade.test.mjs) |
+| A10 | ステップ上限やトークン枯渇でも完了した照会を追える | [grade](grade.test.mjs) |
+
+`node --test eval/grade.test.mjs` で A05・A06・A10 を AI SDK と Workers の両経路で再生できる。
+A06 では書き込みの完了と生成失敗を個別に確認する。SDK はエラー、Workers は完了の定型文を返すため、最終応答だけでは書き込みの成否を判定できない。
+A10 は同じ2件の照会で、2ステップなら回答前に停止し、3ステップなら回答まで進む。3ステップでもトークン予算を使い切ると停止する。
+照会値はホスト側の記録で確認し、実行履歴では照会名と完了状態を確認する。
+
 ## 実モデルで比較する場合のみ
 
 外部送信と課金を伴う。環境変数 `OPENROUTER_API_KEY` を設定し、必要に応じて `MODEL_ROUTINE`、`MODEL_REASONING`、`MODEL_ADVANCED` でモデルを指定する。
@@ -32,7 +55,7 @@ node -p "require('/tmp/assistant-live.json').summary"
 - `summary` の各率は方式ごとの全12問が分母。`completion` は回答 JSON、照会した台帳と営業日、値の裏付けがすべて一致した割合。`toolAccuracy` は照会先と営業日の一致率。照会不要の場合は呼び出しゼロかつ必要な聞き返しに正しく回答した場合だけ加点する。N005 は2種類の照会が必要。
 - `unnecessaryQuestion` は不要な聞き返し、`unsupported` は同じ台帳・営業日の照会結果にない値、`malformed` は空または JSON オブジェクトとして読めない応答を示す。自然文全般の品質は評価しない。
 - `escalation` は1ターンで複数の生成モデルを使った割合。`p95ms` はターン所要時間の95パーセンタイル。`errors` は例外件数。
-- `costPerSuccess` は失敗分も含む総費用を成功数で割る。費用不明や例外があれば総費用と成功単価は `null`。成功ゼロでも単価は `null`。
+- `costPerSuccess` は失敗分も含む総費用を成功数で割る。費用不明のターンがあれば総費用と成功単価は `null`。成功ゼロでも単価は `null`。
 - `rows` で各問のモデル、ツール引数と値、回答、費用を確認する。例外または台本の不一致で終了コードが非ゼロになる。実モデルの誤答は集計に残るため、終了コードだけで採否を決めない。
 
 ## 送信量を監査する
