@@ -21,14 +21,13 @@ import { lookupQuestion } from '../routing/questions.js';
 import { registerTools, type AssistantTools } from '../providers/ai-sdk/registry.js';
 import { BudgetDenied } from '../transport/http.js';
 import type { ConversationResult } from '../transport/http.js';
-import { prepareConversation, snapshot, subjectKeys, recentWindow } from '../context/conversation.js';
+import { prepareConversation, snapshot, recentWindow } from '../context/conversation.js';
 import type { Conversation, Observation } from '../context/conversation.js';
 export type { Conversation } from '../context/conversation.js';
 import type { LanguageModel } from 'ai';
 import { modelAssistant } from './model-session.js';
 import type { AiAssistantOptions } from './model-session.js';
 import { compactionThresholds, type CompactionOptions } from '../context/compaction.js';
-import type { Entry } from '../context/history.js';
 import { createJevClassifier, jevMessage } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
@@ -157,12 +156,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     throw new RangeError('Expected a positive contextBytes limit');
   turnTokenLimit(options.maxTurnTokens, defaultAllowance?.maxTurnTokens);
   turnLimits('managed', options.maxSteps);
-  const recall = options.recall ?? {
-    activeBudget: Math.floor(contextBytes / 2),
-    searchable: (entry: Entry<Observation>) =>
-      typeof entry === 'string' ? entry : [entry.text, ...subjectKeys(entry)].join(' '),
-    subjects: subjectKeys,
-  };
   async function run(
     question: string,
     state?: Conversation,
@@ -213,7 +206,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
           signal?.throwIfAborted();
         }
-        const { restored, memory, projectHistory, live } = prepareConversation(state, count, contextBytes, compaction);
+        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state, count, contextBytes, compaction);
         let checkpoint = memory.checkpoint;
         const allowed = thread?.allowedTools;
         const active = allowed ? catalog.filter((tool) => allowed.includes(tool.name)) : catalog;
@@ -273,7 +266,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               maxTextLength: Number.MAX_SAFE_INTEGER,
               startsTurn: (_text, entry) => typeof entry === 'string' || entry.context.role !== 'assistant',
             },
-            recall,
+            recall: options.recall,
             routing: {
               models,
               eligible: thread?.media?.tiers,
@@ -306,8 +299,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           { generation: progress.generation, redirect: progress.redirect, observed: selection.observed },
           ledger.observation,
           {
-            start: memory.incomplete ? Math.max(0, (restored?.messages.length ?? 0) - 2 * Math.ceil(count / 2)) : 0,
-            project: (indices, recentStart) => projectHistory(indices, recentStart, checkpoint),
+            start: () => dialogueStart(checkpoint, !!options.recall),
+            project: (first, bytes, recalled) => projectHistory(first, bytes, checkpoint, recalled),
           },
           thread?.media,
         );

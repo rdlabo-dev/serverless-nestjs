@@ -145,11 +145,12 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
     date: DateLabel,
     include?: (question: T) => boolean,
   ) {
+    const search = options.searchable || options.subjects;
     const { archived, recent } = recallTurns<T, { text: string; context: Projection & { origin: Origin & Metadata } }>(
       dialogueRows(rows),
-      question,
+      search ? question : '',
       {
-        activeBudget: Math.floor(budget / 2),
+        activeBudget: search ? Math.floor(budget / 2) : budget,
         locale: options.locale,
         startsTurn: (row) => row.speaker === 'user',
         include,

@@ -12,7 +12,7 @@ page may only mention delivery.
 | `state.pending`    | Verbatim messages after the accepted checkpoint and before the recent window.                                                              |
 | `state.recent`     | The last six verbatim message strings, including confirmation and recovery turns.                                                         |
 | `state.checkpoint` | A reviewed summary of earlier turns and the last reply it covers.                                                                          |
-| Model input        | Restore the verbatim tail, select recent turns and related older facts, then pack the combined history under 16 KiB.                       |
+| Model input        | Restore the verbatim tail, select recent turns and dated observations, then pack the combined history under 16 KiB.                       |
 
 Set `recentCount` to choose how many messages to keep in `state.recent`.
 It also affects which recent turns the model sees verbatim. With
@@ -130,11 +130,13 @@ exceeds that space, the runtime flags incomplete context and keeps the most
 recent complete turns. Only an accepted summary advances the boundary.
 Keep the original transcript for exact quotations. A summary cannot authorize a write or replace a fresh read.
 
-The [recall policy](../packages/core/src/context/recall.ts) reserves half the history budget for
-recent whole turns. It finds the strongest older word match and groups
-snapshots with matching subject keys. By default a subject is a tool name
-and its serialized arguments. Supply `recall.subjects` as part of a custom
-recall policy when dates or filters should share a product key.
+History uses the latest complete exchanges in order. By default, changing
+the wording of a question cannot pull an older instruction across a gap.
+An exact identifier such as a parcel number can fall outside that window.
+For a known need, supply an AI SDK `recall` policy with `activeBudget` and
+`searchable`, or set `searchable` or `subjects` on `transcriptFormat`.
+[Keyword matching](../packages/core/src/context/recall.ts) can select an
+unrelated turn with similar phrasing. Project only authorized text.
 [Final packing](../packages/core/src/context/history.ts) keeps that archive group together or drops
 it together. The byte limit applies to the history envelope, excluding
 system instructions, schemas, in-turn feedback and output.
@@ -147,7 +149,7 @@ For a fixed conversation on `@agent-inside/core/structured`, bind `encryptedConv
 as the conversation store. Use an AES-GCM CryptoKey and a unique authorized
 conversation scope. Load ciphertext bytes (or undefined) and save bytes.
 The host manages keys and access. Structured reads retain observations
-separately from recent messages so recall can select older evidence.
+separately from recent messages, newest first within the evidence budget.
 Only return facts suitable for storage and future model calls.
 
 For an existing client transcript, `transcriptFormat` from
@@ -353,10 +355,9 @@ Use `canCompact(rows)` to check for a usable checkpoint boundary separately.
 ### Corrections and past observations
 
 The AI SDK chat path replays a contiguous suffix as dialogue. Earlier
-matches stay in chronological order in the historical context. After
-compaction, only the reviewed checkpoint and dated tool observations
-represent the covered turns. A matching old question cannot become a new
-instruction. When the backlog is too large, the runtime tries to preserve
-the reply pair after a match as well. A gap can still hide a correction.
+unsummarized exchanges fit into a separate bounded backlog, newest first,
+and are shown chronologically. A reviewed checkpoint represents older
+dialogue. Dated observations may outlive the surrounding prose.
+A gap or an inaccurate summary can hide a correction.
 Ask for clarification or check a current record before relying on a past
 value. See the [offline history example](../examples/history.mjs).

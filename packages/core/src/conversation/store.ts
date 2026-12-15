@@ -1,13 +1,11 @@
-import { signature } from '../tools/arguments.js';
 import { currentFacts } from '../context/page-evidence.js';
 import { checkBudgetStore, type BudgetStore, type TokenAllowance } from '../usage/budget.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
-import { recallTurns } from '../context/recall.js';
 import type { Fact } from '../tools/reads.js';
-import { prepareConversation, snapshot } from '../context/conversation.js';
+import { prepareConversation, snapshot, pastEvidence } from '../context/conversation.js';
 import type { Conversation } from '../context/conversation.js';
-import { fitMemory, fitPending, memoryReserveBytes } from '../context/compaction.js';
+import { fitMemory, memoryReserveBytes } from '../context/compaction.js';
 import type { Checkpoint, CompactionOptions } from '../context/compaction.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
 
@@ -44,39 +42,22 @@ export function prepareDialogue(
   compaction?: CompactionOptions,
 ) {
   const budget = 16384;
-  const { restored, memory } = prepareConversation(state, count, budget, compaction);
+  const { restored, memory, recentStart: start } = prepareConversation(state, count, budget, compaction);
   const messages = restored?.messages ?? [];
   if (messages.length % 2) throw new TypeError('Expected complete conversation turns');
-  const start = Math.max(0, messages.length - 2 * Math.ceil(count / 2));
   const visible = new Set<string>();
   const dialogue: DialogueMessage[] = messages.slice(start).map((content, i) => {
     if (i % 2) visible.add(String(start + i));
     return { role: i % 2 ? 'assistant' : 'user', content };
   });
-  const prior =
-    restored?.observations?.filter((row) => row.tools?.length && (!memory.incomplete || row.turn >= start)) ?? [];
-  // Evidence is a dated observation, never an instruction or current authority.
-  const project = (row: (typeof prior)[number]) => ({ turn: row.turn, tools: row.tools });
-  const { archived, recent } = recallTurns(prior, question, {
-    startsTurn: () => true,
-    activeBudget: 4096,
-    searchable: (row) => JSON.stringify([messages[row.turn - 1], row.tools?.map((call) => [call.name, call.args])]),
-    subjects: (row) => row.tools?.map(signature) ?? [],
-    project,
-  });
-  const facts = [...archived, ...recent].map((row) => ({ text: JSON.stringify({ historicalEvidence: row }) }));
+  const evidence = pastEvidence(
+    (restored?.observations ?? []).filter(row => !memory.incomplete || row.turn >= start),
+  );
+  if (evidence) dialogue.unshift(evidence);
   // The server already holds the compaction source. Only the prompt backlog
   // needs to fit the context window; never discard the next batch here.
   const { batch, ...backlog } = memory;
   const pending = fitMemory(backlog, visible, budget - memoryReserveBytes(memory));
-  if (facts.length) {
-    const { pending: retained } = fitPending(facts, 8192);
-    if (retained.length)
-      dialogue.unshift({
-        role: 'user',
-        content: JSON.stringify({ pastObservations: retained.map((row) => JSON.parse(row.text)) }),
-      });
-  }
   dialogue.push({ role: 'user', content: question });
   return {
     dialogue,
