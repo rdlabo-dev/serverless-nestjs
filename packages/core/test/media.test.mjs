@@ -108,3 +108,16 @@ test('difficulty cannot be downgraded to satisfy attachment constraints', async 
   assert.notEqual(result.finishReason, 'completed');
   assert.equal(calls.length, 0);
 });
+
+test('model catalogs may expose tiers through prototype getters', async () => {
+  const { agent, calls } = setup(provider => {
+    const { routine, reasoning, advanced } = provider.models;
+    provider.models = new class {
+      get routine() { return routine; }
+      get reasoning() { return reasoning; }
+      get advanced() { return advanced; }
+    }();
+  });
+  await agent.run('Hello', { scope: ['owner'] });
+  assert.equal(calls[0].modelId, 'small');
+});

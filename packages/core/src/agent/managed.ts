@@ -119,7 +119,8 @@ export type ConnectedOptions = Connection &
   };
 
 function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>, media?: MediaSupport): Runtime {
-  const models = { ...options.models };
+  const { routine, reasoning, advanced } = options.models;
+  const models = { routine, reasoning, advanced };
   for (const tier of ['routine', 'reasoning', 'advanced'] as const) {
     const model = models[tier];
     if (typeof model === 'string' ? !model.trim() : typeof model?.doGenerate !== 'function')
