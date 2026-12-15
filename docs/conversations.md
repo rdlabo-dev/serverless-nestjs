@@ -141,7 +141,7 @@ result to the current model and keeps any separate host references.
 
 ### Conversation results
 
-`run` resolves to a `Turn`. Both the agent and thread also expose
+`run` resolves to a `RunResult`. Both the agent and thread also expose
 `runStreamed` for progress events. The final event and the result promise
 share the same turn. These events describe execution, not token deltas.
 

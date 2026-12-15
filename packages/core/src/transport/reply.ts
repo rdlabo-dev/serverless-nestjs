@@ -63,8 +63,7 @@ export function parseReply(
   const { text, threadId, finishReason } = payload;
   if (
     typeof text !== 'string' ||
-    typeof threadId !== 'string' ||
-    !threadId ||
+    (threadId !== null && (typeof threadId !== 'string' || !threadId)) ||
     (finishReason !== 'completed' && finishReason !== 'interrupted') ||
     !metadata.usage
   )
@@ -72,6 +71,7 @@ export function parseReply(
   if (finishReason === 'interrupted') {
     const value = payload.interrupt;
     if (
+      threadId === null ||
       !record(value) ||
       typeof value.interruptId !== 'string' ||
       !value.interruptId.trim() ||

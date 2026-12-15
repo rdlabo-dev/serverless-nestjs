@@ -18,7 +18,7 @@ export type {
 } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeTurn } from './usage/summary.js';
-export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
+export { FinishReason, type RunResult, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export {

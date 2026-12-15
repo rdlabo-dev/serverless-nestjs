@@ -5,39 +5,43 @@ import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.j
 import type { RunEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
-import type { Turn } from './turn.js';
-export type TurnEvent<T = never> = RunEvent<Turn<T>>;
-export interface StreamedTurn<T = never> {
+import type { RunResult } from './turn.js';
+type Identified<T, I> = RunResult<T> & { threadId: I };
+export type TurnEvent<T = never, I extends Id = Id> = RunEvent<Identified<T, I>>;
+export interface StreamedTurn<T = never, I extends Id = Id> {
   steer(message: string): boolean;
   cancel(): boolean;
-  events: AsyncIterable<TurnEvent<T>>;
-  result: Promise<Turn<T>>;
+  events: AsyncIterable<TurnEvent<T, I>>;
+  result: Promise<Identified<T, I>>;
 }
 type Args<C, O> = object extends C ? [options?: O] : [options: O];
 type Mode = ExecutionConfig | undefined;
-type Runner<C, O, E extends Mode = undefined> = true extends (
+type Id = string | null;
+type Runner<C, O, E extends Mode = undefined> = RunMethods<C, O & { threadId?: string | undefined }, E, string> &
+  (null extends O[keyof O & 'threadId']
+    ? RunMethods<never, O & { threadId: null }, E, null> & RunMethods<never, O, E, Id>
+    : {});
+type RunMethods<C, O, E extends Mode, I extends Id> = true extends (
   E extends { readonly checkpoints?: infer Enabled } ? Enabled : false
 )
-  ? TextRunner<C, O>
-  : StructuredRunner<Omit<O, 'output'>> & TextRunner<C, O>;
-interface StructuredRunner<O> {
-  run: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => Promise<Turn<z.output<S>>>;
-  runStreamed: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => StreamedTurn<z.output<S>>;
+  ? TextRunner<C, O, I>
+  : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
+interface StructuredRunner<O, I extends Id> {
+  run: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => Promise<Identified<z.output<S>, I>>;
+  runStreamed: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => StreamedTurn<z.output<S>, I>;
 }
-interface TextRunner<C, O> {
-  /** Execute one turn. Inspect finishReason before using text. */
-  run: (message: AgentInput, ...args: Args<C, O>) => Promise<Turn>;
-  /** Observe progress and await the same Turn as run(). */
-  runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedTurn;
+interface TextRunner<C, O, I extends Id> {
+  run: (message: AgentInput, ...args: Args<C, O>) => Promise<Identified<never, I>>;
+  runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedTurn<never, I>;
 }
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? {
-      resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Turn>;
+      resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
     }
   : {}) &
   (E extends { checkpoints: true }
     ? {
-        recover: (runId: string, ...args: Args<C, O>) => Promise<Turn>;
+        recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
         discard(
           runId: string,
           options?: Omit<O, 'context'> & { context?: never; limits?: never; calendar?: never; ephemeral?: never },
@@ -51,7 +55,7 @@ export type Thread<C extends object = object, Name extends string = string, E ex
   E
 > &
   ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
-export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
+export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & {
   startThread: (options?: ThreadOptions) => Thread<C, Name>;
   resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
 }
@@ -59,7 +63,7 @@ type Scoped = { scope: readonly [string, ...string[]] };
 /** A resumable operation must be bound to an owner on its first request. */
 export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<
   C & Scoped,
-  RunOptions<C, Name> & Scoped,
+  RunOptions<C, Name> & Scoped & (E extends undefined ? {} : { threadId?: string | undefined }),
   E
 > & {
   startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
@@ -78,10 +82,10 @@ type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; sco
 type ProtectedThreadRun = ProtectedRun & { principal?: never; threadId?: never };
 export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> &
   ThreadMethods<object, ProtectedThreadRun, E>;
-export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string | undefined };
+export type AuthenticatedRunOptions<P> = ProtectedRun & { principal: P; threadId?: string | null | undefined };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
   { principal: P },
-  AuthenticatedRunOptions<P>,
+  AuthenticatedRunOptions<P> & (E extends undefined ? {} : { threadId?: string | undefined }),
   E
 > & {
   startThread: (options: Owner<P>) => AuthenticatedThread<E>;

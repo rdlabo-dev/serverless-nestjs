@@ -93,8 +93,8 @@ export type ThreadRunOptions<C extends object = object, Name extends string = st
 export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> &
   OwnerOptions & {
     output?: never;
-    /** Omit for a new chat. Unknown IDs never start a replacement conversation. */
-    threadId?: string | undefined;
+    /** Omit for a new chat. Use null for a run without history. Unknown IDs never start a replacement conversation. */
+    threadId?: string | null | undefined;
   };
 function temporary(value: ExecutionOptions['ephemeral']) {
   if (value === undefined) return;

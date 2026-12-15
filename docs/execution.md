@@ -25,8 +25,8 @@ const thread = agent.resumeThread(threadId, { principal });
 const turn = await thread.recover(runId);
 ```
 
-Every server-side turn includes `turn.threadId` and `turn.runId`, including
-failed and cancelled runs. Keep the starting event if the process may exit
+Every server-side run includes `turn.threadId` and `turn.runId`, including
+failed and cancelled runs. An explicit one-off run has a null thread ID. Keep the starting event if the process may exit
 before returning a turn. A recovery keeps the original execution ID on the
 turn. Events and trace entries identify each new inference segment separately.
 The public HTTP response excludes the execution ID.

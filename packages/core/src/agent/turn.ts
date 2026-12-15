@@ -29,7 +29,7 @@ export interface TurnDetails {
   /** Original execution ID. Keep server-side for recovery. */
   runId: string;
   text: string;
-  threadId: string;
+  threadId: string | null;
   usage: Usage;
   budget?: Budget;
   trace: Trace;
@@ -42,10 +42,10 @@ type Completed<T> = [T] extends [never]
 type Result<Success> = TurnDetails &
   (
     | ({ finishReason: 'completed'; errorCode?: never } & Success)
-    | ({ finishReason: 'interrupted'; interrupt: Interrupt; errorCode?: never } & PublicResponse)
+    | ({ finishReason: 'interrupted'; threadId: string; interrupt: Interrupt; errorCode?: never } & PublicResponse)
     | ({ finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>; errorCode: AgentErrorCode } & PublicResponse)
   );
-export type Turn<T = never> = Result<Completed<T>>;
+export type RunResult<T = never> = Result<Completed<T>>;
 // A request handler already has a configured public reply projection.
 export type RequestTurn<T> = Result<{ output: T } & PublicResponse>;
 
@@ -56,13 +56,13 @@ export function failureReason(code: AgentErrorCode, maxStepsReached = false) {
 }
 
 export function finishTurn(
-  threadId: string,
+  threadId: string | null,
   accounting: TurnAccounting | undefined,
   outcome:
     | { interrupt: Interrupt }
     | { text: string; structured?: { data: unknown } }
     | { errorCode: AgentErrorCode; maxStepsReached?: boolean; denial?: Response },
-): Turn {
+): RunResult {
   const { usage, trace = [], budget } = accounting ?? {};
   const balance = budget && {
     limitTokens: budget.limitTokens,
@@ -95,9 +95,11 @@ export function finishTurn(
     };
   }
   if ('interrupt' in outcome) {
+    if (threadId === null) throw new TypeError('Approval requires a thread');
     const interrupt = Object.freeze(outcome.interrupt);
     return {
       ...details,
+      threadId,
       finishReason: 'interrupted',
       text: interrupt.summary,
       interrupt,
@@ -122,7 +124,8 @@ export function finishTurn(
     ...(structured && { output: structured.data }),
     finishReason: FinishReason.Completed,
     toResponse(options?: { serialize: (output: unknown) => unknown }) {
-      const headers = { 'Cache-Control': 'no-store', 'X-Thread-Id': threadId };
+      const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+      if (threadId !== null) headers['X-Thread-Id'] = threadId;
       if (structured) {
         if (typeof options?.serialize !== 'function') throw new TypeError('Select public output with serialize');
         return projectedResponse(options.serialize(structured.data), headers);

@@ -179,9 +179,9 @@ scopedAgent.run(req, { ...scopeOptions, allowedTools: ['stock'] });
 // @ts-expect-error Annotating a catalog must retain its tool names.
 scopedAgent.run(req, { ...scopeOptions, allowedTools: ['reserve'] });
 
-import { FinishReason, type Turn } from '@agent-inside/core';
+import { FinishReason, type RunResult } from '@agent-inside/core';
 const resumed = shared.resumeThread('id', { scope: ['tenant', 'user'] });
-const streamed: Promise<Turn> = resumed.runStreamed(req, { context: scopeOptions.context }).result;
+const streamed: Promise<RunResult> = resumed.runStreamed(req, { context: scopeOptions.context }).result;
 // @ts-expect-error Streamed runs need the current services too.
 shared.runStreamed(req);
 // @ts-expect-error A handle cannot be retargeted.

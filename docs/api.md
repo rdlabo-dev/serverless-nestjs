@@ -8,7 +8,7 @@ For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
 `AgentInput` accepts text. Each call starts a run. A thread binds runs to
-one owner and conversation. A Turn reports the outcome of a run.
+one owner and conversation. A RunResult reports the outcome of a run.
 
 For a [typed HTTP request](screen.md), import `createAgentHandler` from
 `@agent-inside/core/http`. It owns validation, preparation and reply delivery.
@@ -24,14 +24,14 @@ for local use. On a server, share the agent and bind the current caller on each 
 
 | Method                                  | Returns         | When to use it                                      |
 | --------------------------------------- | --------------- | --------------------------------------------------- |
-| `agent.run(message, options?)`          | `Promise<Turn>` | Start a chat or supply a saved ID                   |
+| `agent.run(message, options?)`          | `Promise<RunResult>` | Start a chat or supply a saved ID                   |
 | `agent.runStreamed(message, options?)`  | `StreamedTurn`  | Observe live progress and await the final result    |
 | `agent.startThread({ scope }?)`         | `Thread`        | Keep a handle with a new `id`                       |
 | `agent.resumeThread(id, { scope }?)`    | `Thread`        | Bind a saved ID and check ownership on the next run |
-| `thread.run(message, options?)`         | `Promise<Turn>` | Continue with the handle's owner and ID             |
+| `thread.run(message, options?)`         | `Promise<RunResult>` | Continue with the handle's owner and ID             |
 | `thread.runStreamed(message, options?)` | `StreamedTurn`  | Continue with progress events                       |
-| `thread.resume(decision, options?)` | `Promise<Turn>` | With interrupts enabled. [Approve or decline a stored action](confirmation.md) |
-| `thread.recover(runId, options?)` | `Promise<Turn>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
+| `thread.resume(decision, options?)` | `Promise<RunResult>` | With interrupts enabled. [Approve or decline a stored action](confirmation.md) |
+| `thread.recover(runId, options?)` | `Promise<RunResult>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
 | `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
 
 When you configure `storage.conversations` or use a [manual tool catalog](tools.md#share-a-catalog-across-requests), supply a server-derived
@@ -105,9 +105,22 @@ the entire agent. Changing a conversation ID never resets an account.
 Never spread user JSON into run options. Derive permissions on the server
 and enforce access inside each tool. See [permission changes](http.md#per-user-tool-permissions).
 
-## Turn
+### Run without conversation history
 
-Use `turn.finishReason` to narrow `Turn`.
+```ts
+const result = await agent.run('Summarize current stock', { threadId: null });
+```
+
+Omit `threadId` to start a chat. Pass an existing ID to continue it.
+Pass `null` for one request without a thread. The agent skips conversation
+locks, reads and writes. The same permissions, owner requirements, limits
+and usage accounting still apply. The result has `threadId: null` and
+the response omits `X-Thread-Id`. Interrupts and execution checkpoints
+require a thread. A stored thread handle always keeps its own identity.
+
+## RunResult
+
+Use `turn.finishReason` to narrow `RunResult`.
 On success, read the answer from `turn.text`. For application-specific terminal
 objects see [structured replies](structured.md).
 
@@ -146,7 +159,7 @@ observed usage but cannot confirm a balance. Reconcile it with your store.
 
 Invalid configuration, malformed IDs, unknown tool names and malformed
 reservation grants can throw. Handle these integration errors separately
-from a failed Turn. A well-formed ID under the wrong scope returns
+from a failed RunResult. A well-formed ID under the wrong scope returns
 `thread_not_found`. Never retry that request under an unscoped ID.
 
 ## Streaming
@@ -163,10 +176,10 @@ const turn = await result;
 return turn.toResponse();
 ```
 
-Invalid messages and malformed thread IDs return an error Turn before execution. In that case the iterator yields only `turn.completed` and the server observer receives no events. A well-formed unknown ID enters execution for the storage lookup and emits both lifecycle events. Neither case calls a model.
+Invalid messages and malformed thread IDs return an error RunResult before execution. In that case the iterator yields only `turn.completed` and the server observer receives no events. A well-formed unknown ID enters execution for the storage lookup and emits both lifecycle events. Neither case calls a model.
 
 Execution starts immediately. Consuming `events` is optional. A valid run emits
-`turn.started`, progress and finally `turn.completed` with the same Turn as
+`turn.started`, progress and finally `turn.completed` with the same RunResult as
 `result`. Inspect its finish reason even on completion. If execution rejects,
 the iterator and result both report the failure. Pass a signal to cancel.
 These are progress events, without token deltas. The example returns JSON
@@ -199,7 +212,7 @@ The observer receives metadata only. Keep model and tool names free of
 personal information. Arguments, prompt text, outputs, thread IDs, scope
 and exception details stay out of observer events. The progress events
 match `runStreamed()`. The trusted stream additionally carries a thread ID
-on start and a Turn on success or a resolved failure. HTTP SSE keeps its
+on start and a RunResult on success or a resolved failure. HTTP SSE keeps its
 own wire format. Receiving headers does not imply completion.
 
 Callbacks run synchronously in event order. Returned promises are not awaited.

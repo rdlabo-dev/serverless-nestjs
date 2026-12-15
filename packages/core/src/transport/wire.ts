@@ -18,7 +18,7 @@ export interface Interrupt {
 }
 export type TurnResponse = {
   text: string;
-  threadId: string;
+  threadId: string | null;
   usage: TokenReport['usage'];
   budget?: TokenBudget;
-} & ({ finishReason: 'completed' } | { finishReason: 'interrupted'; interrupt: Interrupt });
+} & ({ finishReason: 'completed' } | { finishReason: 'interrupted'; threadId: string; interrupt: Interrupt });

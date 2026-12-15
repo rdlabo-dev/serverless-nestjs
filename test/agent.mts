@@ -42,7 +42,7 @@ export const options = {
     }
     if (event.type === 'turn.completed') {
       event.totalTokens.toFixed();
-      // @ts-expect-error Only the trusted result stream includes the Turn.
+      // @ts-expect-error Only the trusted result stream includes the RunResult.
       event.turn;
     }
     // @ts-expect-error Observers cannot change events.
@@ -321,3 +321,13 @@ if (projected.finishReason === 'completed') {
   // @ts-expect-error Nested asynchronous values cannot be serialized either.
   projected.toResponse({ serialize: value => ({ nested: Promise.resolve(value) }) });
 }
+
+const firstChatId: string = (await agent.run('red', { principal })).threadId;
+const temporaryId: null = (await agent.runStreamed('red', { principal, threadId: null }).result).threadId;
+const maybeTemporary: { threadId?: null } = {};
+// @ts-expect-error An omitted threadId starts a conversation.
+const unsafeId: null = (await agent.run('red', { principal, ...maybeTemporary })).threadId;
+// @ts-expect-error A thread always owns its ID.
+ordinary.run<null>('red');
+// @ts-expect-error Checkpoints need persistent state.
+durable.run('red', { principal, threadId: null });
