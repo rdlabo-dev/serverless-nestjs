@@ -24,7 +24,12 @@ export function workspaceRoutes(resource: string) {
   };
 }
 
-export type TokenLifetime = (typeof workspacePolicy.tokenLifetimes)[number];
+/** Durations in days. Half a day represents twelve hours. */
+export type TokenLifetime = number | 'never';
+export interface TokenDurations {
+  readonly days: readonly number[];
+  readonly defaultDays: number;
+}
 export interface TokenForm {
   label: string;
   write: boolean;
@@ -40,13 +45,22 @@ export interface TokenOptions {
 export function tokenOptions(
   permissions: readonly string[],
   allowNonExpiringTokens = false,
+  durations?: TokenDurations,
 ): TokenOptions | null {
   if (!permissions.includes(WorkspaceScope.Read) || !permissions.includes(WorkspaceScope.Issue)) return null;
+  const days = durations?.days ?? workspacePolicy.tokenLifetimes.filter((value) => value !== 'never');
+  const lifetime = durations?.defaultDays ?? workspacePolicy.tokenDays;
+  const now = Date.now();
+  const validDays = (value: number) => {
+    if (typeof value !== 'number' || value <= 0) return false;
+    const ms = value * 86400000;
+    return Number.isSafeInteger(ms) && Number.isFinite(new Date(now + ms).getTime());
+  };
+  if (!days.includes(lifetime) || !days.every(validDays))
+    throw new TypeError('Invalid workspace token durations');
   return {
-    lifetimes: workspacePolicy.tokenLifetimes.filter(
-      (days) => days !== 'never' || allowNonExpiringTokens === true,
-    ),
-    defaults: { label: '', write: false, lifetime: workspacePolicy.tokenDays },
+    lifetimes: allowNonExpiringTokens === true ? [...days, 'never'] : days,
+    defaults: { label: '', write: false, lifetime },
     labelLength: workspacePolicy.labelLength,
     canWrite: permissions.includes(WorkspaceScope.Write),
   };

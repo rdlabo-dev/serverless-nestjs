@@ -9,6 +9,8 @@ type Execute<Q> = (statement: Q) => Promise<MysqlResult>;
 export interface MysqlWorkspaceOptions<Q, Table> {
   sql(parts: TemplateStringsArray, ...values: (Table | string | number)[]): Q;
   table: Table;
+  /** Opt in to usage timestamps and a bounded reissue window for personal tokens. */
+  tokenHistoryMs?: number;
   execute: Execute<Q>;
   transaction<T>(work: (execute: Execute<Q>) => Promise<T>): Promise<T>;
 }
@@ -46,17 +48,36 @@ function decode([result]: MysqlResult): WorkspaceRecord[] {
 export function createMysqlWorkspaceStore<Q, Table>({
   sql,
   table,
+  tokenHistoryMs = 0,
   execute,
   transaction,
 }: MysqlWorkspaceOptions<Q, Table>): WorkspaceStore {
+  if (!Number.isSafeInteger(tokenHistoryMs) || tokenHistoryMs < 0) throw new TypeError('Invalid token history window');
   return {
+    ...(tokenHistoryMs > 0 && {
+      async recordTokenUse(id: string, at: number) {
+        const key = 'token:' + id;
+        await execute(
+          sql`UPDATE ${table} SET data=JSON_SET(data,'$.lastUsedAt',${at})
+              WHERE record_key=${key} AND expires_at>${at}
+              AND COALESCE(JSON_EXTRACT(data,'$.lastUsedAt'),0)<${at}`,
+        );
+      },
+    }),
     async get(key) {
       const rows = await execute(
         sql`SELECT data,approved FROM ${table} WHERE record_key=${key} AND expires_at>${Date.now()}`,
       );
       return decode(rows)[0];
     },
-    async list(owner) {
+    async list(owner, includeExpiredTokens = false) {
+      if (includeExpiredTokens && tokenHistoryMs > 0) {
+        const now = Date.now();
+        return decode(await execute(
+          sql`SELECT data,approved FROM ${table} WHERE user_id=${owner} AND expires_at>${now - tokenHistoryMs}
+            AND (expires_at>${now} OR (record_key LIKE 'token:%' AND JSON_EXTRACT(data,'$.parent') IS NULL))`,
+        ));
+      }
       return decode(
         await execute(
           sql`SELECT data,approved FROM ${table} WHERE user_id=${owner} AND expires_at>${Date.now()}`,
@@ -71,7 +92,11 @@ export function createMysqlWorkspaceStore<Q, Table>({
         const now = Date.now();
         // Lock cleanup rows consistently, then reclaim the requested key even beyond this batch.
         await run(
-          sql`DELETE FROM ${table} WHERE expires_at<=${now} ORDER BY expires_at,record_key LIMIT 100`,
+          tokenHistoryMs > 0
+            ? sql`DELETE FROM ${table} WHERE expires_at<=${now}
+                AND (expires_at<=${now - tokenHistoryMs} OR record_key NOT LIKE 'token:%' OR JSON_EXTRACT(data,'$.parent') IS NOT NULL)
+                ORDER BY expires_at,record_key LIMIT 100`
+            : sql`DELETE FROM ${table} WHERE expires_at<=${now} ORDER BY expires_at,record_key LIMIT 100`,
         );
         await run(sql`DELETE FROM ${table} WHERE record_key=${key} AND expires_at<=${now}`);
         try {

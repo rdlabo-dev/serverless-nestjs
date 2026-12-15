@@ -362,3 +362,24 @@ Use an InnoDB table with unique `record_key` (80 characters) and `id` (64 charac
 `user_id` matching your principal IDs, `expires_at BIGINT UNSIGNED`, `approved BOOLEAN DEFAULT FALSE`
 and `data JSON`. All columns are required. Index `(user_id, expires_at)` and `expires_at`.
 Use case-sensitive identifiers and strict SQL mode. Non-expiring tokens retain a null expiry in JSON.
+
+### Personal token lifetimes and recent activity
+
+For workspace management, pass `tokenDurations: { days: [0.5, 1, 7], defaultDays: 7 }`
+to offer twelve hours, one day and one week. Non-expiring credentials still
+require `allowNonExpiringTokens: true`. OAuth token lifetimes are independent.
+Durations must be positive, resolve to whole milliseconds and produce a valid expiry date.
+The default policy offers seven, thirty and ninety days and selects ninety.
+
+With the MySQL adapter, set `tokenHistoryMs` to a positive duration to record
+the start time of the latest personal token request that returned HTTP 2xx.
+Recording runs in the background with Workers `waitUntil` and is best effort. The same option lets the owner see
+recently expired personal tokens in the management view. Authentication
+and normal storage reads always exclude expired records. The history window
+does not extend access. Revoking a live token removes its record immediately. Reissue
+by creating a new token with a new secret, without copying write access.
+
+For custom stores, keep `get` and `list(owner)` limited to live records.
+Only `list(owner, true)` may include recently expired personal tokens.
+An optional `recordTokenUse(id, at)` receives the token ID and a Unix timestamp
+in milliseconds. Preserve the latest timestamp if requests finish out of order.

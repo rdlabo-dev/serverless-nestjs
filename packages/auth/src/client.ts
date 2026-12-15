@@ -14,7 +14,7 @@ interface Capabilities {
   canIssue: boolean;
 }
 export type WorkspaceConnection = Capabilities & { id: string; label: string } & (
-    { kind: 'grant' } | { kind: 'token'; expiresAt: number | null }
+    { kind: 'grant' } | { kind: 'token'; expiresAt: number | null; lastUsedAt?: number }
   );
 export interface WorkspaceApproval {
   id: string;
