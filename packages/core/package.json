@@ -1,6 +1,6 @@
 {
   "name": "@agent-inside/core",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "description": "Add an AI assistant to your TypeScript app with tools, model routing, reviewed tool calls, conversation memory and per-turn usage.",
   "license": "MIT",

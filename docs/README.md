@@ -1,5 +1,18 @@
 # Developer guide
 
+## Choose an integration
+
+- **Server-owned chat.** Use `createAgent` from the root for a custom provider or from `/ai-sdk` for AI SDK models. Keep the [conversation](conversations.md) on the server. Use [messageHistory](context.md) when your app already stores messages.
+- **Client-owned chat.** Use `createAgentHandler` from `/ai-sdk` and a [transcript archive](context.md) when only the device can decrypt history. Pass incomplete history explicitly and keep the last usable checkpoint until the gap is resolved.
+- **Approval over HTTP.** Run the [shop example](../examples/approval.mjs) to see how the [client](http.md) validates an early reply and handles a confirmation request before the server resumes the write.
+- **Chat and MCP.** Start with [shared permissions](../examples/shared.mjs). The [restaurant example](../examples/restaurant/) adds separate limits for business operations and model usage.
+
+## Test a local preview
+
+Run `npm ci` and `npm run preview` at the repository root. The consumer tests install local archives and check exported files, types and matching versions. Install the resulting archives you need together in one npm command. Use the same preview version for every Agent Inside dependency.
+
+## Learn the basics
+
 Start with [one conversation](../README.md#first-conversation).
 
 ## Five concepts

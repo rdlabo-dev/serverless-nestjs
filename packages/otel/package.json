@@ -1,6 +1,6 @@
 {
   "name": "@agent-inside/otel",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,7 @@
     "README.md"
   ],
   "peerDependencies": {
-    "@agent-inside/core": "0.0.0",
+    "@agent-inside/core": "0.1.0-alpha.1",
     "@opentelemetry/api": "^1.10.0"
   },
   "devDependencies": {
