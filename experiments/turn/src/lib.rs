@@ -1,5 +1,7 @@
 // Private replay slice. The host supplies validated proposals and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
+mod routing;
+
 #[cfg(not(target_arch = "wasm32"))]
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -61,7 +63,7 @@ pub struct Turn {
     actions: Vec<String>,
     phase: Phase,
     remaining: u32,
-    promoted: bool,
+    tiers: Vec<&'static str>,
     correction: Option<&'static str>,
     scope: Scope,
     rejected: Vec<Call>,
@@ -93,7 +95,13 @@ impl Turn {
             system.push(' ');
             system.push_str(correction);
         }
-        json!({"generate":{"system":system, "promoted":self.promoted, "evidence":evidence, "tools":self.tools()}})
+        json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":self.tools()}})
+    }
+
+    fn promote(&mut self) {
+        if self.tiers.len() > 1 {
+            self.tiers.remove(0);
+        }
     }
 
     fn repair(&mut self, verdict: &Value, call: Option<&Call>) -> Result<Value, &'static str> {
@@ -111,7 +119,7 @@ impl Turn {
                 self.rejected.push(call.clone());
             }
             Some("retry") => {
-                self.promoted = true;
+                self.promote();
                 if matches!(self.scope, Scope::Correct(_))
                     || (!self.completed.is_empty()
                         && !matches!(self.scope, Scope::Reply)
@@ -149,7 +157,7 @@ impl Turn {
     // A generation that missed a required lookup or repeated a completed
     // read never reached review. Promote the next attempt in either case.
     fn regenerate(&mut self) -> Value {
-        self.promoted = true;
+        self.promote();
         self.generate(Value::Null)
     }
 
@@ -192,7 +200,10 @@ impl Turn {
         // A malformed receipt must never reopen a write.
         let phase = std::mem::replace(&mut self.phase, Phase::End);
         Ok(match phase {
-            Phase::Start if input.is_null() => self.generate(Value::Null),
+            Phase::Start => {
+                self.tiers = routing::attempts(input)?;
+                self.generate(Value::Null)
+            }
             Phase::Generate => {
                 self.propose(serde_json::from_value(input).map_err(|_| "invalid proposal")?)?
             }
@@ -251,7 +262,7 @@ fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
         actions,
         phase: Phase::Start,
         remaining,
-        promoted: false,
+        tiers: Vec::new(),
         correction: None,
         scope: Scope::All,
         rejected: vec![],
@@ -323,7 +334,7 @@ mod tests {
             if verdict == "lookup" {
                 let next = turn.advance(json!({"text":"12"})).unwrap();
                 assert_eq!(next["generate"]["tools"], json!(["stock"]));
-                assert_eq!(next["generate"]["promoted"], true);
+                assert_eq!(next["generate"]["tier"], "reasoning");
             }
             let write = json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]});
             assert!(turn.advance(write).is_err());

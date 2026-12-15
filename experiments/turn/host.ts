@@ -1,6 +1,6 @@
 // Compiled for Node and workerd. Tool implementations belong to the host.
 import { Turn } from './dist/turn_probe.js';
-export { initSync } from './dist/turn_probe.js';
+export { initSync, Turn } from './dist/turn_probe.js';
 import type cases from './cases.json';
 
 import { inventory } from './fixture.ts';
@@ -12,7 +12,7 @@ export async function replay(scenario: typeof cases[number]) {
   const prompts: string[] = [];
   const rubrics: string[] = [];
   const reviewed: string[] = [];
-  const generations: boolean[] = [];
+  const generations: string[] = [];
   const evidence = [];
   const offered: string[][] = [];
   let response: unknown = null;
@@ -22,7 +22,7 @@ export async function replay(scenario: typeof cases[number]) {
       if ('generate' in request) {
         prompts.push(request.generate.system);
         offered.push(request.generate.tools);
-        generations.push(request.generate.promoted);
+        generations.push(request.generate.tier);
         if (request.generate.evidence) evidence.push(request.generate.evidence);
         response = scenario.steps[generations.length - 1];
       } else if ('review' in request) {

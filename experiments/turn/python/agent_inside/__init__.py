@@ -68,12 +68,12 @@ class Agent:
                     or (type(value) is int and abs(value) >= 2**53)):
                 raise ValueError(f"Invalid argument: {name}.{key}")
 
-    async def run(self, question: str, *, max_steps=5) -> Result:
+    async def run(self, question: str, *, max_steps=5, routing=None) -> Result:
         reads = [n for n, t in self._tools.items() if t["kind"] == "read"]
         actions = [n for n, t in self._tools.items() if t["kind"] == "action"]
         turn = Turn(max_steps, reads, actions)
         history = []
-        response = None
+        response = routing
         while True:
             request = json.loads(turn.step(json.dumps(response, allow_nan=False)))
             if "generate" in request:
@@ -83,7 +83,7 @@ class Agent:
                 offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
-                    history=deepcopy(history), promoted=data["promoted"],
+                    history=deepcopy(history), tier=data["tier"],
                 )
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
