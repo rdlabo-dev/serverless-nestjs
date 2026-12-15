@@ -22,8 +22,6 @@ function nextStep(outcome: Outcome, call?: ToolCall) {
     case 'lookup':
       return { status: 'repair', reason: outcome, target: 'reads' } as const;
     case 'retry':
-    case 'reasoning':
-    case 'unsupported':
       return { status: 'repair', reason: outcome, target: 'revise', call } as const;
   }
 }

@@ -32,6 +32,13 @@ describe('required tool execution', () => {
   });
 });
 
+it('reads reported costs and cached input from Responses usage', () => {
+  const sample = singleCallResult({
+    usage: { total_tokens: 5, input_tokens: 4, input_tokens_details: { cached_tokens: 3 }, output_tokens: 1, cost: 0.75 },
+  });
+  expect(sample).toMatchObject({ tokens: 5, inputTokens: 4, cachedInputTokens: 3, outputTokens: 1, cost: 0.75 });
+});
+
 it('keeps metering on a context error instead of treating it as invalid model output', () => {
   expect(
     singleCallResult({

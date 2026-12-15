@@ -10,7 +10,6 @@ import {
   ReplyTool,
 } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
-import { singleCallResult } from '@agent-inside/core/experimental/responses';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const choice = (choice, confidence = 1) => ({ type: 'choice', choice, confidence });
@@ -148,7 +147,6 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
     7,
     { [key('small')]: { attempts: 1, accepted: 1, tokens: 5, cost: 0.01 } },
   ]);
-  assert.equal(singleCallResult({ usage: { total_tokens: 3, cost: 0.75 } }).cost, 0.75);
 });
 
 test('isolated context retains recent dialogue but cannot inherit a wider summary', () => {
@@ -239,10 +237,7 @@ test('the client only advances history after a whole reply and rejects duplicate
 });
 
 test('cached input affects the estimate while reported charges take precedence', async () => {
-  const sample = singleCallResult({
-    usage: { total_tokens: 5, input_tokens: 4, input_tokens_details: { cached_tokens: 3 }, output_tokens: 1 },
-  });
-  assert.equal(sample.cachedInputTokens, 3);
+  const sample = { inputTokens: 4, cachedInputTokens: 3, outputTokens: 1 };
   for (const cost of [undefined, 0, 0.4]) {
     const p = provider();
     const turn = await createStructuredAgent({

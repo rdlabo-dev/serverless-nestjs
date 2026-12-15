@@ -50,10 +50,6 @@
       "types": "./dist/context/index.d.ts",
       "default": "./dist/context/index.js"
     },
-    "./experimental/responses": {
-      "types": "./dist/providers/responses.d.ts",
-      "default": "./dist/providers/responses.js"
-    },
     "./cloudflare": {
       "types": "./dist/providers/cloudflare/binding.d.ts",
       "default": "./dist/providers/cloudflare/binding.js"

@@ -131,7 +131,7 @@ The [API reports](../test/api/) list the status of every entry point.
 | Core import | Install alongside Core |
 | --- | --- |
 | Root, `/http`, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
-| `/tools`, `/context/schema`, `/presentation`, `/cloudflare`, `/experimental/responses` | Zod 4 |
+| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | Zod 4 |
 | `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 

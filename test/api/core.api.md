@@ -187,14 +187,6 @@ Experimental
 - unpackTurns
 - visibleTurnIds
 
-## @agent-inside/core/experimental/responses
-
-Experimental
-
-- responsesTransport
-- singleCallResult
-- toResponsesTool
-
 ## @agent-inside/core/cloudflare
 
 Public
@@ -533,6 +525,7 @@ import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../tools/confirmation.js';
 import { registrationKeys } from './settings.js';
+import { type HostAuthorized } from './admission.js';
 import { type ToolServices, type AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
@@ -574,7 +567,7 @@ type PublicSettings = Exclude<(typeof registrationKeys)[number], 'threads' | 'to
 export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
     tools?: unknown;
     budget?: unknown;
-} ? NoTopLevelLimits & Pick<O, Extract<keyof O, PublicSettings>> & {
+} ? NoTopLevelLimits & HostAuthorized & Pick<O, Extract<keyof O, PublicSettings>> & {
     limits?: InvocationLimits;
     onUsage?: never;
     interrupts?: never;
@@ -584,13 +577,8 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
     ephemeral?: never;
     output?: never;
     onEvent?: import('../conversation/event-types.js').Observer;
-    auth?: never;
-    principal?: never;
-    permissions?: never;
-    scope?: never;
     signal?: never;
     threadId?: never;
-    allowedTools?: never;
     memory?: never;
     context?: never;
     threads?: never;
@@ -629,18 +617,19 @@ type SingleName<N extends string, All = N> = N extends unknown ? [
 ] extends [
     N
 ] ? string extends N ? false : true : false : never;
-type CatalogAgent<O, T extends Catalog, C extends object = Services<T>> = Local<O> extends true ? Extract<T[keyof T], {
-    readonly [requiresOwner]: true;
-}> extends never ? [
+type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [
     keyof T
 ] extends [
     never
-] ? Agent<C, never> : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never ? T extends Record<string, PortableRead<object, unknown, false>> ? ReadAgent<keyof T & string> : T extends Record<string, PortableAction<object>> ? SingleName<keyof T & string> extends true ? ActionAgent<keyof T & string> : Agent<C, keyof T & string> : Agent<C, keyof T & string> : Agent<C, keyof T & string> : ScopedAgent<C, keyof T & string, undefined> : ScopedAgent<C, keyof T & string, ModeOf<O>>;
+] ? Agent<Services<T>, never> : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never ? T extends Record<string, PortableRead<object, unknown, false>> ? ReadAgent<N> : T extends Record<string, PortableAction<object>> ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>, N> : Agent<Services<T>, N> : Agent<Services<T>, N>;
+type CatalogAgent<O, T extends Catalog> = T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>> : Local<O> extends true ? Extract<T[keyof T], {
+    readonly [requiresOwner]: true;
+}> extends never ? LocalAgent<O, T> : ScopedAgent<Services<T>, keyof T & string, undefined> : ScopedAgent<Services<T>, keyof T & string, ModeOf<O>>;
 export type AgentOf<O> = O extends {
     auth: AgentAuth<infer P, object>;
 } ? AuthenticatedAgent<P, ModeOf<O>> : O extends {
     tools: infer T extends Catalog;
-} ? T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>> : CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
+} ? CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 type RegisteredModels<O> = O extends {
@@ -677,7 +666,7 @@ type DurableCatalog<O> = O extends {
 } : {
     execution?: never;
 } : unknown;
-type Registration<O, Options = AgentOptions> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
+type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
     [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
 export interface AgentFactory<Options, Scoped> {
@@ -686,69 +675,7 @@ export interface AgentFactory<Options, Scoped> {
         execution?: E;
     } & Registration<O, Options>): AuthenticatedAgent<P, E>;
 }
-export declare const createAgent: AgentFactory<{
-    readonly maxParallelReads?: undefined;
-    readonly maxSteps?: undefined;
-    readonly maxRetries?: undefined;
-    readonly maxTokens?: undefined;
-    readonly maxOutputTokens?: undefined;
-    readonly timeoutMs?: undefined;
-} & ({
-    maxTurnTokens?: never;
-} & (Pick<DirectAssistantOptions, "storage" | "system" | "provider" | "instructions" | "presentation" | "reply" | "prepare" | "recentCount" | "rates" | "compaction" | "modelHistory" | "reasoningSignal" | "modelInputBytes" | "maxToolOutputBytes" | "models" | "jev" | keyof import("./admission.js").WithoutRequest> & ({
-    limits?: InvocationLimits;
-    onUsage?: never;
-    interrupts?: never;
-    timeZone?: string;
-    calendar?: never;
-    stepSchema?: never;
-    ephemeral?: never;
-    output?: never;
-    onEvent?: import("../conversation/event-types.js").Observer;
-    auth?: never;
-    principal?: never;
-    permissions?: never;
-    scope?: never;
-    signal?: never;
-    threadId?: never;
-    allowedTools?: never;
-    memory?: never;
-    context?: never;
-    threads?: never;
-    budget?: BudgetOptions | (import("../usage/budget.js").ReservedBudget<Response> & ReservationLimits) | undefined;
-} & (Durability<object> & Pick<DirectAssistantOptions, "tools">)))), {
-    readonly maxParallelReads?: undefined;
-    readonly maxSteps?: undefined;
-    readonly maxRetries?: undefined;
-    readonly maxTokens?: undefined;
-    readonly maxOutputTokens?: undefined;
-    readonly timeoutMs?: undefined;
-} & ({
-    maxTurnTokens?: never;
-} & (Pick<DirectAssistantOptions, "storage" | "system" | "provider" | "instructions" | "presentation" | "reply" | "prepare" | "recentCount" | "rates" | "compaction" | "modelHistory" | "reasoningSignal" | "modelInputBytes" | "maxToolOutputBytes" | "models" | "jev" | keyof import("./admission.js").WithoutRequest> & ({
-    limits?: InvocationLimits;
-    onUsage?: never;
-    interrupts?: never;
-    timeZone?: string;
-    calendar?: never;
-    stepSchema?: never;
-    ephemeral?: never;
-    output?: never;
-    onEvent?: import("../conversation/event-types.js").Observer;
-    auth?: never;
-    principal?: never;
-    permissions?: never;
-    scope?: never;
-    signal?: never;
-    threadId?: never;
-    allowedTools?: never;
-    memory?: never;
-    context?: never;
-    threads?: never;
-    budget?: BudgetOptions | (import("../usage/budget.js").ReservedBudget<Response> & ReservationLimits) | undefined;
-} & (Durability<never> & {
-    tools: Record<string, DirectEntry<never>>;
-}))))>;
+export declare const createAgent: AgentFactory<AgentOptions, AgentOptions<never>>;
 
 // agent/delegation.d.ts
 import { delegated, type AgentOperation } from '../tools/registry.js';
@@ -966,7 +893,6 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
     contextBytes?: number;
     maxToolOutputBytes?: number;
     infer?: AssistantInfer;
-    retryRead?(): boolean;
     review?(proposal: {
         calls: ToolCall[];
     } | {
@@ -2305,16 +2231,7 @@ export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/
 export type { ToolPolicy } from './request/options.js';
 
 // loop/repair.d.ts
-export declare const repairs: {
-    retry: string;
-    arguments: string;
-    lookup: string;
-    clarify: string;
-    blocked: string;
-    unsupported: string;
-    reasoning: string;
-};
-export type Repair = keyof typeof repairs;
+export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
 // loop/turn.d.ts
 import type { Inference } from '../providers/contract.js';
@@ -3037,34 +2954,6 @@ export declare function openRouter(apiKey: string, options?: {
     pricing?: 'catalog' | false;
 }): PresetProvider;
 export { openRouterProvider, openRouterJev } from './decisions.js';
-
-// providers/responses.d.ts
-import type { StructuredTransport } from '../agent/structured.js';
-export declare function toResponsesTool(def: {
-    name: string;
-    description: string;
-    parameters: object;
-    strict?: boolean;
-}): {
-    type: "function";
-    name: string;
-    description: string;
-    parameters: object;
-    strict: boolean;
-};
-export declare function singleCallResult(body: unknown, requiredName?: string): Awaited<ReturnType<StructuredTransport>>;
-export declare function responsesTransport(request: (model: string, body: {
-    input: unknown[];
-    tools: ReturnType<typeof toResponsesTool>[];
-    parallel_tool_calls: boolean;
-    tool_choice: 'required' | {
-        type: 'function';
-        name: string;
-    };
-    stream?: true;
-    max_output_tokens?: number;
-    store: false;
-}) => Promise<unknown>): StructuredTransport;
 
 // providers/vercel/preset.d.ts
 import type { PresetProvider } from '../../agent/managed.js';

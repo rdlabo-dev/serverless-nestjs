@@ -152,7 +152,7 @@ test('metering records rejected attempts and escalations without overriding pric
   const prices = { small: { input: 1, output: 2 }, middle: { input: 2, output: 4 }, large: { input: 4, output: 8 } };
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
   for (let i = 0; i < 11; i++) {
-    const { provider, queries } = fixture([answer('bad'), answer('ok')], ['unsupported', 'accept']);
+    const { provider, queries } = fixture([answer('bad'), answer('ok')], ['retry', 'accept']);
     const assistant = createStructuredAgent({ provider, models, modelHistory: history, rates: prices, budget });
     await assistant.ask('hello');
     assert.deepEqual(queries.map(q => q.model), ['small', 'middle']);
