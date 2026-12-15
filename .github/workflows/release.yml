@@ -1,15 +1,7 @@
 name: Release
 on:
-  workflow_dispatch:
-    inputs:
-      commit:
-        description: Reviewed main commit (full SHA)
-        required: true
-        type: string
-      version:
-        description: Stable version without a v prefix
-        required: true
-        type: string
+  push:
+    tags: ['v*']
 permissions:
   contents: read
 concurrency: npm-release
@@ -18,7 +10,9 @@ defaults:
     shell: bash
 jobs:
   validate:
-    if: github.ref == 'refs/heads/main' && github.repository == 'rdlabo-dev/agent-inside'
+    if: github.repository == 'rdlabo-dev/agent-inside'
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -28,22 +22,20 @@ jobs:
         with:
           node-version: 22.23.3
           cache: npm
-      - name: Match the requested stable version
-        env:
-          COMMIT: ${{ inputs.commit }}
-          VERSION: ${{ inputs.version }}
+      - name: Match the release tag to the version committed by np
+        id: tag
         run: |
-          test "$COMMIT" = "$GITHUB_SHA"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$VERSION" = "$(node -p "require('./packages/core/package.json').version")"
-          tags=$(git ls-remote origin "refs/tags/v$VERSION")
-          [[ -z "$tags" || "${tags%%[[:space:]]*}" == "$GITHUB_SHA" ]]
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$version" = "$(node -p "require('./packages/core/package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run verify
       - name: Test the release archives
         id: preview
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           npm run preview | tee "$RUNNER_TEMP/preview.log"
           packs=$(sed -n 's/^Verified tarballs in //p' "$RUNNER_TEMP/preview.log")
@@ -77,7 +69,7 @@ jobs:
           name: packages
       - name: Publish verified archives via npm trusted publishing
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           pending=()
           for package in core auth mcp otel nestjs; do
@@ -109,13 +101,5 @@ jobs:
       - name: Publish the GitHub release at the verified commit
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
         run: |
-          refs="repos/$GITHUB_REPOSITORY/git"
-          tag=$(gh api "$refs/matching-refs/tags/v$VERSION" | jq -r '.[] | select(.ref == ("refs/tags/v" + env.VERSION)) | .object.sha')
-          if [[ -z "$tag" ]]; then
-            gh api "$refs/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
-          else
-            test "$tag" = "$GITHUB_SHA"
-          fi
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Agent Inside $VERSION" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Agent Inside ${GITHUB_REF_NAME#v}" --notes-file notes.md

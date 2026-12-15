@@ -29,19 +29,17 @@ for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release
 
-1. Update all five package versions on a release branch. Pin the Core peer in
-   MCP, OpenTelemetry and NestJS to the same version. Keep the root private.
-   Refresh the lockfile with `npm install --package-lock-only --ignore-scripts`.
-2. Review [API changes](test/api/) and update the [changelog](CHANGELOG.md).
-   Run `npm ci`, `npm run verify` and `npm run preview`. Merge the reviewed
-   change and check both verification jobs on the resulting main commit.
-3. From a clean checkout of that main commit run `npm run release -- X.Y.Z`
-   with the approved version. This requires GitHub CLI authentication.
-   Follow the printed workflow link. The release workflow verifies the commit,
-   tests the archives, publishes all five via npm Trusted Publishing, then
-   creates the GitHub release and tag from the matching changelog section.
-   Each package must trust this repository and `release.yml`. Only the
-   publish job can request an ID token. No npm token is needed.
+1. Review the [public API](test/api/) and add a `## X.Y.Z` section to the
+   [changelog](CHANGELOG.md) in a PR. Run `npm ci`, `npm run verify` and
+   `npm run preview`. Merge after review and check main CI.
+2. From a clean, up-to-date main checkout run `npm run release -- X.Y.Z`.
+   Use a stable version. The root is private. `np` runs the npm version
+   hook to align all five manifests, Core peer pins and the lockfile in
+   one commit, then pushes that commit and its `vX.Y.Z` tag.
+3. Follow the Release workflow on GitHub. The tag starts verification,
+   publication of the tested archives and GitHub Release creation. All five
+   packages must trust this repository and `release.yml` for npm publishing.
+   Only the publish job can request an ID token. No npm token is needed.
 4. If publication stops, rerun the failed job on the same commit. It skips an
    existing version only if its registry integrity matches the tested archive.
    Investigate mismatches before publishing a new version.

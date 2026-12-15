@@ -1,5 +1,6 @@
 {
   "name": "agent-inside",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -7,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "release": "node scripts/release.mjs",
+    "release": "np --no-tests --no-publish --no-release-draft --message=\"chore(release): %s\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
@@ -24,11 +25,13 @@
     "eval": "npm run build --silent && node eval/compare.mjs",
     "prepare": "npm run build",
     "example:shared": "node examples/shared.mjs",
-    "example:mcp": "node examples/mcp.mjs"
+    "example:mcp": "node examples/mcp.mjs",
+    "version": "node scripts/version.mjs"
   },
   "devDependencies": {
     "ai": "6.0.220",
     "zod": "4.6.7",
-    "@modelcontextprotocol/client": "2.5.0"
+    "@modelcontextprotocol/client": "2.5.0",
+    "np": "10.3.0"
   }
 }

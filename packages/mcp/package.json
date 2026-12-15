@@ -1,6 +1,6 @@
 {
   "name": "@agent-inside/mcp",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "private": false,
   "description": "Serve Agent Inside tools over MCP Streamable HTTP.",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@agent-inside/core": "0.1.0",
+    "@agent-inside/core": "0.1.0-alpha.1",
     "zod": "^4.5.4"
   },
   "dependencies": {

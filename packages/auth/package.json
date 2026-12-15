@@ -1,6 +1,6 @@
 {
   "name": "@agent-inside/auth",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "private": false,
   "description": "Authorize MCP tools with personal access tokens or OAuth.",
   "license": "MIT",
