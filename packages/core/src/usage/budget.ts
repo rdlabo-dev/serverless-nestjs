@@ -146,8 +146,8 @@ export function monthlyBudget(options: MonthlyOptions) {
 function settledUSD(usage: TurnUsage) {
   const calls = usage.calls ?? [];
   const details = usage.entries?.filter(entry => entry.unit === 'token');
-  if (!calls.length) return amount([[usage.cost ?? 0, 1]]);
   if (details && details.length !== calls.length) throw new RangeError('Inconsistent cost records');
+  if (!calls.length) return amount([[usage.cost ?? 0, 1]]);
   const total = amount(calls.map((call, i) => {
     const cost = call.cost;
     const exact = details?.[i]?.cost;

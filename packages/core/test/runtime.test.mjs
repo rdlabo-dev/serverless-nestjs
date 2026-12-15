@@ -509,3 +509,12 @@ test('a malformed persisted dollar balance cannot escape as a typed snapshot', a
   const budget = monthlyBudget({ store, maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
   await assert.rejects(budget.snapshot(), /decimal USD/);
 });
+
+test('an empty call list cannot suppress a billed token record', async () => {
+  const budget = monthlyBudget({ maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
+  const grant = await budget.reserve(1);
+  await assert.rejects(grant.settle({
+    totalTokens: 0, cost: 0, calls: [], entries: [{ unit: 'token', cost: { currency: 'USD', amount: '1' } }],
+  }), /Inconsistent/);
+  assert.equal((await budget.reserve(1)).reply.status, 429);
+});
