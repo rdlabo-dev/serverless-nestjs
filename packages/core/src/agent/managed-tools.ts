@@ -16,6 +16,7 @@ export function managedTools(
   const reads = catalog.filter(isRead);
   const readNames = reads.map((read) => read.name);
   let advertised: ToolSet = {};
+  let committed = false;
   function bindTool(tool: AssistantTool): AssistantTool {
     if (isRead(tool)) {
       return {
@@ -32,7 +33,9 @@ export function managedTools(
       ...tool,
       async execute(call, ctx) {
         if (!progress.seal()) return undefined;
-        return execute(call, ctx);
+        const outcome = await execute(call, ctx);
+        committed = !!outcome && typeof outcome === 'object' && 'status' in outcome && outcome.status === 'completed';
+        return outcome;
       },
     };
   }
@@ -46,6 +49,9 @@ export function managedTools(
   return {
     tools,
     review: check,
+    get committed() {
+      return committed;
+    },
     onTool(name: string) {
       // A repaired raw SDK call has no read-result observer.
       if (typeof progress.scope !== 'object') return;

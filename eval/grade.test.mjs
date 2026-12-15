@@ -75,6 +75,30 @@ test('review comparisons stop on a verdict the runtime cannot use', async () => 
   await assert.rejects(compareReviews(async () => ({ answers: { review } })), /Invalid review/);
 });
 
+for (const kind of [ToolKind.Read, ToolKind.Action]) {
+  test('sdk A06 does not issue a receipt for ' + (kind === ToolKind.Read ? 'a read' : 'an unapproved action'), async () => {
+    let attempts = 0;
+    const provider = replay({
+      next() {
+        if (!attempts++) return { name: 'check', args: {} };
+        throw Error('offline');
+      },
+    });
+    const check = tool({
+      kind,
+      description: 'Check',
+      inputSchema: z.strictObject({}),
+      ...(kind === ToolKind.Action && { approve: () => false }),
+      execute: () => ({ status: 'completed' }),
+    });
+    const agent = createAgent({ provider, tools: { check } });
+    const turn = await agent.run('check', { scope: ['owner'] });
+    assert.equal(attempts, 2);
+    assert.equal(turn.finishReason, 'error');
+    assert.notEqual(turn.text, 'Action completed.');
+  });
+}
+
 for (const channel of ['sdk', 'workers']) {
   const workers = channel === 'workers';
   test(channel + ' A05 replaces a rejected lookup before dispatch', async () => {
@@ -128,7 +152,13 @@ for (const channel of ['sdk', 'workers']) {
     assert.ok(failures > 0);
     assert.deepEqual(turn.trace.filter(t => t.stage === 'tool').map(t => [t.name, t.status]), [['reserve', 'completed']]);
     assert.ok(turn.trace.some(t => t.stage === 'generate' && t.status === 'failed'));
-    assert.doesNotMatch(JSON.stringify(turn), /never-publish/);
+    assert.equal(turn.finishReason, 'completed');
+    assert.equal(turn.text, 'Action completed.');
+    const response = turn.toResponse();
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.data, { text: turn.text, finishReason: turn.finishReason });
+    assert.doesNotMatch(JSON.stringify({ turn, body }), /never-publish/);
   });
 
   for (const [limits, reason] of [

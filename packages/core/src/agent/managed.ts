@@ -1,3 +1,4 @@
+import { threadText } from '../conversation/thread.js';
 import { toolAdmission } from '../usage/policy.js';
 import { mediaRouter, type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
@@ -224,7 +225,9 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               : undefined,
         });
         let errorCode: ConversationResult['errorCode'];
+        const canReportAction = () => selection.committed && !thread?.output && !signal?.aborted && !progress.stopped;
         function failure(fallback: 'exhausted' | 'unavailable') {
+          if (fallback === 'unavailable' && canReportAction()) return threadText({ status: 'completed' });
           errorCode = progress.stopped ?? fallback;
           if (ledger.total().budgetStopped) return 'The turn reached its token budget.';
           return errorCode === 'unavailable'
@@ -292,7 +295,11 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
                 return { status: 'unavailable', tokens: 0 };
               const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
-              return offered.restrict(await inference.generate(model, messages, instructions, offered));
+              const result = await inference.generate(model, messages, instructions, offered).catch(error => {
+                if (!canReportAction()) throw error;
+                return { status: 'unavailable' as const, tokens: 0 };
+              });
+              return offered.restrict(result);
             },
           },
           progress,
