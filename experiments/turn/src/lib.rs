@@ -1,6 +1,8 @@
-// Private replay slice. The host supplies validated proposals and owns all I/O.
+// Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
 mod routing;
+mod tool;
+use tool::{Kind, Tool};
 
 #[cfg(not(target_arch = "wasm32"))]
 use pyo3::prelude::*;
@@ -26,6 +28,7 @@ static PROMPTS: LazyLock<Prompts> = LazyLock::new(|| {
 });
 
 #[derive(Deserialize, Serialize, PartialEq, Clone)]
+#[serde(deny_unknown_fields)]
 struct Call {
     name: String,
     args: Value,
@@ -60,8 +63,7 @@ enum Phase {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 #[cfg_attr(not(target_arch = "wasm32"), pyclass)]
 pub struct Turn {
-    reads: Vec<String>,
-    actions: Vec<String>,
+    catalog: Vec<Tool>,
     phase: Phase,
     remaining: u32,
     tiers: Vec<&'static str>,
@@ -72,13 +74,19 @@ pub struct Turn {
 }
 
 impl Turn {
-    fn tools(&self) -> Vec<&String> {
-        match &self.scope {
-            Scope::All => self.reads.iter().chain(&self.actions).collect(),
-            Scope::Reads | Scope::Lookup => self.reads.iter().collect(),
-            Scope::Correct(name) => vec![name],
-            Scope::Reply => vec![],
-        }
+    fn offered(&self) -> impl Iterator<Item = &Tool> {
+        self.catalog.iter().filter(|tool| match &self.scope {
+            Scope::All => true,
+            Scope::Reads | Scope::Lookup => tool.kind == Kind::Read,
+            Scope::Correct(name) => tool.name == *name,
+            Scope::Reply => false,
+        })
+    }
+
+    fn is_read(&self, call: &Call) -> bool {
+        self.catalog
+            .iter()
+            .any(|tool| tool.name == call.name && tool.kind == Kind::Read)
     }
 
     fn generate(&mut self, evidence: Value) -> Value {
@@ -88,7 +96,7 @@ impl Turn {
         self.remaining -= 1;
         self.phase = Phase::Generate;
         let mut system = PROMPTS.language.clone();
-        if !self.reads.is_empty() || !self.actions.is_empty() {
+        if !self.catalog.is_empty() {
             system.push(' ');
             system.push_str(&PROMPTS.evidence);
         }
@@ -96,7 +104,8 @@ impl Turn {
             system.push(' ');
             system.push_str(correction);
         }
-        json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":self.tools()}})
+        let tools: Vec<_> = self.offered().map(|tool| &tool.name).collect();
+        json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools}})
     }
 
     fn promote(&mut self) {
@@ -109,7 +118,9 @@ impl Turn {
         match verdict.as_str() {
             Some("clarify" | "blocked") => self.scope = Scope::Reply,
             Some("lookup") => {
-                if matches!(self.scope, Scope::Reply) || self.reads.is_empty() {
+                if matches!(self.scope, Scope::Reply)
+                    || !self.catalog.iter().any(|t| t.kind == Kind::Read)
+                {
                     return Ok(json!({"stop":"max_steps"}));
                 }
                 self.scope = Scope::Lookup;
@@ -124,7 +135,7 @@ impl Turn {
                 if matches!(self.scope, Scope::Correct(_))
                     || (!self.completed.is_empty()
                         && !matches!(self.scope, Scope::Reply)
-                        && call.is_none_or(|c| self.reads.contains(&c.name)))
+                        && call.is_none_or(|call| self.is_read(call)))
                 {
                     self.scope = if call.is_some() {
                         Scope::Lookup
@@ -145,7 +156,7 @@ impl Turn {
         if self.rejected.contains(&calls[index]) {
             return json!({"stop": if self.remaining == 0 {"max_steps"} else {"error"}});
         }
-        let rubric = if self.reads.contains(&calls[index].name) {
+        let rubric = if self.is_read(&calls[index]) {
             &PROMPTS.read
         } else {
             &PROMPTS.action
@@ -175,19 +186,20 @@ impl Turn {
             Proposal::Answer { .. } => return Err("expected corrected arguments"),
             Proposal::Calls { calls } => calls,
         };
-        let allowed = match calls.as_slice() {
-            [one] => self.reads.contains(&one.name) != self.actions.contains(&one.name),
-            [a, b] => {
-                a != b
-                    && calls
-                        .iter()
-                        .all(|c| self.reads.contains(&c.name) && !self.actions.contains(&c.name))
-            }
-            _ => false,
-        };
-        let tools = self.tools();
-        if !allowed || calls.iter().any(|c| !tools.contains(&&c.name)) {
+        if !(1..=2).contains(&calls.len()) || (calls.len() == 2 && calls[0] == calls[1]) {
             return Err("invalid batch");
+        }
+        for call in &calls {
+            let tool = self
+                .offered()
+                .find(|t| t.name == call.name)
+                .ok_or("unavailable tool")?;
+            if calls.len() > 1 && tool.kind != Kind::Read {
+                return Err("invalid batch");
+            }
+            if !tool.accepts(&call.args) {
+                return Err("invalid arguments");
+            }
         }
         // Skip the whole batch before review if any read was already completed.
         if calls.iter().any(|c| self.completed.contains(c)) {
@@ -206,11 +218,18 @@ impl Turn {
                 self.generate(Value::Null)
             }
             Phase::Generate => {
+                // Serde also accepts structs encoded as positional tuples.
+                if input["calls"]
+                    .as_array()
+                    .is_some_and(|calls| calls.iter().any(|c| !c.is_object()))
+                {
+                    return Err("invalid call");
+                }
                 self.propose(serde_json::from_value(input).map_err(|_| "invalid proposal")?)?
             }
             Phase::Review(calls, index) => match input.as_str() {
                 Some("accept") if index + 1 < calls.len() => self.review(calls, index + 1),
-                Some("accept") if self.actions.contains(&calls[0].name) => {
+                Some("accept") if !self.is_read(&calls[0]) => {
                     let request = json!({"approve":calls[0]});
                     self.phase = Phase::Approve(calls[0].clone());
                     request
@@ -263,10 +282,16 @@ impl Turn {
     }
 }
 
-fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
-    Turn {
-        reads,
-        actions,
+fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
+    let catalog: Vec<Tool> =
+        serde_json::from_str(definitions).map_err(|_| "invalid tool catalog")?;
+    for (i, tool) in catalog.iter().enumerate() {
+        if tool.name.is_empty() || catalog[..i].iter().any(|prior| prior.name == tool.name) {
+            return Err("empty or duplicate tool name");
+        }
+    }
+    Ok(Turn {
+        catalog,
         phase: Phase::Start,
         remaining,
         tiers: Vec::new(),
@@ -274,15 +299,15 @@ fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
         scope: Scope::All,
         rejected: vec![],
         completed: vec![],
-    }
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl Turn {
     #[wasm_bindgen(constructor)]
-    pub fn new(steps: u32, reads: Vec<String>, actions: Vec<String>) -> Self {
-        start(steps, reads, actions)
+    pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
+        start(steps, definitions).map_err(String::from)
     }
     pub fn step(&mut self, response: &str) -> Result<String, String> {
         self.step_json(response).map_err(String::from)
@@ -293,8 +318,8 @@ impl Turn {
 #[pymethods]
 impl Turn {
     #[new]
-    fn new(steps: u32, reads: Vec<String>, actions: Vec<String>) -> Self {
-        start(steps, reads, actions)
+    fn new(steps: u32, definitions: &str) -> PyResult<Self> {
+        start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
     }
     fn step(&mut self, response: &str) -> PyResult<String> {
         self.step_json(response)
@@ -312,10 +337,21 @@ fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
 mod tests {
     use super::*;
 
+    fn inventory() -> Turn {
+        start(
+            5,
+            r#"[
+          {"name":"stock","kind":"read","fields":{"sku":"string"}},
+          {"name":"reserve","kind":"action","fields":{"sku":"string"}}
+        ]"#,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn reply_only_survives_retries_and_cannot_reopen_tools() {
         for verdict in ["clarify", "blocked"] {
-            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
+            let mut turn = inventory();
             turn.advance(Value::Null).unwrap();
             let answer = json!({"text":"Which wine?"});
             turn.advance(answer.clone()).unwrap();
@@ -334,7 +370,7 @@ mod tests {
     #[test]
     fn reject_writes_even_if_the_model_ignores_the_repair() {
         for verdict in ["clarify", "blocked", "lookup"] {
-            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
+            let mut turn = inventory();
             turn.advance(Value::Null).unwrap();
             turn.advance(json!({"text":"12"})).unwrap();
             turn.advance(json!(verdict)).unwrap();
@@ -357,7 +393,7 @@ mod tests {
             json!("true"),
             json!({"approved":true}),
         ] {
-            let mut turn = start(5, vec![], vec!["reserve".into()]);
+            let mut turn = inventory();
             let call = json!({"name":"reserve","args":{"sku":"red"}});
             turn.advance(Value::Null).unwrap();
             turn.advance(json!({"calls":[call]})).unwrap();
@@ -376,7 +412,7 @@ mod tests {
     #[test]
     fn a_write_receipt_closes_the_turn_even_if_malformed() {
         for receipt in [json!(["Reserved red."]), Value::Null] {
-            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
+            let mut turn = inventory();
             turn.advance(Value::Null).unwrap();
             turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]}))
                 .unwrap();
@@ -389,9 +425,33 @@ mod tests {
     }
 
     #[test]
+    fn reject_positional_calls_and_ambiguous_tools() {
+        assert!(start(
+            1,
+            r#"[
+            {"name":"stock","kind":"read","fields":{}},
+            {"name":"stock","kind":"action","fields":{}}
+        ]"#
+        )
+        .is_err());
+        let mut turn = inventory();
+        turn.advance(Value::Null).unwrap();
+        assert!(turn
+            .advance(json!({"calls":[["stock", {"sku":"red"}]]}))
+            .is_err());
+    }
+
+    #[test]
     fn reject_mixed_or_duplicate_batches_before_review() {
         for name in ["reserve", "stock"] {
-            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
+            let mut turn = start(
+                5,
+                r#"[
+              {"name":"stock","kind":"read","fields":{"sku":"string","qty":"integer"}},
+              {"name":"reserve","kind":"action","fields":{"sku":"string","qty":"integer"}}
+            ]"#,
+            )
+            .unwrap();
             turn.advance(Value::Null).unwrap();
             let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
                                         {"name":name,"args":{"qty":2,"sku":"red"}}]});

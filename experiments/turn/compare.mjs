@@ -41,7 +41,7 @@ for (const policy of [
 ]) {
   const classify = 'classification' in policy ? async () => policy.classification : undefined;
   const route = await routeModel({ models, classify, ...policy }, 'stock', policy);
-  const turn = new Turn(4, [], []);
+  const turn = new Turn(4, '[]');
   try {
     let request = JSON.parse(turn.step(JSON.stringify(policy)));
     for (let i = 0; i < 4; i++) {
@@ -52,6 +52,17 @@ for (const policy of [
   } finally {
     turn.free();
   }
+}
+
+// A malformed second call must not send the first one to review.
+const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
+const batch = new Turn(2, JSON.stringify([stock]));
+try {
+  batch.step('null');
+  const calls = ['red', 42].map(sku => ({ name: 'stock', args: { sku } }));
+  assert.throws(() => batch.step(JSON.stringify({ calls })), /invalid arguments/);
+} finally {
+  batch.free();
 }
 
 const node = await Promise.all(cases.map(replay));

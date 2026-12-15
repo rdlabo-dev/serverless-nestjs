@@ -54,7 +54,10 @@ async def compare(db, provider):
 
 The private wheel supports synchronous and async functions. Required keyword
 arguments can be str, bool or integers in the JavaScript safe range. Type
-hints and docstrings produce the provider schema. Read results must be JSON
+hints and docstrings produce the provider schema. Rust checks required fields,
+extra keys and scalar types on every call before any proposal reaches review.
+This covers the closed objects in the probe. Standard Schema transforms and
+custom validation stay in the host. Read results must be JSON
 values. Use async functions for nontrivial I/O as sync functions run inline.
 
 - `provider.generate(question, *, tools, history, tier, system)` returns a
@@ -124,8 +127,8 @@ Only the reference adapters meter synthetic tokens. The probe has no ledger.
 
 Follow a correction from [cases.json](cases.json) through [host.ts](host.ts)
 or [host.py](host.py) to [Turn::advance](src/lib.rs). Rust decides which
-tools remain available, when to retry and when to stop. The hosts validate
-arguments, check permissions and format receipts. Try changing a retry to
+tools remain available, validates the batch and decides when to retry or
+stop. The hosts translate native types, check permissions and format receipts. Try changing a retry to
 blacklist the call in an isolated copy. The fourth case must fail.
 
 The first candidate for removing TypeScript code is the completed-read

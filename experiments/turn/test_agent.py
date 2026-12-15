@@ -52,12 +52,25 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         for invalid in [call("missing"), call("count"), call("count", qty=True),
                         call("count", qty="2"), call("count", qty=2, extra=0),
-                        call("count", qty=2**53)]:
+                        call("count", qty=2**53), call("count", qty=-(2**53)),
+                        call("count", qty=1.0), {**call("count", qty=2), "extra": 0}]:
             provider = Script({"calls": [call("count", qty=1), invalid]})
             with self.assertRaises(ValueError):
                 await Agent(provider, tools=[count]).run("count")
             self.assertEqual(provider.reviews, [])
             self.assertEqual(calls, [])
+
+    async def test_scalar_types_survive_review_and_execution(self):
+        received = []
+
+        def count(qty: int, available: bool):
+            received.append((qty, available))
+
+        args = {"qty": 2**53 - 1, "available": False}
+        provider = Script({"calls": [call("count", **args)]}, {"text": "done"})
+        await Agent(provider, tools=[count]).run("count")
+        self.assertEqual(provider.reviews[0]["args"], args)
+        self.assertEqual(received, [(2**53 - 1, False)])
 
     async def test_no_write_without_explicit_approval(self):
         def reserve(sku: str):

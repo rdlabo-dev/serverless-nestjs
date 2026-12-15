@@ -54,24 +54,14 @@ class Agent:
                 self._tools[name] = _describe(fn, kind)
                 self._handlers[name] = fn
 
-    def _validate(self, call):
-        if type(call) is not dict or set(call) != {"name", "args"}:
-            raise ValueError("Invalid tool call")
-        name, args = call["name"], call["args"]
-        if type(name) is not str or name not in self._tools or type(args) is not dict:
-            raise ValueError("Unknown tool or missing arguments")
-        fields = self._tools[name]["parameters"]["properties"]
-        if args.keys() != fields.keys():
-            raise ValueError(f"Unexpected arguments for {name}")
-        for key, value in args.items():
-            if (_TYPES.get(type(value)) != fields[key]["type"]
-                    or (type(value) is int and abs(value) >= 2**53)):
-                raise ValueError(f"Invalid argument: {name}.{key}")
+        self._catalog = json.dumps([
+            {"name": name, "kind": tool["kind"],
+             "fields": {key: field["type"] for key, field in tool["parameters"]["properties"].items()}}
+            for name, tool in self._tools.items()
+        ])
 
     async def run(self, question: str, *, max_steps=5, routing=None) -> Result:
-        reads = [n for n, t in self._tools.items() if t["kind"] == "read"]
-        actions = [n for n, t in self._tools.items() if t["kind"] == "action"]
-        turn = Turn(max_steps, reads, actions)
+        turn = Turn(max_steps, self._catalog)
         history = []
         response = routing
         while True:
@@ -88,7 +78,10 @@ class Agent:
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
                 for call in response.get("calls", []):
-                    self._validate(call)
+                    # JSON would silently coerce non-string property names.
+                    args = call.get("args") if type(call) is dict else None
+                    if type(args) is not dict or any(type(k) is not str for k in args):
+                        raise ValueError("Expected an argument object")
                 history.append({"proposal": deepcopy(response), "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]
