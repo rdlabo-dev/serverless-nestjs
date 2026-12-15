@@ -26,3 +26,12 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 - Prefer the simplest implementation that preserves measured quality.
 - Before adding a heuristic, test whether removing an existing one solves the problem.
 - Keep heuristics only when evaluations demonstrate a measurable benefit.
+
+## Agent experience
+
+- Optimize for completing the user's task with minimal intervention.
+- Let the model choose the next step within authorized capabilities.
+- Apply new user input before continuing an outdated plan.
+- Preserve completed side effects across retries and corrections.
+- Ask only for information or decisions the agent cannot obtain.
+- Test complete user journeys, including corrections and recovery.
