@@ -71,6 +71,7 @@ const data = (value: object) => ({ role: 'user' as const, content: JSON.stringif
 
 export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) {
   const dialogue = plan.dialogue?.length ? plan.dialogue : [{ role: 'user' as const, content: question }];
+  const current = dialogue.at(-1);
   const progress = plan.onProgress;
   const reads = plan.directReads;
   const candidates = reads?.tools ?? [];
@@ -199,6 +200,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
   }
   return {
     prepare,
+    currentQuestion: current?.role === 'user' && current.content === question ? current : undefined,
     readQuestion,
     questions,
     estimates() {

@@ -57,6 +57,20 @@ test('direct preset runs a declared read and resumes with its own history and ac
   await assistant.resumeThread(thread.id).run('Again?');
   assert.match(JSON.stringify(requests.at(-2).body.input), /How many red bottles/);
 });
+test('direct review receives the current question once and retains identical history and evidence', async () => {
+  const question = 'How many red bottles?';
+  const { provider, requests } = workers([answer, ['stock', { sku: 'red' }], answer]);
+  const tools = {
+    stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }),
+  };
+  const thread = createAgent({ provider, tools }).startThread();
+  await thread.run(question);
+  await thread.run(question);
+  const reviews = requests.filter(({ body }) => body.questions?.review).map(({ body }) => body.state);
+  assert.deepEqual(reviews.map(state => state.question), [question, question, question]);
+  assert.deepEqual(reviews.map(state => state.messages.filter(m => m.content === question).length), [0, 1, 1]);
+  assert.match(JSON.stringify(reviews.at(-1).messages), /count/);
+});
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
   const { provider, requests } = workers([answer]);
   assert.equal((await createAgent({ provider, budget: { limitTokens: 0 } }).run('hi')).toResponse().status, 429);
