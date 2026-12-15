@@ -50,6 +50,7 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
     const source = await readFile(new URL(url), 'utf8');
     for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
       if (fileName === 'zod') continue;
+      if (url.endsWith('.d.ts') && fileName === '@standard-schema/spec') continue;
       assert.ok(fileName.startsWith('.'), fileName);
       const path = url.endsWith('.d.ts') ? fileName.replace(/\.js$/, '.d.ts') : fileName;
       await visit(new URL(path, url).href);

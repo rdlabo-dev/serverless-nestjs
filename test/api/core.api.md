@@ -377,7 +377,8 @@ export interface AgentAuth<P, C extends object> {
 // agent/contracts.d.ts
 import type { AgentInput } from './transition.js';
 import type { NoStartupOptions } from './settings.js';
-import type { z } from 'zod';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
 import type { RunEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
@@ -409,12 +410,12 @@ type RunMethods<C, O, E extends Mode, I extends Id> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
 } ? Enabled : false) ? TextRunner<C, O, I> : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
 interface StructuredRunner<O, I extends Id> {
-    run: <S extends z.ZodType>(message: AgentInput, options: O & {
+    run: <S extends ModelSchema>(message: AgentInput, options: O & {
         output: S;
-    }) => Promise<Identified<z.output<S>, I>>;
-    runStreamed: <S extends z.ZodType>(message: AgentInput, options: O & {
+    }) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
+    runStreamed: <S extends ModelSchema>(message: AgentInput, options: O & {
         output: S;
-    }) => StreamedTurn<z.output<S>, I>;
+    }) => StreamedTurn<StandardSchemaV1.InferOutput<S>, I>;
 }
 interface TextRunner<C, O, I extends Id> {
     run: (message: AgentInput, ...args: Args<C, O>) => Promise<Identified<never, I>>;
@@ -784,6 +785,7 @@ export declare function createModelAssistant<T extends object>(options: AiAssist
 };
 
 // agent/request.d.ts
+import type { ModelSchema } from '../schema.js';
 import { type CalendarOptions } from '../tools/calendar.js';
 import { type NoStartupOptions } from './settings.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
@@ -821,7 +823,7 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     limits?: InvocationLimits;
     calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
-    output?: z.ZodType;
+    output?: ModelSchema;
     signal?: AbortSignal;
 } & (object extends C ? {
     context?: C;
@@ -3075,6 +3077,10 @@ export declare function routeModel<Model, Metadata>(policy: RoutingPolicy<Model,
     tokens: number;
     modelForAttempt(attempt: number): Model;
 }>;
+
+// schema.d.ts
+import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
+export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
 export type { AgentEvent } from './conversation/event-types.js';

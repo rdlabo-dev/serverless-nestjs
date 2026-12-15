@@ -331,3 +331,15 @@ const unsafeId: null = (await agent.run('red', { principal, ...maybeTemporary })
 ordinary.run<null>('red');
 // @ts-expect-error Checkpoints need persistent state.
 durable.run('red', { principal, threadId: null });
+
+import * as v from 'valibot';
+import { toStandardJsonSchema } from '@valibot/to-json-schema';
+const inventorySchema = v.pipe(v.object({ quantity: v.number() }), v.transform(value => String(value.quantity)));
+// @ts-expect-error The validator alone lacks the model schema converter.
+agent.run('stock', { principal, output: inventorySchema });
+const inventoryResult = await agent.run('stock', { principal, output: toStandardJsonSchema(inventorySchema) });
+if (inventoryResult.finishReason === 'completed') {
+  inventoryResult.output.toUpperCase();
+  // @ts-expect-error The parsed output has already been transformed.
+  inventoryResult.output.quantity;
+}

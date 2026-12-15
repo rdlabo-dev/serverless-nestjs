@@ -1,6 +1,7 @@
 import type { AgentInput } from './transition.js';
 import type { NoStartupOptions } from './settings.js';
-import type { z } from 'zod';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
 import type { RunEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
@@ -27,8 +28,8 @@ type RunMethods<C, O, E extends Mode, I extends Id> = true extends (
   ? TextRunner<C, O, I>
   : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
 interface StructuredRunner<O, I extends Id> {
-  run: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => Promise<Identified<z.output<S>, I>>;
-  runStreamed: <S extends z.ZodType>(message: AgentInput, options: O & { output: S }) => StreamedTurn<z.output<S>, I>;
+  run: <S extends ModelSchema>(message: AgentInput, options: O & { output: S }) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
+  runStreamed: <S extends ModelSchema>(message: AgentInput, options: O & { output: S }) => StreamedTurn<StandardSchemaV1.InferOutput<S>, I>;
 }
 interface TextRunner<C, O, I extends Id> {
   run: (message: AgentInput, ...args: Args<C, O>) => Promise<Identified<never, I>>;

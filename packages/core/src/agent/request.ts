@@ -1,3 +1,4 @@
+import type { ModelSchema } from '../schema.js';
 import { calendarAnchor, type CalendarOptions } from '../tools/calendar.js';
 import { checkNoStartupOptions, type NoStartupOptions } from './settings.js';
 import { encode } from '../tools/confirmation.js';
@@ -82,7 +83,7 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     limits?: InvocationLimits;
     calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
-    output?: z.ZodType;
+    output?: ModelSchema;
     signal?: AbortSignal;
   } & (object extends C ? { context?: C } : { context: C });
 export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
