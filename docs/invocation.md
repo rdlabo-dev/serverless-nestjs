@@ -82,7 +82,7 @@ return turn.toResponse();
 ```
 
 Return JSON synchronously from `serialize`. Await any async work before calling
-`toResponse()`. Only the selected body is sent. Ordinary text, errors and interrupts keep
+`toResponse()`. The selected value goes in `data`. The runtime adds public accounting and the thread ID in `meta`. Ordinary text, errors and interrupts keep
 their default responses. Request handlers use the configured reply projection.
 For application-defined terminal operations use [structured replies](structured.md).
 A paused action ends the run. By default, resuming returns a deterministic text receipt.
@@ -141,3 +141,18 @@ const result = await thread.run('Reserve one bottle of red');
 Use a shared store with `withLock`. Require a confirmation summary and resource version from `approve`. A boolean cannot authorize a child write. For an authenticated parent, include `permissions` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
 
 Show the confirmation to the user and [resume the parent thread](execution.md) with their decision. A new worker can reopen that thread with the same identity. It rechecks access and the exact command before claiming the write. No model runs on resume. Use the idempotency key and implement `reconcile` for uncertain outcomes. Change the parent execution version whenever the child contract changes. This mode excludes checkpoints, nested delegation and MCP binding.
+
+### Delegation and shared tools
+
+Keep business tools in a shared map. Add `asTool()` only to the agent's copy.
+Both `bindTools` and MCP reject delegates because they require a parent run.
+
+```ts
+const tools = { stock };
+const agent = createAgent({ provider, tools: { ...tools, wine: asTool(wineAgent, { description: 'Search wines' }) } });
+const mcp = createMcpServer({ name: 'inventory', version: '1', tools });
+```
+
+The child's `run.completed` reports its finish reason. The parent tool reports
+`failed`, `cancelled`, `max_steps` or `budget_exceeded` for failed delegations.
+Exception messages stay private.

@@ -1,20 +1,22 @@
 import { InvalidAdmission } from '../usage/limits.js';
 import { agentError, type AgentErrorCode } from './errors.js';
+import type { Checkpoint } from '../context/compaction.js';
 import type { Conversation } from '../context/conversation.js';
-import type { TurnAccounting, TokenReport } from '../usage/budget.js';
+import type { TurnAccounting } from '../usage/budget.js';
 
 // Only publish token counts. Samples, pricing and conversation state stay server-side.
-export function replyResponse(body: unknown, { budget, usage }: TurnAccounting) {
-  if (budget) {
-    const { limitTokens, usedTokens, remainingTokens } = budget;
-    const fields = body && typeof body === 'object' && !Array.isArray(body) ? body : { reply: body };
-    const report: TokenReport = {
-      usage: { totalTokens: usage.totalTokens },
-      budget: { limitTokens, usedTokens, remainingTokens },
-    };
-    body = { ...fields, ...report };
-  }
-  return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
+export function replyResponse(data: unknown, { budget, usage }: TurnAccounting, checkpoint?: Checkpoint) {
+  const meta = {
+    threadId: null,
+    usage: { totalTokens: usage.totalTokens },
+    ...(budget && { budget: {
+      limitTokens: budget.limitTokens,
+      usedTokens: budget.usedTokens,
+      remainingTokens: budget.remainingTokens,
+    } }),
+    ...(checkpoint && { checkpoint: { through: checkpoint.through, summary: checkpoint.summary } }),
+  };
+  return Response.json({ data, meta }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export interface ConversationResult extends TurnAccounting {

@@ -8,7 +8,7 @@ import { checkBudget } from '../usage/limits.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, snapshotOptions } from '../agent/admission.js';
 import type { GuardFields } from '../tools/guard.js';
-import { bindRequestHandler, type RequestConnection, type AuthorizedTurn } from './handler.js';
+import { bindRequestHandler, type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import { prepareReads, type RequestTool, type ReadRegistry } from '../tools/policies.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
 
@@ -45,8 +45,34 @@ export type RequestAgentOptions<
     presentation?(input: NoInfer<I>, context: C | null): Record<string, RequestTool<object, R>> | undefined;
   };
 
-// Public inference lives on createAgentHandler. The runtime receives one erased registration.
-export function bindRequestAgent(options: RequestAgentOptions<object, object, object>) {
+// Contextually type prepare(input, question) even when the transcript arrives via an object spread.
+export function createAgentHandler<
+  I extends object,
+  C extends object,
+  R extends object = Step,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  Fields extends GuardFields = {},
+  Q extends ConversationInput = ConversationInput,
+>(
+  options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
+): RequestAgent<I, R, Facts>;
+export function createAgentHandler<
+  I extends object,
+  C extends object,
+  R extends object = Step,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  Fields extends GuardFields = {},
+  Q extends ConversationInput = ConversationInput,
+>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
+export function createAgentHandler(options: object) {
+  return bindRequestAgent(options as RequestAgentOptions<object, object, object>);
+}
+
+function bindRequestAgent(options: RequestAgentOptions<object, object, object>) {
   checkHostAccess(options);
   checkPlanLimits(options);
   for (const key of [

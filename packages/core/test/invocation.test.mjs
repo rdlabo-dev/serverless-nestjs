@@ -182,7 +182,7 @@ for (const kind of ['sdk', 'workers']) {
     assert.throws(() => result.toResponse({ serialize: () => ({ n: NaN }) }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: () => ({ nested: Promise.reject(Error('failed')) }) }), /synchronously/);
     const wire = result.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
-    assert.deepEqual(await wire.json(), { available: true });
+    assert.deepEqual(await wire.json(), { data: { available: true }, meta: { threadId: result.threadId, usage: { totalTokens: 14 } } });
     assert.equal(wire.headers.get('cache-control'), 'no-store');
     assert.equal(wire.headers.get('x-thread-id'), result.threadId);
     const next = await thread.run('regular');
@@ -328,7 +328,7 @@ for (const kind of ['workers', 'sdk']) {
     assert.equal(result.usage.totalTokens, 9);
     assert.throws(() => agent.resumeThread(null, { scope: ['shop'] }), TypeError);
     assert.equal(result.toResponse().headers.has('x-thread-id'), false);
-    assert.equal((await result.toResponse().json()).threadId, null);
+    assert.equal((await result.toResponse().json()).meta.threadId, null);
     const progress = await Array.fromAsync(stream.events);
     assert.equal(progress[0].threadId, null);
     assert.equal(progress.at(-1).runId, result.runId);
@@ -384,4 +384,26 @@ test('a rejecting async output transform runs once and fails the run without exp
   assert.equal(count, 1);
   assert.equal(turn.finishReason, 'error');
   assert.doesNotMatch(await turn.toResponse().text(), /private lookup failure/);
+});
+
+test('the same projection round trips through JSON and SSE without reserving business keys', async () => {
+  const { createAgentClient } = await import('@agent-inside/core/client');
+  const { provider } = setup('sdk', { answers: ['{"count":12}'] });
+  const turn = await createAgent({ provider }).run('stock', { output: z.object({ count: z.number() }) });
+  assert.equal(turn.finishReason, 'completed');
+  for (const data of [null, 0, false, 'ok', [12], { budget: 15000, usage: 'daily', checkpoint: 'restaurant' }]) {
+    for (const stream of [true, false]) {
+      const client = createAgentClient({
+        endpoint: '/stock', replySchema: z.unknown(),
+        fetch: async () => {
+          const response = turn.toResponse({ serialize: () => data });
+          return stream ? new Response('event: reply\ndata: ' + await response.text() + '\n\n',
+            { headers: { 'content-type': 'text/event-stream' } }) : response;
+        },
+      });
+      assert.deepEqual(await client.send('stock'), {
+        data, meta: { threadId: turn.threadId, usage: { totalTokens: turn.usage.totalTokens } },
+      });
+    }
+  }
 });

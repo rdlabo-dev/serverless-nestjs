@@ -72,17 +72,15 @@ export const screenClient = createAgentClient({ endpoint, replySchema });
 const screen = await screenClient.send('stock?');
 // @ts-expect-error A Date cannot represent a top-level JSON object.
 createAgentClient({ endpoint, replySchema: z.object({}).transform(() => new Date()) });
-if (screen.kind === 'stock') screen.count.toFixed();
-else screen.question.toUpperCase();
+if (screen.data.kind === 'stock') screen.data.count.toFixed();
+else screen.data.question.toUpperCase();
 interface Quote {
   message: string;
 }
 const quote = v.pipeAsync(v.object({ message: v.string() }), v.transformAsync(async (reply): Promise<Quote> => reply));
 const answer = await createAgentClient({ endpoint, replySchema: quote }).send('quote?');
-answer.message.toUpperCase();
-// @ts-expect-error A union branch cannot own metering fields.
+answer.data.message.toUpperCase();
 createAgentClient({ endpoint, replySchema: z.union([replySchema, z.object({ usage: z.string() })]) });
-// @ts-expect-error Replies must be JSON objects.
 createAgentClient({ endpoint, replySchema: z.array(z.string()) });
 
 const typed = agent.runStreamed('count', {

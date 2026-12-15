@@ -38,7 +38,7 @@ Only `shared: true` entries are included in `shared`. All entries are available
 to chat subject to the current grants. A group is an object of defaults.
 
 ```ts
-import { createAgentHandler } from '@agent-inside/core/http';
+import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { defineReads, formatReply } from '@agent-inside/core';
 import { screenReply } from '@agent-inside/core/structured';
 
@@ -268,7 +268,7 @@ encrypted reply. The server stores opaque envelopes.
 For XHR or another transport that owns authentication, pass your application payload schema to
 `createReplyDecoder({ replySchema, onProgress })` from `@agent-inside/core/client`.
 Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `await decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
-`await decoder.finish()` at EOF. The client awaits Standard Schema validation, including async transformations. Client schemas need no JSON Schema converter. Both validate usage, budget and checkpoint separately from your schema.
+`await decoder.finish()` at EOF. The client awaits Standard Schema validation, including async transformations. Client schemas need no JSON Schema converter. Read your validated result from `data` and the separately validated usage, budget and checkpoint from `meta`.
 A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.
 
 

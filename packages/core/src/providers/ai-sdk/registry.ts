@@ -2,14 +2,14 @@ import type { Tool } from 'ai';
 import type { AssistantTool, AssistantToolSpec } from '../../agent/model-session.js';
 import { checkSdkOptions, checkBoundTool, type SdkOptions } from '../../tools/contract.js';
 import { checkReads } from '../../tools/reads.js';
-import { toolEntries, tool as portable, type ToolOperation } from '../../tools/registry.js';
+import { toolEntries, tool as portable, type AgentOperation } from '../../tools/registry.js';
 
 // Unmarked SDK definitions already have the SDK wire shape.
 export const tool = portable as typeof portable &
   (<Input, Output>(options: Tool<Input, Output> & SdkOptions) => Tool<Input, Output>);
 
 type SdkEntry = (Tool & SdkOptions) | AssistantToolSpec;
-export type ManagedEntry<C extends object> = ToolOperation<C, false> | AssistantTool | SdkEntry;
+export type ManagedEntry<C extends object> = AgentOperation<C, false> | AssistantTool | SdkEntry;
 export type AssistantTools = Record<string, ManagedEntry<object>>;
 
 /** Resolve a single public registry once, before classification or billing. */

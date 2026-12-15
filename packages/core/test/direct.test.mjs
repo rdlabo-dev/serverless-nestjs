@@ -202,7 +202,7 @@ test('Workers binds approval, execution and token settlement to one scoped reque
   };
   const response = await handleAgent(assistant, post(), session);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).budget.usedTokens, 20);
+  assert.equal((await response.json()).meta.budget.usedTokens, 20);
   assert.deepEqual(seen, [session.context, session.context]);
   assert.doesNotMatch(JSON.stringify(requests), /never-send/);
   const before = requests.length;
@@ -290,7 +290,7 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
       body: JSON.stringify({ message: 'stock?' }),
     }),
   );
-  assert.equal((await http.json()).text, '12 bottles');
+  assert.equal((await http.json()).data.text, '12 bottles');
   assert.equal((await assistant.startThread().runStreamed('stock?').result).text, '12 bottles');
 });
 

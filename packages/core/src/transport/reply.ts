@@ -3,17 +3,14 @@ import { validateInput } from '../validate.js';
 import type { TurnResponse, TokenReport } from './wire.js';
 import type { Checkpoint } from '../context/compaction.js';
 
-type Metadata = Partial<TokenReport> & { checkpoint?: Checkpoint };
-export type StructuredClientReply<R extends object> = R & Metadata;
-// Reject a union if even one branch collides with transport metadata.
-type InvalidReply<R> = R extends readonly unknown[] | PromiseLike<unknown> | Function | Date
-  ? R
-  : Extract<keyof Metadata, keyof R> extends never
-    ? never
-    : R;
-export type ReplySchema<R extends object> = StandardSchemaV1<unknown, R> & ([InvalidReply<R>] extends [never]
-  ? unknown
-  : never);
+type Metadata = Pick<TokenReport, 'usage'> & Partial<Pick<TokenReport, 'budget'>> & {
+  threadId: string | null;
+  checkpoint?: Checkpoint;
+};
+export type StructuredClientReply<R> = { data: R; meta: Metadata };
+export type ReplySchema<R> = StandardSchemaV1<unknown, R> & (
+  Extract<R, PromiseLike<unknown> | Function | Date> extends never ? unknown : never
+);
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -27,17 +24,16 @@ function count(value: unknown): number {
 // Clients must never advance a transcript on an incomplete response.
 export async function parseReply(
   raw: object,
-  schema?: StandardSchemaV1<unknown, object>,
-): Promise<(TurnResponse & Metadata) | Metadata> {
-  if (!record(raw)) throw new TypeError();
-  const { usage, budget, checkpoint, ...payload } = raw;
-  const metadata: Metadata = {};
-  if (usage !== undefined) {
-    if (!record(usage)) throw new TypeError();
-    metadata.usage = { totalTokens: count(usage.totalTokens) };
-  }
+  schema?: StandardSchemaV1<unknown, unknown>,
+): Promise<(TurnResponse & Metadata) | StructuredClientReply<unknown>> {
+  if (!record(raw) || !Object.hasOwn(raw, 'data') || !record(raw.meta)) throw new TypeError();
+  const { usage, budget, checkpoint, threadId } = raw.meta;
+  if (threadId !== null && (typeof threadId !== 'string' || !threadId)) throw new TypeError();
+  if (!record(usage)) throw new TypeError();
+  const metadata: Metadata = { threadId, usage: { totalTokens: count(usage.totalTokens) } };
+  const payload = raw.data;
   if (budget !== undefined) {
-    if (!record(budget) || !metadata.usage) throw new TypeError();
+    if (!record(budget)) throw new TypeError();
     metadata.budget = {
       limitTokens: count(budget.limitTokens),
       usedTokens: count(budget.usedTokens),
@@ -49,31 +45,27 @@ export async function parseReply(
       throw new TypeError();
     metadata.checkpoint = { through: checkpoint.through, summary: checkpoint.summary };
   }
+  // Confirmation is a control message. It cannot satisfy a business schema.
+  if (schema && Object.hasOwn(raw.meta, 'interrupt')) throw new TypeError();
   if (schema) {
     const parsed = await validateInput(schema, payload);
     if (parsed.issues) throw new TypeError();
     const reply = parsed.value;
-    if (!record(reply)) throw new TypeError();
-    if (typeof reply.then === 'function') {
-      // A parser may resolve asynchronously but its payload must be a plain record.
-      void Promise.resolve(reply).catch(() => undefined);
-      throw new TypeError();
+    if (reply && typeof reply === 'object' && !Array.isArray(reply)) {
+      if ('then' in reply && typeof reply.then === 'function') {
+        void Promise.resolve(reply).catch(() => undefined);
+        throw new TypeError();
+      }
+      const prototype = Object.getPrototypeOf(reply);
+      if (prototype !== Object.prototype && prototype !== null) throw new TypeError();
     }
-    const prototype = Object.getPrototypeOf(reply);
-    if (prototype !== Object.prototype && prototype !== null) throw new TypeError();
-    if ('checkpoint' in reply || 'usage' in reply || 'budget' in reply) throw new TypeError();
-    return { ...reply, ...metadata };
+    return { data: reply, meta: metadata };
   }
-  const { text, threadId, finishReason } = payload;
-  if (
-    typeof text !== 'string' ||
-    (threadId !== null && (typeof threadId !== 'string' || !threadId)) ||
-    (finishReason !== 'completed' && finishReason !== 'interrupted') ||
-    !metadata.usage
-  )
-    throw new TypeError();
-  if (finishReason === 'interrupted') {
-    const value = payload.interrupt;
+  if (!record(payload)) throw new TypeError();
+  const { text } = payload;
+  if (typeof text !== 'string') throw new TypeError();
+  if (Object.hasOwn(raw.meta, 'interrupt')) {
+    const value = raw.meta.interrupt;
     if (
       threadId === null ||
       !record(value) ||
@@ -85,8 +77,8 @@ export async function parseReply(
     )
       throw new TypeError();
     const interrupt = { summary: value.summary, interruptId: value.interruptId, expiresAt: count(value.expiresAt) };
-    return { text, threadId, finishReason, interrupt, ...metadata, usage: metadata.usage } satisfies TurnResponse &
-      Metadata;
+    return { ...metadata, text, threadId, finishReason: 'interrupted', interrupt };
   }
-  return { text, threadId, finishReason, ...metadata, usage: metadata.usage } satisfies TurnResponse & Metadata;
+  if (payload.finishReason !== 'completed') throw new TypeError();
+  return { ...metadata, text, finishReason: 'completed' };
 }

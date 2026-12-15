@@ -133,16 +133,25 @@ export function agentPermissions(
   return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);
 }
 declare const requiresContext: unique symbol;
-export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> {
+export const delegated = Symbol('agent delegation');
+export interface AgentOperation<C extends object = object, Protected extends boolean = boolean> {
+  readonly [delegated]?: true | { readonly action: string };
   readonly [required]: Protected extends true ? readonly string[] : undefined;
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
 
+/** Standalone operations can run without a parent agent. */
+export interface ToolOperation<C extends object = object, Protected extends boolean = boolean>
+  extends AgentOperation<C, Protected> {
+  readonly [delegated]?: never;
+}
+
 // Handlers consume context contravariantly, so a catalog requires all
 // services used by any of its entries, while preserving its exact keys.
+export type AgentTools = Record<string, AgentOperation<never>>;
 export type PortableTools = Record<string, ToolOperation<never>>;
-export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
+export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
 type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown> = Operation<S, Result, C> & (
   | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)

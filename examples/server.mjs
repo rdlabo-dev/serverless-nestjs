@@ -1,6 +1,6 @@
 import { lookup } from './support/inventory.mjs';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { z } from 'zod';
+import { handleAgent as handlePost } from '@agent-inside/core/http';
 
 // Define once. No user, credentials or inventory instance is captured.
 const stock = tool(lookup);
@@ -19,21 +19,14 @@ function snapshot(value, name) {
 
 // Call after authentication. The server chooses the authorized service,
 // billing account and conversation from the session, never the message body.
-const bodySchema = z.strictObject({ message: z.string().trim().min(1) });
 export async function handleAgent(agent, request, options = {}) {
-  return dispatch(agent, request, requestOptions(request, options));
+  return dispatch(agent, request, requestOptions(options));
 }
-async function dispatch(agent, request, runOptions) {
-  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-  if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
-    return new Response(null, { status: 415 });
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ code: 'invalid_request', message: 'Invalid request.' }, { status: 400 });
-  const turn = await agent.run(parsed.data.message, runOptions);
-  return turn.toResponse();
+function dispatch(agent, request, runOptions) {
+  return handlePost(request, (input, signal) => agent.run(input, { ...runOptions, signal }));
 }
 
-function requestOptions(request, options) {
+function requestOptions(options) {
   const optionsSnapshot = snapshot(options, 'request options');
   const { threadId, limits, budget } = optionsSnapshot;
   for (const key of Object.keys(optionsSnapshot)) {
@@ -42,7 +35,6 @@ function requestOptions(request, options) {
   }
   const runOptions = {
     threadId,
-    signal: request.signal,
     limits: limits === undefined ? undefined : snapshot(limits, 'limits'),
   };
   if ('context' in optionsSnapshot) runOptions.context = optionsSnapshot.context;
@@ -64,7 +56,7 @@ function requestOptions(request, options) {
 // One server-owned session object per chat. Serialize ID allocation as well as subsequent saves.
 const queues = new WeakMap();
 export async function handleInventory(agent, request, user, session) {
-  const options = requestOptions(request, {
+  const options = requestOptions({
     scope: [user.tenantId, user.userId],
     context: { inventory: user.inventory },
     allowedTools: user.allowedTools ?? [],

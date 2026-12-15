@@ -1,14 +1,10 @@
+import { unsupported } from './media.js';
 import { generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { aiSdkUsage, fromAiSdkResult } from './messages.js';
 import { requestFailed } from '../failure.js';
 import type { usageLedger } from '../../usage/accounting.js';
 import type { turnGeneration } from '../../loop/generation.js';
 import type { liveHistory } from '../../context/live-history.js';
-
-// AI SDK 6 also forwards V2 provider warnings without normalizing them.
-function unsupported({ type }: { type: string }) {
-  return type === 'unsupported' || type === 'unsupported-setting' || type === 'unsupported-tool';
-}
 
 // Meter SDK calls before interpreting the output, including discarded drafts.
 export function sdkInference(options: {

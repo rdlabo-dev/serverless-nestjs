@@ -20,6 +20,7 @@ export function checkBudget(value: unknown, mode: 'turn' | 'response' = 'respons
 }
 
 export class InvalidAdmission extends TypeError {}
+export class UnsupportedMedia extends InvalidAdmission {}
 
 export function checkAdmission<T extends object>(admission: T): T {
   if (

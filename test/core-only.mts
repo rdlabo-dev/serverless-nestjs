@@ -1,4 +1,5 @@
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { handleAgent } from '@agent-inside/core/http';
 import { defineProvider } from '@agent-inside/core/provider';
 
 const shape = () => ({ type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] });
@@ -52,3 +53,13 @@ const thread = agent.startThread();
 const first = await thread.run('What was the count?');
 const next = await agent.resumeThread(thread.id).run('Repeat that.');
 if (!first.text || !next.text || first.threadId !== next.threadId) throw new Error('Thread failed without peers');
+
+const request = new Request('https://example.test/chat', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ message: 'Repeat the count.' }),
+});
+const response = await handleAgent(request, (input, signal) => agent.run(input, { signal, threadId: null }));
+const body = await response.json();
+if (!response.ok || body.data.text !== '12 bottles' || body.meta.threadId !== null)
+  throw new Error('HTTP failed without peers');

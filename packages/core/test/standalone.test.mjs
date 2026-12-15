@@ -129,7 +129,7 @@ test('direct Worker example accepts omitted IDs but never executes calls with in
     );
     assert.deepEqual(calls[1], ['openai/gpt-6-luna', 'stock']);
     if (call_id === undefined || call_id.trim()) {
-      assert.deepEqual(await response.json(), { message: 'red: 12' });
+      assert.deepEqual((await response.json()).data, { message: 'red: 12' });
       assert.deepEqual(reads, ['red']);
     } else {
       assert.equal(response.status, 422);

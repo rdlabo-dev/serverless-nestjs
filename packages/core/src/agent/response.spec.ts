@@ -38,7 +38,7 @@ it('serializes the reply and checkpoint without exposing the ledger', async () =
   const { config, settle } = plan();
   const checkpoint = { through: 'a', summary: 'saved' };
   const response = await structuredResponse('stock?', { ...config, memory: { checkpoint } });
-  expect(await response.json()).toEqual({ message: '7', checkpoint });
+  expect(await response.json()).toEqual({ data: { message: '7' }, meta: { threadId: null, usage: { totalTokens: 9 }, checkpoint } });
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
 });
 it('streams progress and one final reply using standard Web APIs', async () => {
@@ -49,7 +49,7 @@ it('streams progress and one final reply using standard Web APIs', async () => {
   expect(text).toContain('event: progress\ndata: interpret\n\n');
   expect(text).toContain(JSON.stringify({ stage: 'lookup', detail: 'checking\nrecords' }));
   expect(text.match(/event: reply/g)).toHaveLength(1);
-  expect(text).toContain('data: {"message":"7"}');
+  expect(text).toContain('data: {"data":{"message":"7"}');
   expect(text).not.toContain('tokens');
 });
 it('returns a denied reservation before opening the event stream', async () => {
@@ -137,7 +137,7 @@ it('keeps provider methods bound to the connection for both provider forms', asy
   for (const provider of [new Connection(), () => new Connection()]) {
     const { config } = plan();
     const response = await structuredResponse('stock?', { ...config, provider });
-    expect(await response.json()).toEqual({ message: '7' });
+    expect((await response.json() as { data: unknown }).data).toEqual({ message: '7' });
   }
 });
 
@@ -155,7 +155,7 @@ it('supports HTTP and ask with a direct transport', async () => {
   expect(first.usage.totalTokens).toBe(9);
   expect(first.reply).toEqual({ message: '7' });
   const result = await assistant.handle(request());
-  expect(await result.json()).toEqual(first.reply);
+  expect((await result.json() as { data: unknown }).data).toEqual(first.reply);
   const consumed = request();
   await consumed.json();
   const streamed = await assistant.handle(consumed, { message: 'stock?', stream: true });
@@ -373,7 +373,7 @@ it('validates and admits custom requests before resolving tools and never trusts
   expect((await handleAssistant(post(body), options)).status).toBe(429);
   expect(configure).not.toHaveBeenCalled();
   const result = await handleAssistant(post(body), options);
-  expect(await result.json()).toEqual({ message: '7' });
+  expect((await result.json() as { data: unknown }).data).toEqual({ message: '7' });
   expect(configure).toHaveBeenCalledWith({ text: 'Which?' });
   expect(execute).toHaveBeenCalledTimes(1);
 });

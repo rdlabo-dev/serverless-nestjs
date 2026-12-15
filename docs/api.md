@@ -12,7 +12,7 @@ Both factories use the same registration checks and run contracts.
 For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
-`AgentInput` accepts text. Each call starts a run. A thread binds runs to
+`AgentInput` accepts text or [ordered content parts](client-input.md). Each call starts a run. A thread binds runs to
 one owner and conversation. A RunResult reports the outcome of a run.
 
 Declare services where a tool uses them. For example, annotate its handler as
@@ -21,8 +21,9 @@ The agent infers the required context and tool names from the registry. Pass
 the services at execution time or supply them through authorization. See the
 [typed approval example](invocation.mts).
 
-For a [typed HTTP request](screen.md), import `createAgentHandler` from
-`@agent-inside/core/http`. It owns validation, preparation and reply delivery.
+Use [`handleAgent`](http.md) from `@agent-inside/core/http` to serve an existing agent.
+For a [typed screen request](screen.md), import `createAgentHandler` from
+`@agent-inside/core/ai-sdk`. It owns validation, preparation and reply delivery.
 Ordinary text agents can return `turn.toResponse()` directly. A completed
 [structured result](invocation.md#get-a-typed-result) requires a serializer.
 

@@ -56,7 +56,8 @@ is never executed locally by the model session.
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Portable operations at the root. The `/ai-sdk` factory also accepts SDK tools. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
-| `createAgentHandler` from `/http` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `handleAgent` from `/http` | Run a registered agent with a validated message | Authenticate and limit request size before calling the handler |
+| `createAgentHandler` from `/ai-sdk` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
 
@@ -115,9 +116,9 @@ The [API reports](../test/api/) list the status of every entry point.
 
 | Core import | Install alongside Core |
 | --- | --- |
-| Root, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
+| Root, `/http`, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
 | `/tools`, `/context/schema`, `/presentation`, `/cloudflare`, `/experimental/responses` | Zod 4 |
-| `/http`, `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
+| `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 
 Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.

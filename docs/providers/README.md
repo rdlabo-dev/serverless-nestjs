@@ -132,11 +132,50 @@ up to 32 parts and 10 MiB of binary data. Provider prompt limits still apply.
 If no model accepts all attachments, the request rejects before loading history.
 For requests with attachments, any SDK `unsupported` warning stops generation.
 Usage still counts. The runtime discards the answer and any proposed operations
-because providers choose their own warning labels and the reviewer only sees text.
+because providers choose their own warning labels.
 If the difficulty exceeds the available tiers, generation stops.
 
-Only the generation model receives the bytes. Text reviewers can check relevance
+By default only the generation model receives the bytes. Text reviewers can check relevance
 and business evidence but cannot verify a transcription or visual observation.
 Conversation history keeps placeholders and the answer, which can include
 sensitive information. Send the attachment again for a new inspection.
 For recovery, configure [artifact storage](../execution.md#durable-attachments).
+
+### Review images and audio
+
+To check a transcription, visual observation or proposed operation against
+the original input, opt in to a separate trusted reviewer. Declare its
+accepted MIME types and total byte limit independently of generation.
+
+```ts
+import { aiSdkDecisions, createAgent } from '@agent-inside/core/ai-sdk';
+
+const agent = createAgent({
+  provider: {
+    models: { routine: vision, reasoning: vision, advanced: vision },
+    jev,
+    media: { [vision.modelId]: { mediaTypes: ['image/png'], maxBytes: 500_000 } },
+    reviewMedia: {
+      mediaTypes: ['image/png'],
+      maxBytes: 500_000,
+      decide: aiSdkDecisions(trustedReviewer),
+    },
+  },
+});
+```
+
+Each proposal review can send the attachments again. Only configure a service
+authorized to receive both the original input and the review evidence.
+A custom decision callback receives a fresh ordered copy in `input.media`,
+including text parts. Classification, compaction and text-only turns continue
+to use `jev` without media. A review can reject an operation. Approval and
+application permissions remain necessary for a write.
+
+When enabled, media review requires every attachment to be an admitted image
+or audio clip. A file part, an unsupported MIME type or an excessive byte count
+rejects the request before inference. An SDK unsupported warning invalidates
+the verdict and usage still counts. The operation cannot proceed on a
+text-only fallback.
+
+For a custom review callback, declare the provider with `satisfies ModelProvider`
+from `@agent-inside/core/ai-sdk` so TypeScript infers the decision input and signal.

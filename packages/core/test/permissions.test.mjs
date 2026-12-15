@@ -1,4 +1,4 @@
-import { createAgentHandler } from '@agent-inside/core/http';
+import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';

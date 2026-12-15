@@ -5,17 +5,17 @@ import type { InvocationLimits } from '../usage/invocation.js';
 import type { ToolCall } from '../tools/call.js';
 import { toolOutcomes } from '../tools/arguments.js';
 import { Pause, delegatedActions, resumable, reconcilers } from '../tools/confirmation.js';
-import { bind, required, requirements, type ToolOperation } from '../tools/registry.js';
+import { delegated, bind, required, requirements, type AgentOperation } from '../tools/registry.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { SchemaView } from '../tools/schema.js';
 
 declare const eligible: unique symbol;
 type Eligible<A extends string = never> = { readonly [eligible]: [A] extends [never] ? true : A };
 export type ActionAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible<N>;
-export type DelegatedAction<N extends string, P extends boolean> = ToolOperation<object, P> & { readonly [delegated]: { action: N } };
+export type DelegatedAction<N extends string, P extends boolean> = AgentOperation<object, P> & { readonly [delegated]: { action: N } };
 export type ReadAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible;
-export const delegated = Symbol('agent delegation');
-export type DelegatedTool = ToolOperation<object, false> & { readonly [delegated]: true };
+export { delegated };
+export type DelegatedTool = AgentOperation<object, false> & { readonly [delegated]: true };
 type Invoke = (message: string, parent: Observation, signal: AbortSignal, limits?: InvocationLimits) => Promise<RunResult>;
 export const children = new WeakMap<object, { invoke: Invoke; action?: { name: string } }>();
 export const dispatches = new WeakMap<ToolCall, { parent: Observation; signal: AbortSignal }>();
@@ -52,7 +52,12 @@ export function asTool(child: object, options: { description: string; action?: s
           if (!parent.admitChild()) return;
           const result = await invoke(message, parent, signal, parent.limits);
           if (!action && result.finishReason === 'completed') return { text: result.text };
-          if (result.finishReason === 'budget_exceeded') parent.budgetStopped = true;
+          const reason = result.finishReason;
+          if (reason === 'budget_exceeded') parent.budgetStopped = true;
+          // The parent can observe the stop reason without exposing a child's error to the model.
+          if (reason === 'budget_exceeded' || reason === 'max_steps' || reason === 'cancelled')
+            toolOutcomes.get(call)?.(reason);
+          else if (reason === 'error') toolOutcomes.get(call)?.('failed');
         }, undefined, io);
       const dispatch = (call: ToolCall) => execute(call, call);
       if (!action) return { ...definition, read: dispatch };

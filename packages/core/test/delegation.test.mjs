@@ -15,7 +15,7 @@ const stock = tool({
   },
 });
 const child = createAgent({ provider: localProvider, tools: { stock } });
-function parent(options = {}) {
+function parent(options = {}, delegate = child) {
   const provider = skuProvider('inventory', value => value.text);
   const model = provider.models.routine;
   const generate = model.doGenerate.bind(model);
@@ -25,7 +25,7 @@ function parent(options = {}) {
     if (part.type === 'tool-call') part.input = JSON.stringify({ message: 'red' });
     return result;
   };
-  return createAgent({ provider, tools: { inventory: asTool(child, task) }, ...options });
+  return createAgent({ provider, tools: { inventory: asTool(delegate, task) }, ...options });
 }
 
 test('delegate a public question with isolated history, private context and one settlement', async () => {
@@ -98,3 +98,14 @@ for (const stage of ['classify', 'generate', 'review']) {
     assert.equal(result.usage.calls.length, result.usage.entries.filter(e => e.unit === 'token').length);
   });
 }
+
+test('a child provider failure is distinct from a rejected parent tool', async () => {
+  const provider = skuProvider('stock', () => 'answer');
+  provider.models.routine.doGenerate = async () => { throw new Error('private'); };
+  const events = [];
+  const result = await parent({ onEvent: e => events.push(e) }, createAgent({ provider, tools: { stock } })).run('red');
+  assert.equal(result.finishReason, 'error');
+  assert.deepEqual(events.filter(e => e.type === 'tool.completed').map(e => e.status), ['failed']);
+  assert.equal(events.find(e => e.type === 'run.completed' && e.parentRunId).status, 'error');
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});

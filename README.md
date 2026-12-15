@@ -18,6 +18,7 @@ These commands need no API key.
 | [MCP only](examples/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
 | [Chat and MCP with shared tools](examples/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
 | [Chat and MCP with shared permissions](examples/shared.mjs) | `npm run example:shared` | A signed-in user and a scoped token use the same inventory policy. |
+| [Restaurant order estimate](examples/restaurant/) | `node examples/restaurant/index.mjs` | Check an order estimate over HTTP and MCP with separate business and token budgets. |
 
 ## One stock lookup, two ways to use it
 
