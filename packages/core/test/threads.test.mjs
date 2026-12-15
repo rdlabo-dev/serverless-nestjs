@@ -111,7 +111,7 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
       'run.completed',
     ],
   );
-  assert.deepEqual(observed.at(-1).turn, await result);
+  assert.deepEqual(observed.at(-1).result, await result);
   await third;
   assert.deepEqual(
     threads.rows.get(original.id).recent.filter((_, i) => i % 2 === 0),

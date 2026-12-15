@@ -1,9 +1,9 @@
 import { agentError } from '../transport/errors.js';
-import type { TurnContext } from './options.js';
+import type { RequestContext } from './options.js';
 
 /** Load evidence only with authorized services. Never include the loader in the plan. */
 export async function resolveSelection<C extends object>(
-  selection: TurnContext<C, object>['selection'],
+  selection: RequestContext<C, object>['selection'],
   context: C | null,
 ) {
   if (selection === undefined) return;

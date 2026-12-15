@@ -399,8 +399,8 @@ decoded.data;
 const stock: number = decoded.finishReason === 'completed' ? decoded.data.stock : 0;
 void stock;
 
-import type { TurnContext } from '@agent-inside/core/ai-sdk';
-const selection: TurnContext<{team:string},{message:string}>['selection'] = {
+import type { RequestContext } from '@agent-inside/core/ai-sdk';
+const selection: RequestContext<{team:string},{message:string}>['selection'] = {
   kind:'order',
   async load(context) {
     // @ts-expect-error The loader has no access to other services.

@@ -7,9 +7,9 @@ export type ThreadProgress = ProgressEvent & EventMetadata;
 // Events carry no tool arguments, private observations or unreviewed drafts.
 type Live = ThreadProgress | (EventMetadata & { type: 'run.started'; threadId: string | null });
 export type StreamSignal = Live | Extract<AgentEvent, { type: 'run.completed' }>;
-export type RunEvent<T> = Live | (EventMetadata & { type: 'run.completed'; turn: T });
+export type StreamEvent<T> = Live | (EventMetadata & { type: 'run.completed'; result: T });
 export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Promise<T>) {
-  const pending: RunEvent<T>[] = [];
+  const pending: StreamEvent<T>[] = [];
   let wake: (() => void) | undefined;
   let finished = false;
   let end: EventMetadata | undefined;
@@ -34,7 +34,7 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
     }
     finish();
   }, finish);
-  async function* events(): AsyncGenerator<RunEvent<T>> {
+  async function* events(): AsyncGenerator<StreamEvent<T>> {
     while (!finished || pending.length) {
       if (pending.length) yield pending.shift()!;
       else
@@ -44,7 +44,7 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
     }
     const turn = await result;
     if (!end) throw new Error('Missing run completion');
-    yield Object.freeze({ type: 'run.completed' as const, turn, ...end });
+    yield Object.freeze({ type: 'run.completed' as const, result: turn, ...end });
   }
   return { events: events(), result };
 }

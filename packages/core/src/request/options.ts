@@ -2,7 +2,7 @@ import type { AuthorizedTurn } from './handler.js';
 import type { ScopedRead } from '../tools/scoped-reads.js';
 
 // There is no implicit path from private tool services to public model input.
-export type TurnContext<C extends object, R extends object, Facts extends object = object> = Omit<
+export type RequestContext<C extends object, R extends object, Facts extends object = object> = Omit<
   AuthorizedTurn<R, Facts>,
   'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'
 > & {
@@ -19,7 +19,7 @@ export type TurnContext<C extends object, R extends object, Facts extends object
   acknowledgement?: string;
 };
 
-export type HostTurn<C extends object, R extends object, F extends object, S> = TurnContext<C, R, F> &
+export type HostTurn<C extends object, R extends object, F extends object, S> = RequestContext<C, R, F> &
   Pick<AuthorizedTurn<R, F, S>, 'budget'>;
 
 export type RuntimeTurn = HostTurn<object, object, object, string>;

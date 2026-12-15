@@ -69,3 +69,14 @@ const response = await handleAgent(request, (input, signal) => agent.run(input, 
 const body = await response.json();
 if (!response.ok || body.data.text !== '12 bottles' || body.meta.threadId !== null)
   throw new Error('HTTP failed without peers');
+
+import { summarizeRun, type RunEvent, type StreamedRun } from '@agent-inside/core';
+const streamed: StreamedRun = agent.runStreamed('red');
+for await (const event of streamed.events) {
+  const progress: RunEvent = event;
+  if (progress.type === 'run.completed') {
+    if (progress.result !== await streamed.result) throw Error('Mismatched run result');
+    summarizeRun(progress.result);
+  }
+}
+if (archive.retryable()) throw Error('A complete archive cannot be retried');

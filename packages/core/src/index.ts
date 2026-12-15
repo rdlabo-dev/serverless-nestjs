@@ -15,11 +15,11 @@ export type {
   AuthenticatedRunOptions,
   AuthenticatedThread,
   Thread,
-  StreamedTurn,
-  TurnEvent,
+  StreamedRun,
+  RunEvent,
 } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
-export { summarizeTurn } from './usage/summary.js';
+export { summarizeRun } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';

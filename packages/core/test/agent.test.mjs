@@ -12,7 +12,7 @@ async function consume({ events, result }) {
   const turn = await result;
   assert.equal(log[0].type, 'run.started');
   assert.equal(log.at(-1).type, 'run.completed');
-  assert.equal(log.at(-1).turn, turn);
+  assert.equal(log.at(-1).result, turn);
   return turn;
 }
 
