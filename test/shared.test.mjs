@@ -63,6 +63,7 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
         writes.push([context.shop, sku]);
         return { count: 11, privateId: 'never-publish' };
       },
+      reply: ({ count }) => `Reserved. ${count} remain.`,
       toModelOutput: ({ count }) => ({ remainingStock: count }),
     }),
   };
@@ -91,11 +92,12 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
   };
 }
 
-test('one protected action projects the same public fields for chat and MCP', async (t) => {
+test('one protected action supplies a user receipt and a separate MCP projection', async (t) => {
   const { agent, call, writes, log } = await setup(t);
   const turn = await agent.run('Reserve red', { principal });
   assert.equal(turn.finishReason, 'completed');
-  assert.match(JSON.stringify(log), /remainingStock/);
+  assert.equal(turn.text, 'Reserved. 11 remain.');
+  assert.doesNotMatch(JSON.stringify(log), /remainingStock|11 remain/);
   assert.equal(writes.length, 1);
   const result = await call();
   assert.deepEqual(result.structuredContent, { status: 'completed', remainingStock: 11 });
