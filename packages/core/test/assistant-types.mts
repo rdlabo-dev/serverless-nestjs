@@ -566,8 +566,21 @@ portable(badAction);
 // @ts-expect-error Permissioned tools use the same output contract.
 definePermissions({ Read: 'read' }).tool({ ...badAction, permissions: ['read'] });
 declare const addChecked: import('@agent-inside/core/tools').RegisterTool<{}, 'read'>;
+const registeredRead = {
+  ...checkedRead, name: 'stock', permission: 'read', execute: async () => '2',
+} as const;
+const extraGrants = { permissions: ['read'] };
+const extraApproval = { needsApproval: true };
+// @ts-expect-error Catalog tools declare a single permission.
+addChecked({ ...registeredRead, ...extraGrants });
+// @ts-expect-error Catalog reads cannot require SDK approval.
+addChecked({ ...registeredRead, ...extraApproval });
+const preparedRead = { ...registeredRead, prepare: async () => async () => '2' };
+// @ts-expect-error Read tools do not support preparation.
+addChecked(preparedRead);
+const { approve: portableApproval, ...invalidProjection } = badAction;
 // @ts-expect-error Catalog projections must produce valid fields.
-addChecked({ ...badAction, name: 'bad', permission: 'read' });
+addChecked({ ...invalidProjection, name: 'bad', permission: 'read' });
 // @ts-expect-error Optional null must be declared in the schema.
 portable({ ...checkedRead, outputSchema: outputShape, execute: () => Math.random() > .5 ? null : { n: 1 } });
 // @ts-expect-error Low-level tools must never silently ignore validation.
@@ -578,7 +591,10 @@ const validAction = {
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
 definePermissions({ Read: 'read' }).tool({ ...validAction, permissions: ['read'] });
-addChecked({ ...validAction, name: 'valid', permission: 'read' });
+// @ts-expect-error Catalog approval belongs to the request, never the definition.
+addChecked({ ...validAction, name: 'invalid', permission: 'read' });
+const { approve: _approval, ...catalogAction } = validAction;
+addChecked({ ...catalogAction, name: 'valid', permission: 'read' });
 const stockOutput = { kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
 definePermissions({ Read: 'read' }).tool({ ...stockOutput, permissions: ['read'], execute: async ({ sku }) => sku.length });

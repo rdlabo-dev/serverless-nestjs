@@ -253,8 +253,12 @@ Structured `assistant.handle` and `handleAssistant` select SSE when the
 request explicitly prefers `text/event-stream`. Otherwise they return JSON.
 An explicit `stream` option overrides negotiation. The lower-level
 `structuredResponse` uses that option directly. The stream emits `progress`
-followed by `reply` or `error`. A refusal before progress keeps its HTTP
-status and JSON body.
+followed by `reply` or `error`. Each `progress` event carries a JSON object with
+a string `stage` and an optional string `detail`, for example
+`{"stage":"interpret"}`. Custom SSE clients should decode JSON even when
+there is no detail. Upgrade the server first. The new client requires JSON
+and rejects plain-text progress from older servers. A refusal before progress
+keeps its HTTP status and JSON body.
 
 ### Translate assistant errors
 

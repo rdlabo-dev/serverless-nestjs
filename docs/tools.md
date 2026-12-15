@@ -193,6 +193,12 @@ A group receives a typed `RegisterTool<Context, Permission>` function. Each
 definition supplies a name, kind, permission, description, object input schema
 and executor. Keep user data and services in the request context.
 
+Declare a single `permission` per definition. Put access checks in `authorize`
+and pass approval to `catalog.access(services, approve)`. Registration rejects
+`permissions`, `approve`, `needsApproval`, `constraints` and `reconcile`, including
+options copied from another tool. Only actions accept `toModelOutput` and
+can supply `prepare` in place of `execute`. Only reads support `paginate`.
+
 Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
 chat, create the agent once with `tools: catalog.tools`. Bind the conversation
 to a server-derived owner and a unique membership generation on every request.

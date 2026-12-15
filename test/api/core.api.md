@@ -3402,11 +3402,22 @@ interface Rule<P> {
     permission: P;
     description: string;
 }
-type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Rule<P> & {
+declare const unsupported: readonly [
+    "permissions",
+    "approve",
+    "needsApproval",
+    "constraints",
+    "reconcile"
+];
+type Definition<P> = Rule<P> & {
+    [K in (typeof unsupported)[number]]?: never;
+};
+type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Definition<P> & {
     kind: 'read';
     paginate?: boolean;
     inputSchema: S;
     execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
+    prepare?: never;
     toModelOutput?: never;
     outputSchema?: StandardSchemaV1<Raw, Value>;
 };
@@ -3416,9 +3427,10 @@ type ReadValue<D extends {
 }> = D extends {
     outputSchema: infer Schema extends StandardSchemaV1;
 } ? StandardSchemaV1.InferOutput<Schema> : Awaited<ReturnType<D['execute']>> | ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
-type CatalogAction<C, P, S extends ToolInput, R, Raw> = Rule<P> & {
+type CatalogAction<C, P, S extends ToolInput, R, Raw> = Definition<P> & {
     inputSchema: S;
     kind: 'action';
+    paginate?: never;
 } & Projection<R, Raw> & ({
     execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>;
     prepare?: never;

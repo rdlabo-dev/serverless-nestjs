@@ -78,9 +78,12 @@ function decoderFor({ onProgress: progress, replySchema }: DecoderOptions = {}) 
     onEvent({ event, data }) {
       if (reply) throw failure(502, undefined);
       if (event === 'progress') {
-        const value = data.startsWith('{') ? parse(data) : { stage: data };
-        if (value && typeof value === 'object' && 'stage' in value && typeof value.stage === 'string')
-          progress?.(value.stage, 'detail' in value && typeof value.detail === 'string' ? value.detail : undefined);
+        const value = parse(data);
+        if (!value || typeof value !== 'object' || !('stage' in value) || typeof value.stage !== 'string')
+          throw failure(502, undefined);
+        const detail = 'detail' in value ? value.detail : undefined;
+        if (detail !== undefined && typeof detail !== 'string') throw failure(502, undefined);
+        progress?.(value.stage, detail);
       } else if (event === 'reply') accept(parse(data));
       else if (event === 'error') {
         const error = parse(data);

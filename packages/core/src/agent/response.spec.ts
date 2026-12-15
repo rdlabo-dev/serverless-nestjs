@@ -46,7 +46,7 @@ it('streams progress and one final reply using standard Web APIs', async () => {
   const response = await structuredResponse('stock?', config, { stream: true });
   expect(response.headers.get('Content-Type')).toBe('text/event-stream');
   const text = await response.text();
-  expect(text).toContain('event: progress\ndata: interpret\n\n');
+  expect(text).toContain('event: progress\ndata: {"stage":"interpret"}\n\n');
   expect(text).toContain(JSON.stringify({ stage: 'lookup', detail: 'checking\nrecords' }));
   expect(text.match(/event: reply/g)).toHaveLength(1);
   expect(text).toContain('data: {"data":{"message":"7"}');
