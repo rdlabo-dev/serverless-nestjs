@@ -105,3 +105,19 @@ No names or inputs are exposed to clients. A failure after dispatch uses
 `tool.completed` instead. A failed attempt with no reliable count has
 `usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count contributes
 zero to the total without implying a free request. Totals include retries and explicit adapter estimates. See [usage and cost sources](usage.md#read-the-provenance-of-a-charge).
+
+## Delegate one public lookup
+
+`asTool` lets a parent ask a read-only agent a separate question. Import it from `@agent-inside/core`.
+
+```ts
+const inventory = createAgent({ provider, tools: { stock } });
+const concierge = createAgent({
+  provider,
+  tools: { inventory: asTool(inventory, { description: 'Look up public stock by SKU' }) },
+});
+```
+
+Use explicit public Read tools that require no private services. The child receives the selected message and the parent's cancellation signal. It receives no conversation, attachments, credentials or application context. Its reviewed text returns as evidence. Only delegate questions that the child provider may see.
+
+The parent reserves and settles usage once. Each child attempt keeps its own charge IDs and reports its parent and root IDs to the observer. The tighter token and timeout limits apply. Dispatch allowances include child tools. Runs containing a delegation serialize reads and permit at most three child invocations in total, one level deep. The child cannot have its own budget, authorization, model history or storage. Durable execution and standalone MCP binding reject these delegations.

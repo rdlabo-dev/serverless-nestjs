@@ -1,3 +1,6 @@
+import { isRead } from '../tools/reads.js';
+import { delegated, type ReadAgent } from './delegation.js';
+import { readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
@@ -107,7 +110,11 @@ type ModeOf<O> = O extends { execution: infer E extends ExecutionConfig } ? E : 
 type CatalogAgent<O, T extends Catalog, C extends object = Services<T>> =
   Local<O> extends true
     ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
-      ? Agent<C, keyof T & string>
+      ? [keyof T] extends [never] ? Agent<C, never>
+        : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
+          ? T extends Record<string, PortableRead<object, unknown, false>>
+            ? ReadAgent<keyof T & string> : Agent<C, keyof T & string>
+          : Agent<C, keyof T & string>
       : ScopedAgent<C, keyof T & string, undefined>
     : ScopedAgent<C, keyof T & string, ModeOf<O>>;
 
@@ -123,7 +130,10 @@ type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 type RegisteredModels<O> = O extends { provider: { models: Record<string, infer Id> } & ((...args: never[]) => unknown) }
   ? { models?: Partial<Record<keyof O['provider']['models'], Id>> }
   : unknown;
-type Registration<O> = O & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
+type DurableCatalog<O> = O extends { tools: infer T }
+  ? Extract<T[keyof T], { readonly [delegated]: true }> extends never ? unknown : { execution?: never }
+  : unknown;
+type Registration<O> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
   [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
     ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
@@ -180,7 +190,14 @@ function registerAgent(
   const services = executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations), account);
   if (services?.checkpoints && account && 'reserve' in account)
     throw new TypeError('Checkpoints require an identifiable token allowance');
+  const tools = Object.values(config.tools ?? {});
+  const delegates = tools.some(tool => delegated in tool);
+  if (delegates && execution) throw new TypeError('Delegation requires a non-durable parent');
   return bindAgent(runtime, {
+    delegates,
+    eligible: !auth && !storage && !execution && !account && !config.modelHistory &&
+      !delegates && tools.length > 0 && tools.every(tool => readDefinition in tool) &&
+      runtime.catalog.length === tools.length && runtime.catalog.every(isRead),
     requiresScope:
       !!storage?.conversations ||
       (!!config.tools && requiresOwner in config.tools) ||

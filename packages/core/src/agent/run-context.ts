@@ -22,6 +22,7 @@ export class RunContext {
     if (command.kind === 'recover') this.originalId = command.runId;
     this.runId = observation.runId;
     this.request = { ...request, signal: request.signal ?? new AbortController().signal };
+    observation.limits = request.limits;
     observation.control = control;
     observation.ephemeral = request.ephemeral;
     observation.maxParallelReads = request.limits?.maxParallelReads;

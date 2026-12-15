@@ -1,3 +1,4 @@
+import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
@@ -53,6 +54,8 @@ export interface Runtime {
 export function bindAgent(
   runtime: Runtime,
   options: {
+    eligible: boolean;
+    delegates: boolean;
     requiresScope?: boolean;
     timeZone?: string;
     onEvent?: Observer;
@@ -77,6 +80,7 @@ export function bindAgent(
       settings: ExecutionOptions,
       emit?: (event: StreamSignal) => void,
       control?: Control,
+      parent?: RunContext['observation'],
     ): Promise<RunResult> {
       if (command.kind === 'start' && (typeof command.input !== 'string' || !command.input.trim()))
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
@@ -92,6 +96,7 @@ export function bindAgent(
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
       const request = resolve(settings, billingScope);
+      if (options.delegates || parent) request.limits = { ...request.limits, maxParallelReads: 1 };
       if (
         request.limits?.maxOutputTokens !== undefined &&
         runtime.supportsMaxOutputTokens === false &&
@@ -207,6 +212,7 @@ export function bindAgent(
           }
         },
         emit,
+        parent,
       );
     }
     async function discard(runId: string, settings: Pick<ExecutionOptions, 'allowedTools' | 'signal' | 'budget'> = {}) {
@@ -286,11 +292,14 @@ export function bindAgent(
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId == null, settings);
     return submit(start(message), settings, emit, control);
   }
-  return {
+  const agent = {
     startThread: (options: ThreadOptions = {}) => thread(crypto.randomUUID(), true, options),
     resumeThread: (id: string, options: ThreadOptions = {}) => thread(id, false, options),
     run: (message: AgentInput, settings?: RunOptions) => run(message, settings),
     runStreamed: (message: AgentInput, settings?: RunOptions) =>
       controlled<RunResult>((emit, control) => run(message, settings, emit, control)),
   };
+  if (options.eligible && !options.requiresScope) children.set(agent, (message, parent, signal, limits) =>
+    open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent));
+  return agent;
 }
