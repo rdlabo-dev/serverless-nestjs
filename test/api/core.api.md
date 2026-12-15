@@ -27,6 +27,7 @@ Public
 - BudgetPolicyStore
 - BudgetStore
 - CalendarOptions
+- ChatRead
 - CompactionOptions
 - Confirmation
 - DelegatedAction
@@ -34,6 +35,7 @@ Public
 - DraftRead
 - ExecutionConfig
 - FinishReason
+- FormattedRead
 - InputPart
 - Interrupt
 - InterruptDecision
@@ -45,6 +47,8 @@ Public
 - Provider
 - Rates
 - ReadAgent
+- ReadCatalog
+- RegisterReads
 - RunOptions
 - RunResult
 - ScopedAgent
@@ -56,6 +60,7 @@ Public
 - ToolContext
 - ToolKind
 - ToolOperation
+- ToolPolicy
 - TurnEvent
 - TurnResponse
 - Usage
@@ -222,6 +227,7 @@ Public
 - Budget
 - Evidence
 - Outcomes
+- ReadTool
 - ReplyTool
 - RequestPlan
 - StructuredAgent
@@ -237,6 +243,9 @@ Public
 - ThreadStore
 - TokenHold
 - TokenReport
+- ToolCall
+- ToolDeclaration
+- ToolDefinition
 - ToolKind
 - Usage
 - createReservationStore
@@ -263,6 +272,7 @@ Public
 - CatalogRequest
 - CatalogTools
 - Confirmation
+- GuardedReads
 - PermissionCatalog
 - PermissionedTool
 - PortableAction
@@ -2285,9 +2295,10 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
-export { defineReads } from './tools/catalog.js';
-export { draftReply, formatReply, type DraftRead } from './tools/rendering.js';
+export { defineReads, type RegisterReads, type ReadCatalog } from './tools/catalog.js';
+export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
+export type { ToolPolicy } from './request/options.js';
 
 // loop/repair.d.ts
 export declare const repairs: {
@@ -3352,7 +3363,7 @@ export { createStructuredAgent } from './agent/response.js';
 export type { StructuredAgent, StructuredResult, RequestPlan } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export { defineTool, ToolKind } from './tools/define.js';
-export { defineTerminalTool } from './tools/terminal.js';
+export { defineTerminalTool, type ToolDefinition, type ToolDeclaration, type ReadTool } from './tools/terminal.js';
 export { screenReply, localizedConstraints } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
@@ -3364,11 +3375,12 @@ export type { ThreadStore } from './conversation/thread-store.js';
 export { StructuredThreadError, type StructuredThread, type StructuredThreadOptions, type StructuredTurn, type StructuredTurnEvent, } from './conversation/thread.js';
 export { mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
+export type { ToolCall } from './tools/call.js';
 
 // tools.d.ts
 import { z } from 'zod';
 export type { Confirmation } from './tools/confirmation.js';
-export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PermissionedTool, type PortableRead, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
+export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PermissionedTool, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export { ToolKind } from './tools/define.js';
 export type { ToolContext, ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
@@ -3462,16 +3474,18 @@ type Guards<C extends object, R extends object, F> = {
         };
     };
 };
-export declare function defineReads<C extends object, R extends object>(): <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>) => {
+export interface ReadCatalog<C extends object, R extends object, Names extends PropertyKey, SharedTools> {
     chat: {
-        tools: {
-            [K in keyof T]: ChatRead<C, R>;
-        };
+        tools: Readonly<Record<Names, ChatRead<C, R>>>;
         policies: Record<string, ToolPolicy<C, R>>;
-        onToolError: (error: unknown, name: string, context: C) => Promise<string | R>;
+        onToolError(error: unknown, name: string, context: C): Promise<string | R>;
     };
-    shared: Shared<T>;
-};
+    shared: SharedTools;
+}
+export interface RegisterReads<C extends object, R extends object> extends ReturnType<typeof readFactory<C, R>> {
+}
+export declare function defineReads<C extends object, R extends object>(): RegisterReads<C, R>;
+declare function readFactory<C extends object, R extends object>(): <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>) => ReadCatalog<C, R, keyof T, Shared<T>>;
 
 // tools/collection.d.ts
 import { type Projection } from './output.js';

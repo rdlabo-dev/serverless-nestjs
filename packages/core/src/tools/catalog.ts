@@ -48,9 +48,24 @@ type Guards<C extends object, R extends object, F> = {
   };
 };
 
+export interface ReadCatalog<C extends object, R extends object, Names extends PropertyKey, SharedTools> {
+  chat: {
+    tools: Readonly<Record<Names, ChatRead<C, R>>>;
+    policies: Record<string, ToolPolicy<C, R>>;
+    onToolError(error: unknown, name: string, context: C): Promise<string | R>;
+  };
+  shared: SharedTools;
+}
+
+export interface RegisterReads<C extends object, R extends object> extends ReturnType<typeof readFactory<C, R>> {}
+
 /** Declare each operation once. Only explicit shared entries leave the chat catalog. */
-export function defineReads<C extends object, R extends object>() {
-  return function <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>) {
+export function defineReads<C extends object, R extends object>(): RegisterReads<C, R> {
+  return readFactory<C, R>();
+}
+
+function readFactory<C extends object, R extends object>() {
+  return function <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>): ReadCatalog<C, R, keyof T, Shared<T>> {
     const tools: Record<string, ChatRead<C, R>> = Object.create(null);
     const policies: Record<string, ToolPolicy<C, R>> = Object.create(null);
     const shared: Record<string, PortableRead<C, unknown>> = Object.create(null);

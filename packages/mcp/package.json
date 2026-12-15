@@ -27,7 +27,8 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@agent-inside/core": "0.0.0"
+    "@agent-inside/core": "0.0.0",
+    "zod": "^4.5.4"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.5.0"

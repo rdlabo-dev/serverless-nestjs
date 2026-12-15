@@ -1,6 +1,7 @@
 import { createAgent, defineReads, formatReply, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
-import { definePermissions, ToolKind } from '@agent-inside/core/tools';
+import { defineTool, defineTerminalTool, replyTools } from '@agent-inside/core/structured';
+import { guardReads, definePermissions, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -27,9 +28,9 @@ export const mcp = createMcpServer(options);
 declare const provider: Provider;
 export const agent = createAgent({ provider, tools, auth });
 
-const register = defineReads<{ count: number }, { message: string }>();
-const stock = formatReply(tools.inventory, value => ({ message: String(value.count) }));
-const catalog = register({
+export const register = defineReads<{ count: number }, { message: string }>();
+export const stock = formatReply(tools.inventory, value => ({ message: String(value.count) }));
+export const catalog = register({
   inventory: { tool: stock, shared: true },
   local: { tool: stock },
 });
@@ -40,3 +41,20 @@ catalog.shared.local;
 register({ inventory: { tool: tools.inventory } });
 // @ts-expect-error Formatting does not remove the underlying permission requirement.
 createMcpServer({ name: 'inventory', version: '1', tools: catalog.shared }).handle(new Request('https://example.com'), { context: { count: 1 }, allowedTools: ['inventory'] });
+
+// A consumer can publish a typed wrapper without naming private Core modules.
+export const checked = guardReads({ fields: { shop: z.string() }, check() { return undefined; } }, tools);
+export const terminal = defineTerminalTool('stock', 'Inventory', z.object({ sku: z.string() }), ({ sku }) => ({ message: sku }));
+export const replies = replyTools();
+
+export const chat = catalog.chat;
+export const chatTools = chat.tools;
+export const guarded = register({
+  inventory: { tool: stock, shared: true, guard: { fields: { shop: z.string() }, check({ shop }) { return shop || undefined; } } },
+});
+const definition = { name: 'inventory', description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
+export const read = defineTool({ ...definition, execute: ({ sku }) => sku });
+export const write = defineTool({ ...definition, kind: ToolKind.Action, approve: () => true, execute: () => true });
+export const proposal = defineTool({ ...definition, kind: ToolKind.Proposal });
+// @ts-expect-error Catalog entries are fixed at registration.
+chatTools.inventory = chatTools.local;
