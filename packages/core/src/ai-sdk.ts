@@ -1,8 +1,6 @@
 export {
   aiSdkUsage,
   toAiSdkTools,
-  fromAiSdkResult,
-  toModelMessages,
   type GenerationUsage,
 } from './providers/ai-sdk/messages.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';

@@ -22,6 +22,10 @@ These commands need no API key.
 | [Early reply and approval](examples/approval.mjs) | `node examples/approval.mjs` | Handle a shop selection prompt and an approval request in one typed client. Resume the write on the server. |
 | [Restaurant order estimate](examples/restaurant/) | `node examples/restaurant/index.mjs` | Check an order estimate over HTTP and MCP with separate business and token budgets. |
 
+For a server integration, try the [Workers AI handler with Hono](docs/providers/cloudflare.md#use-the-handler-with-hono)
+or the [NestJS inventory demo](examples/serverless-nestjs/README.md#inventory-demo).
+Both guides include a local check with scripted model responses.
+
 ## One stock lookup, two ways to use it
 
 Here is the complete [authenticated example](examples/shared.mjs). Run it as
@@ -80,8 +84,18 @@ only its own group.
 | Protect writes                    | Require your [approval check](docs/conversations.md#actions-and-existing-tools) before a declared action runs. |
 | Track spending                    | [Count usage](docs/usage.md) across classification, generation, review, retries and compaction.                |
 
-Your app enforces permissions and business rules. Review can make mistakes.
-[See the boundary in the restaurant app](docs/restaurant.md).
+## Limitations
+
+- **History can have gaps.** A missing page can hide a correction. Retry failed
+  loads or ask the user to confirm the missing detail before acting. See
+  [conversation history](docs/context.md).
+- **Model results vary.** A live model can choose different tools or give
+  different answers to the same request. A reviewer can accept an error.
+  Check important claims against your own data, as in the [restaurant example](docs/restaurant.md).
+- **Approval records consent to a specific write.** It cannot establish that
+  the arguments are correct or that stock is still available. Show the exact
+  change and [check permissions, record version and idempotency](docs/confirmation.md#define-the-action)
+  when committing the write.
 
 [Agent loop](#how-the-agent-loop-works) · [Try it offline](#try-it-offline) · [Connect a provider](#choose-a-provider) · [Use it in a server](#serve-a-request) · [API reference](docs/api.md) · [Developer guide](docs/README.md)
 
@@ -181,8 +195,18 @@ the directory containing the tested tarballs. Install the files you need by path
 | MCP only | Core, MCP | `zod@4` |
 | Chat and MCP | Core, MCP | `zod@4`, plus `ai` for SDK models |
 | Shared permissions | Add Auth | See the [auth guide](packages/auth/) |
+| NestJS injection | Core, NestJS | An existing NestJS 12 app with `@nestjs/common@12`, plus peers for your provider |
+| OpenTelemetry | Core, OTel | `@opentelemetry/api@^1.10.0` |
 
 Add `zod@4` to your own project if you import it in tool definitions.
+
+For a first offline chat in another project, install the Core tarball and
+`ai@^6.0.191 zod@4`. Copy `examples/example.mjs` and `examples/support/`
+from this checkout, preserving the paths. Run `node examples/example.mjs red`
+and expect `red: 12 bottles`. With the same dependencies, copy and run
+[`history.mjs`](examples/history.mjs) or [`approval.mjs`](examples/approval.mjs)
+under `examples/`. For approval and the [restart walkthrough](docs/conversations.md#persist-a-conversation),
+also copy `examples/file-threads.mjs`.
 
 To run the authenticated example in another project, copy `examples/shared.mjs`
 and `examples/support/` into the same paths there. Alongside the three tarballs,

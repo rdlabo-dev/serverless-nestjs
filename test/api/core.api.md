@@ -124,7 +124,6 @@ Public
 - createAgentClient
 - createReplyDecoder
 - isEventStream
-- readAgentRequest
 
 ## @agent-inside/core/errors
 
@@ -327,10 +326,8 @@ Public
 - aiSdkUsage
 - createAgent
 - createAgentHandler
-- fromAiSdkResult
 - fromAiSdkTool
 - toAiSdkTools
-- toModelMessages
 - tool
 - toolContext
 - toolProgress
@@ -1407,7 +1404,7 @@ export type RequestTurn<T> = Result<{
 } & PublicResponse>;
 
 // ai-sdk.d.ts
-export { aiSdkUsage, toAiSdkTools, fromAiSdkResult, toModelMessages, type GenerationUsage, } from './providers/ai-sdk/messages.js';
+export { aiSdkUsage, toAiSdkTools, type GenerationUsage, } from './providers/ai-sdk/messages.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export { fromAiSdkTool, toolProgress } from './providers/ai-sdk/tool.js';
 export { toolContext } from './tools/policies.js';
@@ -1421,7 +1418,6 @@ export type { RequestAgent } from './request/handler.js';
 
 // client.d.ts
 import { type AgentInput } from './agent/input.js';
-export { readAgentRequest } from './transport/input.js';
 import type { ClientResult } from './transport/wire.js';
 export type { AgentResponse, ClientResult, ResponseMetadata } from './transport/wire.js';
 import { type ReplySchema } from './transport/reply.js';
@@ -2841,7 +2837,6 @@ export interface MediaReviewer extends MediaRule {
 
 // providers/ai-sdk/messages.d.ts
 import type { LanguageModel, ModelMessage, ToolSet, generateText } from 'ai';
-import type { Inference, Item } from '../../loop/turn.js';
 import type { Sample } from '../../usage/accounting.js';
 export type GenerationUsage = Pick<Sample, 'tokens' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cost' | 'usageStatus'> & {
     model: string;
@@ -2857,37 +2852,6 @@ export declare function toAiSdkTools(defs: readonly {
     parameters: object;
     strict?: boolean;
 }[]): ToolSet;
-type Awaitable<T> = T | PromiseLike<T>;
-export declare function fromAiSdkResult(result: {
-    toolCalls?: Awaitable<readonly {
-        toolCallId?: string;
-        toolName: string;
-        input: unknown;
-        invalid?: boolean;
-        providerExecuted?: boolean;
-    }[] | undefined>;
-    toolResults?: Awaitable<readonly {
-        toolCallId?: string;
-        toolName: string;
-        output: unknown;
-        providerExecuted?: boolean;
-    }[] | undefined>;
-    content?: Awaitable<readonly {
-        type: string;
-        toolCallId?: string;
-        toolName?: string;
-        error?: unknown;
-    }[] | undefined>;
-    text?: Awaitable<string | undefined>;
-    finishReason?: Awaitable<string | undefined>;
-    usage?: Awaitable<{
-        totalTokens?: number;
-    } | undefined>;
-    totalUsage?: Awaitable<{
-        totalTokens?: number;
-    } | undefined>;
-}): Promise<Inference>;
-export declare function toModelMessages(items: readonly Item[], maxToolOutputBytes?: number): ModelMessage[];
 
 // providers/ai-sdk/registry.d.ts
 import type { Tool } from 'ai';

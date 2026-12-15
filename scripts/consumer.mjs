@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { checkPackage } from './packages.mjs';
 
 // The consumer must resolve only the installed tarballs and their declared dependencies.
@@ -71,7 +71,21 @@ try {
       writeFileSync(join(cwd, 'imports.mts'), imports);
       compile(cwd, '--skipLibCheck', 'false', '--noEmit', 'imports.mts');
       execFileSync(process.execPath, ['--input-type=module', '-e', imports], { cwd });
-      if (name === 'tools' || name === 'runtime') continue;
+    }
+    if (name === 'tools' || name === 'runtime') {
+      const worker = 'packages/core/test/worker.test.mjs';
+      const files = name === 'tools'
+        ? [worker, 'examples/worker.mjs']
+        : ['approval', 'history', 'file-threads', 'support/local-provider', 'support/inventory'].map(
+            file => 'examples/' + file + '.mjs',
+          );
+      for (const file of files) {
+        mkdirSync(join(cwd, dirname(file)), { recursive: true });
+        copyFileSync(file, join(cwd, file));
+      }
+      const tests = name === 'tools' ? [worker] : ['examples/approval.mjs', 'examples/history.mjs'];
+      execFileSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit' });
+      continue;
     }
     if (name === 'otel') {
       const observer = "import {openTelemetry} from '@agent-inside/otel'; const observe = openTelemetry();";
