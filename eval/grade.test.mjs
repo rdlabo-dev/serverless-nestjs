@@ -82,21 +82,20 @@ for (const channel of ['sdk', 'workers']) {
       const task = tasks.find(t => t.id === 'N005');
       const calls = [];
       const plan = script(task, calls);
-      let rejected = false;
+      let targetReviews = 0;
       const provider = replay({
         ...plan,
         next: () => parallel && !calls.length
           ? { calls: Object.keys(task.expected).map(name => ({ name, args: { day: task.day } })) }
           : plan.next(),
         review(proposal) {
-          if (rejected || proposal.calls?.[0]?.name !== target) return 'accept';
-          rejected = true;
-          return 'retry';
+          if (proposal.calls?.[0]?.name !== target) return 'accept';
+          return ++targetReviews === 1 ? 'retry' : 'accept';
         },
       }, workers);
       const agent = createAgent({ provider, tools: fixture(task, calls), limits: { maxSteps: 4, maxParallelReads: parallel ? 2 : 1 } });
       const turn = await agent.run(task.question);
-      assert.ok(rejected);
+      assert.equal(targetReviews, 2);
       assert.equal(turn.finishReason, 'completed');
       assert.ok(grade(task, turn.text, calls).success);
     });
