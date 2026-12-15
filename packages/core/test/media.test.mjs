@@ -210,11 +210,18 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
   });
 }
 
-for (const phase of ['proposal', 'write']) {
+for (const phase of ['proposal', 'save', 'write']) {
   test('expire attachments during ' + phase, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: 100000 });
     const log = [], events = [], conversations = lockedStore();
     let content, writes = 0;
+    if (phase === 'save') {
+      const save = conversations.save;
+      conversations.save = async (key, value) => {
+        await save(key, value);
+        t.mock.timers.tick(61000);
+      };
+    }
     const reserve = tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
       approve: () => {
@@ -230,10 +237,15 @@ for (const phase of ['proposal', 'write']) {
       execution: { interrupts: true, checkpoints: true, version: 'v1', ttlMs: 60000 },
     }).startThread({ scope: ['owner'] });
     const result = await thread.run({ content: [image()] });
-    if (phase === 'proposal') {
+    if (phase !== 'write') {
       assert.equal(result.errorCode, 'thread_conflict');
       assert.equal(events.includes('interrupt.created'), false);
-      assert.equal(conversations.rows.size, 0);
+      assert.equal(conversations.rows.size, phase === 'save' ? 1 : 0);
+      if (phase === 'save') {
+
+        const next = await thread.run('Next');
+        assert.equal(next.finishReason, 'completed');
+      }
     } else {
       const resumed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
       assert.equal(resumed.errorCode, 'thread_conflict');

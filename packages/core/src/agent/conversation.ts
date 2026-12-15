@@ -159,6 +159,8 @@ export function bindAgent(
             );
             if (paused.finishReason !== 'interrupted') return paused;
             fresh = false;
+            if (paused.interrupt.expiresAt <= Date.now())
+              return finishTurn(id, error, { errorCode: 'thread_conflict' });
             observation.notify({ type: 'interrupt.created', runId: observation.runId });
             return paused;
           }
