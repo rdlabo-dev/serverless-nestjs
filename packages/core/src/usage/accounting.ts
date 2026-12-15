@@ -1,3 +1,4 @@
+import { amount } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
 import type { TraceTiming } from '../conversation/event-types.js';
 import type { FailureReason } from '../providers/failure.js';
@@ -60,6 +61,7 @@ export interface TurnUsage {
   cost: number | null;
   /** Every metered operation in order. */
   calls: readonly Sample[];
+  entries?: readonly import('./records.js').UsageRecord[];
   /** The turn stopped on its token budget. */
   budgetStopped?: true;
 }
@@ -100,6 +102,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
         costStatus: reportedCost(sample.cost) === undefined ? ('unknown' as const) : ('reported' as const),
       };
       samples.push(invalid);
+      observation.meter.model(invalid);
       observation.record(invalid, 'failed');
       throw new InvalidUsage('Invalid token count');
     }
@@ -107,6 +110,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     const rate = sample.model && rates?.[sample.model];
     const billed = reportedCost(sample.cost);
     let cost = billed;
+    let estimate: string | undefined;
     if (
       cost === undefined &&
       rate &&
@@ -120,24 +124,27 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     ) {
       const hit = sample.cachedInputTokens ?? 0;
       const cached = Number.isSafeInteger(hit) && hit >= 0 && hit <= sample.inputTokens ? hit : 0;
-      cost =
-        ((sample.inputTokens - cached) * rate.input +
-          cached * (rate.cachedInput ?? rate.input) +
-          sample.outputTokens * rate.output) /
-        1_000_000;
+      estimate = amount([
+        [rate.input, sample.inputTokens - cached],
+        [rate.cachedInput ?? rate.input, cached],
+        [rate.output, sample.outputTokens],
+      ], 6);
+      cost = Number(estimate);
     }
     const usageStatus = sample.usageStatus ?? 'reported';
     cost = reportedCost(cost);
     const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
     samples.push({ ...sample, usageStatus, costStatus, cost });
+    observation.meter.model(samples.at(-1)!, estimate);
     observation.record(samples.at(-1)!, status);
   }
   function total(): TurnUsage {
     return {
-      calls: samples,
+      calls: samples.map(sample => ({ ...sample })),
+      entries: observation.meter.snapshot(),
       totalTokens: tokens,
       ...(observation.budgetStopped && { budgetStopped: true as const }),
-      cost: samples.reduce<number | null>((sum, s) => (sum === null || s.cost === undefined ? null : sum + s.cost), 0),
+      cost: samples.some(s => s.cost === undefined) ? null : reportedCost(Number(amount(samples.map(s => [s.cost!, 1])))) ?? null,
     };
   }
   return {

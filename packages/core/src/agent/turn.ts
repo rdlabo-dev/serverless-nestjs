@@ -17,6 +17,7 @@ export const FinishReason = Object.freeze({
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
 export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'> & {
+  entries: readonly import('../usage/records.js').UsageRecord[];
   /** Null if any call omitted its input count. */
   inputTokens: number | null;
   /** Null if any call omitted its output count. */
@@ -80,6 +81,7 @@ export function finishTurn(
       outputTokens: tokenTotal(calls, 'outputTokens'),
       cost: usage ? usage.cost : 0,
       calls,
+      entries: usage?.entries ?? [],
     },
     ...(balance && { budget: balance }),
   };

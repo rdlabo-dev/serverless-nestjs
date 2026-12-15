@@ -624,7 +624,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           assert.ok(ends[0].durationMs >= 0);
         }
       }
-      return { text: turn.text, usage: turn.usage, budget: turn.budget, effects: effects.filter((x) => x !== 'end') };
+      const entries = turn.usage.entries.map(({ id, runId, ...record }, index) => {
+        assert.equal(runId, turn.runId);
+        assert.equal(id, runId + '/' + (index + 1));
+        return record;
+      });
+      return { text: turn.text, usage: { ...turn.usage, entries }, budget: turn.budget, effects: effects.filter((x) => x !== 'end') };
     }
     assert.deepEqual(await execute(true), await execute(false));
   });
