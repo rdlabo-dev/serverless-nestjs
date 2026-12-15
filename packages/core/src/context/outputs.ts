@@ -24,3 +24,19 @@ export function omittedOutputs<T>(rows: readonly T[], value: (row: T) => unknown
   }
   return omitted;
 }
+
+// Keep model feedback and durable evidence consistent without mutating tool
+// results. Leave missing array elements and non-finite numbers for validation.
+export function wireValue(value: unknown): unknown {
+  if (value instanceof Date && value.toJSON === Date.prototype.toJSON) return Date.prototype.toISOString.call(value);
+  // Copying enumerable keys would silently bypass a custom redaction.
+  if (value && typeof value === 'object' && 'toJSON' in value && typeof value.toJSON === 'function')
+    throw new TypeError('Project custom toJSON results into plain JSON before returning them');
+  if (Array.isArray(value)) return value.map(wireValue);
+  if (!value || typeof value !== 'object') return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  return Object.fromEntries(
+    Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, wireValue(item)]),
+  );
+}

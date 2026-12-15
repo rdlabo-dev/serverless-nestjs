@@ -1,3 +1,4 @@
+import { projectedResponse, type JsonBody } from '../transport/projection.js';
 import type { TurnResponse } from '../transport/wire.js';
 export type { TurnResponse } from '../transport/wire.js';
 import type { Interrupt } from '../tools/confirmation.js';
@@ -36,7 +37,7 @@ export interface TurnDetails {
 type PublicResponse = { toResponse(): Response };
 type Completed<T> = [T] extends [never]
   ? PublicResponse
-  : { output: T; toResponse(options: { serialize: (output: T) => unknown }): Response };
+  : { output: T; toResponse<B>(options: { serialize: (output: T) => B & JsonBody<B> }): Response };
 
 type Result<Success> = TurnDetails &
   (
@@ -124,7 +125,7 @@ export function finishTurn(
       const headers = { 'Cache-Control': 'no-store', 'X-Thread-Id': threadId };
       if (structured) {
         if (typeof options?.serialize !== 'function') throw new TypeError('Select public output with serialize');
-        return Response.json(options.serialize(structured.data), { headers });
+        return projectedResponse(options.serialize(structured.data), headers);
       }
       return Response.json(
         {

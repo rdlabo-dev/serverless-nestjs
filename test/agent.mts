@@ -285,3 +285,39 @@ createAgent<{ inventory: number }>({ ...plain }).startThread(owner).run('stock',
 
 const textSettings: import('@agent-inside/core').AuthenticatedRunOptions<Principal> = { principal };
 injected.runStreamed(input, textSettings);
+
+const typo = { provider, limits: { maxTokens: 100, maxStep: 1 } };
+// @ts-expect-error A variable cannot bypass limit validation through another overload.
+createAgent(typo);
+const misplacedTranscript = { provider, transcript: {} };
+// @ts-expect-error Only an HTTP handler accepts a transcript.
+createAgent(misplacedTranscript);
+// @ts-expect-error Unknown execution keys must not silently select a default TTL.
+createAgent({ ...plain, execution: { ...checkpoints, ttl: 1 } });
+// @ts-expect-error A reservation adapter has no stable recovery account.
+createAgent({ ...plain, provider: preset, execution: checkpoints, budget: adapter });
+// @ts-expect-error Dependency injection cannot discard the requirement for a trusted owner.
+const anonymous: AgentOf<{ provider: Provider }> = createAgent({ provider, storage });
+
+const projected = await injected.run('stock', { principal, ...shape });
+if (projected.finishReason === 'completed') {
+  // @ts-expect-error Response construction is synchronous.
+  projected.toResponse({ serialize: async value => value });
+}
+
+// @ts-expect-error Keeping only the factory cannot discard its owner parameter.
+const ownerless: Pick<import('@agent-inside/core').Agent, 'startThread'> = createAgent({ provider, storage });
+export function forwardProtected(o: AuthenticatedAgentOptions<typeof tools, Principal>) {
+  // @ts-expect-error The forwarded registration could enable checkpoints.
+  return createAgent(o).run('x', { principal, ...shape });
+}
+const invalidAuth = { ...options, execution: { ...checkpoints, ttl: 1 }, storage };
+// @ts-expect-error Authenticated configurations reject the same unknown execution keys.
+createAgent(invalidAuth);
+
+interface Answer { count: number }
+if (projected.finishReason === 'completed') {
+  projected.toResponse({ serialize: ({ total }): Answer => ({ count: total }) });
+  // @ts-expect-error Nested asynchronous values cannot be serialized either.
+  projected.toResponse({ serialize: value => ({ nested: Promise.resolve(value) }) });
+}

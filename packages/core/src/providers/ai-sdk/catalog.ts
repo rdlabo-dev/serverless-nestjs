@@ -31,6 +31,8 @@ export const recordedTools = (
       }
       const project = projections.get(item.name);
       call.result = project?.retain ? project.retain(item.result) : item.result;
+      // An omitted projection must not leave an unpaired call in history.
+      if (call.result === undefined) tools.pop();
       if (project?.references) {
         references.push({ name: item.name, value: project.references(item.result) });
       }

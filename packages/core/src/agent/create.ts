@@ -40,7 +40,8 @@ type Durability<C extends object> =
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
       };
     } & (
-      { execution: ExecutionConfig; tools: Record<string, DirectEntry<C>> } | { execution: Approval; tools: object }
+      | { execution: ExecutionConfig; budget?: BudgetOptions & { reserve?: never }; tools: Record<string, DirectEntry<C>> }
+      | { execution: Approval; tools: object }
     ));
 type PublicSettings =
   | Exclude<
@@ -94,8 +95,10 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
+// Explicit context overloads must never serve as a fallback for invalid inferred settings.
+type ExplicitOptions<C extends object, N extends string> = [C] extends [never] ? never : AgentOptions<NoInfer<C>, N>;
 type Explicit<C extends object, N extends string, E extends ExecutionConfig> =
-  AgentOptions<C, N> & { tools: Record<N, unknown>; execution: E };
+  ExplicitOptions<C, N> & { tools: Record<N, unknown>; execution: E };
 type Both = ExecutionConfig & { interrupts: true; checkpoints: true };
 type Recovery = ExecutionConfig & { checkpoints: true; interrupts?: false };
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
@@ -117,33 +120,40 @@ export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
     : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
 
 type Keys<T> = T extends unknown ? keyof T : never;
-type Registration<O> = O & Record<Exclude<keyof O, Keys<AgentOptions>>, never> &
-  (O extends { limits: infer L } ? { limits: Record<Exclude<keyof L, keyof InvocationLimits>, never> } : {});
+type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
+type Registration<O> = O & ExactKeys<O, AgentOptions> & {
+  [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
+    ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
+};
 
 export function createAgent<const O extends AgentOptions>(options: Registration<O>): AgentOf<O>;
 export function createAgent<const O extends AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
-export function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined>(
-  options: AuthenticatedAgentOptions<T, P> & { execution?: E },
+export function createAgent<
+  T extends ProtectedTools,
+  P,
+  const E extends ExecutionConfig | undefined = undefined,
+  const O extends object = {},
+>(
+  options: AuthenticatedAgentOptions<T, P> & { execution?: E } & Registration<O>,
 ): AuthenticatedAgent<P, E>;
 // With an explicit context TypeScript cannot infer later type arguments.
-// These signatures preserve the capabilities of literal execution settings.
-export function createAgent<C extends object, N extends string = string>(
-  options: Explicit<C, N, Both>,
+export function createAgent<C extends object = never, N extends string = string>(
+  options: Explicit<NoInfer<C>, N, Both>,
 ): ScopedAgent<C, N, Both>;
-export function createAgent<C extends object, N extends string = string>(
-  options: Explicit<C, N, Approval>,
+export function createAgent<C extends object = never, N extends string = string>(
+  options: Explicit<NoInfer<C>, N, Approval>,
 ): ScopedAgent<C, N, Approval>;
-export function createAgent<C extends object, N extends string = string>(
-  options: Explicit<C, N, Recovery>,
+export function createAgent<C extends object = never, N extends string = string>(
+  options: Explicit<NoInfer<C>, N, Recovery>,
 ): ScopedAgent<C, N, Recovery>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & LocalHistory & { tools: Record<Name, unknown>; execution?: never },
+export function createAgent<C extends object = never, Name extends string = string>(
+  options: ExplicitOptions<NoInfer<C>, Name> & LocalHistory & { tools: Record<Name, unknown>; execution?: never },
 ): C extends { readonly [requiresOwner]: true } ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
-export function createAgent<C extends object, Name extends string = string>(
-  options: AgentOptions<C, Name> & { execution?: never },
+export function createAgent<C extends object = never, Name extends string = string>(
+  options: ExplicitOptions<NoInfer<C>, Name> & { execution?: never },
 ): ScopedAgent<C, Name, undefined>;
-export function createAgent<C extends object = object, Name extends string = string>(
-  options: AgentOptions<C, Name>,
+export function createAgent<C extends object = never, Name extends string = string>(
+  options: ExplicitOptions<NoInfer<C>, Name>,
 ): ScopedAgent<C, Name, ExecutionConfig>;
 export function createAgent(options: object): unknown {
   return registerAgent(options as AgentOptions);

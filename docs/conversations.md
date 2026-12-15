@@ -133,6 +133,12 @@ the same map. They stay outside the direct read shortlist. The runtime
 leaves SDK tools with `needsApproval` unexecuted. Do not combine an SDK
 approval policy with a Core action.
 
+Return plain JSON from reads. Dates become UTC ISO strings in model feedback
+and saved history. Project objects with custom `toJSON` methods into public
+fields yourself. An AI SDK tool wrapper can return `undefined` from `retain`
+to omit the call and its result from future history. This still exposes the
+result to the current model and keeps any separate host references.
+
 ### Conversation results
 
 `run` resolves to a `Turn`. Both the agent and thread also expose

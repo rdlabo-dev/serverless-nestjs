@@ -21,6 +21,8 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
     op.result = result;
     assert.throws(() => codec.encode(state));
   }
+  op.result = Object.defineProperty({ secret: 1 }, 'toJSON', { value: () => ({}) });
+  assert.throws(() => codec.encode(state), /toJSON/);
   op.result = 12;
   state.execution = {
     version: '1',
@@ -381,4 +383,53 @@ test('a v1 pending action survives a change in schema field order', async () => 
   const thread = connect({ qty, sku }).resumeThread(first.threadId, { scope });
   await thread.resume({ interruptId: first.interrupt.interruptId, approved: true });
   assert.deepEqual(writes, [{ sku: 'red', qty: 2 }]);
+});
+
+test('reject misplaced transcripts, misspelled settings and unrecoverable reservations at registration', () => {
+  const provider = actionSdk([]);
+  const tools = { stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }) };
+  const execution = { version: 'v1', checkpoints: true };
+  const options = { provider, tools, execution, storage: { conversations: lockedStore() } };
+  assert.throws(() => createAgent({ provider, transcript: {} }), /request schema/);
+  assert.throws(() => createAgent({ provider, limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
+  assert.throws(() => createAgent({ ...options, execution: { ...execution, ttl: 1 } }), /ttl/);
+  const budget = { maxTurnTokens: 100, maxOutputTokens: 30, async reserve() { throw Error('unused'); } };
+  assert.throws(() => createAgent({ ...options, budget }), /identifiable token allowance/);
+});
+
+import { tool as sdkTool } from 'ai';
+test('an omitted projection drops the whole exchange while retaining host references', async () => {
+  const store = lockedStore();
+  const reserve = {
+    tool: sdkTool({ inputSchema: z.object({ sku: z.string() }), execute: async () => 'private-result' }),
+    retain: () => undefined,
+    references: () => 'host-only',
+  };
+  const agent = createAgent({ provider: actionSdk([]), tools: { reserve }, storage: { conversations: store } });
+  const turn = await agent.run('reserve', { scope: ['shop'] });
+  assert.equal(turn.finishReason, 'completed');
+  const [state] = store.rows.values();
+  const saved = state.history.observations.at(-1);
+  assert.equal(saved.tools, undefined);
+  assert.deepEqual(saved.references, [{ name: 'reserve', value: 'host-only' }]);
+  assert.doesNotMatch(JSON.stringify(state), /private-result/);
+});
+
+for (const checkpoints of [false, true]) test('dates use the same UTC representation in model and history, checkpoints=' + checkpoints, async () => {
+  const store = lockedStore();
+  const log = [];
+  const when = new Date(0);
+  const reserve = tool({
+    kind: ToolKind.Read, inputSchema: z.object({ sku: z.string() }), description: 'stock',
+    execute: () => [{ when, note: undefined }],
+  });
+  const agent = createAgent({
+    provider: actionSdk(log), tools: { reserve }, storage: { conversations: store },
+    ...(checkpoints && { execution: { version: '1', checkpoints } }),
+  });
+  const turn = await agent.run('stock', { scope: ['shop'] });
+  assert.equal(turn.finishReason, 'completed');
+  assert.match(JSON.stringify(log), /1970-01-01T00:00:00.000Z/);
+  const [state] = store.rows.values();
+  assert.deepEqual(state.history.observations.at(-1).tools[0].result, [{ when: when.toISOString() }]);
 });

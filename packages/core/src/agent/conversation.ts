@@ -148,7 +148,7 @@ export function bindAgent(
         const structured = request.output?.result(result.reply);
         if (request.output && !structured) return finishTurn(id, result, { errorCode: 'exhausted' });
         control?.close();
-        const committed = structuredClone(control?.commit(result.state, message) ?? result.state);
+        const committed = control?.commit(result.state, message) ?? result.state;
         await store.save(
           key,
           restored && state?.interrupt?.state === 'completed'

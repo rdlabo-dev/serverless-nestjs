@@ -71,7 +71,8 @@ if (turn.finishReason === 'completed') {
 return turn.toResponse();
 ```
 
-Only the selected body is sent. Ordinary text, errors and interrupts keep
+Return JSON synchronously from `serialize`. Await any async work before calling
+`toResponse()`. Only the selected body is sent. Ordinary text, errors and interrupts keep
 their default responses. Request handlers use the configured reply projection.
 For application-defined terminal operations use [structured replies](structured.md).
 A paused action ends the run. By default, resuming returns a deterministic text receipt.
