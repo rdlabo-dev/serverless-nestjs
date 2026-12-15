@@ -3208,8 +3208,9 @@ export declare function defineReads<C extends object, R extends object>(): <cons
 };
 
 // tools/collection.d.ts
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ToolInput, ArgumentsOf } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import type { z } from 'zod';
 import { type ToolOperation } from './registry.js';
 import { type ActionProjection } from './terminal.js';
 export declare const requiresOwner: unique symbol;
@@ -3235,29 +3236,29 @@ interface Rule<P> {
     permission: P;
     description: string;
 }
-type CatalogRead<C, P, S extends z.ZodObject, R> = Rule<P> & {
+type CatalogRead<C, P, S extends ToolInput, R> = Rule<P> & {
     kind: 'read';
     paginate?: boolean;
     inputSchema: S;
-    execute(input: z.output<S>, context: C): Promise<R>;
+    execute(input: ArgumentsOf<S>, context: C): Promise<R>;
     toModelOutput?: never;
 };
-export type RegisterTool<C extends object, P extends string> = <S extends z.ZodObject, R>(definition: CatalogRead<C, P, S, R> | (Rule<P> & {
+export type RegisterTool<C extends object, P extends string> = <S extends ToolInput, R>(definition: CatalogRead<C, P, S, R> | (Rule<P> & {
     inputSchema: S;
     kind: 'action';
     toModelOutput?: ActionProjection<R>;
 } & ({
-    execute(input: z.output<S>, context: C, key: string): Promise<R>;
+    execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>;
     prepare?: never;
 } | {
     execute?: never;
-    prepare(input: z.output<S>, context: C): Promise<(key: string) => Promise<R>>;
+    prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
 }))) => void;
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
     readonly [name: string]: CatalogTool<C>;
 }
 export interface ToolCatalog<C, P> {
-    read<S extends z.ZodObject, R>(definition: CatalogRead<C, P, S, R>, input: z.input<NoInfer<S>>, services: C, signal?: AbortSignal): Promise<NonNullable<R> | null>;
+    read<S extends ToolInput, R>(definition: CatalogRead<C, P, S, R>, input: StandardSchemaV1.InferInput<NoInfer<S>>, services: C, signal?: AbortSignal): Promise<NonNullable<R> | null>;
     tools: CatalogTools<C>;
     rules: readonly Rule<P>[];
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
@@ -3352,7 +3353,7 @@ export declare function localizedConstraints<L extends string>(rules: Record<str
 // tools/define.d.ts
 import type { Confirmation } from './confirmation.js';
 import type { SchemaView } from './schema.js';
-import type { z } from 'zod';
+import type { ToolInput, ArgumentsOf } from './input.js';
 import { type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
 export declare const ToolKind: Readonly<{
     readonly Read: "read";
@@ -3360,8 +3361,8 @@ export declare const ToolKind: Readonly<{
     readonly Proposal: "proposal";
 }>;
 export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
-type Handle<S extends z.ZodObject, T, C> = (args: z.output<S>, options: ToolContext<C>) => T | Promise<T>;
-export type Operation<S extends z.ZodObject, T, C = unknown> = {
+type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
+export type Operation<S extends ToolInput, T, C = unknown> = {
     kind?: typeof ToolKind.Read;
     execute: Handle<S, T, C>;
     approve?: never;
@@ -3380,7 +3381,7 @@ export type Operation<S extends z.ZodObject, T, C = unknown> = {
     reconcile?: import('./confirmation.js').Reconcile<C>;
     toModelOutput?: ActionProjection<T>;
 };
-type Definition<S extends z.ZodObject, Name extends string> = {
+type Definition<S extends ToolInput, Name extends string> = {
     name: Name;
     description: string;
     inputSchema: S;
@@ -3389,22 +3390,22 @@ type Definition<S extends z.ZodObject, Name extends string> = {
     needsApproval?: never;
     constraints?: never;
 };
-export declare function defineTool<S extends z.ZodObject, Name extends string, Result>(options: Definition<S, Name> & Extract<Operation<S, Result>, {
+export declare function defineTool<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Extract<Operation<S, Result>, {
     kind?: typeof ToolKind.Read;
 }>): ReturnType<typeof defineRead<S, Name, Result>>;
-export declare function defineTool<S extends z.ZodObject, Name extends string, Result>(options: Definition<S, Name> & Extract<Operation<S, Result>, {
+export declare function defineTool<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Extract<Operation<S, Result>, {
     kind: typeof ToolKind.Action;
 }>): ReturnType<typeof defineAction<S, Name, Result>>;
-export declare function defineTool<S extends z.ZodObject, Name extends string>(options: Definition<S, Name> & Extract<Operation<S, never>, {
+export declare function defineTool<S extends ToolInput, Name extends string>(options: Definition<S, Name> & Extract<Operation<S, never>, {
     kind: typeof ToolKind.Proposal;
 }>): ReturnType<typeof defineProposal<S, Name>>;
-export declare function bindOperation<S extends z.ZodObject, Name extends string, Result>(options: Definition<S, Name> & Operation<S, Result>, io?: SchemaView): {
+export declare function bindOperation<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Operation<S, Result>, io?: SchemaView): {
     presentation: true;
     execute: (call: import("./arguments.js").ToolCall, ctx: unknown) => Promise<{
         status: "proposed";
         proposal: {
             name: Name;
-            args: z.core.output<S>;
+            args: ArgumentsOf<S>;
         };
     } | undefined>;
     name: Name;
@@ -3424,7 +3425,7 @@ export declare function bindOperation<S extends z.ZodObject, Name extends string
         status: "confirmation_required";
         proposal: {
             name: Name;
-            args: z.core.output<S>;
+            args: ArgumentsOf<S>;
         };
     } | {
         status: "completed";
@@ -3513,6 +3514,11 @@ export type ReadGuard<C, Fields extends z.ZodRawShape, R = string> = {
     check(fields: z.output<z.ZodObject<Fields>>, context: C): R | undefined | Promise<R | undefined>;
 };
 
+// tools/input.d.ts
+import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
+export type ToolInput = StandardSchemaV1<object, object> & StandardJSONSchemaV1;
+export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
+
 // tools/policies.d.ts
 import type { ToolPolicies } from '../request/options.js';
 import { type PortableRead } from './registry.js';
@@ -3571,6 +3577,7 @@ export declare function approvedAction<T extends object, R, I extends object = o
 };
 
 // tools/registry.d.ts
+import { type ToolInput } from './input.js';
 import { pageToolResult } from './result-page.js';
 import { type ReadGuard } from './guard.js';
 import { type CalendarOptions } from './calendar.js';
@@ -3583,7 +3590,7 @@ declare const readDefinition: unique symbol;
 export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<C, Protected> {
     readonly [readDefinition]: {
         description: string;
-        inputSchema: z.ZodObject;
+        inputSchema: ToolInput;
         prepare?(args: Record<string, unknown>, context: C, signal?: AbortSignal): Promise<{
             input: Record<string, unknown>;
         } | {
@@ -3605,7 +3612,7 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 }
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
-type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & ({
+type Explicit<S extends ToolInput, Result, C = unknown> = Operation<S, Result, C> & ({
     kind: 'read';
     paginate?: boolean;
 } | {
@@ -3619,35 +3626,35 @@ type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result,
     needsApproval?: never;
     constraints?: never;
 };
-export declare function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
     kind: typeof ToolKind.Read;
     paginate?: false;
     permissions?: never;
 }): PortableRead<C extends object ? C : object, Result, false>;
-export declare function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
     kind: typeof ToolKind.Read;
     paginate: boolean;
     permissions?: never;
 }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, false>;
-export declare function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(options: Explicit<S, Result, C> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
-type Protected<S extends z.ZodObject, Result, C, P extends string> = Explicit<S, Result, C> & {
+type Protected<S extends ToolInput, Result, C, P extends string> = Explicit<S, Result, C> & {
     permissions: readonly [
         P,
         ...P[]
     ];
 };
 export interface PermissionedTool<P extends string> {
-    <S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
+    <S extends ToolInput, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
         kind: typeof ToolKind.Read;
         paginate?: false;
     }): PortableRead<C extends object ? C : object, Result, true>;
-    <S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
+    <S extends ToolInput, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P> & {
         kind: typeof ToolKind.Read;
         paginate: boolean;
     }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, true>;
-    <S extends z.ZodObject, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P>): ToolOperation<C extends object ? C : object, true>;
+    <S extends ToolInput, Result, C extends object | undefined = undefined>(options: Protected<S, Result, C, P>): ToolOperation<C extends object ? C : object, true>;
 }
 export interface PermissionCatalog<P extends string> {
     readonly tool: PermissionedTool<P>;
@@ -3763,10 +3770,10 @@ export interface ScopedRead<Context extends object, Reply extends object> extend
 }
 
 // tools/terminal.d.ts
+import { type ToolInput, type ArgumentsOf } from './input.js';
 import { type Confirmation } from './confirmation.js';
 import { type SchemaView } from './schema.js';
 import { type BoundOptions } from './contract.js';
-import { z } from 'zod';
 import type { ToolCall } from './arguments.js';
 export interface ToolDefinition<Context, Reply> extends BoundOptions {
     name: string;
@@ -3783,7 +3790,7 @@ export interface ToolDeclaration extends BoundOptions {
     strict: boolean;
     execute?: undefined;
 }
-interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string> {
+interface GuardedTool<S extends ToolInput, Context, Reply, Name extends string> {
     name: Name;
     description: string;
     inputSchema: S;
@@ -3792,17 +3799,17 @@ interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string
     paginate?: never;
     approve?: never;
     needsApproval?: never;
-    constraints?: readonly ((args: z.output<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
-    execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>;
+    constraints?: readonly ((args: ArgumentsOf<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
+    execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>;
     strict?: boolean;
 }
-export declare function defineTerminalTool<S extends z.ZodObject, Context = unknown, Reply = never, Name extends string = string>(options: GuardedTool<S, Context, Reply, Name>): ToolDefinition<Context, Reply> & {
+export declare function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(options: GuardedTool<S, Context, Reply, Name>): ToolDefinition<Context, Reply> & {
     name: Name;
 };
-export declare function defineTerminalTool<S extends z.ZodObject, Context = unknown, Reply = never, Name extends string = string>(name: Name, description: string, schema: S, execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>, strict?: boolean, io?: SchemaView): ToolDefinition<Context, Reply> & {
+export declare function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(name: Name, description: string, schema: S, execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>, strict?: boolean, io?: SchemaView): ToolDefinition<Context, Reply> & {
     name: Name;
 };
-export declare function defineTerminalTool<S extends z.ZodObject, Name extends string = string>(name: Name, description: string, schema: S, execute?: undefined, strict?: boolean): ToolDeclaration & {
+export declare function defineTerminalTool<S extends ToolInput, Name extends string = string>(name: Name, description: string, schema: S, execute?: undefined, strict?: boolean): ToolDeclaration & {
     name: Name;
 };
 export interface ToolContext<C> {
@@ -3816,23 +3823,23 @@ export interface ReadTool extends ToolDeclaration {
     validate: ToolDefinition<unknown, unknown>['validate'];
     read(call: ToolCall, context?: unknown): Promise<unknown>;
 }
-export declare function defineRead<S extends z.ZodObject, Name extends string, Facts>(name: Name, description: string, schema: S, lookup: (args: z.output<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>, io?: SchemaView): ReadTool & {
+export declare function defineRead<S extends ToolInput, Name extends string, Facts>(name: Name, description: string, schema: S, lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>, io?: SchemaView): ReadTool & {
     name: Name;
 };
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
-export declare function defineAction<S extends z.ZodObject, Name extends string, Result>(name: Name, description: string, schema: S, options: {
+export declare function defineAction<S extends ToolInput, Name extends string, Result>(name: Name, description: string, schema: S, options: {
     permissions?: never;
     reconcile?: import('./confirmation.js').Reconcile<unknown>;
     toModelOutput?: ActionProjection<Result>;
-    approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
-    execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
+    approve(args: ArgumentsOf<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
+    execute(args: ArgumentsOf<S>, options: ToolContext<unknown>): Result | Promise<Result>;
 }, io?: SchemaView): {
     confirmation: true;
     execute(call: ToolCall, ctx: unknown): Promise<{
         status: "confirmation_required";
         proposal: {
             name: Name;
-            args: z.core.output<S>;
+            args: ArgumentsOf<S>;
         };
     } | {
         status: "completed";
@@ -3850,13 +3857,13 @@ export declare function defineAction<S extends z.ZodObject, Name extends string,
     constraints?: never;
     needsApproval?: never;
 };
-export declare function defineProposal<S extends z.ZodObject, Name extends string>(name: Name, description: string, schema: S, io?: SchemaView): {
+export declare function defineProposal<S extends ToolInput, Name extends string>(name: Name, description: string, schema: S, io?: SchemaView): {
     presentation: true;
     execute: (call: ToolCall, ctx: unknown) => Promise<{
         status: "proposed";
         proposal: {
             name: Name;
-            args: z.core.output<S>;
+            args: ArgumentsOf<S>;
         };
     } | undefined>;
     name: Name;

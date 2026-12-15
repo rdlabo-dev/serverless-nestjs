@@ -416,3 +416,36 @@ test('disabling automatic paging leaves native cursors intact', async () => {
     assert.deepEqual(result, { cursor: 2 });
   }
 });
+
+test('strict Valibot reads isolate guard and paging fields and use the request calendar', async () => {
+  const v = await import('valibot');
+  const { toStandardJsonSchema } = await import('@valibot/to-json-schema');
+  const received = [];
+  const dates = [];
+  const stock = definePermissions({ read: 'read' }).tool({
+    kind: 'read', paginate: true, permissions: ['read'], description: 'Stock',
+    inputSchema: toStandardJsonSchema(v.strictObject({ sku: v.pipe(v.string(), v.transform(s => s.trim())) })),
+    execute(args) { received.push(args); return { data: 'x'.repeat(10000) }; },
+  });
+  const [read] = bindTools(guardReads({
+    fields: { day: z.iso.date() },
+    check({ day }) { dates.push(day); },
+  }, { stock }));
+  const args = { day: 'today', sku: ' red ' };
+  const access = { context: {}, permissions: ['read'], calendar: { today: '2026-12-15' } };
+  const first = await read.execute(args, access);
+  assert.ok(first.nextCursor);
+  assert.equal((await read.execute({ ...args, cursor: first.nextCursor }, access)).nextCursor, null);
+  assert.equal(await read.execute({ ...args, extra: 1 }, access), undefined);
+  assert.deepEqual(received, [{ sku: 'red' }, { sku: 'red' }]);
+  assert.deepEqual(dates, ['2026-12-15', '2026-12-15']);
+});
+
+test('calendar dates resolve before an object-level transform', async () => {
+  const [day] = bindTools({ day: tool({
+    kind: 'read', description: 'Day',
+    inputSchema: z.object({ when: z.iso.date() }).transform(({ when }) => ({ day: when })),
+    execute: args => args.day,
+  }) });
+  assert.equal(await day.execute({ when: 'tomorrow' }, { context: {}, calendar: { today: '2026-12-15' } }), '2026-12-16');
+});

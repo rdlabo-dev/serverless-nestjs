@@ -1,6 +1,7 @@
+import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { receiptApprovals, receiptKeys } from './receipt.js';
 import { approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
-import { bindSchema, calendarFactory } from './calendar-schema.js';
+import { calendarFactory } from './calendar-schema.js';
 import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
@@ -8,7 +9,7 @@ import { acceptArguments, parsedArguments } from './arguments.js';
 import { z } from 'zod';
 import type { ToolCall } from './arguments.js';
 
-// A catalog tool defined from a zod schema. The definition is provider-neutral:
+// A catalog tool defined from an object schema. The definition is provider-neutral:
 // name, description, and parameters as JSON Schema; each protocol adapter
 // serializes it onto its own wire shape. Structurally assignable to TurnTool.
 export interface ToolDefinition<Context, Reply> extends BoundOptions {
@@ -34,7 +35,7 @@ export interface ToolDeclaration extends BoundOptions {
 // The optional handler receives validated input; an executable definition is a
 // TurnTool with the same execute(call, context) contract as runTurn, where
 // undefined rejects the call for a retry. Handlers may be sync or async.
-interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string> {
+interface GuardedTool<S extends ToolInput, Context, Reply, Name extends string> {
   name: Name;
   description: string;
   inputSchema: S;
@@ -45,18 +46,18 @@ interface GuardedTool<S extends z.ZodObject, Context, Reply, Name extends string
   needsApproval?: never;
   // Checked on validated arguments immediately before execution. A returned
   // explanation terminates the call without running the handler.
-  constraints?: readonly ((args: z.output<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
-  execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>;
+  constraints?: readonly ((args: ArgumentsOf<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
+  execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>;
   strict?: boolean;
 }
 export function defineTerminalTool<
-  S extends z.ZodObject,
+  S extends ToolInput,
   Context = unknown,
   Reply = never,
   Name extends string = string,
 >(options: GuardedTool<S, Context, Reply, Name>): ToolDefinition<Context, Reply> & { name: Name };
 export function defineTerminalTool<
-  S extends z.ZodObject,
+  S extends ToolInput,
   Context = unknown,
   Reply = never,
   Name extends string = string,
@@ -64,22 +65,22 @@ export function defineTerminalTool<
   name: Name,
   description: string,
   schema: S,
-  execute: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
+  execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
   strict?: boolean,
   io?: SchemaView,
 ): ToolDefinition<Context, Reply> & { name: Name };
-export function defineTerminalTool<S extends z.ZodObject, Name extends string = string>(
+export function defineTerminalTool<S extends ToolInput, Name extends string = string>(
   name: Name,
   description: string,
   schema: S,
   execute?: undefined,
   strict?: boolean,
 ): ToolDeclaration & { name: Name };
-export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Reply = never>(
+export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never>(
   input: string | GuardedTool<S, Context, Reply, string>,
   description?: string,
   schema?: S,
-  execute?: (args: z.output<S>, context: Context) => Reply | Promise<Reply>,
+  execute?: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
   strict?: boolean,
   io: SchemaView = 'model',
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
@@ -108,24 +109,27 @@ export function defineTerminalTool<S extends z.ZodObject, Context = unknown, Rep
   }
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
-  const declaration = { name, description, ...toolSchema(bindSchema(schema), io, strict) };
+  const declaration = { name, description, ...toolSchema(schema, io, strict) };
   return execute
     ? {
         ...declaration,
         async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
-          const parsed = await bindSchema(schema, callCalendar(call)).safeParseAsync(call.args);
+          const parsed = await parseArguments(schema, call.args, callCalendar(call));
           if (parsed.success) return acceptArguments(call, schema, parsed.data);
           // Never forward argument values, custom messages or client-supplied keys.
           if (invalid) {
-            const fields = parsed.error.issues.map(({ path }) => path[0]);
-            invalid(Object.keys(schema.shape).filter((key) => fields.includes(key)));
+            const fields = parsed.issues.map(({ path }) => {
+              const key = path?.[0];
+              return typeof key === 'object' ? key.key : key;
+            });
+            invalid(fieldNames(schema).filter((key) => fields.includes(key)));
           }
           return false;
         },
         execute: async (call: ToolCall, context: Context) => {
           const parsed =
-            parsedArguments<z.output<S>>(call, schema) ??
-            (await bindSchema(schema, callCalendar(call)).safeParseAsync(call.args));
+            parsedArguments<ArgumentsOf<S>>(call, schema) ??
+            (await parseArguments(schema, call.args, callCalendar(call)));
           return parsed.success ? execute(parsed.data, context) : undefined;
         },
       }
@@ -159,11 +163,11 @@ export interface ReadTool extends ToolDeclaration {
   read(call: ToolCall, context?: unknown): Promise<unknown>;
 }
 
-export function defineRead<S extends z.ZodObject, Name extends string, Facts>(
+export function defineRead<S extends ToolInput, Name extends string, Facts>(
   name: Name,
   description: string,
   schema: S,
-  lookup: (args: z.output<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
+  lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
   io: SchemaView = 'model',
 ): ReadTool & { name: Name } {
   const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, undefined, io);
@@ -214,7 +218,7 @@ function tracked<T extends { status: 'completed' | 'proposed' | 'confirmation_re
     return value;
   };
 }
-export function defineAction<S extends z.ZodObject, Name extends string, Result>(
+export function defineAction<S extends ToolInput, Name extends string, Result>(
   name: Name,
   description: string,
   schema: S,
@@ -222,8 +226,8 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     permissions?: never;
     reconcile?: import('./confirmation.js').Reconcile<unknown>;
     toModelOutput?: ActionProjection<Result>;
-    approve(args: z.output<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
-    execute(args: z.output<S>, options: ToolContext<unknown>): Result | Promise<Result>;
+    approve(args: ArgumentsOf<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
+    execute(args: ArgumentsOf<S>, options: ToolContext<unknown>): Result | Promise<Result>;
   },
   io: SchemaView = 'model',
 ) {
@@ -289,8 +293,8 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
     const saved = JSON.parse(command.input);
     if (calendarFactory(schema) && !saved?.calendar?.today) return false;
     const parsed = calendarFactory(schema)
-      ? await bindSchema(schema, saved.calendar).safeParseAsync(saved.input)
-      : await schema.safeParseAsync(saved);
+      ? await parseArguments(schema, saved.input, saved.calendar)
+      : await parseArguments(schema, saved);
     request.abortSignal?.throwIfAborted();
     if (!parsed.success || approvalKey(parsed.data) !== approvalKey(JSON.parse(command.args))) return false;
     const approved = await options.approve(structuredClone(parsed.data), request);
@@ -314,7 +318,7 @@ export function defineAction<S extends z.ZodObject, Name extends string, Result>
   return action;
 }
 
-export function defineProposal<S extends z.ZodObject, Name extends string>(
+export function defineProposal<S extends ToolInput, Name extends string>(
   name: Name,
   description: string,
   schema: S,

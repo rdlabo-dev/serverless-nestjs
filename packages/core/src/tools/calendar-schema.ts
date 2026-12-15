@@ -40,7 +40,7 @@ function compile(schema: z.ZodType): Factory | undefined {
   }
 }
 
-export function bindSchema<S extends z.ZodObject>(schema: S, calendar?: CalendarOptions): S {
+export function bindSchema<S extends z.ZodType>(schema: S, calendar?: CalendarOptions): S {
   const factory = calendarFactory(schema);
   if (!factory) return schema;
   const bound = factory(calendarDate(calendar)) as S;

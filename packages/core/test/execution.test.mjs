@@ -1189,3 +1189,31 @@ test('a checkpoint claim preserves the host receipt for the approved invocation 
   await agent.startThread({ scope }).run('reserve');
   assert.deepEqual(keys, ['host-receipt']);
 });
+
+test('a mutating validator cannot alter the original command during approval', async () => {
+  const store = lockedStore();
+  const written = [];
+  const schema = {
+    '~standard': {
+      ...inputSchema['~standard'],
+      vendor: 'test',
+      validate(input) {
+        input.sku += '-validated';
+        return { value: input };
+      },
+    },
+  };
+  const reserve = tool({
+    kind: ToolKind.Action, description: 'Reserve', inputSchema: schema,
+    approve: () => ({ summary: 'Confirm red', version: '1' }),
+    execute: args => written.push(args.sku),
+  });
+  const agent = register(actionSdk([]), { reserve }, store);
+  const thread = agent.startThread({ scope });
+  const first = await thread.run('reserve');
+  const result = await agent.resumeThread(thread.id, { scope }).resume({
+    interruptId: first.interrupt.interruptId, approved: true,
+  });
+  assert.equal(result.finishReason, 'completed');
+  assert.deepEqual(written, ['red-validated']);
+});

@@ -343,3 +343,17 @@ if (inventoryResult.finishReason === 'completed') {
   // @ts-expect-error The parsed output has already been transformed.
   inventoryResult.output.quantity;
 }
+
+interface InventoryCount { remaining: number }
+const converted = toStandardJsonSchema(v.pipe(
+  v.object({ count: v.number() }), v.transform(({ count }): InventoryCount => ({ remaining: count })),
+));
+const valibotStock = permissions.tool({
+  kind: ToolKind.Read, description: 'stock', permissions: ['inventory.read'], inputSchema: converted,
+  execute: (input) => {
+    // @ts-expect-error Only the transformed value reaches the handler.
+    input.count;
+    return input.remaining.toFixed();
+  },
+});
+createAgent({ provider, tools: { valibotStock }, auth });

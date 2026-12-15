@@ -572,3 +572,32 @@ test('the catalog resolves the same business date for host reads and MCP', async
     assert.deepEqual((await call(client, 'sales', input)).structuredContent, { date: today });
   }
 });
+
+test('Valibot publishes the input contract and validates before approval on MCP', async t => {
+  const v = await import('valibot');
+  const { toStandardJsonSchema } = await import('@valibot/to-json-schema');
+  const checked = [];
+  const schema = v.pipe(
+    v.strictObject({ bottles: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10)) }),
+    v.transform(({ bottles }) => ({ quantity: bottles })),
+  );
+  const reserve = tool({
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: toStandardJsonSchema(schema),
+    approve: args => { checked.push(args); return args.quantity === 2; },
+    execute: args => { checked.push(args); return 'private'; },
+  });
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools: { reserve } }),
+    { context: {}, allowedTools: ['reserve'] });
+  const [offered] = (await client.listTools()).tools;
+  assert.equal(offered.inputSchema.properties.bottles.minimum, 1);
+  assert.equal(offered.inputSchema.properties.bottles.maximum, 10);
+  for (const args of [{ bottles: 0 }, { bottles: 2, unknown: true }])
+    assert.equal((await call(client, 'reserve', args)).isError, true);
+  assert.deepEqual(checked, []);
+  await call(client, 'reserve', { bottles: 1 });
+  const result = await call(client, 'reserve', { bottles: 2 });
+  assert.deepEqual(checked, [{ quantity: 1 }, { quantity: 2 }, { quantity: 2 }]);
+  assert.deepEqual(result.structuredContent, { status: 'completed' });
+});

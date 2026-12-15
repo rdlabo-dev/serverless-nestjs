@@ -1,3 +1,4 @@
+import { fieldNames, type ToolInput } from './input.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type ReadGuard } from './guard.js';
@@ -19,7 +20,7 @@ export interface PortableRead<C extends object, R, Protected extends boolean = b
 > {
   readonly [readDefinition]: {
     description: string;
-    inputSchema: z.ZodObject;
+    inputSchema: ToolInput;
     prepare?(
       args: Record<string, unknown>,
       context: C,
@@ -62,7 +63,7 @@ export function guardReads(
           description: source.description,
           inputSchema: bound.schema,
           async execute(args, request) {
-            const checked = await prepare(args, request.context as object, request.abortSignal);
+            const checked = await prepare(args as Record<string, unknown>, request.context as object, request.abortSignal);
             if ('blocked' in checked) return checked.blocked;
             return source.execute(checked.input, request as ToolContext<object>);
           },
@@ -141,7 +142,7 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 
-type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result, C> & (
+type Explicit<S extends ToolInput, Result, C = unknown> = Operation<S, Result, C> & (
   | { kind: 'read'; paginate?: boolean }
   | { kind: 'proposal' | 'action'; paginate?: never }
 ) & {
@@ -154,13 +155,13 @@ type Explicit<S extends z.ZodObject, Result, C = unknown> = Operation<S, Result,
 };
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
-export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(
   options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; paginate?: false; permissions?: never },
 ): PortableRead<C extends object ? C : object, Result, false>;
-export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(
   options: Explicit<S, Result, C> & { kind: typeof ToolKind.Read; paginate: boolean; permissions?: never },
 ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, false>;
-export function tool<S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined>(
   options: Explicit<S, Result, C> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
@@ -170,21 +171,22 @@ export function tool(options: object): unknown {
     if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
     return options;
   }
-  return register(options as Explicit<z.ZodObject, unknown>);
+  return register(options as Explicit<ToolInput, unknown>);
 }
 
-function register(options: Explicit<z.ZodObject, unknown>, needed?: readonly string[]): ToolOperation {
+function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[]): ToolOperation {
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
   if (options.kind === ToolKind.Read && options.paginate) {
     const { inputSchema, execute, paginate, ...rest } = options;
     if (typeof execute !== 'function') throw new TypeError('A tool needs an execute handler');
-    if ('cursor' in inputSchema.shape) throw new TypeError('Use either paginate or a native cursor');
+    if (fieldNames(inputSchema).includes('cursor')) throw new TypeError('Use either paginate or a native cursor');
     return register({
       ...rest,
       inputSchema: extendInput(inputSchema, { cursor: pageCursor }, 'explicit paging'),
-      async execute({ cursor, ...input }, request) {
+      async execute(args, request) {
+        const { cursor, ...input } = args as Record<string, unknown>;
         return pageToolResult(await execute(input, request), typeof cursor === 'string' ? cursor : null);
       },
     }, needed);
@@ -200,18 +202,18 @@ function register(options: Explicit<z.ZodObject, unknown>, needed?: readonly str
   } satisfies ToolOperation);
 }
 
-type Protected<S extends z.ZodObject, Result, C, P extends string> = Explicit<S, Result, C> & {
+type Protected<S extends ToolInput, Result, C, P extends string> = Explicit<S, Result, C> & {
   permissions: readonly [P, ...P[]];
 };
 
 export interface PermissionedTool<P extends string> {
-  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  <S extends ToolInput, Result, C extends object | undefined = undefined>(
     options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read; paginate?: false },
   ): PortableRead<C extends object ? C : object, Result, true>;
-  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  <S extends ToolInput, Result, C extends object | undefined = undefined>(
     options: Protected<S, Result, C, P> & { kind: typeof ToolKind.Read; paginate: boolean },
   ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Result>>>, true>;
-  <S extends z.ZodObject, Result, C extends object | undefined = undefined>(
+  <S extends ToolInput, Result, C extends object | undefined = undefined>(
     options: Protected<S, Result, C, P>,
   ): ToolOperation<C extends object ? C : object, true>;
 }
@@ -227,7 +229,7 @@ export function definePermissions<const P extends Record<string, string>>(
 ): PermissionCatalog<P[keyof P]>;
 export function definePermissions(permissions: Record<string, string>): unknown {
   const known = new Set(requirements(Object.values(permissions)));
-  function define(options: Protected<z.ZodObject, unknown, unknown, string>) {
+  function define(options: Protected<ToolInput, unknown, unknown, string>) {
     const { permissions, ...definition } = options;
     const needed = requirements(permissions);
     if (!needed.every((name) => known.has(name)))
