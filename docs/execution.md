@@ -77,6 +77,11 @@ after the write. Supply the original budget account on resume. Declining
 and replaying a receipt make no model calls. If answer generation fails,
 use the original run ID with `recover`. Never submit the action again.
 
+After steering, a checkpoint can contain `execution.replayFrom`, the first
+index in `facts` eligible for replay (default zero). Older preview readers
+reject this field. Upgrade all readers before steering checkpointed runs.
+Finish affected runs before rolling back.
+
 ## Keep a long turn within the model window
 
 Before dropping earlier pending dialogue, the runtime can compact large
@@ -96,7 +101,9 @@ const turn = await execution.result;
 
 The handle belongs to one in-process invocation. A correction becomes user
 input at the next inference boundary. It invalidates a stale proposed write
-or answer. Completed reads remain evidence. All attempts consume the same
+or answer and its review. Earlier reads remain evidence. After a correction
+the model can repeat a read with the same arguments. Recovery only reuses
+results obtained since the latest applied correction. All attempts consume the same
 limits. Acceptance means queued, not guaranteed completion. Once a write
 or final reply is being dispatched, steering returns false. A later request
 can use a new turn. Use `execution.cancel()` for cooperative cancellation.

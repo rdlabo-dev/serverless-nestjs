@@ -49,9 +49,13 @@ export function turnProgress(restoredReads = false) {
     },
     seal,
     redirect() {
-      if (access !== 'answer') access = 'all';
+      // Control seals steering before a write. Only a provisional review
+      // boundary can be superseded here, never a completed action.
+      if (next.status === 'stop') return;
+      access = 'all';
+      completed.clear();
       selected = undefined;
-      if (next.status !== 'stop') next = nextStep('accept');
+      next = nextStep('accept');
       rejected.clear();
       awaitingReview = false;
     },

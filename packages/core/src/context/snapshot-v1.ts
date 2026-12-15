@@ -94,9 +94,9 @@ const execution = object({
   attachment: object({ id: uuid, digest: string(64, 64), expiresAt: count }),
   runId: text, version: text, message: text, expiresAt: count, totalTokens: count, budgetScope: text,
   calendar: object({ today: date, timeZone: text, weekStartsOn: choice('anyOf', literal(0), literal(1)) }),
-  facts: list(result),
+  facts: list(result), replayFrom: count,
   write: object({ name: text, key: text, state: states('claimed', 'completed') }),
-}, ['attachment', 'budgetScope', 'calendar', 'write']);
+}, ['attachment', 'budgetScope', 'calendar', 'replayFrom', 'write']);
 const state = object({
   history, recent: list(string()), pending: list(string()), checkpoint, interrupt, execution,
 }, ['pending', 'checkpoint', 'interrupt', 'execution']);

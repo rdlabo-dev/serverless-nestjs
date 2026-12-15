@@ -170,6 +170,7 @@ export function decisions(
         ...(description && { description }),
       };
       const verdict = await inspectProposal(state, review, undefined, options.mediaReview?.parts);
+      if (observation?.control?.stale) return false;
       if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
       return progress.record(verdict ?? 'unavailable', call, read);
     },

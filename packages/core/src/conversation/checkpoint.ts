@@ -16,6 +16,7 @@ export interface ExecutionCheckpoint {
   calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   budgetScope?: string;
   facts: Fact[];
+  replayFrom?: number;
   write?: { name: string; key: string; state: 'claimed' | 'completed' };
 }
 
@@ -74,6 +75,11 @@ export class Journal {
       this.snapshots.set(id, fact);
     }
     this.restored = [...this.snapshots.values()];
+    // A correction keeps earlier evidence, but only newer reads can satisfy a replay.
+    if (row.replayFrom) {
+      this.snapshots.clear();
+      for (const fact of row.facts.slice(row.replayFrom)) this.snapshots.set(signature(fact), fact);
+    }
   }
   static open(
     policy: Policy,
@@ -112,7 +118,10 @@ export class Journal {
   }
   async redirect(message: string, tokens: number) {
     this.row.message = message;
-    if (this.row.facts.length) await this.save(tokens);
+    if (this.row.facts.length) {
+      this.row.replayFrom = this.row.facts.length;
+      await this.save(tokens);
+    }
   }
   async read(call: ToolCall, value: unknown, tokens: number) {
     if (value === undefined || !this.policy.reads.has(call.name)) return;
