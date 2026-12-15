@@ -254,3 +254,21 @@ claim the pair atomically and persist the reply against the same pair.
 Return false from `answer` only for a known cancellation. Keep ambiguous
 writes in the outbox and reconcile them by ID. Call `close()` on scope
 change. The host still owns encryption, expiry and cross-device locking.
+
+## Per-attempt usage records
+
+Read `result.usage.entries` on the server. Each immutable record carries a logical
+`runId` and a unique `id`. Deduplicate deliveries by record ID. A recovery can
+share the run ID and add new work. A repeated receipt adds no work.
+
+- Model records use the stage as the metric, for example `model.generate`.
+  The unit is `token`. With `status: 'unknown'`, quantity is a known lower bound
+  or null when no count was reported. Check status before summing amounts. The detailed token breakdown stays in `usage.calls`.
+- A `tool.dispatch` counts one attempt to invoke the tool handler, including
+  requests that pause for approval. Replaying a cached read adds no dispatch.
+  A dispatch count alone cannot establish a successful write or billable action.
+- A model cost, when available, includes a decimal USD amount and its own
+  status. Missing cost means unpriced. An explicit amount of `"0"` means zero.
+
+The reservation settles directly from the ledger. Observer availability and
+stream consumption do not affect the charge. Public HTTP responses omit the records.

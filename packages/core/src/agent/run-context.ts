@@ -31,9 +31,11 @@ export class RunContext {
     const { command } = this;
     if (command.kind === 'resume' && state?.interrupt?.interruptId === command.decision.interruptId)
       this.originalId = state.execution?.runId;
+    this.observation.meter.runId = this.originalId ?? this.runId;
   }
 
   finish(result: RunResult): RunResult {
-    return { ...result, runId: this.originalId ?? this.runId };
+    const usage = { ...result.usage, entries: this.observation.meter.snapshot() };
+    return { ...result, usage, runId: this.originalId ?? this.runId };
   }
 }

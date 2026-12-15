@@ -53,6 +53,7 @@ Public
 - TurnEvent
 - TurnResponse
 - Usage
+- UsageRecord
 - UsageStatus
 - agentError
 - createAgent
@@ -1182,6 +1183,7 @@ export declare const FinishReason: Readonly<{
 }>;
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'> & {
+    entries: readonly import('../usage/records.js').UsageRecord[];
     inputTokens: number | null;
     outputTokens: number | null;
 };
@@ -2096,6 +2098,7 @@ export type { AgentAuth } from './agent/authorization.js';
 export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedTurn, TurnEvent, } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeTurn } from './usage/summary.js';
+export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
@@ -4109,6 +4112,7 @@ export interface TurnUsage {
     totalTokens: number;
     cost: number | null;
     calls: readonly Sample[];
+    entries?: readonly import('./records.js').UsageRecord[];
     budgetStopped?: true;
 }
 export type Rates = Record<string, {
@@ -4283,6 +4287,23 @@ export type NoRunLimits = NoTopLevelLimits & {
     limits?: never;
 };
 export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
+
+// usage/records.d.ts
+import type { Sample, UsageStatus } from './accounting.js';
+export interface UsageRecord {
+    readonly id: string;
+    readonly runId: string;
+    readonly source: string;
+    readonly metric: string;
+    readonly quantity: number | null;
+    readonly unit: string;
+    readonly status: UsageStatus;
+    readonly cost?: {
+        readonly currency: 'USD';
+        readonly amount: string;
+        readonly status: 'reported' | 'estimated';
+    };
+}
 
 // usage/reservations.d.ts
 import { type Outcomes } from '../routing/outcomes.js';

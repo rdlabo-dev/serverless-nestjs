@@ -1,3 +1,4 @@
+import { Meter } from '../usage/records.js';
 import { observe } from '../observe.js';
 import { precedingReads } from '../loop/parallel.js';
 import { writeBoundary } from '../tools/confirmation.js';
@@ -14,6 +15,7 @@ function clock() {
 
 export class Observation {
   readonly runId = crypto.randomUUID();
+  readonly meter = new Meter(this.runId);
   readonly startedAt = Date.now();
   readonly elapsed = clock();
   private sequence = 0;
@@ -180,6 +182,7 @@ export class Observation {
             complete: () => journal.complete(this.tokens),
           });
       }
+      this.meter.tool(name);
       const value = await execute();
       if (before) await before;
       if (journal) await journal.read(call, value, this.tokens);
