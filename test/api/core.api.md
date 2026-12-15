@@ -51,10 +51,11 @@ Public
 - ReadCatalog
 - RegisterReads
 - ResponseMetadata
+- RunEvent
 - RunOptions
 - RunResult
 - ScopedAgent
-- StreamedTurn
+- StreamedRun
 - Thread
 - ThreadOptions
 - ThreadRunOptions
@@ -63,7 +64,6 @@ Public
 - ToolKind
 - ToolOperation
 - ToolPolicy
-- TurnEvent
 - Usage
 - UsageRecord
 - UsageStatus
@@ -80,7 +80,7 @@ Public
 - messageHistory
 - monthlyBudget
 - reservedTokens
-- summarizeTurn
+- summarizeRun
 - tool
 
 ## @agent-inside/core/provider
@@ -318,9 +318,9 @@ Public
 - Provider
 - RequestAgent
 - RequestAgentOptions
+- RequestContext
 - ServerTool
 - ToolPolicies
-- TurnContext
 - aiSdk
 - aiSdkDecisions
 - aiSdkUsage
@@ -427,18 +427,18 @@ import type { NoStartupOptions } from './settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
-import type { RunEvent } from '../conversation/events.js';
+import type { StreamEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
 import type { RunResult } from './turn.js';
 type Identified<T, I> = RunResult<T> & {
     threadId: I;
 };
-export type TurnEvent<T = never, I extends Id = Id> = RunEvent<Identified<T, I>>;
-export interface StreamedTurn<T = never, I extends Id = Id> {
+export type RunEvent<T = never, I extends Id = Id> = StreamEvent<Identified<T, I>>;
+export interface StreamedRun<T = never, I extends Id = Id> {
     steer(message: string): boolean;
     cancel(): boolean;
-    events: AsyncIterable<TurnEvent<T, I>>;
+    events: AsyncIterable<RunEvent<T, I>>;
     result: Promise<Identified<T, I>>;
 }
 type Args<C, O> = object extends C ? [
@@ -462,11 +462,11 @@ interface StructuredRunner<O, I extends Id> {
     }) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
     runStreamed: <S extends ModelSchema>(message: AgentInput, options: O & {
         output: S;
-    }) => StreamedTurn<StandardSchemaV1.InferOutput<S>, I>;
+    }) => StreamedRun<StandardSchemaV1.InferOutput<S>, I>;
 }
 interface TextRunner<C, O, I extends Id> {
     run: (message: AgentInput, ...args: Args<C, O>) => Promise<Identified<never, I>>;
-    runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedTurn<never, I>;
+    runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedRun<never, I>;
 }
 type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
@@ -1415,7 +1415,7 @@ export { aiSdkUsage, toAiSdkTools, fromAiSdkResult, toModelMessages, type Genera
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export { fromAiSdkTool, toolProgress } from './providers/ai-sdk/tool.js';
 export { toolContext } from './tools/policies.js';
-export type { TurnContext, ToolPolicies } from './request/options.js';
+export type { RequestContext, ToolPolicies } from './request/options.js';
 export type { ServerTool } from './tools/policies.js';
 export { aiSdk, aiSdkDecisions } from './providers/ai-sdk/decisions.js';
 export { createAgent, type AgentOptions, type AuthenticatedAgentOptions, type Provider } from './providers/ai-sdk/agent.js';
@@ -1489,6 +1489,7 @@ interface Page<Row> {
 }
 export declare function createTranscriptArchive<Row extends TranscriptRow>(nextCursor?: string | null, incomplete?: boolean): {
     status(): "complete" | "pending" | "incomplete";
+    retryable(): boolean;
     extend(load: (before: string) => Promise<Page<Row>>): Promise<void>;
     history(head: readonly Row[]): Row[];
     canCompact(rows: readonly Row[]): boolean;
@@ -2143,9 +2144,9 @@ type Live = ThreadProgress | (EventMetadata & {
     type: 'run.started';
     threadId: string | null;
 });
-export type RunEvent<T> = Live | (EventMetadata & {
+export type StreamEvent<T> = Live | (EventMetadata & {
     type: 'run.completed';
-    turn: T;
+    result: T;
 });
 
 // conversation/session.d.ts
@@ -2217,7 +2218,7 @@ export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 // conversation/thread.d.ts
 import type { TurnAccounting } from '../usage/budget.js';
 import { type NoRunLimits } from '../usage/invocation.js';
-import { type RunEvent } from './events.js';
+import { type StreamEvent } from './events.js';
 interface StructuredOptions extends NoRunLimits {
     auth?: never;
     principal?: never;
@@ -2242,7 +2243,7 @@ export interface StructuredTurn<Reply> extends TurnAccounting {
     reply: Reply;
     text: string;
 }
-export type StructuredTurnEvent<Reply> = RunEvent<StructuredTurn<Reply>>;
+export type StructuredTurnEvent<Reply> = StreamEvent<StructuredTurn<Reply>>;
 type RunOptions = StructuredOptions & {
     signal?: AbortSignal;
     scope?: never;
@@ -2287,9 +2288,9 @@ export type { AgentEvent } from './conversation/event-types.js';
 export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
-export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedTurn, TurnEvent, } from './agent/contracts.js';
+export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedRun, RunEvent, } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
-export { summarizeTurn } from './usage/summary.js';
+export { summarizeRun } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
@@ -3198,7 +3199,7 @@ export declare function immediateReply<R extends object>(data: R & JsonBody<R>):
 // request/options.d.ts
 import type { AuthorizedTurn } from './handler.js';
 import type { ScopedRead } from '../tools/scoped-reads.js';
-export type TurnContext<C extends object, R extends object, Facts extends object = object> = Omit<AuthorizedTurn<R, Facts>, 'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'> & {
+export type RequestContext<C extends object, R extends object, Facts extends object = object> = Omit<AuthorizedTurn<R, Facts>, 'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'> & {
     selection?: {
         kind: string;
         instructions?: string;
@@ -3210,7 +3211,7 @@ export type TurnContext<C extends object, R extends object, Facts extends object
     facts?: Facts;
     acknowledgement?: string;
 };
-export type HostTurn<C extends object, R extends object, F extends object, S> = TurnContext<C, R, F> & Pick<AuthorizedTurn<R, F, S>, 'budget'>;
+export type HostTurn<C extends object, R extends object, F extends object, S> = RequestContext<C, R, F> & Pick<AuthorizedTurn<R, F, S>, 'budget'>;
 export type ToolPolicy<C extends object, R extends object> = Pick<ScopedRead<C, R>, 'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'> & {
     progress?: string;
     routing?: 'direct' | 'reference' | 'model';
@@ -4687,7 +4688,7 @@ export declare function createReservationStore<Scope>({ update, holdTtlMs }: Sto
 // usage/summary.d.ts
 import type { RunResult, Usage } from '../agent/turn.js';
 type Counts = Pick<Usage, 'inputTokens' | 'outputTokens'>;
-export declare function summarizeTurn(turn: Pick<RunResult, 'trace' | 'usage'>, ...external: readonly (Counts | undefined)[]): Counts & {
+export declare function summarizeRun(turn: Pick<RunResult, 'trace' | 'usage'>, ...external: readonly (Counts | undefined)[]): Counts & {
     completedTools: readonly string[];
     model: string | null;
 };

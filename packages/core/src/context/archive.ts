@@ -17,6 +17,10 @@ export function createTranscriptArchive<Row extends TranscriptRow>(nextCursor?: 
     status(): 'complete' | 'pending' | 'incomplete' {
       return incomplete || failed ? 'incomplete' : cursor ? 'pending' : 'complete';
     },
+    /** True only when the last page request failed and its cursor is still available. */
+    retryable(): boolean {
+      return failed && !!cursor;
+    },
     /** Fetch at most two pages per turn. Failed loads leave the cursor retryable. */
     async extend(load: (before: string) => Promise<Page<Row>>) {
       for (let pages = 0; pages < 2 && cursor; pages++) {

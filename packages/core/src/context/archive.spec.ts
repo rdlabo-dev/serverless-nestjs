@@ -53,15 +53,19 @@ it('reports retryable gaps separately from pagination and a complete empty archi
   const archive = createTranscriptArchive('next');
   const boundary = [question, answer, { ...answer, id: 'next', checkpoint: { through: answer.id, summary: 'Prior pair' } }];
   expect(archive.status()).toBe('pending');
+  expect(archive.retryable()).toBe(false);
   expect(archive.canCompact(boundary)).toBe(true);
   await expect(archive.extend(() => { throw Error('offline'); })).rejects.toThrow('offline');
   expect(archive.status()).toBe('incomplete');
+  expect(archive.retryable()).toBe(true);
   expect(archive.canCompact(boundary)).toBe(false);
   await archive.extend(async () => ({ items: [] }));
   expect(archive.status()).toBe('complete');
+  expect(archive.retryable()).toBe(false);
   expect(archive.canCompact(boundary)).toBe(true);
   expect(archive.history([])).toEqual([]);
   expect(createTranscriptArchive(null, true).status()).toBe('incomplete');
+  expect(createTranscriptArchive(null, true).retryable()).toBe(false);
 });
 
 it('an obsolete failed load cannot invalidate a completed archive', async () => {
@@ -71,4 +75,5 @@ it('an obsolete failed load cannot invalidate a completed archive', async () => 
     throw Error('late');
   })).rejects.toThrow('late');
   expect(archive.status()).toBe('complete');
+  expect(archive.retryable()).toBe(false);
 });

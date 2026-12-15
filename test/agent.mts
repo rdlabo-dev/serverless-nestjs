@@ -44,7 +44,7 @@ export const options = {
     if (event.type === 'run.completed') {
       event.totalTokens.toFixed();
       // @ts-expect-error Only the trusted result stream includes the RunResult.
-      event.turn;
+      event.result;
     }
     // @ts-expect-error Observers cannot change events.
     event.runId = 'changed';
@@ -96,7 +96,7 @@ if (checked.finishReason === 'completed') {
   checked.output.count;
 }
 for await (const event of typed.events) {
-  if (event.type === 'run.completed' && event.turn.finishReason === 'completed') event.turn.output.total.toFixed();
+  if (event.type === 'run.completed' && event.result.finishReason === 'completed') event.result.output.total.toFixed();
 }
 // @ts-expect-error Model output must be a schema.
 agent.run('count', { principal, output: { total: 1 } });

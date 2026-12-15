@@ -341,6 +341,8 @@ For client-owned history, the public exports of `/context` are
 `TranscriptMessage` and `ReplyClaim`. The packing and compaction algorithms
 remain experimental.
 
+`archive.retryable()` is true after a failed page load while the same cursor can be retried. A known permanent gap requires a new authorized history window.
+
 Read `archive.status()` after loading pages. A complete archive with zero
 rows represents an empty history. A pending archive still has older pages.
 An incomplete archive has an unreadable row, a cursor cycle or a failed load.

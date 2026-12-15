@@ -18,7 +18,7 @@ import {
   threadKey,
   type ThreadStore,
 } from './thread-store.js';
-import { streamTurn, type RunEvent, type StreamSignal } from './events.js';
+import { streamTurn, type StreamEvent, type StreamSignal } from './events.js';
 
 interface StructuredOptions extends NoRunLimits {
   auth?: never;
@@ -72,7 +72,7 @@ export interface StructuredTurn<Reply> extends TurnAccounting {
   text: string;
 }
 
-export type StructuredTurnEvent<Reply> = RunEvent<StructuredTurn<Reply>>;
+export type StructuredTurnEvent<Reply> = StreamEvent<StructuredTurn<Reply>>;
 
 type RunOptions = StructuredOptions & { signal?: AbortSignal; scope?: never; id?: never };
 export interface StructuredThread<Reply> {

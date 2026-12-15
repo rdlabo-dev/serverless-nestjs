@@ -632,7 +632,7 @@ it('threads keep the approved conversation and hide the server-side state over H
   expect(turn.usage.totalTokens).toBe(20);
   expect(turn.budget).toEqual({ limitTokens: 100, usedTokens: 22, remainingTokens: 78 });
   expect(events).toContainEqual(expect.objectContaining({ type: 'tool.started', name: 'stock' }));
-  expect(events.at(-1)).toMatchObject({ type: 'run.completed', runId: events[0]?.runId, turn });
+  expect(events.at(-1)).toMatchObject({ type: 'run.completed', runId: events[0]?.runId, result: turn });
   const response = (await assistant.resumeThread(thread.id).run('repeat')).toResponse();
   expect(await response.json()).toEqual({
     data: { text: 'again', finishReason: 'completed' },

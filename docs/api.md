@@ -13,7 +13,14 @@ For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
 `AgentInput` accepts text or [ordered content parts](client-input.md). Each call starts a run. A thread binds runs to
-one owner and conversation. A RunResult reports the outcome of a run.
+one owner and conversation. A `RunResult` reports the outcome of a run.
+
+A run is one invocation, including a one-off call or a delegated operation.
+A turn is the question and answer stored together in conversation history.
+`StreamedRun` exposes `RunEvent` values. Read the final `event.result` or
+await `stream.result`. Server-side `AgentEvent` observers receive status
+and accounting only. The screen handler receives a separate `RequestContext`
+with permissions and services scoped to the current HTTP request.
 
 Declare services where a tool uses them. For example, annotate its handler as
 `execute: ({ sku }, { context }: ToolContext<Inventory>) => context.count(sku)`.
@@ -37,11 +44,11 @@ for local use. On a server, share the agent and bind the current caller on each 
 | Method                                  | Returns         | When to use it                                      |
 | --------------------------------------- | --------------- | --------------------------------------------------- |
 | `agent.run(message, options?)`          | `Promise<RunResult>` | Start a chat or supply a saved ID                   |
-| `agent.runStreamed(message, options?)`  | `StreamedTurn`  | Observe live progress and await the final result    |
+| `agent.runStreamed(message, options?)`  | `StreamedRun`  | Observe live progress and await the final result    |
 | `agent.startThread({ scope }?)`         | `Thread`        | Keep a handle with a new `id`                       |
 | `agent.resumeThread(id, { scope }?)`    | `Thread`        | Bind a saved ID and check ownership on the next run |
 | `thread.run(message, options?)`         | `Promise<RunResult>` | Continue with the handle's owner and ID             |
-| `thread.runStreamed(message, options?)` | `StreamedTurn`  | Continue with progress events                       |
+| `thread.runStreamed(message, options?)` | `StreamedRun`  | Continue with progress events                       |
 | `thread.resume(decision, options?)` | `Promise<RunResult>` | With interrupts enabled. [Approve or decline a stored action](confirmation.md) |
 | `thread.recover(runId, options?)` | `Promise<RunResult>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
 | `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
@@ -238,7 +245,7 @@ reported usage can have zero observed tokens.
 
 ### Report a turn on the server
 
-`summarizeTurn(turn, imageUsage)` from `@agent-inside/core` returns
+`summarizeRun(turn, imageUsage)` from `@agent-inside/core` returns
 `completedTools` (unique names in trace order), `model` (the last generation,
 or null), `inputTokens` and `outputTokens`. Optional extra calls supply both
 counts. Pass null for an unknown count and undefined for a skipped call.

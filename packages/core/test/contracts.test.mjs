@@ -54,7 +54,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       let last;
       for await (const event of events) last = event;
       assert.equal(last.type, 'run.completed');
-      assert.equal(last.turn, await result);
+      assert.equal(last.result, await result);
       return result;
     }
     test(name + ' ' + mode + ' reads inherited and non-enumerable options', async () => {
