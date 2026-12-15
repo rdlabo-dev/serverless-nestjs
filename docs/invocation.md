@@ -83,7 +83,7 @@ return turn.toResponse();
 
 Return JSON synchronously from `serialize`. Await any async work before calling
 `toResponse()`. The selected value goes in `data`. The runtime adds public accounting and the thread ID in `meta`. Ordinary text, errors and interrupts keep
-their default responses. Request handlers use the configured reply projection. All projections must return plain JSON values. Omit absent fields and explicitly convert dates to strings.
+their default responses. Request handlers use the configured reply projection. All projections must return plain JSON values. Undefined object fields are omitted. The response data itself and array entries must be defined. Convert dates to strings explicitly.
 For application-defined terminal operations use [structured replies](structured.md).
 A paused action ends the run. By default, resuming returns a deterministic text receipt.
 With [checkpoints](execution.md), approval can start a separately metered

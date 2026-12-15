@@ -6,14 +6,15 @@ export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never
 
 export function publicJson(body: unknown) {
   try {
-    return encode(body, 'projection');
+    return encode(body, 'response');
   } catch (cause) {
     if (body && typeof body === 'object') observeRejectedValues(body);
     throw new TypeError('serialize must return JSON synchronously', { cause });
   }
 }
 
-export function projectedResponse(body: unknown, headers: Record<string, string>) {
+export function projectedResponse(body: { data: unknown; meta: unknown }, headers: Record<string, string>) {
+  if (body.data === undefined) throw new TypeError('serialize must return JSON synchronously');
   return new Response(publicJson(body), { headers: { ...headers, 'Content-Type': 'application/json' } });
 }
 

@@ -183,6 +183,11 @@ for (const kind of ['sdk', 'workers']) {
     assert.throws(() => result.toResponse({ serialize: async () => { throw Error('failed'); } }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: () => ({ n: NaN }) }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: () => ({ nested: Promise.reject(Error('failed')) }) }), /synchronously/);
+    for (const data of [undefined, [undefined]]) {
+      assert.throws(() => result.toResponse({ serialize: () => data }), TypeError);
+    }
+    const reply = result.toResponse({ serialize: () => ({ report: { count: 3, optional: undefined } }) });
+    assert.deepEqual((await reply.json()).data, { report: { count: 3 } });
     let invoked = false;
     for (const value of [
       new Date(0),
