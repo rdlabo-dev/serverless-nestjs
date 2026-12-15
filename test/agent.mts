@@ -357,3 +357,9 @@ const valibotStock = permissions.tool({
   },
 });
 createAgent({ provider, tools: { valibotStock }, auth });
+
+const arrayTool = { kind: ToolKind.Read, description: 'list', execute: () => 0 } as const;
+// @ts-expect-error Tool inputs must be objects.
+tool({ ...arrayTool, inputSchema: z.array(z.number()) });
+// @ts-expect-error Handlers also require object-shaped results after validation.
+tool({ ...arrayTool, inputSchema: z.object({ n: z.number() }).transform(({ n }) => [n]) });

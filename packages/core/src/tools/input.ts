@@ -4,7 +4,8 @@ import { inputShape, validateInput } from '../schema.js';
 import { bindSchema } from './calendar-schema.js';
 import type { CalendarOptions } from './calendar.js';
 
-export type ToolInput = StandardSchemaV1<object, object> & StandardJSONSchemaV1;
+type Fields = object & { readonly [Symbol.iterator]?: never };
+export type ToolInput = StandardSchemaV1<Fields, Fields> & StandardJSONSchemaV1;
 export const calendarInputs = new WeakMap<ToolInput, (calendar: CalendarOptions) => ToolInput>();
 export function bindInput(schema: ToolInput, calendar?: CalendarOptions) {
   if (schema instanceof z.ZodType) return bindSchema(schema, calendar);
@@ -26,7 +27,7 @@ export async function parseArguments<S extends ToolInput>(schema: S, args: unkno
   // A validator may mutate its input. Recovery needs the original arguments.
   const result = await validateInput(bindInput(schema, calendar), structuredClone(args));
   if (result.issues) return { success: false as const, issues: result.issues };
-  if (!result.value || typeof result.value !== 'object' || Array.isArray(result.value))
+  if (!result.value || typeof result.value !== 'object' || Symbol.iterator in result.value)
     throw new TypeError('Tool validation must produce an object');
   return { success: true as const, data: result.value as ArgumentsOf<S> };
 }

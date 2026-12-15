@@ -3516,7 +3516,10 @@ export type ReadGuard<C, Fields extends z.ZodRawShape, R = string> = {
 
 // tools/input.d.ts
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
-export type ToolInput = StandardSchemaV1<object, object> & StandardJSONSchemaV1;
+type Fields = object & {
+    readonly [Symbol.iterator]?: never;
+};
+export type ToolInput = StandardSchemaV1<Fields, Fields> & StandardJSONSchemaV1;
 export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
 
 // tools/policies.d.ts
