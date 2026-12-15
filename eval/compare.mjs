@@ -2,7 +2,7 @@ import { modelHistory } from '@agent-inside/core/structured';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { MockLanguageModelV3 } from 'ai/test';
-import { tasks, fixture, grade } from './cases.mjs';
+import { tasks, fixture, grade, instructions } from './cases.mjs';
 
 const live = process.argv.includes('--live');
 if (live && !process.env.OPENROUTER_API_KEY) throw Error('Set OPENROUTER_API_KEY for the opt-in paid evaluation');
@@ -102,8 +102,7 @@ for (const [index, task] of tasks.entries()) {
       rates,
       tools: fixture(task, calls),
       limits: { maxSteps: 5, maxTokens: 12000 },
-      instructions:
-        ' 必要な情報は各台帳から取得。最終回答は指定項目だけのJSONオブジェクト。active,guests,pending,cancelled は整数。例 {"active":2}。対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。',
+      instructions,
     });
     const before = performance.now();
     let reply, usage, error;
