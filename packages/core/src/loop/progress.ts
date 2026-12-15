@@ -5,25 +5,11 @@ import { signature } from '../tools/arguments.js';
 
 type Outcome = 'accept' | 'unavailable' | 'exhausted' | Repair;
 
-// Capability selection and model promotion are independent decisions.
-function nextStep(outcome: Outcome, call?: ToolCall) {
-  switch (outcome) {
-    case 'accept':
-      return { status: 'accepted' } as const;
-    case 'unavailable':
-    case 'exhausted':
-      return { status: 'stop', reason: outcome } as const;
-    case 'arguments':
-      return { status: 'repair', reason: outcome, target: 'same', call } as const;
-    case 'clarify':
-      return { status: 'repair', reason: outcome, target: 'reply', call } as const;
-    case 'blocked':
-      return { status: 'repair', reason: outcome, target: 'reply' } as const;
-    case 'lookup':
-      return { status: 'repair', reason: outcome, target: 'reads' } as const;
-    case 'retry':
-      return { status: 'repair', reason: outcome, target: 'revise', call } as const;
-  }
+function nextStep(reason: Outcome, call?: ToolCall) {
+  if (reason === 'accept') return { status: 'accepted' } as const;
+  if (reason === 'unavailable' || reason === 'exhausted') return { status: 'stop', reason } as const;
+  // A new lookup or a blocker supersedes the previous proposal.
+  return { status: 'repair', reason, call: reason === 'lookup' || reason === 'blocked' ? undefined : call } as const;
 }
 
 export function turnProgress() {
@@ -37,10 +23,17 @@ export function turnProgress() {
   let promotions = 0;
   let awaitingReview = false;
 
+  function seal() {
+    if (access === 'answer') return false;
+    access = 'answer';
+    selected = undefined;
+    return true;
+  }
+
   function scope() {
     if (access === 'answer') return 'answer';
     if (next.status === 'repair') {
-      if (next.target === 'reads' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
+      if (next.reason === 'lookup' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
     }
     return selected ? { required: selected } : access;
   }
@@ -54,12 +47,7 @@ export function turnProgress() {
     selectRead(name?: string) {
       if (access === 'all' && name && name !== 'other') selected = name;
     },
-    seal() {
-      if (access === 'answer') return false;
-      access = 'answer';
-      selected = undefined;
-      return true;
-    },
+    seal,
     redirect() {
       if (access !== 'answer') access = 'all';
       selected = undefined;
@@ -76,23 +64,18 @@ export function turnProgress() {
     record(outcome: Outcome, call?: ToolCall) {
       awaitingReview = false;
       next = nextStep(access === 'answer' && outcome === 'lookup' ? 'exhausted' : outcome, call);
-      if (next.status === 'repair' && next.target === 'revise') promotions++;
-      if (access !== 'answer' && next.status === 'repair') {
-        if (next.target === 'reply') {
-          access = 'answer';
-          selected = undefined;
-        } else if (next.target === 'reads' || (next.target === 'revise' && !call && completed.size)) {
-          access = 'reads';
-          selected = undefined;
-        } else if (next.target === 'same') {
-          selected = call?.name;
-        } else if (outcome === 'retry' && selected && call) {
-          selected = undefined;
-          access = 'reads';
-        }
-      }
+      if (outcome === 'retry') promotions++;
       if (call && outcome === 'arguments') rejected.add(signature(call));
-      return next.status === 'accepted';
+      if (next.status !== 'repair' || access === 'answer') return next.status === 'accepted';
+
+      const retryRead = outcome === 'retry' && (call ? selected !== undefined : completed.size > 0);
+      if (outcome === 'clarify' || outcome === 'blocked') seal();
+      else if (outcome === 'arguments') selected = call?.name;
+      else if (outcome === 'lookup' || retryRead) {
+        access = 'reads';
+        selected = undefined;
+      }
+      return false;
     },
     // Never overwrite an earlier stop reason (notably a failed review).
     canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {
