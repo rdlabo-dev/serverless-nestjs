@@ -31,6 +31,7 @@ export class Observation {
   control?: import('./control.js').Control;
   tokens = 0;
   budgetStopped = false;
+  budgetScope?: string;
   admitTool?: (name: string) => boolean | Promise<boolean>;
   rejected = (reason: import('./event-types.js').Rejection) =>
     this.notify({

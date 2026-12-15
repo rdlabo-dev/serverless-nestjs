@@ -70,7 +70,9 @@ for (const limit of [1, 2]) {
       execution: { version: 'v1', interrupts: true },
     });
     const scope = ['one'];
-    const thread = agent({ ...budget, reserve: n => budget.reserve(n) }).startThread({ scope });
+    const forwarding = agent({ maxTurnTokens: budget.maxTurnTokens, maxOutputTokens: budget.maxOutputTokens,
+      reserve: n => budget.reserve(n) });
+    const thread = (limit === 1 ? forwarding : agent(budget)).startThread({ scope });
     const first = await thread.run('Reserve');
     assert.equal(first.finishReason, 'interrupted');
     const decision = { approved: true, interruptId: first.interrupt.interruptId };
@@ -79,7 +81,9 @@ for (const limit of [1, 2]) {
       assert.equal(wrong.errorCode, 'thread_conflict');
       assert.equal(writes, 0);
     }
-    const result = await thread.resume(decision);
+    assert.equal((await forwarding.resumeThread(thread.id, { scope }).resume(decision)).errorCode, 'thread_conflict');
+    const restored = agent({ ...budget, reserve: n => budget.reserve(n) }).resumeThread(thread.id, { scope });
+    const result = await restored.resume(decision);
     assert.equal(result.finishReason, limit === 1 ? 'budget_exceeded' : 'completed');
     assert.equal((await budget.reserve(1)).reply.status, 429);
     await thread.resume(decision);

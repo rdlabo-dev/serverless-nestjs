@@ -13,7 +13,7 @@ export function approvalPolicy(value: unknown): Policy | undefined {
   return (value as { [admission]?: Policy } | undefined)?.[admission];
 }
 export function toolAdmission(value: object) {
-  return (value as { [admission]?: (name: string) => boolean })[admission];
+  return (value as { [admission]?: { budgetScope: string; admitTool(name: string): boolean } })[admission];
 }
 
 export type BudgetLimit = {
@@ -153,12 +153,13 @@ export function createBudget(options: {
       };
       const counters = rules.filter(rule => rule.metric === 'tool.dispatch')
         .map(rule => ({ tool: rule.tool, remaining: rule.reserve }));
-      if (counters.length) Object.assign(grant, { [admission]: (name: string) => {
+      const admitTool = (name: string) => {
         const matches = counters.filter(c => !c.tool || c.tool === name);
         if (matches.some(c => !c.remaining)) return false;
         for (const counter of matches) counter.remaining--;
         return true;
-      } });
+      };
+      Object.assign(grant, { [admission]: { budgetScope: scope, admitTool } });
       return grant;
     },
   };

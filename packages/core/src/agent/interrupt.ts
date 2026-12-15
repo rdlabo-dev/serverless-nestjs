@@ -136,6 +136,7 @@ export function executionFor(
       message: string,
       pause: Pause,
       accounting: TurnAccounting,
+      budgetScope: string | undefined,
       journal?: import('../conversation/checkpoint.js').Journal,
     ) {
       const { nameOfTool: name, input, args, confirmation } = pause;
@@ -158,7 +159,7 @@ export function executionFor(
           ...interrupt,
           state: 'pending',
           version,
-          ...(policy && { budgetScope: policy.scope }),
+          ...(budgetScope && { budgetScope }),
           resourceVersion: confirmation.version,
           name,
           input,

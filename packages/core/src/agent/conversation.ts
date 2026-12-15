@@ -155,6 +155,7 @@ export function bindAgent(
               control?.question(message) ?? message,
               error.cause,
               error,
+              observation.budgetScope,
               observation.journal,
             );
             if (paused.finishReason !== 'interrupted') return paused;

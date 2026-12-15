@@ -191,7 +191,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     );
     const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
-    if (admission) ledger.observation.admitTool = toolAdmission(admission);
+    if (admission) Object.assign(ledger.observation, toolAdmission(admission));
     let routingHistory = history;
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
       ledger,
