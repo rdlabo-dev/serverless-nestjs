@@ -96,7 +96,9 @@ const turn = await execution.result;
 
 The handle belongs to one in-process invocation. A correction becomes user
 input at the next inference boundary. It invalidates a stale proposed write
-or answer. Completed reads remain evidence. All attempts consume the same
+or answer and its review. Earlier reads remain evidence. After a correction
+the model can repeat a read with the same arguments. Recovery only reuses
+results obtained since the latest applied correction. All attempts consume the same
 limits. Acceptance means queued, not guaranteed completion. Once a write
 or final reply is being dispatched, steering returns false. A later request
 can use a new turn. Use `execution.cancel()` for cooperative cancellation.
