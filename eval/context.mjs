@@ -1,5 +1,6 @@
 // Offline payload audit. Measure serialized SDK inputs before provider framing.
 import assert from 'node:assert/strict';
+import { recallTurns } from '@agent-inside/core/context';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { lookup } from '../examples/support/inventory.mjs';
@@ -58,4 +59,25 @@ for (const [size, selected] of [
       stages: stages.map(({ names, ...stage }) => ({ ...stage, definitions: names?.length })),
     }),
   );
+}
+
+// Compare the evidence made available to a model, independently of its answer.
+// The same summary and latest exchange are available in both arms. Only
+// keyword recall can add an older exchange across the gap.
+const samples = [
+  ['shared phrasing', '予約はどうなったの？', ['予約をキャンセルしました', '配送はどうなったの？'], '予約をキャンセルしました'],
+  ['specific term', 'parcel?', ['parcel 123', 'shipping costs'], 'parcel 123'],
+  ['later correction', 'France?', ['France only', 'Budget 300', 'Four guests', 'Italy only'], 'Italy only', ['Italy only']],
+];
+for (const [name, question, archive, expected, summary = []] of samples) {
+  const { archived, recent } = recallTurns([...archive, 'latest'], question, {
+    activeBudget: 1, startsTurn: () => true, searchable: row => row, project: row => row,
+  });
+  const visible = [...summary, ...recent, question];
+  console.log(JSON.stringify({
+    name,
+    summaryAndRecent: visible.includes(expected),
+    withRecall: [...archived, ...visible].includes(expected),
+    additionalContext: archived,
+  }));
 }

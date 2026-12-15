@@ -27,6 +27,8 @@ function replay(task, calls) {
           }
         : { review: choice('accept') },
       tokens: 2,
+      inputTokens: 1,
+      outputTokens: 1,
       cost: 0.000001,
     }),
     model: (modelId) =>
@@ -105,7 +107,8 @@ for (const [index, task] of tasks.entries()) {
       success: !error && judged.success,
       models: modelsUsed,
       escalated: new Set(modelsUsed).size > 1,
-      cost: error ? null : (usage?.cost ?? null),
+      cost: usage?.cost ?? null,
+      inputTokens: usage?.inputTokens ?? null,
       tokens: usage?.totalTokens ?? null,
       ms: Math.round(performance.now() - before),
       error,
@@ -125,6 +128,8 @@ const summary = modes.map((mode) => {
     mode,
     n: cases.length,
     completion: rate('success'),
+    extraCalls: cases.reduce((n, r) => n + r.extraCalls, 0),
+    inputTokens: cases.some(r => r.inputTokens === null) ? null : cases.reduce((n, r) => n + r.inputTokens, 0),
     toolAccuracy: rate('correctTools'),
     unnecessaryQuestion: rate('unnecessaryQuestion'),
     unsupported: rate('unsupported'),
@@ -137,6 +142,7 @@ const summary = modes.map((mode) => {
   };
 });
 if (!live) {
+  if (summary.some(row => !Number.isSafeInteger(row.inputTokens))) throw new Error("Missing replay input counts");
   const selected = (mode) => rows.filter((row) => row.mode === mode).map((row) => row.models[0]);
   const cold = selected('auto');
   const warm = selected('auto-history');
