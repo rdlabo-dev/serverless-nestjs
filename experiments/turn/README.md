@@ -3,6 +3,7 @@
 This is a private, offline experiment outside the npm workspaces. Keep shipping
 the TypeScript runtime. The question is whether a local Python tool can get
 the same decisions without copying retry and dispatch policy into Python.
+See [who owns each decision](BOUNDARIES.md) before moving a rule.
 
 ## Reproduce
 
