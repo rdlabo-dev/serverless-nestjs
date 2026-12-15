@@ -19,12 +19,12 @@ async def replay(case):
         return f"Reserved {sku}."
 
     class Provider:
-        def generate(self, question, *, history, promoted, tools, system):
+        def generate(self, question, *, history, tier, tools, system):
             prompts.append(system)
             if history and "results" in history[-1]:
                 evidence.append(history[-1]["results"])
             offered.append(list(tools))
-            generations.append(promoted)
+            generations.append(tier)
             return case["steps"][len(generations) - 1]
 
         def review(self, question, proposal, **context):

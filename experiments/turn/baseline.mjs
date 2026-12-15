@@ -62,10 +62,14 @@ async function run(scenario, workers) {
   assert.equal(turn.errorCode, scenario.error);
   assert.equal(turn.usage.totalTokens, scenario.tokens[workers ? 'workers' : 'sdk']);
 
-  // Replays start at the routine tier. Compare actual promotion timing, not a price estimate.
+  // Model IDs belong to the adapter. Compare every selected tier, including repeated promotions.
   const models = turn.usage.calls.filter(c => c.stage === 'generate').map(c => c.model);
   assert.equal(models.length, offered.length);
-  const generations = models.map(model => model !== models[0]);
+  const tiers = new Map(Object.entries(provider.models).map(([tier, model]) => [model, tier]));
+  const generations = models.map(model => {
+    assert.ok(tiers.has(model), model);
+    return tiers.get(model);
+  });
   const outcome = turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
   return { calls, reviewed, offered, generations, outcome, prompts, rubrics };
 }

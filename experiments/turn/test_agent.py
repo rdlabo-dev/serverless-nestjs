@@ -33,7 +33,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return sku.upper()
 
         class Provider(Script):
-            async def generate(self, question, *, tools, history, promoted, system):
+            async def generate(self, question, *, tools, history, tier, system):
                 if not history:
                     assert tools["stock"]["description"] == "Count bottles."
                     assert tools["stock"]["parameters"]["properties"]["sku"] == {"type": "string"}
@@ -177,6 +177,21 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.text)
         self.assertEqual(len(provider.reviews), 3)
         self.assertEqual(calls, ["red"])
+
+    async def test_eligible_tiers_are_per_turn_and_never_downgraded(self):
+        tiers = []
+
+        class Provider(Script):
+            def generate(self, question, *, tier, **context):
+                tiers.append(tier)
+                return {"text": "12"}
+
+        agent = Agent(Provider(verdict="retry"))
+        await agent.run("count", max_steps=3, routing={"eligible": ["routine", "advanced"]})
+        await agent.run("count", max_steps=1, routing={"classification": None})
+        with self.assertRaisesRegex(ValueError, "no eligible model"):
+            await agent.run("count", routing={"needsReasoning": True, "eligible": ["routine"]})
+        self.assertEqual(tiers, ["routine", "advanced", "advanced", "reasoning"])
 
     async def test_reject_ambiguous_registration(self):
         def count(qty: int):

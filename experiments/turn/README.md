@@ -57,9 +57,17 @@ arguments can be str, bool or integers in the JavaScript safe range. Type
 hints and docstrings produce the provider schema. Read results must be JSON
 values. Use async functions for nontrivial I/O as sync functions run inline.
 
-- `provider.generate(question, *, tools, history, promoted, system)` returns a
+- `provider.generate(question, *, tools, history, tier, system)` returns a
   `{"text":"..."}` or `{"calls":[{"name":"stock","args":{"sku":"red"}}]}`
   proposal. Each run has its own history of proposals, verdicts and results.
+  The host maps `tier` to a model ID. Rust selects `routine`, `reasoning` or
+  `advanced` on each attempt and stays at the highest eligible tier once reached.
+- By default no classifier is called. The private Python probe accepts
+  `run(question, routing=...)` with optional facts from the host. Omit
+  `classification` when no classifier ran and pass `None` for an inconclusive
+  result. A classification can supply `choice` and `confidence`. Rust applies
+  `minConfidence`, `needsReasoning`, the `eligible` list and `rates` keyed by
+  tier. If no eligible tier meets the minimum, generation never starts.
 - `provider.review(question, proposal, *, tools, history, rubric)` reviews one call
   or answer. Both support `accept`, `retry`, `clarify`, `blocked` and `lookup`.
   Only calls support `arguments`. Clarifications and blockers allow only
@@ -101,10 +109,12 @@ the synthetic inventory.
 
 [baseline.mjs](baseline.mjs) checks the SDK and Workers against explicit
 expectations, including token totals. [compare.mjs](compare.mjs) compares
-the Rust hosts with this baseline for offered business tools, calls, reviews, model promotion per
+the Rust hosts with this baseline for offered business tools, calls, reviews, the exact tier per
 generation and terminal outcome. The text hosts also match the SDK system
 message and ordered review criteria. Workers uses separate criteria for its
-terminal tools, checked against the corresponding Core definitions. It checks returned evidence separately.
+terminal tools, checked against the corresponding Core definitions.
+Returned evidence is checked separately. The Node probe also compares complete
+retry sequences directly with Core's `routeModel`.
 Only the reference adapters meter synthetic tokens. The probe has no ledger.
 
 ## What can be shared?
