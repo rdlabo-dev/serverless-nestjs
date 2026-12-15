@@ -1,5 +1,5 @@
-import type { ToolCall } from '../providers/contract.js';
-export type { ToolCall } from '../providers/contract.js';
+import type { ToolCall } from './call.js';
+export type { ToolCall } from './call.js';
 
 export const toolOutcomes = new WeakMap<
   ToolCall,

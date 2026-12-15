@@ -2727,6 +2727,7 @@ export interface GatewayBinding {
 }
 
 // providers/contract.d.ts
+import type { ToolCall } from '../tools/call.js';
 import type { FailureReason } from './failure.js';
 export type Tier = 'routine' | 'reasoning' | 'advanced';
 export type UsageStatus = 'reported' | 'estimated' | 'unknown';
@@ -2748,15 +2749,6 @@ export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promis
     outputTokens?: number;
     model?: string;
 } | undefined>;
-export interface ToolCall {
-    name: string;
-    args: unknown;
-    id?: string;
-    invalid?: boolean;
-    providerExecuted?: boolean;
-    result?: unknown;
-    error?: string;
-}
 export type Inference = {
     status: 'unavailable';
     tokens: number;
@@ -3163,9 +3155,6 @@ export { approvedAction } from './tools/receipt.js';
 export { createToolCatalog, type CatalogAccess, type CatalogRequest, type CatalogTools, type ToolCatalog, type RegisterTool } from './tools/collection.js';
 export { pageToolResult, pageCursor } from './tools/result-page.js';
 
-// tools/arguments.d.ts
-export type { ToolCall } from '../providers/contract.js';
-
 // tools/builtins.d.ts
 export declare function currentSelection<C extends object>(name: (context: C) => string | null, description?: string): import("./registry.js").PortableRead<C extends object ? C : object, {
     name: string | null;
@@ -3185,6 +3174,17 @@ export interface CalendarOptions {
 export declare function nextCalendarDay(day: string): string;
 export declare function formatDate(day: string, locale: string): string;
 export declare function includesLocalTime(time: string, from: string | null, to: string | null): boolean;
+
+// tools/call.d.ts
+export interface ToolCall {
+    name: string;
+    args: unknown;
+    id?: string;
+    invalid?: boolean;
+    providerExecuted?: boolean;
+    result?: unknown;
+    error?: string;
+}
 
 // tools/catalog.d.ts
 import type { z } from 'zod';
@@ -3444,7 +3444,7 @@ export declare function defineTool<S extends ToolInput, Name extends string>(opt
 }>): ReturnType<typeof defineProposal<S, Name>>;
 export declare function bindOperation<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Operation<S, Result>, io?: SchemaView): {
     presentation: true;
-    execute: (call: import("./arguments.js").ToolCall, ctx: unknown) => Promise<{
+    execute: (call: import("./call.js").ToolCall, ctx: unknown) => Promise<{
         status: "proposed";
         proposal: {
             name: Name;
@@ -3455,7 +3455,7 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     description: string;
     parameters: object;
     strict: boolean;
-    validate: (call: import("./arguments.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
     paginate?: never;
@@ -3464,7 +3464,7 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     needsApproval?: never;
 } | {
     confirmation: true;
-    execute(call: import("./arguments.js").ToolCall, ctx: unknown): Promise<{
+    execute(call: import("./call.js").ToolCall, ctx: unknown): Promise<{
         status: "confirmation_required";
         proposal: {
             name: Name;
@@ -3478,7 +3478,7 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     description: string;
     parameters: object;
     strict: boolean;
-    validate: (call: import("./arguments.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
     paginate?: never;
