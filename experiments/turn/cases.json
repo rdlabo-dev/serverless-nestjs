@@ -1,0 +1,49 @@
+[
+  {
+    "question": "How many red bottles?",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
+    "reviews": [["stock:blue","arguments"],["stock:red","accept"],["12","accept"]],
+    "calls": ["stock:red"],
+    "text": "12",
+    "evidence": [[12]],
+    "tokens": {"sdk":209,"workers":209}
+  },
+  {
+    "question": "Count red and white separately.",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}},{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}},{"name":"stock","args":{"sku":"white"}}]},{"text":"12 and 4"}],
+    "reviews": [["stock:red","accept"],["stock:blue","retry"],["stock:red","accept"],["stock:white","accept"],["12 and 4","accept"]],
+    "calls": ["stock:red","stock:white"],
+    "text": "12 and 4",
+    "evidence": [[12,4]],
+    "tokens": {"sdk":93,"workers":213}
+  },
+  {
+    "question": "Reserve red.",
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"red"}}]}],
+    "reviews": [["reserve:red","accept"]],
+    "calls": ["reserve:red"],
+    "text": "Reserved red.",
+    "evidence": [],
+    "tokens": {"sdk":71,"workers":71}
+  },
+  {
+    "question": "Check red again after a retry.",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
+    "reviews": [["stock:red","retry"],["stock:red","accept"],["12","accept"]],
+    "calls": ["stock:red"],
+    "text": "12",
+    "evidence": [[12]],
+    "tokens": {"sdk":89,"workers":209}
+  },
+  {
+    "question": "Count red, never blue.",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"blue"}}]}],
+    "reviews": [["stock:blue","arguments"]],
+    "calls": [],
+    "text": "Could not complete this request. Please clarify your question.",
+    "maxSteps": 2,
+    "error": "exhausted",
+    "evidence": [],
+    "tokens": {"sdk":138,"workers":138}
+  }
+]
