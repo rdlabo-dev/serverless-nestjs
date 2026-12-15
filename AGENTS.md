@@ -9,6 +9,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 - Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.
 - Leave business rules and application permissions with the host.
 - Share execution policy across providers and language bindings. Derive state from existing facts whenever possible.
+- For the Rust experiment, follow the [ownership boundaries](experiments/turn/BOUNDARIES.md). Keep portable decisions in Rust and keep native I/O in the bindings.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
 
