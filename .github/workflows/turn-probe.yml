@@ -1,0 +1,26 @@
+name: Offline Rust turn probe
+on:
+  pull_request:
+    paths:
+      - 'experiments/turn/**'
+      - '.github/workflows/turn-probe.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version 0.2.105 --locked
+          python3 -m pip install maturin==1.16.0
+      - run: sh experiments/turn/build.sh
