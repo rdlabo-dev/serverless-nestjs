@@ -8,6 +8,7 @@ export type { Tier } from '../providers/contract.js';
 export interface RoutingPolicy<Model, Metadata = unknown> {
   /** One model per tier. */
   models: Record<Tier, Model>;
+  eligible?: readonly Tier[];
   /** Per-model prices for comparing eligible tiers. */
   rates?: Rates;
   /** Past review outcomes adjusting selection. */
@@ -33,7 +34,7 @@ export interface RoutingPolicy<Model, Metadata = unknown> {
   >;
 }
 
-const tiers: Tier[] = ['routine', 'reasoning', 'advanced'];
+const allTiers: Tier[] = ['routine', 'reasoning', 'advanced'];
 
 // Compare like-for-like workloads without guessing the eventual output
 // length. Incomparable prices or missing data preserve the configured tier.
@@ -63,7 +64,7 @@ function effectiveRates(model: unknown, rates: Rates) {
   return { input: success ? rate.input / success : Infinity, output: success ? rate.output / success : Infinity };
 }
 
-function preferredTier<Model>(models: Record<Tier, Model>, minimum: Tier, rates?: Rates) {
+function preferredTier<Model>(models: Record<Tier, Model>, minimum: Tier, tiers: readonly Tier[], rates?: Rates) {
   if (!rates) return minimum;
   let selected = minimum;
   let best = effectiveRates(models[minimum], rates);
@@ -102,9 +103,12 @@ export async function routeModel<Model, Metadata>(
     confidence <= 1;
   const minimum: Tier =
     result?.choice === 'advanced' ? 'advanced' : local || (classify && !agreed) ? 'reasoning' : 'routine';
+  const tiers = allTiers.filter(t => !policy.eligible || policy.eligible.includes(t));
+  const first = tiers.find(t => allTiers.indexOf(t) >= allTiers.indexOf(minimum));
+  if (!first) throw new Error('No eligible model meets the required tier');
   const rates = policy.rates && policy.history ? policy.history.rates(minimum, policy.rates) : policy.rates;
   function select(start: Tier) {
-    const initial = preferredTier(policy.models, start, rates);
+    const initial = preferredTier(policy.models, start, tiers, rates);
     if (!policy.history) return initial;
     let selected = initial;
     const observed = (tier: Tier) => {
@@ -125,10 +129,10 @@ export async function routeModel<Model, Metadata>(
     }
     return selected;
   }
-  const tier = select(minimum);
+  const tier = select(first);
   policy.onRoute?.(minimum, tier, confidence);
   const attempts = [tier];
-  while (attempts.at(-1) !== 'advanced') {
+  while (attempts.at(-1) !== tiers.at(-1)) {
     const higher = tiers[tiers.indexOf(attempts.at(-1)!) + 1]!;
     attempts.push(select(higher));
   }

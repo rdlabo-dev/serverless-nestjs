@@ -1,3 +1,4 @@
+import { mediaRouter, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
 import type { ThreadExecution, Runtime } from './conversation.js';
 
@@ -83,6 +84,7 @@ export interface ManagedOptions
 
 /** A connection supplying models, the Jev decision function and optional pricing. */
 export interface AssistantProvider {
+  media?: MediaSupport;
   /** Current prices per model for cost-aware routing. */
   prices?(): Promise<Rates>;
   /** Resolve a model id to a LanguageModel. */
@@ -99,6 +101,7 @@ export interface PresetProvider extends AssistantProvider {
 
 /** AI SDK models already instantiated by the application. */
 export interface ModelProvider {
+  media?: MediaSupport;
   models: Record<Tier, LanguageModel>;
   jev: JevDecision;
   model?: never;
@@ -115,9 +118,11 @@ export type ConnectedOptions = Connection &
     jev?: never;
   };
 
-function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>): Runtime {
+function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>, media?: MediaSupport): Runtime {
+  const { routine, reasoning, advanced } = options.models;
+  const models = { routine, reasoning, advanced };
   for (const tier of ['routine', 'reasoning', 'advanced'] as const) {
-    const model = options.models[tier];
+    const model = models[tier];
     if (typeof model === 'string' ? !model.trim() : typeof model?.doGenerate !== 'function')
       throw new TypeError('Missing or invalid model for ' + tier);
   }
@@ -175,6 +180,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       question,
       {
         jev: options.jev.bind(options),
+        hasAttachments: !!thread?.media,
         rates,
         maxTurnTokens,
       },
@@ -240,7 +246,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           ledger,
           live,
           limits,
-          routine: options.models.routine,
+          routine: models.routine,
           maxOutputTokens: invocation?.maxOutputTokens,
           signal,
         });
@@ -260,14 +266,15 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             },
             recall,
             routing: {
-              models: options.models,
+              models,
+              eligible: thread?.media?.tiers,
               rates,
               history: routingHistory,
               onRoute: ledger.route,
               reasoningSignal: options.reasoningSignal,
               async classify(question, prior) {
                 const result = await decide(question, prior);
-                if (!ledger.observation.journal?.restored.length) selection.select(result?.metadata.read);
+                if (!thread?.media && !ledger.observation.journal?.restored.length) selection.select(result?.metadata.read);
                 return result;
               },
             },
@@ -291,6 +298,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           { generation: progress.generation, redirect: progress.redirect, observed: selection.observed },
           ledger.observation,
           memory.incomplete ? Math.max(0, (restored?.messages.length ?? 0) - 2 * Math.ceil(count / 2)) : 0,
+          thread?.media,
         );
         const session = assistant.open(restored);
         checkpoint = await advance(memory, signal, inference.summarize);
@@ -322,7 +330,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (balance) result.budget = balance;
     return result;
   }
-  return { catalog, names, run, recentCount: count };
+  return { catalog, names, run, recentCount: count, mediaTiers: mediaRouter(models, media) };
 }
 
 // Both connection styles use the same managed runtime.
@@ -362,7 +370,7 @@ export function managedRuntime(options: AssistantOptions): Runtime {
       instructions,
       jev: provider.jev.bind(provider),
       models: provider.models,
-    });
+    }, undefined, provider.media);
   }
   const models = { ...('models' in provider ? provider.models : {}), ...overrides };
   const select = (tier: Tier) => {
@@ -382,5 +390,6 @@ export function managedRuntime(options: AssistantOptions): Runtime {
       },
     },
     provider.prices?.bind(provider),
+    provider.media,
   );
 }

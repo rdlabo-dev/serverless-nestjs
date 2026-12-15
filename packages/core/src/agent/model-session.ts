@@ -1,3 +1,4 @@
+import { attach } from '../providers/ai-sdk/media.js';
 import { currentPages, pageBudget } from '../context/page-evidence.js';
 import { lookup, isRead } from '../tools/reads.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
@@ -153,6 +154,7 @@ export function modelAssistant<T extends object>(
   progress?: { generation(): number; redirect(): void; observed(call: ToolCall, value: unknown): void },
   observation?: RunObservation,
   historyStart = 0,
+  media?: import('./input.js').MediaInput,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');
@@ -353,7 +355,7 @@ export function modelAssistant<T extends object>(
                 const input = {
                   ...(model !== undefined && { model }),
                   ...(options.system !== undefined && { system: options.system }),
-                  messages: query.messages,
+                  messages: media ? attach(query.messages, history?.at(-1), media) : query.messages,
                   tools: answerOnly ? {} : sdkTools,
                   ...(signal !== undefined && { signal }),
                   step,

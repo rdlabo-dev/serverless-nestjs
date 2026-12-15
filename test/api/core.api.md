@@ -28,6 +28,7 @@ Public
 - DraftRead
 - ExecutionConfig
 - FinishReason
+- InputPart
 - Interrupt
 - InterruptDecision
 - InvocationLimits
@@ -384,7 +385,7 @@ export interface AgentAuth<P, C extends object> {
 }
 
 // agent/contracts.d.ts
-import type { AgentInput } from './transition.js';
+import type { AgentInput } from './input.js';
 import type { NoStartupOptions } from './settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
@@ -649,7 +650,21 @@ export type { Trace } from './turn.js';
 export type { Sample } from '../usage/accounting.js';
 export type { MonthlyAccount } from '../usage/budget.js';
 
+// agent/input.d.ts
+export type InputPart = {
+    readonly type: 'text';
+    readonly text: string;
+} | {
+    readonly type: 'image' | 'audio' | 'file';
+    readonly mediaType: string;
+    readonly data: Uint8Array;
+};
+export type AgentInput = string | {
+    readonly content: readonly InputPart[];
+};
+
 // agent/managed.d.ts
+import { type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
 import { type WithoutRequest } from './admission.js';
 import { type ModelInputBytes } from '../context/live-history.js';
@@ -693,6 +708,7 @@ export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<
     reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
 }
 export interface AssistantProvider {
+    media?: MediaSupport;
     prices?(): Promise<Rates>;
     model(id: string): LanguageModel;
     jev: JevDecision;
@@ -701,6 +717,7 @@ export interface PresetProvider extends AssistantProvider {
     models: Record<Tier, string>;
 }
 export interface ModelProvider {
+    media?: MediaSupport;
     models: Record<Tier, LanguageModel>;
     jev: JevDecision;
     model?: never;
@@ -1147,9 +1164,6 @@ export declare function createStructuredAssistant<Reply, Context extends object 
         denied?: undefined;
     }>;
 };
-
-// agent/transition.d.ts
-export type AgentInput = string;
 
 // agent/turn.d.ts
 import { type JsonBody } from '../transport/projection.js';
@@ -2065,7 +2079,7 @@ export declare function createAgentHandler<I extends object, C extends object, R
 export declare function createAgentHandler<I extends object, C extends object, R extends object = import('./tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
 
 // index.d.ts
-export type { AgentInput } from './agent/transition.js';
+export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { Confirmation } from './tools/confirmation.js';
@@ -2595,6 +2609,12 @@ export declare function aiSdk(model: LanguageModel): {
 };
 export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
 
+// providers/ai-sdk/media.d.ts
+export type MediaSupport = Readonly<Record<string, {
+    readonly mediaTypes: readonly string[];
+    readonly maxBytes: number;
+}>>;
+
 // providers/ai-sdk/messages.d.ts
 import type { LanguageModel, ModelMessage, ToolSet, generateText } from 'ai';
 import type { Inference, Item } from '../../loop/turn.js';
@@ -3099,6 +3119,7 @@ import type { Rates } from '../usage/accounting.js';
 import type { Tier } from '../providers/contract.js';
 export interface RoutingPolicy<Model, Metadata = unknown> {
     models: Record<Tier, Model>;
+    eligible?: readonly Tier[];
     rates?: Rates;
     history?: ModelHistory;
     onRoute?(tier: Tier, selected: Tier, confidence?: number): void;

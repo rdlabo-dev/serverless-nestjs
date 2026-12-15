@@ -6,9 +6,8 @@ import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
 import { finishTurn, type RunResult } from './turn.js';
 
-export type AgentInput = string;
 export type RunCommand =
-  | { kind: 'start'; input: AgentInput }
+  | ReturnType<typeof import('./input.js').start>
   | { kind: 'resume'; decision: InterruptDecision }
   | { kind: 'recover'; runId: string };
 interface ReadyTurn {

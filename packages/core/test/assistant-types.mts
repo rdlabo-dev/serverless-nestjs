@@ -587,3 +587,7 @@ const { outputSchema: optionalTransform, ...untransformed } = conditionalRead;
 const selectedRead = Math.random() > .5 ? { ...untransformed, outputSchema: z.string().transform(Number) } : untransformed;
 // @ts-expect-error A conditional definition also includes the transformed result.
 const onlyString: string | null = await checkedCatalog.read(selectedRead, {}, {});
+
+agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
+// @ts-expect-error Remote URLs cannot be substituted for attachment bytes.
+agent.runStreamed({ content: [{ type: 'image', mediaType: 'image/png', data: 'https://invalid.example' }] });

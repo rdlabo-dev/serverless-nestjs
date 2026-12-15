@@ -6,7 +6,8 @@ import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import { RunContext } from './run-context.js';
 import type { Observer } from '../conversation/event-types.js';
-import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand, type AgentInput } from './transition.js';
+import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
+import { start, type AgentInput, type MediaInput } from './input.js';
 import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
 import { memoryThreadStore, stateStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
@@ -30,11 +31,13 @@ import { InvalidGrant } from '../usage/accounting.js';
 import { InvalidAdmission } from '../usage/limits.js';
 
 export interface ThreadExecution extends ResolvedRequest {
+  media?: MediaInput & { tiers: import('../routing/route-model.js').Tier[] };
   observation?: RunContext['observation'];
 }
 export interface Runtime {
   readonly recentCount: number;
   supportsMaxOutputTokens?: boolean;
+  mediaTiers?(media: MediaInput): import('../routing/route-model.js').Tier[];
   catalog: readonly { name: string }[];
   names: readonly string[];
   run(
@@ -75,6 +78,10 @@ export function bindAgent(
     ): Promise<RunResult> {
       if (command.kind === 'start' && (typeof command.input !== 'string' || !command.input.trim()))
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
+      const attachments = command.kind === 'start' ? command.media : undefined;
+      const tiers = attachments && runtime.mediaTiers?.(attachments);
+      if (attachments && (!tiers || options.execution))
+        throw new InvalidAdmission('Attachments require a media-capable provider without durable execution');
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
@@ -110,6 +117,7 @@ export function bindAgent(
         try {
           result = await runtime.run(message, structuredClone(state), signal, {
             ...request,
+            ...(attachments && tiers && { media: { ...attachments, tiers } }),
             context,
             observation,
             allowedTools:
@@ -215,7 +223,7 @@ export function bindAgent(
     ) {
       if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
         throw new TypeError('A thread already owns its ID and scope');
-      return submit({ kind: 'start', input: message }, settings, emit, control);
+      return submit(start(message), settings, emit, control);
     }
     return {
       id,
@@ -253,7 +261,7 @@ export function bindAgent(
     if (threadId != null && !validThreadId(threadId))
       return finishTurn(crypto.randomUUID(), undefined, { errorCode: 'thread_not_found' });
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId == null, settings);
-    return submit({ kind: 'start', input: message }, settings, emit, control);
+    return submit(start(message), settings, emit, control);
   }
   return {
     startThread: (options: ThreadOptions = {}) => thread(crypto.randomUUID(), true, options),
