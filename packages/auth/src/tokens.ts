@@ -28,6 +28,7 @@ export interface TokenInput {
 }
 
 export interface PersonalToken extends TokenInput {
+  lastUsedAt?: number;
   credentialVersion: string;
   /** SHA-256 digest. The bearer secret is returned only at issuance. */
   id: string;

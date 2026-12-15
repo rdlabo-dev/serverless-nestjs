@@ -6,7 +6,7 @@ import {
 const records = new Map();
 let membership = "1";
 const principal = { userId: "alice", tenantId: "shop", scopeId: null };
-const workspace = createWorkspaceHandler({
+const options = {
   resource: "https://shop.example:443/mcp/workspace/",
   allowNonExpiringTokens: true,
   managementPath: "/user/mcp",
@@ -14,6 +14,11 @@ const workspace = createWorkspaceHandler({
   mcp: {
     authorization: "catalog",
     async handle(request, context, approve) {
+      if (request.headers.has("test-operation")) {
+        const started = Date.now();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return Response.json({ started }, { status: 201 });
+      }
       if (request.method === "GET") return Response.json(context);
       return Response.json({
         approved: !!(await approve?.(
@@ -24,14 +29,25 @@ const workspace = createWorkspaceHandler({
       });
     },
   },
+};
+const workspace = createWorkspaceHandler(options);
+const shortLived = createWorkspaceHandler({
+  ...options,
+  tokenDurations: { days: [0.25, 2, 14], defaultDays: 2 },
+});
+const invalidDurations = createWorkspaceHandler({
+  ...options,
+  tokenDurations: { days: [0], defaultDays: 0 },
 });
 const runtime = {
   store: {
     async get(key) {
       return records.get(key);
     },
-    async list() {
-      return [...records.values()];
+    async list(owner, includeExpiredTokens) {
+      return [...records.values()].filter(record =>
+        includeExpiredTokens || record.expiresAt === null || record.expiresAt > Date.now()
+      );
     },
     async insert(key, owner, data) {
       if (records.has(key)) return false;
@@ -72,13 +88,37 @@ const runtime = {
   },
 };
 export default {
-  fetch(request, env, ctx) {
+  async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     if (path !== workspace.managementPath && !workspace.paths.includes(path))
       return new Response(null, { status: 404 });
     membership = request.headers.get("test-membership") ?? "1";
-    return workspace.handle(request, {
+    const handler = request.headers.has("test-invalid") ? invalidDurations
+      : request.headers.has("test-short") ? shortLived : workspace;
+    let finish;
+    const response = await handler.handle(request, {
       ...runtime,
+      store: {
+        ...runtime.store,
+        recordTokenUse(id, at) {
+          const mode = request.headers.get("test-operation");
+          if (mode === "throw") throw new Error("unavailable");
+          if (mode === "reject") return Promise.reject(new Error("unavailable"));
+          const record = records.get("token:" + id);
+          // This write can only settle after the handler returns its response.
+          if (mode === "slow") {
+            return new Promise(resolve => {
+              finish = () => {
+                record.lastUsedAt = at;
+                resolve();
+              };
+            });
+          }
+          record.lastUsedAt = at;
+          if (mode === "expire") record.expiresAt = at;
+          return Promise.resolve();
+        },
+      },
       kv: env.OAUTH_KV,
       executionCtx: ctx,
       principal:
@@ -86,5 +126,7 @@ export default {
           ? { ...principal, scopeId: request.headers.get("test-scope") }
           : undefined,
     });
+    finish?.();
+    return response;
   },
 };

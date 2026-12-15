@@ -8,6 +8,7 @@ import {
   WorkspaceScope,
   workspacePolicy,
   tokenOptions,
+  type TokenDurations,
   validToken,
   workspaceRoutes,
 } from './workspace-policy.js';
@@ -19,6 +20,7 @@ export interface WorkspaceOptions<C extends object> {
   consentPage: string;
   managementPath: string;
   allowNonExpiringTokens?: boolean;
+  tokenDurations?: TokenDurations;
   store: WorkspaceStore;
   authorize(
     principal: Principal,
@@ -74,18 +76,18 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       } while (cursor);
       return grants;
     }
-    const policy = tokenOptions(access.permissions, options.allowNonExpiringTokens);
+    const issuancePolicy = () => tokenOptions(access.permissions, options.allowNonExpiringTokens, options.tokenDurations);
     if (request.method === 'GET') {
-      const [records, grants] = await Promise.all([store.list(owner), listGrants()]);
+      const [records, grants] = await Promise.all([store.list(owner, true), listGrants()]);
       return json({
         endpoint: resource,
         approvalMinutes: workspacePolicy.approvalMinutes,
-        tokenOptions: policy,
+        tokenOptions: issuancePolicy(),
         tokens: records.flatMap((r) =>
           'principal' in r &&
           ownsToken(r, principal, resource) &&
           r.credentialVersion === access.credentialVersion
-            ? [{ id: r.id, label: r.label, expiresAt: r.expiresAt, scopes: r.scopes }]
+            ? [{ id: r.id, label: r.label, expiresAt: r.expiresAt, lastUsedAt: r.lastUsedAt, scopes: r.scopes }]
             : [],
         ),
         grants: grants.map(({ id, clientId, scope }) => ({ id, clientId, scope })),
@@ -114,6 +116,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (!body) return invalid();
     const { action, id } = body;
     if (action === 'issue') {
+      const policy = issuancePolicy();
       if (!policy) return forbidden();
       const form = {
         label: body.label,
@@ -194,7 +197,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     return json({ redirectTo });
   }
 
-  const provider = createWorkersOAuthProvider<Environment, C>({
+  const provider = (ctx: ExecutionContext) => createWorkersOAuthProvider<Environment, C>({
     resourceMetadata: { resource },
     scopesSupported: scopes,
     requiredScopes: [WorkspaceScope.Read],
@@ -222,7 +225,20 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
                 JSON.stringify([audience, 'id' in identity ? 'pat' : 'oauth', credential]),
               )
             : undefined;
-        return options.mcp.handle(request, context, approve);
+        // Use dispatch time even if the token expires while the operation runs.
+        const started = Date.now();
+        const response = await options.mcp.handle(request, context, approve);
+        const personal = 'id' in identity && !('parent' in identity && identity.parent);
+        if (response.ok && personal && typeof identity.id === 'string' && store.recordTokenUse) {
+          // A bookkeeping failure must never turn a completed mutation into a retry.
+          const warn = () => console.warn('Token usage update failed');
+          try {
+            ctx.waitUntil(store.recordTokenUse(identity.id, started).catch(warn));
+          } catch {
+            warn();
+          }
+        }
+        return response;
       },
     },
     defaultHandler: {
@@ -241,7 +257,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
   return {
     fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal) {
       if (new URL(request.url).origin !== target.origin) return forbidden();
-      return provider.fetch(request, { OAUTH_KV: kv, principal }, ctx);
+      return provider(ctx).fetch(request, { OAUTH_KV: kv, principal }, ctx);
     },
   };
 }

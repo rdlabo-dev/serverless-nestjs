@@ -356,3 +356,31 @@ test('closing cancels a pending request without AbortSignal.any', async () => {
     else delete AbortSignal.any;
   }
 });
+
+test('workspace selects fractional days and a default without changing OAuth or the standard policy', () => {
+  const access = ['tokens.issue', 'workspace.read'];
+  const durations = { days: [0.5, 1, 7], defaultDays: 7 };
+  const options = tokenOptions(access, true, durations);
+  assert.deepEqual(options.lifetimes, [0.5, 1, 7, 'never']);
+  assert.equal(options.defaults.lifetime, 7);
+  assert.deepEqual(tokenOptions(access, false, durations).lifetimes, durations.days);
+  assert.throws(() => tokenOptions(access, true, { ...durations, defaultDays: 90 }));
+  for (const days of [0, -1, 0.000000001, 100_000_000, Infinity]) {
+    assert.throws(() => tokenOptions(access, true, { ...durations, days: [days, 7] }), TypeError);
+  }
+});
+
+test('the management view shows last use only for the matching personal token', async () => {
+  const v = view({
+    fetch: async () => Response.json({
+      ...data,
+      tokens: [{ ...data.tokens[0], expiresAt: 2000, lastUsedAt: 1000 }],
+    }),
+  });
+  await v.client.open();
+  const { items } = v.state.connections;
+  const token = items.find(item => item.kind === 'token');
+  assert.equal(token.expiresAt, 2000);
+  assert.equal(token.lastUsedAt, 1000);
+  assert.equal('lastUsedAt' in items.find(item => item.kind === 'grant'), false);
+});

@@ -11,7 +11,7 @@ import type {
 import { validToken, WorkspaceScope } from './workspace-policy.js';
 interface ListResponse extends Omit<WorkspaceConnections, 'items'> {
   grants: { id: string; clientId: string; scope: string[] }[];
-  tokens: { id: string; label: string; expiresAt: number | null; scopes: string[] }[];
+  tokens: { id: string; label: string; expiresAt: number | null; lastUsedAt?: number; scopes: string[] }[];
 }
 function capabilities(scopes: string[]) {
   return { canWrite: scopes.includes(WorkspaceScope.Write), canIssue: scopes.includes(WorkspaceScope.Issue) };
@@ -36,11 +36,12 @@ function connections({
         label: clientId,
         ...capabilities(scope),
       })),
-      ...tokens.map(({ id, label, expiresAt, scopes }) => ({
+      ...tokens.map(({ id, label, expiresAt, lastUsedAt, scopes }) => ({
         kind: 'token' as const,
         id,
         label,
         expiresAt,
+        ...(lastUsedAt !== undefined && { lastUsedAt }),
         ...capabilities(scopes),
       })),
     ],

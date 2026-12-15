@@ -19,7 +19,9 @@ export type WorkspaceRecord =
 /** Live records only. Conditional writes and deletes must be atomic on the primary. */
 export interface WorkspaceStore {
   get(key: string): Promise<WorkspaceRecord | undefined>;
-  list(owner: string): Promise<readonly WorkspaceRecord[]>;
+  /** Management may also display recently expired personal tokens. */
+  list(owner: string, includeExpiredTokens?: boolean): Promise<readonly WorkspaceRecord[]>;
+  recordTokenUse?(id: string, at: number): Promise<void>;
   /** Insert if absent or expired. */
   insert(key: string, owner: string, value: WorkspaceRecord): Promise<boolean>;
   /** Compare the current record id and state. A stale approval cannot consume a replacement. */

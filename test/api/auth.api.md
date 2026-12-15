@@ -95,7 +95,8 @@ export type WorkspaceRecord = PersonalToken | PendingAction | {
 };
 export interface WorkspaceStore {
     get(key: string): Promise<WorkspaceRecord | undefined>;
-    list(owner: string): Promise<readonly WorkspaceRecord[]>;
+    list(owner: string, includeExpiredTokens?: boolean): Promise<readonly WorkspaceRecord[]>;
+    recordTokenUse?(id: string, at: number): Promise<void>;
     insert(key: string, owner: string, value: WorkspaceRecord): Promise<boolean>;
     approve(owner: string, id: string): Promise<boolean>;
     decline(owner: string, id: string): Promise<boolean>;
@@ -117,6 +118,7 @@ export type WorkspaceConnection = Capabilities & {
 } | {
     kind: 'token';
     expiresAt: number | null;
+    lastUsedAt?: number;
 });
 export interface WorkspaceApproval {
     id: string;
@@ -282,10 +284,11 @@ type Execute<Q> = (statement: Q) => Promise<MysqlResult>;
 export interface MysqlWorkspaceOptions<Q, Table> {
     sql(parts: TemplateStringsArray, ...values: (Table | string | number)[]): Q;
     table: Table;
+    tokenHistoryMs?: number;
     execute: Execute<Q>;
     transaction<T>(work: (execute: Execute<Q>) => Promise<T>): Promise<T>;
 }
-export declare function createMysqlWorkspaceStore<Q, Table>({ sql, table, execute, transaction, }: MysqlWorkspaceOptions<Q, Table>): WorkspaceStore;
+export declare function createMysqlWorkspaceStore<Q, Table>({ sql, table, tokenHistoryMs, execute, transaction, }: MysqlWorkspaceOptions<Q, Table>): WorkspaceStore;
 
 // policy.d.ts
 export interface Principal {
@@ -342,6 +345,7 @@ export interface TokenInput {
     expiresAt: number | null;
 }
 export interface PersonalToken extends TokenInput {
+    lastUsedAt?: number;
     credentialVersion: string;
     id: string;
     resource: string;
@@ -362,6 +366,7 @@ export declare function personalTokens<C extends object>(options: TokenOptions, 
     revoke(principal: Principal, id: string): Promise<void>;
     verify(secret: string): Promise<{
         expiresAt: number | undefined;
+        lastUsedAt?: number;
         credentialVersion: string;
         id: string;
         resource: string;
@@ -414,7 +419,11 @@ export declare function workspaceRoutes(resource: string): {
     serverMetadata: string;
     resourceMetadata: string;
 };
-export type TokenLifetime = (typeof workspacePolicy.tokenLifetimes)[number];
+export type TokenLifetime = number | 'never';
+export interface TokenDurations {
+    readonly days: readonly number[];
+    readonly defaultDays: number;
+}
 export interface TokenForm {
     label: string;
     write: boolean;
@@ -430,11 +439,13 @@ export interface TokenOptions {
 // workspace.d.ts
 import { type WorkspaceStore } from './approvals.js';
 import { type Principal } from './policy.js';
+import { WorkspaceScope, type TokenDurations } from './workspace-policy.js';
 export interface WorkspaceOptions<C extends object> {
     resource: string;
     consentPage: string;
     managementPath: string;
     allowNonExpiringTokens?: boolean;
+    tokenDurations?: TokenDurations;
     store: WorkspaceStore;
     authorize(principal: Principal): Promise<{
         context: C;
