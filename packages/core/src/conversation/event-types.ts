@@ -16,15 +16,24 @@ export type ProgressEvent = Readonly<
 >;
 /** Metadata only. No thread identifiers, inputs, outputs or exception messages. */
 export type Rejection = 'unavailable' | 'invalid_arguments' | 'multiple_calls' | 'review_rejected' | 'budget_exceeded';
-export type AgentEvent =
+export interface EventMetadata {
+  readonly runId: string;
+  readonly rootRunId: string;
+  readonly parentRunId?: string;
+  readonly sequence: number;
+  readonly timestamp: number;
+}
+export type AgentEvent = EventMetadata & EventBody;
+export type EventBody =
   | ProgressEvent
   | Readonly<
+      | { type: 'usage.recorded'; runId: string; entry: import('../usage/records.js').UsageRecord }
       | { type: 'tool.rejected'; runId: string; reason: Rejection }
       | { type: 'interrupt.created'; runId: string }
       | { type: 'interrupt.resolved'; runId: string; resolution: 'approved' | 'declined' | 'expired' | 'invalidated' }
-      | { type: 'turn.started'; runId: string; startedAt: number }
+      | { type: 'run.started'; runId: string; startedAt: number }
       | {
-          type: 'turn.completed';
+          type: 'run.completed';
           runId: string;
           startedAt: number;
           durationMs: number;

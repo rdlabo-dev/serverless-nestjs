@@ -1,21 +1,24 @@
-import type { ProgressEvent } from './event-types.js';
+import type { AgentEvent, EventMetadata, ProgressEvent } from './event-types.js';
 
 /** Live progress within a turn. */
-export type ThreadProgress = ProgressEvent;
+export type ThreadProgress = ProgressEvent & EventMetadata;
 
 // Consumption is optional. Work starts immediately, in submission order.
 // Events carry no tool arguments, private observations or unreviewed drafts.
-export type RunEvent<T> =
-  | ThreadProgress
-  | { type: 'turn.started'; runId: string; threadId: string | null }
-  | { type: 'turn.completed'; runId?: string; turn: T };
-export function streamTurn<T>(start: (emit: (event: RunEvent<T>) => void) => Promise<T>) {
+type Live = ThreadProgress | (EventMetadata & { type: 'run.started'; threadId: string | null });
+export type StreamSignal = Live | Extract<AgentEvent, { type: 'run.completed' }>;
+export type RunEvent<T> = Live | (EventMetadata & { type: 'run.completed'; turn: T });
+export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Promise<T>) {
   const pending: RunEvent<T>[] = [];
   let wake: (() => void) | undefined;
   let finished = false;
-  let runId: string | undefined;
+  let end: EventMetadata | undefined;
   const result = start((event) => {
-    if (event.type === 'turn.started') runId = event.runId;
+    if (event.type === 'run.completed') {
+      const { runId, rootRunId, sequence, timestamp } = event;
+      end = { runId, rootRunId, sequence, timestamp };
+      return;
+    }
     pending.push(event);
     wake?.();
   });
@@ -23,7 +26,14 @@ export function streamTurn<T>(start: (emit: (event: RunEvent<T>) => void) => Pro
     finished = true;
     wake?.();
   };
-  result.then(finish, finish);
+  result.then((turn) => {
+    // Preflight errors have a result ID but never enter the run lifecycle.
+    if (!end && turn && typeof turn === 'object' && 'runId' in turn && typeof turn.runId === 'string') {
+      const { runId } = turn;
+      end = { runId, rootRunId: runId, sequence: 1, timestamp: Date.now() };
+    }
+    finish();
+  }, finish);
   async function* events(): AsyncGenerator<RunEvent<T>> {
     while (!finished || pending.length) {
       if (pending.length) yield pending.shift()!;
@@ -32,7 +42,9 @@ export function streamTurn<T>(start: (emit: (event: RunEvent<T>) => void) => Pro
           wake = resolve;
         });
     }
-    yield { type: 'turn.completed', turn: await result, runId };
+    const turn = await result;
+    if (!end) throw new Error('Missing run completion');
+    yield Object.freeze({ type: 'run.completed' as const, turn, ...end });
   }
   return { events: events(), result };
 }

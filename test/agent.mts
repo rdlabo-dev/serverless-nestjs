@@ -41,7 +41,7 @@ export const options = {
       // @ts-expect-error Events contain no tool arguments.
       event.args;
     }
-    if (event.type === 'turn.completed') {
+    if (event.type === 'run.completed') {
       event.totalTokens.toFixed();
       // @ts-expect-error Only the trusted result stream includes the RunResult.
       event.turn;
@@ -97,7 +97,7 @@ if (checked.finishReason === 'completed') {
   checked.output.count;
 }
 for await (const event of typed.events) {
-  if (event.type === 'turn.completed' && event.turn.finishReason === 'completed') event.turn.output.total.toFixed();
+  if (event.type === 'run.completed' && event.turn.finishReason === 'completed') event.turn.output.total.toFixed();
 }
 // @ts-expect-error Model output must be a schema.
 agent.run('count', { principal, output: { total: 1 } });
@@ -248,7 +248,7 @@ export function forwarded(options: import('@agent-inside/core').AgentOptions) {
 
 import { monthlyBudget } from '@agent-inside/core';
 const staleSettings = { provider, onUsage: () => {} };
-// @ts-expect-error Subscribe to turn.completed for ledger totals.
+// @ts-expect-error Subscribe to run.completed for ledger totals.
 createAgent(staleSettings);
 const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens: 0 };
 // @ts-expect-error A monthly account cannot set invocation limits.

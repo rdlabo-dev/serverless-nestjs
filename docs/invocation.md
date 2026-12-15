@@ -93,7 +93,7 @@ answer. Supply the original budget account and updated balances.
 
 `stage.completed` reports each model attempt. `tool.completed.status`
 distinguishes failure and confirmation. A pause ends with one
-`turn.completed` event whose status is `interrupted`. Only the trusted
+`run.completed` event whose status is `interrupted`. Only the trusted
 RunResult and its HTTP projection contain the interrupt. See [events](api.md#observing-a-run).
 
 ### Pre-dispatch decisions

@@ -182,10 +182,12 @@ const turn = await result;
 return turn.toResponse();
 ```
 
-Invalid messages and malformed thread IDs return an error RunResult before execution. In that case the iterator yields only `turn.completed` and the server observer receives no events. A well-formed unknown ID enters execution for the storage lookup and emits both lifecycle events. Neither case calls a model.
+Each event carries an attempt ID (`runId`), a root execution ID (`rootRunId`), a one-based `sequence` and a Unix timestamp in milliseconds (`timestamp`). Use the sequence for ordering within an attempt. The stream preserves these numbers, so a gap can mean a server-only event. A recovery starts a new attempt. Use `usage.recorded.entry.runId` to group charges across attempts of the same checkpointed run. Deduplicate by `entry.id`. Accounting uses the internal ledger even when the observer fails or nobody reads the stream.
+
+Invalid messages and malformed thread IDs return an error RunResult before execution. In that case the iterator yields only `run.completed` and the server observer receives no events. A well-formed unknown ID enters execution for the storage lookup and emits both lifecycle events. Neither case calls a model.
 
 Execution starts immediately. Consuming `events` is optional. A valid run emits
-`turn.started`, progress and finally `turn.completed` with the same RunResult as
+`run.started`, progress and finally `run.completed` with the same RunResult as
 `result`. Inspect its finish reason even on completion. If execution rejects,
 the iterator and result both report the failure. Pass a signal to cancel.
 These are progress events, without token deltas. The example returns JSON
@@ -201,12 +203,13 @@ correlate progress with `turn.trace`. IDs are diagnostic, never credentials.
 
 | Event | Meaning |
 | --- | --- |
-| `turn.started` | The run entered execution. HTTP parsing and configuration checks are outside the run. |
+| `run.started` | The run entered execution. HTTP parsing and configuration checks are outside the run. |
 | `route.selected` | Minimum difficulty and selected model tier. |
 | `stage.started` / `stage.completed` | One classification, generation, review or compaction attempt. Completion includes status, reported tokens and the model when known. |
 | `review.completed` | The review step links its verdict to a generation or summary via `targetStepId`. A rejected generation still costs tokens. |
 | `tool.started` / `tool.completed` | Local dispatch after validation and review. Includes built-in reply tools. Completion distinguishes completed, proposed, confirmation_required, rejected, failed and cancelled. |
-| `turn.completed` | One final status after settlement and any history write, including failures and cancellation. Includes totalTokens and a stable errorCode when available. |
+| `usage.recorded` | Server only. One immutable usage entry per attempted model call or tool dispatch. |
+| `run.completed` | One final status after settlement and any history write, including failures and cancellation. Includes totalTokens and a stable errorCode when available. |
 
 `startedAt` is Unix time in milliseconds. `durationMs` measures elapsed time.
 Nested work can reference an enclosing tool with `parentStepId`. A write

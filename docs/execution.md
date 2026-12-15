@@ -12,7 +12,7 @@ const agent = createAgent({
 const thread = agent.startThread({ principal });
 const execution = thread.runStreamed('Analyze red wine inventory');
 for await (const event of execution.events) {
-  if (event.type === 'turn.started') await remember(thread.id, event.runId);
+  if (event.type === 'run.started') await remember(thread.id, event.runId);
 }
 const turn = await execution.result;
 ```

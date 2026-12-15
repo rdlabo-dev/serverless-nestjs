@@ -148,7 +148,7 @@ function registerAgent(
     | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> }),
 ): unknown {
   checkPlacement(options, 'agent');
-  if ('onUsage' in options) throw new TypeError('Use turn.usage or the turn.completed event');
+  if ('onUsage' in options) throw new TypeError('Use turn.usage or the run.completed event');
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');

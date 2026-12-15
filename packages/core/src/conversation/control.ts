@@ -1,4 +1,4 @@
-import { streamTurn, type RunEvent } from './events.js';
+import { streamTurn, type StreamSignal } from './events.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 
 // A single owner per streamed invocation. New input invalidates outstanding
@@ -59,7 +59,7 @@ export class Control {
     return snapshot(history, state.recent.length, state.checkpoint);
   }
 }
-export function controlled<T>(start: (emit: (event: RunEvent<T>) => void, control: Control) => Promise<T>) {
+export function controlled<T>(start: (emit: (event: StreamSignal) => void, control: Control) => Promise<T>) {
   const control = new Control();
   const run = streamTurn<T>((emit) => start(emit, control).finally(control.close));
   return { ...run, steer: control.steer, cancel: control.cancel };

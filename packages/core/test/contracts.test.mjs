@@ -51,7 +51,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       const { events, result } = runner.runStreamed('red', options);
       let last;
       for await (const event of events) last = event;
-      assert.equal(last.type, 'turn.completed');
+      assert.equal(last.type, 'run.completed');
       assert.equal(last.turn, await result);
       return result;
     }
@@ -545,7 +545,7 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
       const turn = await invoke[route]();
       assert.deepEqual(
         observed.map((e) => e.type),
-        ['turn.started', 'turn.completed'],
+        ['run.started', 'run.completed'],
       );
       assert.equal(observed.at(-1).errorCode, 'forbidden');
       assert.equal(observed.at(-1).totalTokens, 0);
@@ -588,7 +588,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         onEvent: observe
           ? (e) => {
               events.push(e);
-              if (e.type === 'turn.completed') effects.push('end');
+              if (e.type === 'run.completed') effects.push('end');
               if (e.type === 'tool.started') return Promise.reject(new Error('logger'));
               throw new Error('logger');
             }
@@ -602,7 +602,11 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         assert.deepEqual(effects, ['load', 'red', 'save', 'end']);
         assert.equal(new Set(events.map((e) => e.runId)).size, 1);
         assert.ok(events.every((e) => Object.isFrozen(e) && e.runId === received[0].runId));
-        assert.deepEqual(events.slice(1, -1), received.slice(1, -1));
+        assert.deepEqual(events.map(e => e.sequence), events.map((_, i) => i + 1));
+        assert.ok(events.every(e => e.rootRunId === e.runId && Number.isSafeInteger(e.timestamp)));
+        assert.deepEqual(events.filter(e => e.type === 'usage.recorded').map(e => e.entry), turn.usage.entries);
+        assert.deepEqual(events.filter(e => e.type !== 'usage.recorded').slice(1, -1), received.slice(1, -1));
+        assert.deepEqual(received.map(e => e.sequence), events.filter(e => e.type !== 'usage.recorded').map(e => e.sequence));
         assert.equal(events.at(-1).status, turn.finishReason);
         assert.equal(events.at(-1).totalTokens, turn.usage.totalTokens);
         assert.doesNotMatch(JSON.stringify(events), /sensitive|"red"|threadId|"args"|"turn"|"text"/);
@@ -653,7 +657,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       await agent.run('red', { scope: ['local'], budget: { limitTokens: 0 } }),
       await agent.run('red', { scope: ['local'], signal: AbortSignal.abort() }),
     ];
-    const ends = events.filter((e) => e.type === 'turn.completed');
+    const ends = events.filter((e) => e.type === 'run.completed');
     assert.deepEqual(
       ends.map((e) => e.status),
       ['error', 'budget_exceeded', 'cancelled'],
@@ -682,8 +686,8 @@ test('screen observes execution only after HTTP admission', async () => {
   assert.equal(events.length, 0);
   const response = await screen.handle(new Request('https://app.test/', { method: 'POST', body: '{}' }));
   assert.equal(response.status, 200);
-  assert.equal(events[0].type, 'turn.started');
-  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events[0].type, 'run.started');
+  assert.equal(events.at(-1).type, 'run.completed');
   assert.doesNotMatch(JSON.stringify(events), /private/);
 });
 
