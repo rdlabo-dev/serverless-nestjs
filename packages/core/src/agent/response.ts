@@ -5,7 +5,6 @@ import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from './conversation.js';
 import { checkNoRequest, snapshotPlan } from './admission.js';
-import { modelHistory } from '../routing/outcomes.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
@@ -56,7 +55,7 @@ function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
   return {
     ...rest,
     threads: rest.threads ?? storage?.conversations,
-    modelHistory: rest.modelHistory ?? storage?.modelHistory ?? (budget ? undefined : modelHistory()),
+    modelHistory: rest.modelHistory ?? storage?.modelHistory,
     budget: budget && ('reserve' in budget ? budget : tokenAllowance(accountStore(budget, storage))),
   };
 }
@@ -202,9 +201,7 @@ export function responseRunner<Reply extends object>(
     useHistory = true,
   ): Promise<{ result: StructuredResult<Reply>; next?: Conversation }> {
     const { observation, progress, context, allowance } = request;
-    const base = allowance
-      ? { ...plan, budget: allowance, modelHistory: settings.modelHistory ?? settings.storage?.modelHistory }
-      : plan;
+    const base = allowance ? { ...plan, budget: allowance } : plan;
     const funded = {
       ...base,
       maxSteps: base.maxSteps ?? (request.limits?.maxSteps === undefined ? settings.defaultSteps : undefined),

@@ -74,7 +74,7 @@ only its own group.
 
 | What would you have to build?     | What Agent Inside does                                                                                         |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Choose a model for each request   | Jev estimates difficulty. Routing uses available pricing and past outcomes to choose a suitable tier.          |
+| Choose a model for each request   | Jev estimates difficulty. Routing compares prices across eligible tiers and can escalate on retry.           |
 | Catch a valid but wrong tool call | Review the tool and arguments before execution, retry within limits and check answers against evidence.        |
 | Remember a long conversation      | Keep a [compact history and recent messages](docs/context.md) separately.                                      |
 | Protect writes                    | Require your [approval check](docs/conversations.md#actions-and-existing-tools) before a declared action runs. |

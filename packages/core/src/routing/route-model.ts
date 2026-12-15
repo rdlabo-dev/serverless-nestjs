@@ -1,5 +1,4 @@
 import { validRate } from '../usage/cost.js';
-import type { ModelHistory } from './outcomes.js';
 import type { Rates } from '../usage/accounting.js';
 import type { Tier } from '../providers/contract.js';
 export type { Tier } from '../providers/contract.js';
@@ -11,8 +10,6 @@ export interface RoutingPolicy<Model, Metadata = unknown> {
   eligible?: readonly Tier[];
   /** Per-model prices for comparing eligible tiers. */
   rates?: Rates;
-  /** Past review outcomes adjusting selection. */
-  history?: ModelHistory;
   /** Observe the classified tier vs the model actually selected. */
   onRoute?(tier: Tier, selected: Tier, confidence?: number): void;
   /** Minimum confidence to accept a routine classification. @default 0.8 */
@@ -86,7 +83,7 @@ function preferredTier<Model>(models: Record<Tier, Model>, minimum: Tier, tiers:
 
 // No classifier configured means local-only. A configured classifier that
 // cannot decide must never silently authorize the cheapest model.
-/** Pick a model from the tier catalog using classification, prices and review history. */
+/** Pick a model from the tier catalog using classification and configured prices. */
 export async function routeModel<Model, Metadata>(
   policy: RoutingPolicy<Model, Metadata>,
   question: string,
@@ -106,29 +103,7 @@ export async function routeModel<Model, Metadata>(
   const tiers = allTiers.filter(t => !policy.eligible || policy.eligible.includes(t));
   const first = tiers.find(t => allTiers.indexOf(t) >= allTiers.indexOf(minimum));
   if (!first) throw new Error('No eligible model meets the required tier');
-  const rates = policy.rates && policy.history ? policy.history.rates(minimum, policy.rates) : policy.rates;
-  function select(start: Tier) {
-    const initial = preferredTier(policy.models, start, tiers, rates);
-    if (!policy.history) return initial;
-    let selected = initial;
-    const observed = (tier: Tier) => {
-      const model = policy.models[tier];
-      const sample = policy.history?.observed(minimum, modelId(model) ?? '');
-      // Token counts are comparable only while both models lack a tariff.
-      if (sample?.unit === 'tokens' && rates && effectiveRates(model, rates)) return;
-      return sample;
-    };
-    let best = observed(initial);
-    if (!best) return initial;
-    for (const candidate of tiers.slice(tiers.indexOf(start))) {
-      const next = observed(candidate);
-      if (next && next.unit === best.unit && next.value < best.value) {
-        selected = candidate;
-        best = next;
-      }
-    }
-    return selected;
-  }
+  const select = (start: Tier) => preferredTier(policy.models, start, tiers, policy.rates);
   const tier = select(first);
   policy.onRoute?.(minimum, tier, confidence);
   const attempts = [tier];

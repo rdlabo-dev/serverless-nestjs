@@ -1,7 +1,6 @@
-import type { Rates, TurnUsage } from '../usage/accounting.js';
-import type { Tier } from './route-model.js';
+import type { TurnUsage } from '../usage/accounting.js';
 
-/** Persisted per-model review outcomes feeding cost-aware routing. */
+/** Per-model usage and reviewer decisions, grouped by task difficulty. */
 export interface ModelStats {
   /** Generations that passed review. */
   accepted: number;
@@ -14,18 +13,14 @@ export interface ModelStats {
 export type Outcomes = Record<string, ModelStats>;
 
 // Count reviewed generations separately by task difficulty. Include failed
-// attempts in spend and exclude missing verdicts from quality estimates.
-export function modelHistory(initial: Outcomes = {}, minimum = 10) {
-  if (!Number.isSafeInteger(minimum) || minimum < 1) throw new RangeError('Invalid sample minimum');
+// attempts in spend and exclude missing verdicts from review counts.
+export function modelHistory(initial: Outcomes = {}) {
   const stats = new Map(Object.entries(structuredClone(initial)));
-  function key(tier: Tier, id: string) {
-    return JSON.stringify([tier, id]);
-  }
   return {
     record(usage: TurnUsage) {
       for (const sample of usage.calls) {
         if (sample.stage !== 'generate' || !sample.model || !sample.difficulty) continue;
-        const id = key(sample.difficulty, sample.model);
+        const id = JSON.stringify([sample.difficulty, sample.model]);
         const row = stats.get(id) ?? { accepted: 0, attempts: 0, tokens: 0, cost: 0 };
         row.tokens += sample.tokens;
         row.cost = row.cost === null || sample.cost === undefined ? null : row.cost + sample.cost;
@@ -36,24 +31,6 @@ export function modelHistory(initial: Outcomes = {}, minimum = 10) {
         stats.set(id, row);
       }
     },
-    // Prefer actual spend per accepted generation when both models have
-    // enough observations. Compare tokens only when neither reports a cost.
-    observed(tier: Tier, id: string) {
-      const row = stats.get(key(tier, id));
-      if (!row || row.attempts < minimum) return;
-      return {
-        unit: row.cost === null ? 'tokens' : 'usd',
-        value: row.accepted ? (row.cost ?? row.tokens) / row.accepted : Infinity,
-      };
-    },
-    rates(tier: Tier, prices: Rates) {
-      return Object.fromEntries(
-        Object.entries(prices).map(([id, price]) => {
-          const row = stats.get(key(tier, id));
-          return [id, row && row.attempts >= minimum ? { ...price, successRate: row.accepted / row.attempts } : price];
-        }),
-      );
-    },
     snapshot(): Outcomes {
       return structuredClone(Object.fromEntries(stats));
     },
@@ -61,9 +38,8 @@ export function modelHistory(initial: Outcomes = {}, minimum = 10) {
 }
 export type ModelHistory = ReturnType<typeof modelHistory>;
 
-// This only informs future model selection. Never invalidate a settled turn
-// or invite a repeated action because the optional statistics sink failed.
-export async function recordRoutingOutcome(history: ModelHistory, usage: TurnUsage): Promise<void> {
+// A statistics failure must never invalidate a settled turn or invite a repeated action.
+export async function recordModelUsage(history: ModelHistory, usage: TurnUsage): Promise<void> {
   try {
     await history.record(usage);
   } catch {

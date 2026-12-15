@@ -265,6 +265,7 @@ Public
 - localizedConstraints
 - memoryBudgetStore
 - mergeOutcomes
+- modelHistory
 - monthlyBudget
 - replyTools
 - reservedResponseTokens
@@ -347,7 +348,6 @@ Experimental
 - Item
 - ModelContext
 - MonthlyAccount
-- Outcomes
 - RoutingPolicy
 - Sample
 - Session
@@ -360,8 +360,6 @@ Experimental
 - createJevClassifier
 - createModelAssistant
 - createSessionAssistant
-- mergeOutcomes
-- modelHistory
 - openSession
 - readChoice
 - routeModel
@@ -822,7 +820,6 @@ export type { AssistantOptions as SessionOptions, Session } from '../conversatio
 export { routeModel } from '../routing/route-model.js';
 export type { RoutingPolicy, Tier } from '../routing/route-model.js';
 export { createJevClassifier, readChoice } from '../routing/jev.js';
-export { modelHistory, mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
 export type { Trace } from './turn.js';
 export type { Sample } from '../usage/accounting.js';
 export type { MonthlyAccount } from '../usage/budget.js';
@@ -3326,8 +3323,7 @@ export declare function createJevClassifier(decide: JevDecision, options?: {
 } | undefined>;
 
 // routing/outcomes.d.ts
-import type { Rates, TurnUsage } from '../usage/accounting.js';
-import type { Tier } from './route-model.js';
+import type { TurnUsage } from '../usage/accounting.js';
 export interface ModelStats {
     accepted: number;
     attempts: number;
@@ -3335,34 +3331,20 @@ export interface ModelStats {
     cost: number | null;
 }
 export type Outcomes = Record<string, ModelStats>;
-export declare function modelHistory(initial?: Outcomes, minimum?: number): {
+export declare function modelHistory(initial?: Outcomes): {
     record(usage: TurnUsage): void;
-    observed(tier: Tier, id: string): {
-        unit: string;
-        value: number;
-    } | undefined;
-    rates(tier: Tier, prices: Rates): {
-        [k: string]: {
-            input: number;
-            cachedInput?: number;
-            output: number;
-            successRate?: number;
-        };
-    };
     snapshot(): Outcomes;
 };
 export type ModelHistory = ReturnType<typeof modelHistory>;
 export declare function mergeOutcomes(current: Outcomes, delta: Outcomes): Outcomes;
 
 // routing/route-model.d.ts
-import type { ModelHistory } from './outcomes.js';
 import type { Rates } from '../usage/accounting.js';
 import type { Tier } from '../providers/contract.js';
 export interface RoutingPolicy<Model, Metadata = unknown> {
     models: Record<Tier, Model>;
     eligible?: readonly Tier[];
     rates?: Rates;
-    history?: ModelHistory;
     onRoute?(tier: Tier, selected: Tier, confidence?: number): void;
     minConfidence?: number;
     reasoningSignal?(question: string, hasPriorContext: boolean): boolean;
@@ -3403,7 +3385,7 @@ export type { TurnUsage as Usage } from './usage/accounting.js';
 export { encryptedConversation } from './conversation/encrypted-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { StructuredThreadError, type StructuredThread, type StructuredThreadOptions, type StructuredTurn, type StructuredTurnEvent, } from './conversation/thread.js';
-export { mergeOutcomes, type Outcomes } from './routing/outcomes.js';
+export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
 export type { ToolCall } from './tools/call.js';
 
@@ -4448,7 +4430,6 @@ export interface ReservedBudget<Reply = Response> extends ReservationLimits {
     } | TokenGrant>;
 }
 export interface TokenGrant {
-    outcomes?: Outcomes;
     grantedTokens?: number;
     settle(usage: TurnUsage): Promise<void | TokenBudget>;
 }
@@ -4479,7 +4460,6 @@ export declare function tokenAllowance(options: TokenAllowance): {
     } | {
         settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         grantedTokens: number;
-        outcomes: Outcomes;
         reply?: undefined;
     }>;
 };
@@ -4502,7 +4482,6 @@ export declare function monthlyBudget(options: MonthlyOptions): {
     } | {
         settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         grantedTokens: number;
-        outcomes: Outcomes;
         reply?: undefined;
     }>;
 };
@@ -4531,10 +4510,8 @@ export declare function reservedTurnTokens<Scope>(options: ReservationOptions<Sc
     maxTurnTokens: number;
     reserve(tokens: number): Promise<{
         reply: Response;
-        outcomes?: undefined;
         settle?: undefined;
     } | {
-        outcomes: Outcomes | undefined;
         settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         reply?: undefined;
     }>;
@@ -4546,10 +4523,8 @@ export declare function reservedResponseTokens<Scope>(options: ReservationOption
     maxOutputTokens: number;
     reserve(tokens: number): Promise<{
         reply: Response;
-        outcomes?: undefined;
         settle?: undefined;
     } | {
-        outcomes: Outcomes | undefined;
         settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         reply?: undefined;
     }>;
@@ -4665,15 +4640,15 @@ export declare function createReservationStore<Scope>({ update, holdTtlMs }: Sto
     reserve(scope: Scope, period: string, tokens: number, limit: number, priority?: "foreground" | "background"): Promise<{
         readonly status: "limit";
         id?: undefined;
-        outcomes?: undefined;
+        readonly outcomes?: undefined;
     } | {
         readonly status: "busy";
         id?: undefined;
-        outcomes?: undefined;
+        readonly outcomes?: undefined;
     } | {
         readonly status: "reserved";
         readonly id: string;
-        outcomes?: undefined;
+        readonly outcomes?: undefined;
     } | {
         readonly status: "reserved";
         readonly id: string;

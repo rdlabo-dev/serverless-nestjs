@@ -1,7 +1,11 @@
+import { modelHistory } from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
 import { handleAgent } from '@agent-inside/core/http';
 import { defineProvider } from '@agent-inside/core/provider';
+
+const history = modelHistory();
+if (Object.keys(history.snapshot()).length) throw Error('Expected empty model history');
 
 const archive = createTranscriptArchive('older');
 if (archive.status() !== 'pending') throw Error('Expected a pending transcript');

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definePermissions, ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { modelHistory } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -288,8 +289,24 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     );
   });
 
+  test(name + ' keeps reviewer decisions separate from configured prices', async () => {
+    const history = modelHistory({
+      '["routine","small"]': { attempts: 10, accepted: 0, tokens: 200, cost: null },
+    });
+    const provider = connect();
+    const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
+    const agent = createAgent({
+      provider: name === 'sdk' ? { ...provider, model: (modelId) => ({ ...provider.models.routine, modelId }) } : provider,
+      models,
+      tools,
+      modelHistory: history,
+      rates: { small: { input: 1, output: 2 }, medium: { input: 2, output: 4 } },
+    });
+    const turn = await agent.run('red');
+    assert.equal(turn.trace.find(row => row.stage === 'route').selected, 'routine');
+  });
+
   test(name + ' preserves settled work and history when routing statistics fail', async () => {
-    const { modelHistory } = await import('@agent-inside/core/experimental/agent');
     let attempts = 0;
     const agent = createAgent({
       provider: connect(),

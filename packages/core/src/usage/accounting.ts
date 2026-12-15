@@ -66,7 +66,7 @@ export interface TurnUsage {
   budgetStopped?: true;
 }
 
-// Optional observed success per attempt affects selection only. Settlement
+// Optional host-supplied success per attempt affects selection only. Settlement
 // always uses the original prices and actual tokens.
 export type Rates = Record<string, { input: number; cachedInput?: number; output: number; successRate?: number }>;
 

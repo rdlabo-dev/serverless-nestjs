@@ -4,12 +4,12 @@ import { z } from 'zod';
 import {
   createStructuredAgent,
   monthlyBudget,
+  modelHistory,
   memoryBudgetStore,
   encryptedConversation,
   ReplyTool,
 } from '@agent-inside/core/structured';
 import { defineRead, defineAction, defineProposal } from '../dist/tools/terminal.js';
-import { modelHistory } from '@agent-inside/core/experimental/agent';
 
 const choice = (choice) => ({ choice, type: 'choice', confidence: 1 });
 const models = { routine: 'small', reasoning: 'middle', advanced: 'large' };
@@ -147,20 +147,23 @@ test('budget holds are scoped, settled once and charged to their original UTC mo
   assert.equal((await a.reserve(1)).reply.status, 429);
 });
 
-test('metering includes retries and learns only after enough reviewed observations', async () => {
-  const history = modelHistory({}, 2);
+test('metering records rejected attempts and escalations without overriding prices', async () => {
+  const history = modelHistory();
   const prices = { small: { input: 1, output: 2 }, middle: { input: 2, output: 4 }, large: { input: 4, output: 8 } };
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 11; i++) {
     const { provider, queries } = fixture([answer('bad'), answer('ok')], ['unsupported', 'accept']);
     const assistant = createStructuredAgent({ provider, models, modelHistory: history, rates: prices, budget });
     await assistant.ask('hello');
-    assert.equal(queries[0].model, i === 2 ? 'middle' : 'small');
+    assert.deepEqual(queries.map(q => q.model), ['small', 'middle']);
   }
   const row = await budget.snapshot();
-  assert.equal(row.tokens, 21);
-  assert.equal(row.usd, '0.039');
-  assert.deepEqual(modelHistory(history.snapshot(), 2).rates('advanced', prices), prices);
+  assert.equal(row.tokens, 77);
+  assert.equal(row.usd, '0.143');
+  assert.deepEqual(modelHistory(history.snapshot()).snapshot(), row.outcomes);
+  assert.equal(row.outcomes['["routine","small"]'].attempts, 11);
+  assert.equal(row.outcomes['["routine","small"]'].accepted, 0);
+  assert.equal(row.outcomes['["routine","middle"]'].accepted, 11);
   assert.equal(prices.small.successRate, undefined);
 });
 test('an exception releases a reservation after charging completed steps', async () => {

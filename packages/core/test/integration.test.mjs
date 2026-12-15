@@ -74,7 +74,7 @@ test('validated constraints stop the handler, never run for malformed input and 
   assert.equal('constraints' in tool, false);
 });
 
-test('shared storage restores threads and learned prices separately from server-only traces', async () => {
+test('shared storage restores threads and review counts separately from server-only traces', async () => {
   const rows = new Map();
   const usage = memoryBudgetStore();
   const storage = {
@@ -115,7 +115,7 @@ test('shared storage restores threads and learned prices separately from server-
   assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 2);
 });
 
-test('an atomic reservation supplies cost per accepted generation and receives only the new delta', async () => {
+test('an atomic reservation keeps previous outcomes out of routing and receives only the new delta', async () => {
   const key = (id) => JSON.stringify(['routine', id]);
   const outcomes = {
     [key('small')]: { attempts: 10, accepted: 1, tokens: 200, cost: 1 },
@@ -138,15 +138,15 @@ test('an atomic reservation supplies cost per accepted generation and receives o
     },
   });
   const turn = await createStructuredAgent({ budget, provider: provider(), models }).ask('hi');
-  assert.equal(turn.trace[1].selected, 'reasoning');
-  assert.equal(turn.trace[2].model, 'medium');
+  assert.equal(turn.trace[1].selected, 'routine');
+  assert.equal(turn.trace[2].model, 'small');
   assert.equal(turn.budget.usedTokens, 10);
   assert.deepEqual(saved, [
     'org',
     'month',
     '1',
     7,
-    { [key('medium')]: { attempts: 1, accepted: 1, tokens: 5, cost: 0.01 } },
+    { [key('small')]: { attempts: 1, accepted: 1, tokens: 5, cost: 0.01 } },
   ]);
   assert.equal(singleCallResult({ usage: { total_tokens: 3, cost: 0.75 } }).cost, 0.75);
 });

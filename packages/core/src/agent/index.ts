@@ -14,7 +14,6 @@ export type { AssistantOptions as SessionOptions, Session } from '../conversatio
 export { routeModel } from '../routing/route-model.js';
 export type { RoutingPolicy, Tier } from '../routing/route-model.js';
 export { createJevClassifier, readChoice } from '../routing/jev.js';
-export { modelHistory, mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
 export type { Trace } from './turn.js';
 export type { Sample } from '../usage/accounting.js';
 export type { MonthlyAccount } from '../usage/budget.js';

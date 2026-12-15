@@ -18,7 +18,7 @@ import { outputLimit } from '../context/outputs.js';
 import type { ThreadProgress } from '../conversation/events.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
-import { modelHistory, recordRoutingOutcome, type ModelHistory } from '../routing/outcomes.js';
+import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
 import { preparePlan } from './structured-plan.js';
 import type { StructuredPlan, AnswerStep, DialogueMessage } from './structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
@@ -58,7 +58,7 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   transport: StructuredTransport;
   /** Per-model prices for cost-aware routing. */
   rates?: Rates;
-  /** Persisted review outcomes used to adjust model selection. */
+  /** Optional record of model usage and reviewer decisions. */
   modelHistory?: ModelHistory;
   // Only for fixed explanatory replies. Authorization runs in the actual tools.
   constraints?: Record<string, { description: string; reply: Reply }>;
@@ -211,7 +211,6 @@ export function structuredRuntime<Reply, Context extends object>(
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   if (config.prepare && config.budget) throw new TypeError('Use tools and routes with budget instead of prepare');
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
-  const history = config.modelHistory ?? modelHistory();
   const constraint = constraintQuestion(config.constraints);
   const { steps: maxSteps, generations } = turnLimits('structured', config.maxSteps, invocation?.maxSteps);
   const limits = prepared?.limits ?? inputLimits(config.modelInputBytes);
@@ -236,7 +235,6 @@ export function structuredRuntime<Reply, Context extends object>(
       const options = config.prepare ? config : { ...config, ...plan! };
       let settle: TokenGrant['settle'] | undefined = config.settle;
       let grant: TokenGrant | undefined;
-      let routingHistory = history;
       if (plan && config.budget && !signal?.aborted && ledger.canStart()) {
         const { budget } = config;
         // Estimate before classification, using the largest offered route.
@@ -297,7 +295,6 @@ export function structuredRuntime<Reply, Context extends object>(
           {
             models: options.models,
             rates: options.rates,
-            history: routingHistory,
             onRoute: ledger.route,
             reasoningSignal: options.reasoningSignal,
             classify: createJevClassifier(classify, classification.options),
@@ -421,14 +418,13 @@ export function structuredRuntime<Reply, Context extends object>(
         async () => {
           if (grant) {
             ledger.observation.admitTool = toolAdmission(grant, config.budget);
-            if (!config.modelHistory && grant.outcomes) routingHistory = modelHistory(grant.outcomes);
             if (grant.grantedTokens !== undefined) ledger.limit(grant.grantedTokens);
           }
           return run();
         },
         unavailable,
       );
-      await recordRoutingOutcome(routingHistory, ledger.total());
+      if (config.modelHistory) await recordModelUsage(config.modelHistory, ledger.total());
       return {
         reply,
         checkpoint,
