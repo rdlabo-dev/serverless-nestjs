@@ -11,9 +11,13 @@ const inputSchema = z.strictObject({ sku: z.string() });
 async function run(scenario, workers) {
   const { calls, counts, stock, reserve } = inventory();
   const reviewed = [];
-  let generated = 0;
+  const offered = [];
   const provider = replay({
-    next: () => structuredClone(scenario.steps[generated++]),
+    next(input) {
+      // Workers also advertises built-in reply tools.
+      offered.push(input.tools.map(t => t.name).filter(name => Object.hasOwn(tools, name)));
+      return structuredClone(scenario.steps[offered.length - 1]);
+    },
     review(proposal) {
       const call = proposal.calls?.[0];
       reviewed.push(call ? call.name + ':' + call.args.sku : proposal.answer);
@@ -32,7 +36,7 @@ async function run(scenario, workers) {
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
-  assert.equal(generated, scenario.steps.length);
+  assert.equal(offered.length, scenario.steps.length);
   assert.equal(turn.text, scenario.text);
   assert.equal(turn.finishReason, scenario.error ? 'max_steps' : 'completed');
   assert.equal(turn.errorCode, scenario.error);
@@ -40,10 +44,10 @@ async function run(scenario, workers) {
 
   // Replays start at the routine tier. Compare actual promotion timing, not a price estimate.
   const models = turn.usage.calls.filter(c => c.stage === 'generate').map(c => c.model);
-  assert.equal(models.length, generated);
+  assert.equal(models.length, offered.length);
   const generations = models.map(model => model !== models[0]);
   const outcome = turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
-  return { calls, reviewed, generations, outcome };
+  return { calls, reviewed, offered, generations, outcome };
 }
 
 export const reference = [];

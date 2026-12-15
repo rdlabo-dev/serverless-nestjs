@@ -12,11 +12,13 @@ export async function replay(scenario: typeof cases[number]) {
   const reviewed: string[] = [];
   const generations: boolean[] = [];
   const evidence = [];
+  const offered: string[][] = [];
   let response: unknown = null;
   try {
     for (;;) {
       const request = JSON.parse(turn.step(JSON.stringify(response)));
       if ('generate' in request) {
+        offered.push(request.generate.tools);
         generations.push(request.generate.promoted);
         if (request.generate.evidence) evidence.push(request.generate.evidence);
         response = scenario.steps[generations.length - 1];
@@ -29,7 +31,7 @@ export async function replay(scenario: typeof cases[number]) {
           (call: { name: keyof typeof tools; args: { sku: string } }) => tools[call.name](call.args),
         ));
       } else {
-        return { calls, reviewed, generations, evidence, outcome: request };
+        return { calls, reviewed, offered, generations, evidence, outcome: request };
       }
     }
   } finally {

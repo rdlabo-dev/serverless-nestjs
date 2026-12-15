@@ -74,5 +74,23 @@
     "text": "Could not complete this request. Please clarify your question.",
     "evidence": [[12]],
     "tokens": {"sdk":140,"workers":140}
+  },
+  {
+    "question": "赤と白の在庫を別々に教えて",
+    "steps": [
+      {"calls":[{"name":"stock","args":{"sku":"red"}}]},
+      {"text":"赤は12本です。"},
+      {"calls":[{"name":"stock","args":{"sku":"blue"}}]},
+      {"calls":[{"name":"stock","args":{"sku":"white"}}]},
+      {"text":"赤は12本、白は4本です。"}
+    ],
+    "reviews": [
+      ["stock:red","accept"],["赤は12本です。","retry"],["stock:blue","retry"],
+      ["stock:white","accept"],["赤は12本、白は4本です。","accept"]
+    ],
+    "calls": ["stock:red","stock:white"],
+    "text": "赤は12本、白は4本です。",
+    "evidence": [[12],[4]],
+    "tokens": {"sdk":167,"workers":347}
   }
 ]

@@ -59,7 +59,9 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   or answer. Supported call verdicts are `accept`, `retry` and `arguments`.
   Answers support `accept` and `retry`. After a rejected answer with read
   evidence, the next generation can use the evidence or request more reads.
-  Writes are no longer available for the rest of that turn.
+  Writes are no longer available for the rest of that turn. If review
+  rejects an additional lookup with `retry`, another read must succeed
+  before an answer can be reviewed.
 - Register reads in `tools`. Register writes in `actions` and supply
   `approve(name, args)`. Only literal True permits dispatch. Otherwise the
   result is `confirmation_required` with no saved approval. The application
@@ -68,7 +70,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 
 ## Evidence
 
-[Eight synthetic cases](cases.json) run through both [existing replay
+[Nine synthetic cases](cases.json) run through both [existing replay
 adapters](../../eval/replay.mjs), a TypeScript host on Node and workerd,
 and Python async functions. The Rust implementation decides when to request
 a generation, review one candidate, dispatch an accepted group or stop.
@@ -85,10 +87,11 @@ the synthetic inventory.
 | Repeat a completed read | One lookup and one read review, then use the existing result |
 | Correct a Japanese answer | Reject 4, reuse the count of 12 and answer without a second read |
 | Reject the last answer | Stop at the step limit without showing the rejected count |
+| Recover an incomplete comparison | Require a new read after a rejected lookup, then use both results |
 
 [baseline.mjs](baseline.mjs) checks the SDK and Workers against explicit
 expectations, including token totals. [compare.mjs](compare.mjs) compares
-the Rust hosts with this baseline for calls, reviews, model promotion per
+the Rust hosts with this baseline for offered business tools, calls, reviews, model promotion per
 generation and terminal outcome. It checks returned evidence separately.
 Only the reference adapters meter synthetic tokens. The probe has no ledger.
 

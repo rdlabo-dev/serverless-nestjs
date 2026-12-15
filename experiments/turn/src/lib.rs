@@ -38,6 +38,7 @@ pub struct Turn {
     phase: Phase,
     remaining: u32,
     promoted: bool,
+    needs_read: bool,
     rejected: Vec<Call>,
     completed: Vec<Call>,
 }
@@ -56,10 +57,12 @@ impl Turn {
         json!({"generate":{"promoted":self.promoted, "evidence":evidence, "tools":tools}})
     }
 
-    fn retry(&mut self, read_or_answer: bool) -> Value {
+    fn retry(&mut self, call: Option<&Call>) -> Value {
         self.promoted = true;
-        // A retry after evidence can gather more facts, never initiate a write.
-        if read_or_answer && !self.completed.is_empty() {
+        if !self.completed.is_empty() && call.is_none_or(|c| self.reads.contains(&c.name)) {
+            // Retrying an answer can reuse evidence. Retrying a lookup still
+            // requires a successful read before we can consider an answer.
+            self.needs_read = call.is_some();
             self.actions.clear();
         }
         self.generate(Value::Null)
@@ -76,6 +79,7 @@ impl Turn {
 
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
+            Proposal::Answer { .. } if self.needs_read => return Ok(self.generate(Value::Null)),
             Proposal::Answer { text } if self.rejected.is_empty() => {
                 let request = json!({"review":{"text":text}});
                 self.phase = Phase::Answer(text);
@@ -131,10 +135,14 @@ impl Turn {
                     request
                 }
                 Some("arguments") => {
+                    // Correcting a lookup must not reopen writes after it succeeds.
+                    if self.reads.contains(&calls[index].name) {
+                        self.actions.clear();
+                    }
                     self.rejected.push(calls[index].clone());
                     self.generate(Value::Null)
                 }
-                Some("retry") => self.retry(self.reads.contains(&calls[index].name)),
+                Some("retry") => self.retry(Some(&calls[index])),
                 _ => return Err("unsupported verdict"),
             },
             Phase::Read(calls)
@@ -142,6 +150,7 @@ impl Turn {
                     .as_array()
                     .is_some_and(|values| values.len() == calls.len()) =>
             {
+                self.needs_read = false;
                 self.completed.extend(calls);
                 self.rejected.clear();
                 self.generate(input)
@@ -154,7 +163,7 @@ impl Turn {
             {
                 json!({"complete":input[0]})
             }
-            Phase::Answer(_) if input == "retry" => self.retry(true),
+            Phase::Answer(_) if input == "retry" => self.retry(None),
             Phase::Answer(text) if input == "accept" => json!({"complete":text}),
             _ => return Err("unexpected response or closed turn"),
         })
@@ -176,6 +185,7 @@ fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
         phase: Phase::Start,
         remaining,
         promoted: false,
+        needs_read: false,
         rejected: vec![],
         completed: vec![],
     }
