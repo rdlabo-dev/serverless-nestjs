@@ -28,6 +28,7 @@ Public
 - CalendarOptions
 - CompactionOptions
 - Confirmation
+- DelegatedTool
 - DraftRead
 - ExecutionConfig
 - FinishReason
@@ -41,6 +42,7 @@ Public
 - PortableRead
 - Provider
 - Rates
+- ReadAgent
 - RunOptions
 - RunResult
 - ScopedAgent
@@ -58,6 +60,7 @@ Public
 - UsageRecord
 - UsageStatus
 - agentError
+- asTool
 - createAgent
 - createBudget
 - definePermissions
@@ -500,6 +503,8 @@ export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
 };
 
 // agent/create.d.ts
+import { delegated, type ReadAgent } from './delegation.js';
+import { type PortableRead } from '../tools/registry.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
 import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } from '../usage/invocation.js';
@@ -604,7 +609,11 @@ type ModeOf<O> = O extends {
 } ? E : undefined;
 type CatalogAgent<O, T extends Catalog, C extends object = Services<T>> = Local<O> extends true ? Extract<T[keyof T], {
     readonly [requiresOwner]: true;
-}> extends never ? Agent<C, keyof T & string> : ScopedAgent<C, keyof T & string, undefined> : ScopedAgent<C, keyof T & string, ModeOf<O>>;
+}> extends never ? [
+    keyof T
+] extends [
+    never
+] ? Agent<C, never> : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never ? T extends Record<string, PortableRead<object, unknown, false>> ? ReadAgent<keyof T & string> : Agent<C, keyof T & string> : Agent<C, keyof T & string> : ScopedAgent<C, keyof T & string, undefined> : ScopedAgent<C, keyof T & string, ModeOf<O>>;
 export type AgentOf<O> = O extends {
     auth: AgentAuth<infer P, object>;
 } ? AuthenticatedAgent<P, ModeOf<O>> : O extends {
@@ -619,13 +628,35 @@ type RegisteredModels<O> = O extends {
 } ? {
     models?: Partial<Record<keyof O['provider']['models'], Id>>;
 } : unknown;
-type Registration<O> = O & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
+type DurableCatalog<O> = O extends {
+    tools: infer T;
+} ? Extract<T[keyof T], {
+    readonly [delegated]: true;
+}> extends never ? unknown : {
+    execution?: never;
+} : unknown;
+type Registration<O> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
     [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
 export declare function createAgent<const O extends AgentOptions | AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
 export declare function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(options: AuthenticatedAgentOptions<T, P> & {
     execution?: E;
 } & Registration<O>): AuthenticatedAgent<P, E>;
+
+// agent/delegation.d.ts
+import { type ToolOperation } from '../tools/registry.js';
+declare const eligible: unique symbol;
+type Eligible = {
+    readonly [eligible]: true;
+};
+export type ReadAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible;
+export declare const delegated: unique symbol;
+export type DelegatedTool = ToolOperation<object, false> & {
+    readonly [delegated]: true;
+};
+export declare function asTool(child: Eligible, options: {
+    description: string;
+}): DelegatedTool;
 
 // agent/direct.d.ts
 import { sharedSettings } from './settings.js';
@@ -2111,6 +2142,7 @@ export declare function createAgentHandler<I extends object, C extends object, R
 export declare function createAgentHandler<I extends object, C extends object, R extends object = import('./tools/controls.js').Step, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends z.ZodRawShape = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
 
 // index.d.ts
+export { asTool, type ReadAgent, type DelegatedTool } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
@@ -3715,8 +3747,8 @@ import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
 import type { z } from 'zod';
 import { bindOperation, ToolKind, type Operation } from './define.js';
-declare const bind: unique symbol;
-declare const readDefinition: unique symbol;
+export declare const bind: unique symbol;
+export declare const readDefinition: unique symbol;
 export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<C, Protected> {
     readonly [readDefinition]: {
         description: string;
@@ -3733,7 +3765,7 @@ export type GuardedReads<T, C extends object> = {
     [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value, infer Protected> ? PortableRead<Services & C, Value | string, Protected> : never;
 };
 export declare function guardReads<C extends object, Fields extends z.ZodRawShape, T extends Record<string, PortableRead<never, unknown>>>(guard: ReadGuard<C, Fields>, tools: T): GuardedReads<T, C>;
-declare const required: unique symbol;
+export declare const required: unique symbol;
 declare const requiresContext: unique symbol;
 export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> {
     readonly [required]: Protected extends true ? readonly string[] : undefined;

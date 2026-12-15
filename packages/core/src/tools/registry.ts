@@ -13,8 +13,8 @@ import { bindOperation, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
-const bind = Symbol('bind operation');
-const readDefinition = Symbol('portable read');
+export const bind = Symbol('bind operation');
+export const readDefinition = Symbol('portable read');
 export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<
   C,
   Protected
@@ -94,7 +94,7 @@ export function portableRead<C extends object, R>(name: string, entry: PortableR
   };
 }
 
-const required = Symbol('required permissions');
+export const required = Symbol('required permissions');
 
 function requirements(value: readonly string[]) {
   if (

@@ -83,11 +83,20 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   // Admission only. Always account for the complete response that crossed
   // the threshold, including work completed during cancellation.
   function canStart() {
+    if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
     if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
     return !observation.budgetStopped;
   }
   let difficulty: Tier | undefined;
   const samples: Sample[] = [];
+  observation.canSpend = canStart;
+  observation.chargeChild = sample => {
+    if (!Number.isSafeInteger(tokens + sample.tokens)) throw new InvalidUsage('Invalid child token count');
+    tokens += sample.tokens;
+    observation.tokens += sample.tokens;
+    const { difficulty: _childTier, ...charge } = sample;
+    samples.push(charge);
+  };
   const trace = observation.entries;
   function add(sample: Sample, status?: 'failed' | 'cancelled') {
     // Normalize provider metadata before pricing, tracing or publishing it.
@@ -110,6 +119,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
       };
       samples.push(invalid);
       observation.meter.model(invalid);
+      observation.owner?.chargeChild?.(invalid);
       observation.record(invalid, 'failed');
       throw new InvalidUsage('Invalid token count');
     }
@@ -141,6 +151,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
     samples.push({ ...sample, usageStatus, costStatus, cost });
     observation.meter.model(samples.at(-1)!, estimate);
+    observation.owner?.chargeChild?.(samples.at(-1)!);
     observation.record(samples.at(-1)!, status);
   }
   function total(): TurnUsage {

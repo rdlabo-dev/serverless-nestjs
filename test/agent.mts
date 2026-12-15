@@ -370,3 +370,26 @@ createAgent({ ...protectedOptions, storage, execution: interrupts, budget: daily
 const { approval: omittedApproval, ...withoutApproval } = dailyBudget;
 // @ts-expect-error Custom reservations with interrupts must authorize resumed dispatches.
 createAgent({ ...protectedOptions, storage, execution: interrupts, budget: withoutApproval });
+
+import { asTool } from '@agent-inside/core';
+const publicLookup = tool({
+  kind: ToolKind.Read, description: 'Public lookup',
+  inputSchema: z.object({ sku: z.string() }), execute: ({ sku }) => ({ sku }),
+});
+const childOptions = { provider, tools: { stock: publicLookup } };
+export const delegate = asTool(createAgent(childOptions), { description: 'Look up stock' });
+const parent = createAgent({ provider, tools: { delegate } });
+parent.run('Check stock');
+// @ts-expect-error No nested delegation.
+asTool(parent, { description: 'Again' });
+// @ts-expect-error The parent owns the reservation.
+asTool(createAgent({ ...childOptions, budget: dailyBudget }), { description: 'Separate budget' });
+// @ts-expect-error Writes cannot be delegated as reads.
+asTool(createAgent({ provider, tools: { reserve: tool(action) } }), { description: 'Reserve' });
+// @ts-expect-error An empty catalog cannot act as a delegated reader.
+asTool(createAgent({ provider, tools: {} }), { description: 'Empty' });
+declare const optionalBudget: { budget?: typeof dailyBudget };
+// @ts-expect-error A separate budget may be present at runtime.
+asTool(createAgent({ ...childOptions, ...optionalBudget }), { description: 'Ambiguous' });
+// @ts-expect-error Delegation requires a non-durable parent.
+createAgent({ provider, tools: { delegate }, storage, execution: checkpoints });

@@ -21,8 +21,9 @@ export async function observeRun<T extends Outcome>(
   signal: AbortSignal | undefined,
   work: (run: Observation) => Promise<T>,
   stream?: (event: StreamSignal) => void,
+  parent?: Observation,
 ): Promise<T> {
-  const run = new Observation(observer, stream);
+  const run = new Observation(observer, stream, parent);
   const { runId, startedAt } = run;
   run.notify({ type: 'run.started', runId, startedAt });
   let result: T | undefined;
