@@ -94,8 +94,6 @@ export function structuredTools<Context extends object, Reply>(options: {
       target = reply ?? replyRevision;
     } else if (typeof scope === 'object') {
       target = scope.required;
-    } else if (catalog && evidence.length && correction && repair?.call) {
-      target ??= ReplyTool.Answer;
     }
     if (target) {
       const allowed =
@@ -174,7 +172,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       plan.reconsiderRead(call.name);
       return progress.record('clarify', call);
     }
-    const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description);
+    const accepted = await review(checked, queryInput.input, tool?.reviewKind, tool?.description, tool && lookup in tool);
     const reason = progress.repair?.reason;
     if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)
       plan?.reconsiderRead(queryInput.required);

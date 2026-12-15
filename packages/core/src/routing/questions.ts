@@ -1,6 +1,8 @@
 import { jevMessage } from './jev.js';
 import type { ChoiceQuestion, createJevClassifier } from './jev.js';
 
+export const routingConfidence = { read: 0.8, constraint: 0.9 };
+
 export function lookupQuestion(candidates: readonly { name: string; description: string }[], guidance?: string) {
   const names = new Set(candidates.map((t) => t.name));
   if (names.size !== candidates.length || names.has('other') || names.has(''))
@@ -66,9 +68,9 @@ export function turnQuestions(
         ...(plan?.readQuestion && { read: plan.readQuestion }),
       },
       minimumConfidence: {
-        ...(plan?.readQuestion && { read: 0.8 }),
+        ...(plan?.readQuestion && { read: routingConfidence.read }),
         ...custom?.minimumConfidence,
-        ...(constraint && { constraint: 0.9 }),
+        ...(constraint && { constraint: routingConfidence.constraint }),
       },
       context: dialogue?.length ? { dialogue, ...custom?.context } : custom?.context,
     },

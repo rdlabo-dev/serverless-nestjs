@@ -106,6 +106,37 @@ test('steering before the first generation invalidates the original read selecti
   assert.equal(turn.finishReason, 'completed');
 });
 
+test('AI SDK decisions require high confidence to resolve a constraint before generation', async () => {
+  const { createStructuredAssistant } = await import('@agent-inside/core/experimental/structured');
+  const { defineTerminalTool } = await import('@agent-inside/core/structured');
+  for (const confidence of [0.9, 0.89, null]) {
+    const jev = aiSdkDecisions(new MockLanguageModelV3({
+      doGenerate: async ({ responseFormat }) => completion({
+        type: 'text',
+        text: JSON.stringify(responseFormat.schema.properties.difficulty
+          ? { difficulty: { choice: 'routine', confidence: 1 }, constraint: { choice: 'closed', confidence } }
+          : { review: 'accept' }),
+      }),
+    }));
+    let generations = 0;
+    const assistant = createStructuredAssistant({
+      models: { routine: 'local', reasoning: 'local', advanced: 'local' },
+      jev,
+      constraints: { closed: { description: 'Office is closed', reply: 'closed' } },
+      tools: [defineTerminalTool('info', 'Info', z.object({}), () => 'info')],
+      async transport() {
+        generations++;
+        return { status: 'calls', calls: [{ name: 'info', args: {} }], tokens: 1 };
+      },
+      unavailable: () => 'offline',
+      exhausted: () => 'stop',
+    });
+    const result = await assistant.ask('Is the office closed?');
+    assert.equal(result.reply, confidence === 0.9 ? 'closed' : 'info');
+    assert.equal(generations, confidence === 0.9 ? 0 : 1);
+  }
+});
+
 test('routing honors confidence and allows a selected read to finish paging without forcing another call', async () => {
   for (const [confidence, stable] of [[1, false], [1, true], [0.3, false], [null, false]]) {
     const jev = aiSdkDecisions(new MockLanguageModelV3({

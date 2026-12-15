@@ -17,7 +17,7 @@ import { accountStore, type AssistantStorage } from '../conversation/store.js';
 export type { ConversationStore } from '../conversation/store.js';
 import { languageInstructions } from '../tools/replies.js';
 import { isRead, evidenceInstructions } from '../tools/reads.js';
-import { lookupQuestion } from '../routing/questions.js';
+import { lookupQuestion, routingConfidence } from '../routing/questions.js';
 import { registerTools, type AssistantTools } from '../providers/ai-sdk/registry.js';
 import { BudgetDenied } from '../transport/http.js';
 import type { ConversationResult } from '../transport/http.js';
@@ -215,7 +215,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         }
         const selection = managedTools(active, progress, review, invocation?.maxParallelReads);
         const decide = createJevClassifier(classify, {
-          ...(readQuestion && { questions: { read: readQuestion }, minimumConfidence: { read: 0.8 } }),
+          ...(readQuestion && { questions: { read: readQuestion }, minimumConfidence: { read: routingConfidence.read } }),
           context:
             count && state?.recent.length
               ? {

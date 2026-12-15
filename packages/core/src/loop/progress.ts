@@ -61,14 +61,15 @@ export function turnProgress() {
       awaitingReview = true;
       return promotions;
     },
-    record(outcome: Outcome, call?: ToolCall) {
+    record(outcome: Outcome, call?: ToolCall, read = false) {
       awaitingReview = false;
       next = nextStep(access === 'answer' && outcome === 'lookup' ? 'exhausted' : outcome, call);
       if (outcome === 'retry') promotions++;
       if (call && outcome === 'arguments') rejected.add(signature(call));
       if (next.status !== 'repair' || access === 'answer') return next.status === 'accepted';
 
-      const retryRead = outcome === 'retry' && (call ? selected !== undefined : completed.size > 0);
+      // A second read on a mixed route has no classifier selection.
+      const retryRead = outcome === 'retry' && (selected !== undefined || (completed.size > 0 && (!call || read)));
       if (outcome === 'clarify' || outcome === 'blocked') seal();
       else if (outcome === 'arguments') selected = call?.name;
       else if (outcome === 'lookup' || retryRead) {

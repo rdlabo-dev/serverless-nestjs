@@ -68,12 +68,14 @@ const scenarios = [
   ['stock', null],
   ['stock', 'retry'],
   ['other', 'retry'],
+  ['other', 'retry', 'sales'],
+  ['other', 'retry', 'update'],
   ['other', 'lookup'],
   ['stock', 'arguments'],
 ];
-for (const path of ['direct', 'sdk']) for (const [route, repair] of scenarios) {
+for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool] of scenarios) {
   const scenario = repair === 'arguments' ? 'after a corrected read returns undefined' : repair ?? 'without repair';
-  test(path + ' completes a two-read question on ' + route + ' route ' + scenario, async () => {
+  test(path + ' completes a two-read question on ' + route + ' route ' + scenario + (rejectedTool ? ' on ' + rejectedTool : ''), async () => {
     const executed = [];
     const offers = [];
     const read = (name, result) => tool({
@@ -121,6 +123,7 @@ for (const path of ['direct', 'sdk']) for (const [route, repair] of scenarios) {
       const stock = evidence.includes('"availableUnits":12');
       const sales = evidence.includes('"soldUnits":7');
       if (!stock && names.includes('stock')) return { name: 'stock', args: { sku: 'red' } };
+      if (rejectedTool && !rejected && names.includes(rejectedTool)) return { name: rejectedTool, args: { sku: 'blue' } };
       if (repair === 'arguments' && !rejected && names.includes('sales')) return { name: 'sales', args: { sku: 'blue' } };
       if ((!repair || rejected) && !sales && names.includes('sales')) return { name: 'sales', args: { sku: 'red' } };
       const message = stock && sales ? '12 available, 7 sold' : 'Incomplete';
@@ -157,7 +160,8 @@ for (const path of ['direct', 'sdk']) for (const [route, repair] of scenarios) {
     assert.ok(classified);
     assert.equal(rejected, !!repair);
     const restricted = route === 'other' ? offers.slice(2) : offers;
-    assert.ok(restricted.every(names => !names.includes('update')), JSON.stringify(offers));
+    if (rejectedTool === 'update') assert.ok(offers[2].includes('update'), JSON.stringify(offers));
+    else assert.ok(restricted.every(names => !names.includes('update')), JSON.stringify(offers));
     const expected = [['stock', 'red'], ['sales', 'red']];
     if (repair === 'arguments') expected.push(['sales', 'red']);
     assert.deepEqual(executed, expected, JSON.stringify(offers));

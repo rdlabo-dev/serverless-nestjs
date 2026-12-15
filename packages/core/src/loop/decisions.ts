@@ -137,6 +137,7 @@ export function decisions(
       messages: unknown,
       kind: ReviewKind = 'answer' in proposal ? 'answer' : 'operation',
       description?: string,
+      read = false,
     ) {
       const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
       if (progress.stopped) return false;
@@ -170,7 +171,7 @@ export function decisions(
       };
       const verdict = await inspectProposal(state, review, undefined, options.mediaReview?.parts);
       if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
-      return progress.record(verdict ?? 'unavailable', call);
+      return progress.record(verdict ?? 'unavailable', call, read);
     },
   };
 }
