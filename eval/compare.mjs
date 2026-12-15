@@ -1,3 +1,4 @@
+import { modelHistory } from '@agent-inside/core/experimental/agent';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -53,7 +54,7 @@ function replay(task, calls) {
           return {
             content,
             finishReason: { unified: name ? 'tool-calls' : 'stop', raw: undefined },
-            usage: { inputTokens: { total: 4 }, outputTokens: { total: 3 } },
+            usage: { inputTokens: { total: modelId === ids.routine ? 64 : 4 }, outputTokens: { total: 3 } },
           };
         },
       }),
@@ -62,40 +63,46 @@ function replay(task, calls) {
 const rates = live
   ? undefined
   : Object.fromEntries(tiers.map((tier, i) => [tier, { input: 2 ** i, output: 2 ** (i + 1) }]));
-const modes = ['routine', 'advanced', 'auto'];
+const modes = ['routine', 'advanced', 'auto', 'auto-history'];
+const history = modelHistory();
 const rows = [];
 for (const [index, task] of tasks.entries()) {
+  // Keep both auto arms independent of this question and of each other.
+  const prior = history.snapshot();
+  const calibration = [];
   for (let i = 0; i < modes.length; i++) {
     const mode = modes[(i + index) % modes.length];
     const calls = [];
     const provider = connection ?? replay(task, calls);
-    const models = mode === 'auto' ? ids : Object.fromEntries(tiers.map((t) => [t, ids[mode]]));
+    const models = mode.startsWith('auto') ? ids : Object.fromEntries(tiers.map((t) => [t, ids[mode]]));
     const assistant = createAgent({
       provider,
       models,
       rates,
+      modelHistory: modelHistory(mode === 'auto-history' ? prior : {}),
       tools: fixture(task, calls),
       limits: { maxSteps: 5, maxTokens: 12000 },
       instructions:
-        task.context +
         ' 必要な情報は各台帳から取得。最終回答は指定項目だけのJSONオブジェクト。active,guests,pending,cancelled は整数。例 {"active":2}。対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。',
     });
     const before = performance.now();
     let reply, usage, error;
     try {
-      const turn = await assistant.run(task.question, { signal: AbortSignal.timeout(60000) });
+      const turn = await assistant.run(task.context + '\n' + task.question, { signal: AbortSignal.timeout(60000) });
       ({ text: reply, usage } = turn);
       if (turn.errorCode) error = turn.errorCode;
     } catch (e) {
       error = e.name;
       usage = e.usage;
     }
+    if (usage && !mode.startsWith('auto')) calibration.push(usage);
     const modelsUsed = usage?.calls.filter((s) => s.stage === 'generate').map((s) => s.model) ?? [];
     const judged = grade(task, reply, calls);
     rows.push({
       id: task.id,
       mode,
       ...judged,
+      success: !error && judged.success,
       models: modelsUsed,
       escalated: new Set(modelsUsed).size > 1,
       cost: error ? null : (usage?.cost ?? null),
@@ -106,6 +113,7 @@ for (const [index, task] of tasks.entries()) {
       reply,
     });
   }
+  for (const usage of calibration) history.record(usage);
 }
 const summary = modes.map((mode) => {
   const cases = rows.filter((r) => r.mode === mode);
@@ -128,12 +136,20 @@ const summary = modes.map((mode) => {
     p95ms: latencies[Math.ceil(latencies.length * 0.95) - 1],
   };
 });
+if (!live) {
+  const selected = (mode) => rows.filter((row) => row.mode === mode).map((row) => row.models[0]);
+  const cold = selected('auto');
+  const warm = selected('auto-history');
+  if (warm[0] !== cold[0] || !warm.some((model, i) => model === ids.advanced && cold[i] === ids.routine))
+    throw new Error('Replay must demonstrate a history-driven change after calibration');
+}
 console.log(
   JSON.stringify(
     {
       source: live ? 'openrouter' : 'scripted-replay',
       pricing: live ? 'reported USD' : 'synthetic',
       ids,
+      calibration: history.snapshot(),
       summary,
       rows,
     },
