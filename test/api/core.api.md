@@ -3403,8 +3403,7 @@ export interface ToolCall {
 // tools/catalog.d.ts
 import type { ToolPolicy } from '../request/options.js';
 import type { GuardFields, GuardValues } from './guard.js';
-import type { Evidence } from './evidence.js';
-import { DraftRead, FormattedRead, type ChatRead } from './rendering.js';
+import { type ChatRead } from './rendering.js';
 import { type GuardedReads, type PortableRead } from './registry.js';
 type Registration<C extends object, R extends object> = ToolPolicy<C, R> & ({
     shared: true;
@@ -3412,7 +3411,7 @@ type Registration<C extends object, R extends object> = ToolPolicy<C, R> & ({
 } | {
     shared?: false;
 }) & {
-    tool: PortableRead<C, R | Evidence<R> | string | null | undefined> | FormattedRead<C, R> | DraftRead<C>;
+    tool: ChatRead<C, R>;
     guard?: {
         fields: GuardFields;
     };
