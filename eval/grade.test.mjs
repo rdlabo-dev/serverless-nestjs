@@ -10,3 +10,15 @@ test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessa
   assert.equal(grade(task, '{"active":3}', [{ ...calls[0], day: 1 }]).success, false);
   assert.ok(grade(task, '{"ask":"date"}', []).unnecessaryQuestion);
 });
+
+test('no lookup earns credit only for a valid clarification', () => {
+  const task = tasks.find((t) => t.expected.ask === 'date');
+  for (const reply of ['', 'null', '{}', '[]', '{"active":3}', '{"ask":"week"}']) {
+    assert.equal(grade(task, reply, []).correctTools, false, reply);
+  }
+  assert.ok(grade(task, '{"ask":"date"}', []).correctTools);
+});
+
+test('an identical count from another business day cannot support an answer', () => {
+  assert.ok(grade(tasks[0], '{"active":3}', [{ name: 'active', day: 1, value: 3 }]).unsupported);
+});

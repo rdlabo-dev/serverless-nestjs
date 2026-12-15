@@ -1,0 +1,22 @@
+# Working on Agent Inside
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
+
+## Design
+
+- Keep Core and its public API small. Before adding a concept, export or tuning option, identify a consumer requirement and explain why existing APIs cannot meet it.
+- Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.
+- Leave business rules and application permissions with the host.
+
+## Agent behavior
+
+- Reproduce an observable failure with a failing integration test first.
+- Compute reliable answers deterministically when possible.
+- Bound model-visible inputs, review unusually large items and preserve stable prompt prefixes where possible.
+- Treat reviewer acceptance as a decision. Verify factual claims against independent evidence.
+
+## Evaluation
+
+- Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons.
+- Separate scripted replay from live measurements. Use synthetic fixtures and keep paid calls opt-in.
+- Compare quality, latency and cost together for routing changes. Establish a measured baseline before setting thresholds.
