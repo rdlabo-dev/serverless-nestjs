@@ -102,3 +102,37 @@ capabilities for each model ID. The runtime promotes a tier to the next capable
 tier before classification, including for retries and summaries. The advanced
 tier must support tools because even the final reply uses a tool. If it cannot
 enforce an explicit output cap, the run is rejected before inference.
+
+## Attachments with AI SDK models
+
+Declare the accepted MIME types and total byte limit for each eligible model.
+Use the model ID reported by the SDK. Keep IDs unique across providers.
+
+```ts
+const agent = createAgent({
+  provider: {
+    models: { routine: small, reasoning: vision, advanced: vision },
+    jev,
+    media: { [vision.modelId]: { mediaTypes: ['image/png'], maxBytes: 500_000 } },
+  },
+});
+
+const result = await agent.run({
+  content: [
+    { type: 'text', text: 'Describe the label.' },
+    { type: 'image', mediaType: 'image/png', data: pngBytes },
+  ],
+});
+```
+
+Use trusted, validated bytes (`Uint8Array`) for image, audio and file parts.
+The host verifies the file matches its declared MIME type. Each request accepts
+up to 32 parts and 10 MiB of binary data. Provider prompt limits still apply.
+If no model accepts all attachments, the request rejects before loading history.
+If the difficulty exceeds the available tiers, generation stops.
+
+Only the generation model receives the bytes. Text reviewers can check relevance
+and business evidence but cannot verify a transcription or visual observation.
+Conversation history keeps placeholders and the answer, which can include
+sensitive information. Send the attachment again for a new inspection.
+Durable execution is unavailable for these inputs.

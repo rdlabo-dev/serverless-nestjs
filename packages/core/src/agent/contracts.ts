@@ -1,4 +1,4 @@
-import type { AgentInput } from './transition.js';
+import type { AgentInput } from './input.js';
 import type { NoStartupOptions } from './settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';

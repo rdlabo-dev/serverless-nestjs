@@ -14,7 +14,7 @@ import type { Rates, Sample } from '../usage/accounting.js';
 
 export function decisions(
   question: string,
-  options: { jev: JevDecision; rates?: Rates; maxTurnTokens?: number },
+  options: { hasAttachments?: boolean; jev: JevDecision; rates?: Rates; maxTurnTokens?: number },
   observation?: Observation,
   turnSignal?: AbortSignal,
   output?: import('../agent/output.js').OutputContract,
@@ -140,6 +140,12 @@ export function decisions(
         if (!(await output.validate(candidate))) return progress.record('retry', call);
       }
       const review = reviewQuestion(kind);
+      if (options.hasAttachments && kind === 'answer') {
+        review.instructions +=
+          ' The answering model inspected the user attachments. Only their placeholders are visible to you.' +
+          ' Check relevance, format and consistency with known facts. Missing media in your copy is not a defect.' +
+          ' Business records and completed actions still require tool evidence.';
+      }
       const state = {
         question: observation?.control?.question(question) ?? question,
         messages,
