@@ -2,6 +2,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      commit:
+        description: Reviewed main commit (full SHA)
+        required: true
+        type: string
       version:
         description: Stable version without a v prefix
         required: true
@@ -26,8 +30,10 @@ jobs:
           cache: npm
       - name: Match the requested stable version
         env:
+          COMMIT: ${{ inputs.commit }}
           VERSION: ${{ inputs.version }}
         run: |
+          test "$COMMIT" = "$GITHUB_SHA"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$VERSION" = "$(node -p "require('./packages/core/package.json').version")"
       - run: npm ci
@@ -63,14 +69,20 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
+          pending=()
           for package in core auth mcp otel nestjs; do
             file="./agent-inside-$package-$VERSION.tgz"
+            tar -xOf "$file" package/package.json | jq -e --arg name "@agent-inside/$package" \
+              '.name == $name and .version == env.VERSION and .private == false'
             integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
             url="https://registry.npmjs.org/@agent-inside%2f$package/$VERSION"
             status=$(curl -sS -o metadata.json -w '%{http_code}' "$url")
             case "$status" in
               200) test "$integrity" = "$(jq -r .dist.integrity metadata.json)" ;;
-              404) npm publish "$file" --access public --tag latest --provenance ;;
+              404) pending+=("$file") ;;
               *) echo "Registry returned $status for $package" >&2; exit 1 ;;
             esac
+          done
+          for file in "${pending[@]}"; do
+            npm publish "$file" --access public --provenance
           done

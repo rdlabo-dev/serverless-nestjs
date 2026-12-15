@@ -35,8 +35,8 @@ for your app. The workspace and npm registry are unchanged.
 2. Review [API changes](test/api/) and update the [changelog](CHANGELOG.md).
    Run `npm ci`, `npm run verify` and `npm run preview`. Merge the reviewed
    change and check both verification jobs on the resulting main commit.
-3. Run `gh workflow run release.yml --ref main -f version=X.Y.Z` with the
-   approved version. Check the run SHA before proceeding. The workflow tests
+3. Run `gh workflow run release.yml --ref main -f version=X.Y.Z -f commit=SHA` with the
+   approved version and full verified main commit SHA. The workflow tests
    and publishes the same archives, starting with Core. Each npm package must
    trust this repository and `release.yml` for publishing via GitHub OIDC.
    The publish job uses no npm token. Only that job can request an ID token.
