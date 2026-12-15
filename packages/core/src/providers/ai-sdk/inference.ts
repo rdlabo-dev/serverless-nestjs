@@ -14,13 +14,18 @@ export function sdkInference(options: {
   limits: ReadonlyMap<string, number>;
   routine: LanguageModel;
   hasAttachments: boolean;
+  hasReceipt(): boolean;
   maxOutputTokens?: number;
   signal?: AbortSignal;
 }) {
   const { ledger, generation, live, limits, signal } = options;
   const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) => {
     const status = signal?.aborted ? 'cancelled' : 'failed';
-    const result = requestFailed(error, usage => ledger.add({ stage, model, ...usage }, status));
+    const result = requestFailed(
+      error,
+      usage => ledger.add({ stage, model, ...usage }, status),
+      stage === 'generate' && options.hasReceipt(),
+    );
     const { reason, tokens, usageStatus, cost, inputTokens, outputTokens } = result;
     ledger.add({
       stage, model, failure: reason, tokens, ...(usageStatus && { usageStatus }), cost, inputTokens, outputTokens,

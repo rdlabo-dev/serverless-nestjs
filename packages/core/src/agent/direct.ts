@@ -4,7 +4,7 @@ import { snapshot } from '../context/conversation.js';
 
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
-import { threadText } from '../conversation/thread.js';
+import { operationReceipt } from '../conversation/thread.js';
 import { isRead, checkReads } from '../tools/reads.js';
 import { toolEntries, type AgentOperation } from '../tools/registry.js';
 import { modelOutput, type ReadTool } from '../tools/terminal.js';
@@ -84,15 +84,15 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
           experimental_context: context.experimental_context,
         });
         const output = await modelOutput(tool, result);
-        if (!output || typeof output !== 'object' || !('status' in output)) return undefined;
+        const receipt = operationReceipt(output);
+        if (!receipt) return undefined;
         // Only the public outcome reaches the draft. The write cannot run
         // again even when review asks for a correction or generation fails.
-        const status = output.status;
         const message = await context.answer(
           'Report only the supplied operation status and public fields. Never imply a change succeeded when it was only proposed or requires confirmation.',
           { operation: tool.name, output },
         );
-        return { message: message ?? threadText({ status }) };
+        return { message: message ?? receipt };
       },
     });
   }

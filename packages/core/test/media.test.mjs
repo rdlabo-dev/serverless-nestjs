@@ -211,7 +211,7 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
   });
 }
 
-for (const phase of ['proposal', 'save', 'write']) {
+for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
   test('expire attachments during ' + phase, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: 100000 });
     const log = [], events = [], conversations = lockedStore();
@@ -226,6 +226,7 @@ for (const phase of ['proposal', 'save', 'write']) {
     const reserve = tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
       approve: () => {
+        if (phase === 'immediate write') return true;
         if (phase === 'proposal') t.mock.timers.tick(61000);
         return { summary: 'Reserve', version: 'v1' };
       },
@@ -238,7 +239,7 @@ for (const phase of ['proposal', 'save', 'write']) {
       execution: { interrupts: true, checkpoints: true, version: 'v1', ttlMs: 60000 },
     }).startThread({ scope: ['owner'] });
     const result = await thread.run({ content: [image()] });
-    if (phase !== 'write') {
+    if (phase === 'proposal' || phase === 'save') {
       assert.equal(result.errorCode, 'thread_conflict');
       assert.equal(events.includes('interrupt.created'), false);
       assert.equal(conversations.rows.size, phase === 'save' ? 1 : 0);
@@ -248,8 +249,8 @@ for (const phase of ['proposal', 'save', 'write']) {
         assert.equal(next.finishReason, 'completed');
       }
     } else {
-      const resumed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
-      assert.equal(resumed.errorCode, 'thread_conflict');
+      const final = phase === 'write' ? await thread.resume({ interruptId: result.interrupt.interruptId, approved: true }) : result;
+      assert.equal(final.errorCode, 'thread_conflict');
       assert.equal(writes, 1);
       assert.equal([...conversations.rows.values()][0].execution.write.state, 'completed');
       assert.equal(log.filter(Array.isArray).length, 1);

@@ -51,9 +51,9 @@ export function replay({ next, difficulty = 'routine', read = 'other', review = 
     model: modelId => new MockLanguageModelV3({
       modelId,
       async doGenerate(input) {
-        const { name, args, text } = next(input);
+        const { name, args, text, content } = next(input);
         return {
-          content: [name
+          content: content ?? [name
             ? { type: 'tool-call', toolCallId: 'c' + step++, toolName: name, input: JSON.stringify(args) }
             : { type: 'text', text }],
           finishReason: { unified: name ? 'tool-calls' : 'stop', raw: undefined },

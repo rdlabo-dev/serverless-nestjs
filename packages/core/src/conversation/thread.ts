@@ -97,17 +97,20 @@ export interface StructuredThread<Reply> {
 export function threadText(reply: object | string): string {
   if (typeof reply === 'string') return reply;
   if ('message' in reply && typeof reply.message === 'string' && reply.message.trim()) return reply.message;
-  if ('status' in reply) {
-    switch (reply.status) {
-      case 'confirmation_required':
-        return 'Confirmation required. No action taken.';
-      case 'proposed':
-        return 'Proposal prepared. No action taken.';
-      case 'completed':
-        return 'Action completed.';
-    }
+  return operationReceipt(reply) ?? 'Structured reply returned.';
+}
+
+// Only use the public status, even when a projection contains a message.
+export function operationReceipt(output: unknown) {
+  if (!output || typeof output !== 'object' || !('status' in output)) return;
+  switch (output.status) {
+    case 'confirmation_required':
+      return 'Confirmation required. No action taken.';
+    case 'proposed':
+      return 'Proposal prepared. No action taken.';
+    case 'completed':
+      return 'Action completed.';
   }
-  return 'Structured reply returned.';
 }
 
 type Execute<R> = (

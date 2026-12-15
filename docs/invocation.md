@@ -92,11 +92,20 @@ Return JSON synchronously from `serialize`. Await any async work before calling
 `toResponse()`. The selected value goes in `data`. The runtime adds public accounting and the thread ID in `meta`. Ordinary text, errors and interrupts keep
 their default responses. Request handlers use the configured reply projection. All projections must return plain JSON values. Undefined object fields are omitted. The response data itself and array entries must be defined. Convert dates to strings explicitly.
 For application-defined terminal operations use [structured replies](structured.md).
-For text runs, if an approved Action completes and the model then fails to
-generate its reply, the SDK and Workers return `Action completed.` with
-`finishReason: 'completed'` and HTTP 200. The trace retains the generation
-failure. The receipt covers the completed operation only. Cancellation,
-budget limits and structured output retain their own contracts.
+
+For text runs, the AI SDK and Workers keep the accepted answer. If a local
+Action completes on the last step or reply generation fails afterwards,
+both return `Action completed.` with `finishReason: 'completed'` and HTTP 200.
+This receipt confirms only that Action. It uses no additional inference.
+A Read or a provider-reported result cannot establish that a write succeeded.
+If approval returns `false` and no answer is available, the fallback says
+`Confirmation required. No action taken.`
+
+Cancellation, timeouts, budget stops and required structured output keep
+their own contracts. A failed run can still contain a completed write.
+Check the Action's tool entry in the server-side `trace` before retrying.
+Failed generation attempts retain their trace entries and reported usage.
+An exception from the Action itself leaves its outcome uncertain.
 
 A paused action ends the run. By default, resuming returns a deterministic text receipt.
 With [checkpoints](execution.md), approval can start a separately metered

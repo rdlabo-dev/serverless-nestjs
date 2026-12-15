@@ -1,4 +1,4 @@
-import { threadText } from '../conversation/thread.js';
+import { operationReceipt } from '../conversation/thread.js';
 import { toolAdmission } from '../usage/policy.js';
 import { mediaRouter, type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
@@ -225,9 +225,19 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               : undefined,
         });
         let errorCode: ConversationResult['errorCode'];
-        const canReportAction = () => selection.committed && !thread?.output && !signal?.aborted && !progress.stopped;
+        function receipt(): string | undefined {
+          if (thread?.output || signal?.aborted) return;
+          // Only local dispatches record a tool stage. Provider-supplied
+          // results can reuse the same name, and Reads can return any status.
+          for (const entry of ledger.observation.entries) {
+            if (entry.stage !== 'tool') continue;
+            const tool = active.find(tool => tool.name === entry.name);
+            if (tool && 'confirmation' in tool && tool.confirmation) return operationReceipt(entry);
+          }
+        }
         function failure(fallback: 'exhausted' | 'unavailable') {
-          if (fallback === 'unavailable' && canReportAction()) return threadText({ status: 'completed' });
+          const message = receipt();
+          if (message) return message;
           errorCode = progress.stopped ?? fallback;
           if (ledger.total().budgetStopped) return 'The turn reached its token budget.';
           return errorCode === 'unavailable'
@@ -243,6 +253,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           signal,
         });
         const inference = sdkInference({
+          hasReceipt: () => !!receipt(),
           hasAttachments: !!thread?.media,
           generation,
           ledger,
@@ -295,11 +306,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
                 return { status: 'unavailable', tokens: 0 };
               const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
-              const result = await inference.generate(model, messages, instructions, offered).catch(error => {
-                if (!canReportAction()) throw error;
-                return { status: 'unavailable' as const, tokens: 0 };
-              });
-              return offered.restrict(result);
+              return offered.restrict(await inference.generate(model, messages, instructions, offered));
             },
           },
           progress,
