@@ -8,7 +8,7 @@ export function checkPackage(pkg, cwd, coreVersion) {
   const manifest = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'));
   assert.equal(manifest.name, pkg.name);
   assert.equal(manifest.version, pkg.version);
-  if (['@agent-inside/mcp', '@agent-inside/nestjs'].includes(pkg.name)) {
+  if (['@agent-inside/mcp', '@agent-inside/nestjs', '@agent-inside/otel'].includes(pkg.name)) {
     assert.equal(manifest.peerDependencies['@agent-inside/core'], coreVersion, pkg.name + ' requires a matching Core peer');
   }
   const files = new Set(pkg.files.map(entry => entry.path));

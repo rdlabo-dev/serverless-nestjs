@@ -25,6 +25,7 @@ const consumers = {
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
   agent: { entries: ['/openrouter'], packages: ['core'], peers: ['valibot', '@valibot/to-json-schema', 'zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
+  otel: { packages: ['core', 'otel'], peers: ['@opentelemetry/api', '@types/node', 'ai', 'zod'] },
   nest: { packages: ['core', 'nestjs'], peers: ['@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod'] },
 };
 
@@ -34,7 +35,7 @@ try {
   const workspace = name => byName.get('@agent-inside/' + name);
   // Check before npm can resolve an incompatible peer from the registry.
   const version = workspace('core').version;
-  for (const name of ['mcp', 'nestjs']) {
+  for (const name of ['mcp', 'nestjs', 'otel']) {
     const manifest = JSON.parse(readFileSync('packages/' + name + '/package.json', 'utf8'));
     assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
   }
@@ -72,6 +73,14 @@ try {
       compile(cwd, '--skipLibCheck', 'false', '--noEmit', 'imports.mts');
       execFileSync(process.execPath, ['--input-type=module', '-e', imports], { cwd });
       if (name === 'tools' || name === 'runtime') continue;
+    }
+    if (name === 'otel') {
+      const observer = "import {openTelemetry} from '@agent-inside/otel'; const observe = openTelemetry();";
+      writeFileSync(join(cwd, 'observer.mts'), observer +
+        "const listener: (event: import('@agent-inside/core').AgentEvent) => void = observe;");
+      compile(cwd, '--noEmit', 'observer.mts');
+      execFileSync(process.execPath, ['--input-type=module', '-e', observer], { cwd });
+      continue;
     }
     if (name === 'nest') {
       copyFileSync('test/nest.mts', join(cwd, 'nest.mts'));
