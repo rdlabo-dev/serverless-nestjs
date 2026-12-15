@@ -1,6 +1,10 @@
 # @agent-inside/otel
 
-Install with `@agent-inside/core` and `@opentelemetry/api`. Configure your OpenTelemetry SDK in the host before creating the observer.
+Configure your OpenTelemetry SDK in the host before creating the observer.
+
+```sh
+npm install @agent-inside/core@0.1.0 @agent-inside/otel@0.1.0 '@opentelemetry/api@^1.10.0'
+```
 
 ```ts
 import { createAgent } from '@agent-inside/core';

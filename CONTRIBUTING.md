@@ -27,19 +27,24 @@ it print a temporary directory containing the five tested tarballs. Follow
 the [installation table](README.md#install-in-another-project) to select files
 for your app. The workspace and npm registry are unchanged.
 
-## Prepare a preview release
+## Publish a stable release
 
-1. Start from a clean checkout. Review the [public API](test/api/) and write
-   notes for users covering changes to dependencies, permissions and stored data.
-2. In a release branch, set the candidate versions in the package manifests.
-   Pin the Core peer in MCP, OpenTelemetry and NestJS to the candidate Core version. Refresh
-   the root lockfile with `npm install --package-lock-only --ignore-scripts`.
-3. Run `npm ci`, `npm run verify` and `npm run preview`. Save the tarball
-   hashes with the candidate commit. Test those exact files in downstream apps.
-4. Keep the root private. All five workspaces are currently private too.
-   Publishing requires a separate release decision and a reviewed change to
-   the selected packages. Revalidate any repacked files before publication.
-   Release Core before packages with a Core peer and use a preview tag.
+1. Review the [public API](test/api/) and add a `## X.Y.Z` section to the
+   [changelog](CHANGELOG.md) in a PR. Run `npm ci`, `npm run verify` and
+   `npm run preview`. Merge after review and check main CI.
+2. From a clean, up-to-date main checkout run `npm run release -- X.Y.Z`.
+   Use a stable version. The root is private. `np` runs the npm version
+   hook to align all five manifests, Core peer pins and the lockfile in
+   one commit, then pushes that commit and its `vX.Y.Z` tag.
+3. Follow the Release workflow on GitHub. The tag starts verification,
+   publication of the tested archives and GitHub Release creation. All five
+   packages must trust this repository and `release.yml` for npm publishing.
+   Only the publish job can request an ID token. No npm token is needed.
+4. If publication stops, rerun the failed job on the same commit. It skips an
+   existing version only if its registry integrity matches the tested archive.
+   Investigate mismatches before publishing a new version.
+5. Confirm all five npm latest tags, test a fresh install and check the public
+   release notes and tag on GitHub.
 
 In a pull request, describe the developer workflow affected, include a
 small reproduction and list checks run. Flag changes to public types,

@@ -1,0 +1,107 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency: npm-release
+defaults:
+  run:
+    shell: bash
+jobs:
+  validate:
+    if: github.repository == 'rdlabo-dev/agent-inside'
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          cache: npm
+      - name: Match the release tag to the version committed by np
+        id: tag
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$version" = "$(node -p "require('./packages/core/package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run verify
+      - name: Test the release archives
+        id: preview
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          npm run preview | tee "$RUNNER_TEMP/preview.log"
+          packs=$(sed -n 's/^Verified tarballs in //p' "$RUNNER_TEMP/preview.log")
+          test -d "$packs"
+          awk -v heading="## $VERSION" '
+            /^## / { section = ($0 == heading); next }
+            section && NF { found=1 }
+            section { print }
+            END { exit !found }
+          ' CHANGELOG.md > "$packs/notes.md"
+          echo "path=$packs" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: ${{ steps.preview.outputs.path }}
+          if-no-files-found: error
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Publish verified archives via npm trusted publishing
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          pending=()
+          for package in core auth mcp otel nestjs; do
+            file="./agent-inside-$package-$VERSION.tgz"
+            tar -xOf "$file" package/package.json | jq -e --arg name "@agent-inside/$package" \
+              '.name == $name and .version == env.VERSION and .private == false'
+            integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+            url="https://registry.npmjs.org/@agent-inside%2f$package/$VERSION"
+            status=$(curl -sS -o metadata.json -w '%{http_code}' "$url")
+            case "$status" in
+              200) test "$integrity" = "$(jq -r .dist.integrity metadata.json)" ;;
+              404) pending+=("$file") ;;
+              *) echo "Registry returned $status for $package" >&2; exit 1 ;;
+            esac
+          done
+          for file in "${pending[@]}"; do
+            npm publish "$file" --access public --provenance
+          done
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Publish the GitHub release at the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Agent Inside ${GITHUB_REF_NAME#v}" --notes-file notes.md

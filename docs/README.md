@@ -7,9 +7,14 @@
 - **Approval over HTTP.** Run the [shop example](../examples/approval.mjs) to see how the [client](http.md) validates an early reply and handles a confirmation request before the server resumes the write.
 - **Chat and MCP.** Start with [shared permissions](../examples/shared.mjs). The [restaurant example](../examples/restaurant/) adds separate limits for business operations and model usage.
 
+## Install from npm
+
+Choose the [packages and peers](../README.md#install-in-another-project) for your provider.
+MCP, NestJS and OpenTelemetry each require the matching version of Core.
+
 ## Test a local preview
 
-Run `npm ci` and `npm run preview` at the repository root. The consumer tests install local archives and check exported files, types and matching versions. Install the resulting archives you need together in one npm command. Use the same preview version for every Agent Inside dependency.
+Run `npm ci` and `npm run preview` at the repository root. The consumer tests install local archives and check exported files, types and matching versions. Install the resulting archives you need together in one npm command. Keep all Agent Inside packages on the same build.
 
 ## Learn the basics
 

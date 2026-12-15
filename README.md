@@ -12,6 +12,12 @@ in chat and let external AI clients call the same operations over MCP.
 For chat, start with `createAgent` from `@agent-inside/core/ai-sdk`.
 For your own provider without the AI SDK, import `createAgent` from `@agent-inside/core`.
 
+Install Core with the AI SDK and Zod for chat. [Other integrations](#install-in-another-project) use different dependencies.
+
+```sh
+npm install @agent-inside/core@0.1.0 'ai@^6.0.191' 'zod@^4.5.4'
+```
+
 [Set up the offline examples](#try-it-offline) once, then choose a starting point.
 These commands need no API key.
 
@@ -154,7 +160,7 @@ for the checks your app still owns.
 
 ## Try it offline
 
-Use Node.js 22 (22.19.0 or later) and npm from the repository root. This preview runs from source.
+Use Node.js 22 (22.19.0 or later) and npm from the repository root. The offline examples run from source.
 These commands need no API key and send no model requests.
 
 ```sh
@@ -198,26 +204,27 @@ These modes **make paid requests**. Try “How many red bottles?” followed by
 
 ### Install in another project
 
-This source preview is unpublished. Run `npm ci` and `npm run preview` in this repository.
-The command builds the packages, installs them in isolated projects and prints
-the directory containing the tested tarballs. Install the files you need by path.
+Install only the packages you use. MCP, NestJS and OpenTelemetry require the
+same exact version of Core. For a custom provider, start with Core alone.
 
-| Entry point | Tarballs | npm dependencies |
+```sh
+npm install @agent-inside/core@0.1.0
+```
+
+| Entry point | Agent Inside packages | Additional dependencies |
 | --- | --- | --- |
-| Chat with a custom provider | Core | None |
-| Workers AI | Core | `zod@4` |
-| Chat with AI SDK models | Core | `ai@^6.0.191 zod@4` |
-| MCP only | Core, MCP | `zod@4` |
-| Chat and MCP | Core, MCP | `zod@4`, plus `ai` for SDK models |
-| Shared permissions with your own login | Core, MCP | See [existing permissions](#reuse-an-existing-login-and-permissions) |
-| Built-in personal tokens or OAuth integration | Add Auth | See the [auth guide](packages/auth/) |
-| NestJS injection | Core, NestJS | An existing NestJS 12 app with `@nestjs/common@12`, plus peers for your provider |
-| OpenTelemetry | Core, OTel | `@opentelemetry/api@^1.10.0` |
+| Chat with a custom provider | [Core](packages/core/) | None |
+| Workers AI | Core | `zod@^4.5.4` |
+| Chat with AI SDK models | Core | `ai@^6.0.191 zod@^4.5.4` |
+| MCP only | Core, [MCP](packages/mcp/) | `zod@^4.5.4` |
+| Chat and MCP | Core, MCP | `zod@^4.5.4`, plus `ai@^6.0.191` for SDK models |
+| Shared permissions with your own login | Core, MCP | `zod@^4.5.4` and [your existing login](#reuse-an-existing-login-and-permissions) |
+| Built-in personal tokens or OAuth integration | Add [Auth](packages/auth/) | See the [auth guide](packages/auth/) |
+| NestJS injection | Core, [NestJS](packages/nestjs/) | `@nestjs/common@^12.0.0`, plus peers for your provider |
+| OpenTelemetry | Core, [OTel](packages/otel/) | `@opentelemetry/api@^1.10.0` |
 
-Add `zod@4` to your own project if you import it in tool definitions.
-
-For a first offline chat in another project, install the Core tarball and
-`ai@^6.0.191 zod@4`. Copy `examples/example.mjs` and `examples/support/`
+For a first offline chat in another project, install the AI SDK chat dependencies
+above. Copy `examples/example.mjs` and `examples/support/`
 from this checkout, preserving the paths. Run `node examples/example.mjs red`
 and expect `red: 12 bottles`. With the same dependencies, copy and run
 [`history.mjs`](examples/history.mjs) or [`approval.mjs`](examples/approval.mjs)
@@ -225,9 +232,14 @@ under `examples/`. For approval and the [restart walkthrough](docs/conversations
 also copy `examples/file-threads.mjs`.
 
 To run the authenticated example in another project, copy `examples/shared.mjs`
-and `examples/support/` into the same paths there. Alongside the three tarballs,
-run `npm install ai@6 zod@4 @modelcontextprotocol/client@2.5.0` followed by
-`node examples/shared.mjs shortage`. The MCP client is a demo dependency.
+and `examples/support/` into the same paths there. The MCP client is a demo dependency.
+
+```sh
+npm install @agent-inside/core@0.1.0 @agent-inside/mcp@0.1.0 @agent-inside/auth@0.1.0 \
+  'ai@^6.0.191' 'zod@^4.5.4' @modelcontextprotocol/client@2.5.0
+node examples/shared.mjs shortage
+```
+
 Copy `examples/playground.mjs` as well for `node examples/playground.mjs --shared shortage`.
 
 Check [provider dependencies](docs/providers/README.md)
@@ -278,10 +290,10 @@ omit the AI SDK dependency, see [provider capabilities](docs/providers/README.md
 
 ## First conversation
 
-After installing the Core tarball, install the peers for this OpenRouter example.
+Install Core and the OpenRouter dependencies.
 
 ```sh
-npm install 'ai@^6.0.191' zod@4 '@openrouter/ai-sdk-provider@^2.9.1' '@openrouter/sdk@^1.4.25'
+npm install @agent-inside/core@0.1.0 'ai@^6.0.191' 'zod@^4.5.4' '@openrouter/ai-sdk-provider@^2.9.1' '@openrouter/sdk@^1.4.25'
 ```
 
 Save the following as `first.mjs`.
@@ -431,3 +443,9 @@ in that scope. Use durable conversation and usage stores across workers.
 - [Evaluation](eval/) compares behavior offline by default.
 
 Run the [offline conformance suite](test/README.md) with `npm run conformance`. Run `npm run verify` from the repository root. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
+
+## Releases
+
+See the [changelog](CHANGELOG.md) for release notes. Maintainers run
+`npm run release -- X.Y.Z` from the reviewed main commit to publish all five
+packages and the GitHub release. See the [release checklist](CONTRIBUTING.md#publish-a-stable-release).
