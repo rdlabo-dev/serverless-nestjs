@@ -98,6 +98,7 @@ const summary = modes.map((mode) => {
     ...(compareReview && {
       reviewBytes: cases.flatMap(r => r.reviews).reduce((sum, review) => sum + review.bytes, 0),
     }),
+    generations: cases.reduce((total, row) => total + row.models.length, 0),
     completion: rate('success'),
     answerMatch: 1 - rate('mismatch'),
     extraCalls: sum('extraCalls'),
