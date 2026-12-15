@@ -45,5 +45,14 @@
     "error": "exhausted",
     "evidence": [],
     "tokens": {"sdk":138,"workers":138}
+  },
+  {
+    "question": "Count red once.",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
+    "reviews": [["stock:red","accept"],["12","accept"]],
+    "calls": ["stock:red"],
+    "text": "12",
+    "evidence": [[12]],
+    "tokens": {"sdk":147,"workers":207}
   }
 ]

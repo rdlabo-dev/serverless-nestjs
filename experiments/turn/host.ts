@@ -17,7 +17,7 @@ function inventory(calls: string[]) {
 }
 
 export async function replay(scenario: typeof cases[number]) {
-  const turn = new Turn(scenario.maxSteps ?? 5, 'stock', 'reserve');
+  const turn = new Turn(scenario.maxSteps ?? 5, ['stock'], ['reserve']);
   const calls: string[] = [];
   const tools = inventory(calls);
   const reviewed: string[] = [];

@@ -17,7 +17,7 @@ const runtime = initSync({ module });
 console.log({ wasmBytes: wasm.length, gzipBytes: gzipSync(wasm).length,
   initMs: performance.now() - start, memoryBytes: runtime.memory.buffer.byteLength });
 const node = await Promise.all(cases.map(replay));
-const python = JSON.parse(execFileSync('.venv/bin/python', ['host.py'], { input: JSON.stringify(cases) }));
+const python = JSON.parse(execFileSync('.venv/bin/python', ['-I', 'host.py'], { input: JSON.stringify(cases) }));
 assert.deepEqual(python, node);
 for (const [i, c] of cases.entries()) {
   const result = node[i];

@@ -1,5 +1,5 @@
 // Private replay slice. The host supplies validated proposals and owns all I/O.
-// This fixture catalog has a single read and a single pre-approved local action.
+// The host must authorize a write after review and before calling its handler.
 #[cfg(not(target_arch = "wasm32"))]
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ enum Phase {
     Generate,
     Review(Vec<Call>, usize),
     Answer(String),
-    Read(usize),
+    Read(Vec<Call>),
     Write,
     End,
 }
@@ -35,12 +35,13 @@ enum Phase {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 #[cfg_attr(not(target_arch = "wasm32"), pyclass)]
 pub struct Turn {
-    read: String,
-    action: String,
+    reads: Vec<String>,
+    actions: Vec<String>,
     phase: Phase,
     remaining: u32,
     promoted: bool,
     rejected: Vec<Call>,
+    completed: Vec<Call>,
 }
 
 impl Turn {
@@ -50,7 +51,8 @@ impl Turn {
         }
         self.remaining -= 1;
         self.phase = Phase::Generate;
-        json!({"generate":{"promoted":self.promoted, "evidence":evidence}})
+        let required = self.rejected.last().map(|call| &call.name);
+        json!({"generate":{"promoted":self.promoted, "evidence":evidence, "required":required}})
     }
 
     fn review(&mut self, calls: Vec<Call>, index: usize) -> Value {
@@ -71,14 +73,30 @@ impl Turn {
             Phase::Generate => {
                 match serde_json::from_value(input).map_err(|_| "invalid proposal")? {
                     Proposal::Calls { calls } => {
-                        if !matches!(calls.len(), 1..=2)
-                            || !(calls.iter().all(|c| c.name == self.read)
-                                || (calls.len() == 1 && calls[0].name == self.action))
-                            || (calls.len() == 2 && calls[0] == calls[1])
+                        let read = |c: &Call| self.reads.contains(&c.name);
+                        let action = |c: &Call| self.actions.contains(&c.name);
+                        let allowed = match calls.as_slice() {
+                            [one] => read(one) != action(one),
+                            [a, b] => a != b && calls.iter().all(|c| read(c) && !action(c)),
+                            _ => false,
+                        };
+                        if !allowed
+                            || self.rejected.last().is_some_and(|prior| {
+                                calls.iter().any(|call| call.name != prior.name)
+                            })
                         {
                             return Err("invalid batch");
                         }
+                        // A completed read invalidates the whole batch before review.
+                        // A generation that misses review promotes the next attempt.
+                        if calls.iter().any(|c| self.completed.contains(c)) {
+                            self.promoted = true;
+                            return Ok(self.generate(Value::Null));
+                        }
                         self.review(calls, 0)
+                    }
+                    Proposal::Answer { .. } if !self.rejected.is_empty() => {
+                        return Err("expected corrected arguments");
                     }
                     Proposal::Answer { text } => {
                         let request = json!({"review":{"text":text}});
@@ -90,12 +108,13 @@ impl Turn {
             Phase::Review(calls, index) => match input.as_str() {
                 Some("accept") if index + 1 < calls.len() => self.review(calls, index + 1),
                 Some("accept") => {
-                    self.phase = if calls[0].name == self.action {
+                    let request = json!({"execute":calls});
+                    self.phase = if self.actions.contains(&calls[0].name) {
                         Phase::Write
                     } else {
-                        Phase::Read(calls.len())
+                        Phase::Read(calls)
                     };
-                    json!({"execute":calls})
+                    request
                 }
                 Some("arguments") => {
                     self.rejected.push(calls[index].clone());
@@ -107,7 +126,12 @@ impl Turn {
                 }
                 _ => return Err("unsupported verdict"),
             },
-            Phase::Read(count) if input.as_array().is_some_and(|values| values.len() == count) => {
+            Phase::Read(calls)
+                if input
+                    .as_array()
+                    .is_some_and(|values| values.len() == calls.len()) =>
+            {
+                self.completed.extend(calls);
                 self.rejected.clear();
                 self.generate(input)
             }
@@ -133,14 +157,15 @@ impl Turn {
     }
 }
 
-fn start(remaining: u32, read: String, action: String) -> Turn {
+fn start(remaining: u32, reads: Vec<String>, actions: Vec<String>) -> Turn {
     Turn {
-        read,
-        action,
+        reads,
+        actions,
         phase: Phase::Start,
         remaining,
         promoted: false,
         rejected: vec![],
+        completed: vec![],
     }
 }
 
@@ -148,8 +173,8 @@ fn start(remaining: u32, read: String, action: String) -> Turn {
 #[wasm_bindgen]
 impl Turn {
     #[wasm_bindgen(constructor)]
-    pub fn new(steps: u32, read: String, action: String) -> Self {
-        start(steps, read, action)
+    pub fn new(steps: u32, reads: Vec<String>, actions: Vec<String>) -> Self {
+        start(steps, reads, actions)
     }
     pub fn step(&mut self, response: &str) -> Result<String, String> {
         self.step_json(response).map_err(String::from)
@@ -160,8 +185,8 @@ impl Turn {
 #[pymethods]
 impl Turn {
     #[new]
-    fn new(steps: u32, read: String, action: String) -> Self {
-        start(steps, read, action)
+    fn new(steps: u32, reads: Vec<String>, actions: Vec<String>) -> Self {
+        start(steps, reads, actions)
     }
     fn step(&mut self, response: &str) -> PyResult<String> {
         self.step_json(response)
@@ -171,7 +196,7 @@ impl Turn {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[pymodule]
-fn turn_probe(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Turn>()
 }
 
@@ -182,7 +207,7 @@ mod tests {
     #[test]
     fn a_write_receipt_closes_the_turn_even_if_malformed() {
         for receipt in [json!(["Reserved red."]), Value::Null] {
-            let mut turn = start(5, "stock".into(), "reserve".into());
+            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
             turn.advance(Value::Null).unwrap();
             turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]}))
                 .unwrap();
@@ -199,7 +224,7 @@ mod tests {
     #[test]
     fn reject_mixed_or_duplicate_batches_before_review() {
         for name in ["reserve", "stock"] {
-            let mut turn = start(5, "stock".into(), "reserve".into());
+            let mut turn = start(5, vec!["stock".into()], vec!["reserve".into()]);
             turn.advance(Value::Null).unwrap();
             let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
                                         {"name":name,"args":{"qty":2,"sku":"red"}}]});
