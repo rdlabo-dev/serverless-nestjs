@@ -101,3 +101,19 @@ test('missing settlement data never acts like an explicit release', async () => 
   await assert.rejects(grant.settle(undefined), /Invalid/);
   assert.equal((await budget.reserve(1)).reply.status, 429);
 });
+
+test('invalid dispatch grants settle unused holds before returning an error', async () => {
+  const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }] });
+  const agent = createAgent({
+    provider: actionSdk([]),
+    budget: {
+      ...budget,
+      async reserve(n) {
+        const { admitTool, ...grant } = await budget.reserve(n);
+        return grant;
+      },
+    },
+  });
+  assert.equal((await agent.run('stock')).errorCode, 'internal_error');
+  assert.equal((await budget.reserve(1)).grantedTokens, 1);
+});
