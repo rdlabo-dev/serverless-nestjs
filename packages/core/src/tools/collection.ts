@@ -1,9 +1,10 @@
+import { checkedOutput, projectOutput, type Projection } from './output.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { bindTools, tool, type ToolOperation } from './registry.js';
 import { approvedAction } from './receipt.js';
-import { deferredStart, type ToolContext, type ActionProjection } from './terminal.js';
+import { deferredStart, type ToolContext } from './terminal.js';
 
 export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
@@ -31,30 +32,32 @@ interface Rule<P> {
   description: string;
 }
 
-type CatalogRead<C, P, S extends ToolInput, R> = Rule<P> & {
+type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Rule<P> & {
   kind: 'read';
   /** Page model-facing JSON while keeping the trusted catalog.read result intact. */
   paginate?: boolean;
   inputSchema: S;
-  execute(input: ArgumentsOf<S>, context: C): Promise<R>;
+  outputSchema?: StandardSchemaV1<Raw, Value>;
+  execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
   toModelOutput?: never;
 };
 
-export type RegisterTool<C extends object, P extends string> = <S extends ToolInput, R>(
-  definition:
-    | CatalogRead<C, P, S, R>
-    | (Rule<P> & {
-        inputSchema: S;
-        kind: 'action';
-        toModelOutput?: ActionProjection<R>;
-      } & (
-          | { execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>; prepare?: never }
-          | {
-              execute?: never; /** Read-only checks; return the write to run after a fresh check. */
-              prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
-            }
-        )),
-) => void;
+type CatalogAction<C, P, S extends ToolInput, R, Raw> = Rule<P> & {
+  inputSchema: S;
+  kind: 'action';
+} & Projection<R, Raw> & (
+  | { execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>; prepare?: never }
+  | {
+      execute?: never;
+      /** Read-only checks. Return the write to run after a fresh check. */
+      prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
+    }
+);
+
+export interface RegisterTool<C extends object, P extends string> {
+  <S extends ToolInput, R, Value = R, Raw = unknown>(definition: CatalogRead<C, P, S, R, Value, Raw>): void;
+  <S extends ToolInput, R, Raw = unknown>(definition: CatalogAction<C, P, S, R, Raw>): void;
+}
 
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
   readonly [name: string]: CatalogTool<C>;
@@ -62,12 +65,12 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
 
 export interface ToolCatalog<C, P> {
   /** Invoke only an exact registered read. Actions cannot be called through this method. */
-  read<S extends ToolInput, R>(
-    definition: CatalogRead<C, P, S, R>,
+  read<S extends ToolInput, R, Value = R, Raw = unknown>(
+    definition: CatalogRead<C, P, S, R, Value, Raw>,
     input: StandardSchemaV1.InferInput<NoInfer<S>>,
     services: C,
     signal?: AbortSignal,
-  ): Promise<NonNullable<R> | null>;
+  ): Promise<NonNullable<Value> | null>;
   tools: CatalogTools<C>;
   rules: readonly Rule<P>[];
   access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
@@ -90,7 +93,9 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     (rule.kind === 'read' || typeof context.approve === 'function') &&
     options.visible(rule, context.services) === true;
   const scope = options.scope ?? (<T>(_: C, work: () => Promise<T>) => work());
-  const add: RegisterTool<C, P> = (definition) => {
+  const add = <S extends ToolInput, R, Value, Raw>(
+    definition: CatalogRead<C, P, S, R, Value, Raw> | CatalogAction<C, P, S, R, Raw>,
+  ) => {
     const { name, kind, permission, description, inputSchema } = definition;
     if (kind !== 'read' && kind !== 'action') throw new TypeError('Unsupported tool kind');
     if (!name.trim() || Object.hasOwn(tools, name)) throw new TypeError('Expected a unique tool name');
@@ -106,10 +111,13 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       request.abortSignal?.throwIfAborted();
     };
     if (definition.kind === 'read') {
+      const lookup = definition.outputSchema
+        ? checkedOutput(definition.outputSchema, definition.execute.bind(definition))
+        : definition.execute.bind(definition);
       const execute = (input: Input, request: ToolContext<CatalogRequest<C>>) =>
         scope(request.context.services, async () => {
           await check(input, request);
-          return (await definition.execute(input, request.context.services)) ?? null;
+          return (await lookup(input, request.context.services)) ?? null;
         });
       const read = tool({ kind: 'read', description, inputSchema, execute });
       tools[name] = definition.paginate
@@ -154,12 +162,13 @@ export function createToolCatalog<C extends object, P extends string>(options: {
           });
         },
       );
+      const project = projectOutput(definition);
       tools[name] = tool({
         kind: 'action',
         description,
         inputSchema,
         ...action,
-        ...(definition.toModelOutput && { toModelOutput: definition.toModelOutput }),
+        ...(project && { toModelOutput: project }),
       });
     }
   };
@@ -172,15 +181,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   }
   return {
     /** A trusted host can invoke only the exact registered read, never an action or a look-alike. */
-    async read<S extends ToolInput, R>(
-      definition: CatalogRead<C, P, S, R>,
+    async read<S extends ToolInput, R, Value = R, Raw = unknown>(
+      definition: CatalogRead<C, P, S, R, Value, Raw>,
       input: StandardSchemaV1.InferInput<NoInfer<S>>,
       services: C,
       signal?: AbortSignal,
-    ): Promise<NonNullable<R> | null> {
+    ): Promise<NonNullable<Value> | null> {
       const invoke = reads.get(definition);
       if (!invoke) throw new TypeError('Expected a registered read');
-      return (await invoke(input, services, signal)) as NonNullable<R> | null;
+      return (await invoke(input, services, signal)) as NonNullable<Value> | null;
     },
     tools: Object.freeze(Object.assign(
       Object.fromEntries<CatalogTool<C>>(

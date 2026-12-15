@@ -311,3 +311,25 @@ approval and dispatch. Array order is significant. A receipt is single-use.
 The optional `onActionStart` on a bound operation is a best-effort notification.
 Exceptions and rejected promises from it do not stop a write. Put all admission
 decisions in the authorization and approval callbacks.
+
+## Validate the public result
+
+Set `outputSchema` on a portable read to validate or transform its result
+before paging, history or delivery to chat and MCP. The schema can be any
+Standard Schema validator, including asynchronous ones. A failed validation
+withholds the result. A trusted `catalog.read` gets the validated, unpaged value.
+
+```ts
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Check warehouse stock',
+  inputSchema: z.object({ sku: z.string() }),
+  execute: ({ sku }) => inventory.find(sku),
+  outputSchema: z.object({ quantity: z.number().int() }),
+});
+```
+
+For actions, `outputSchema` validates only the fields explicitly selected by
+`toModelOutput`. If projection or validation fails after the write, chat and
+MCP receive only `{ status: 'completed' }`. The write is never repeated to fix
+its presentation. Proposals cannot have an output schema.

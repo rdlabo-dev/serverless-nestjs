@@ -40,6 +40,7 @@ interface GuardedTool<S extends ToolInput, Context, Reply, Name extends string> 
   description: string;
   inputSchema: S;
   permissions?: never;
+  outputSchema?: never;
   kind?: never;
   paginate?: never;
   approve?: never;
@@ -86,6 +87,7 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
   if (typeof input !== 'string') {
     checkNoPermissions(input);
+    if ('outputSchema' in input) throw new TypeError('Use a portable tool for outputSchema');
     if ('paginate' in input) throw new TypeError('Use a portable read for pagination');
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
       throw new TypeError('Use defineTool with kind "action" and approve for an operation requiring confirmation');

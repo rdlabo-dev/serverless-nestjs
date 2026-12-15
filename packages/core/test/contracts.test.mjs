@@ -180,7 +180,7 @@ function actionWorkers(log) {
 }
 
 function testAgentContract(name, connect) {
-  for (const mode of ['private', 'projected', 'denied', 'projection error']) {
+  for (const mode of ['private', 'projected', 'denied', 'projection error', 'invalid output']) {
     test(name + ' action output ' + mode, async () => {
       const log = [],
         saved = new Map();
@@ -198,6 +198,7 @@ function testAgentContract(name, connect) {
         ...(mode === 'private'
           ? {}
           : {
+              ...(mode === 'invalid output' && { outputSchema: z.never() }),
               toModelOutput(result) {
                 projects++;
                 if (mode === 'projection error') throw new Error('never-publish');
