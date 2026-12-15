@@ -402,7 +402,7 @@ test('the same projection round trips through JSON and SSE without reserving bus
         },
       });
       assert.deepEqual(await client.send('stock'), {
-        data, meta: { threadId: turn.threadId, usage: { totalTokens: turn.usage.totalTokens } },
+        finishReason: 'completed', data, meta: { threadId: turn.threadId, usage: { totalTokens: turn.usage.totalTokens } },
       });
     }
   }

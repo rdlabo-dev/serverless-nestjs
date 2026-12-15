@@ -1,0 +1,81 @@
+// One signed-in user, one process, no network. The model is scripted.
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileThreads } from './file-threads.mjs';
+import { tool, ToolKind } from '@agent-inside/core';
+import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { workersProvider } from '@agent-inside/core/cloudflare';
+import { createAgentClient } from '@agent-inside/core/client';
+import { immediateReply, readAgentRequest } from '@agent-inside/core/http';
+import { skuProvider } from './support/local-provider.mjs';
+
+const provider = skuProvider('reserve', () => 'Done');
+/** @param {string} message */
+const reply = (message) => ({ message });
+const selection = createAgentHandler({
+  provider: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
+  reply,
+  schema: z.object({ message: z.string() }),
+  tools: {},
+  prepare: () => immediateReply({ message: 'Select a shop first.' }),
+});
+
+const reservations = new Set();
+const reserve = tool({
+  kind: ToolKind.Action,
+  description: 'Reserve one bottle',
+  inputSchema: z.strictObject({ sku: z.literal('red') }),
+  approve: ({ sku }) => ({ summary: 'Reserve one ' + sku + ' bottle?', version: '1' }),
+  execute(_, { idempotencyKey }) {
+    reservations.add(idempotencyKey);
+  },
+});
+const directory = await mkdtemp(join(tmpdir(), 'approval-'));
+const conversations = await fileThreads(directory);
+// A private demo directory with one writer. Reject concurrent attempts.
+conversations.withLock = async (_, work) => {
+  const lock = join(directory, 'busy');
+  await mkdir(lock);
+  try { return await work(); } finally { await rmdir(lock); }
+};
+const agent = createAgent({
+  provider,
+  tools: { reserve },
+  storage: { conversations },
+  execution: { interrupts: true, version: 'inventory-v1' },
+});
+
+// In a server, derive this scope from the authenticated session on every request.
+let shop;
+const client = createAgentClient({
+  endpoint: 'https://example.test/reserve',
+  replySchema: z.strictObject({ message: z.string() }),
+  async fetch(url, init) {
+    const request = new Request(url, init);
+    if (!shop) return selection.handle(request);
+    const { message } = await readAgentRequest(request);
+    return (await agent.startThread({ scope: [shop, 'staff'] }).run(message)).toResponse();
+  },
+});
+
+const early = await client.send('red');
+assert.equal(early.finishReason, 'completed');
+assert.equal(early.meta.usage.totalTokens, 0);
+console.log(early.data.message);
+
+shop = 'north';
+const result = await client.send('red');
+assert.equal(result.finishReason, 'interrupted');
+assert.equal(reservations.size, 0);
+console.log(result.interrupt.summary);
+
+// Simulate an explicit click. The server reloads the scoped thread, never new tool arguments.
+const thread = agent.resumeThread(result.meta.threadId, { scope: [shop, 'staff'] });
+const confirmed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
+assert.equal(confirmed.finishReason, 'completed');
+assert.equal(reservations.size, 1);
+console.log(confirmed.text);
+await rm(directory, { recursive: true });

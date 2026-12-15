@@ -2,19 +2,16 @@ import { start, type AgentInput } from './agent/input.js';
 import { requestBody } from './transport/input.js';
 export { readAgentRequest } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { TurnResponse } from './transport/wire.js';
-export type { TurnResponse } from './transport/wire.js';
+import type { ClientResult } from './transport/wire.js';
+export type { AgentResponse, ClientResult, ResponseMetadata } from './transport/wire.js';
 import { createParser } from 'eventsource-parser';
-import { parseReply, type StructuredClientReply, type ReplySchema } from './transport/reply.js';
-export type { StructuredClientReply } from './transport/reply.js';
-import type { Checkpoint } from './context/compaction.js';
+import { parseReply, type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';
 
 export const agentAccept = 'text/event-stream, application/json;q=0.9';
 export function isEventStream(contentType: string | null): boolean {
   return contentType?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream';
 }
-export type ClientReply<Reply extends object = TurnResponse> = Reply & { checkpoint?: Checkpoint };
 type Progress = (stage: string, detail?: string) => void;
 
 export class AgentClientError extends Error {
@@ -63,11 +60,11 @@ interface Decoder<R> {
 }
 
 type DecoderOptions = { onProgress?: Progress; replySchema?: StandardSchemaV1<unknown, unknown> };
-export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientReply>;
+export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientResult>;
 export function createReplyDecoder<R>(options: {
   onProgress?: Progress;
   replySchema: ReplySchema<R>;
-}): Decoder<StructuredClientReply<R>>;
+}): Decoder<ClientResult<R>>;
 export function createReplyDecoder(options?: DecoderOptions) {
   return decoderFor(options);
 }
@@ -166,19 +163,19 @@ interface ClientOptions {
   };
 }
 type SendOptions = { context?: object; onProgress?: Progress; signal?: AbortSignal };
-export interface AgentClient<R = ClientReply> {
+export interface AgentClient<R = ClientResult> {
   send(message: AgentInput, options?: SendOptions): Promise<R>;
 }
-export function createAgentClient(options: ClientOptions & { replySchema?: never }): AgentClient<ClientReply>;
+export function createAgentClient(options: ClientOptions & { replySchema?: never }): AgentClient<ClientResult>;
 export function createAgentClient<R>(
   options: ClientOptions & { replySchema: ReplySchema<R> },
-): AgentClient<StructuredClientReply<R>>;
+): AgentClient<ClientResult<R>>;
 export function createAgentClient(options: ClientOptions & { replySchema?: StandardSchemaV1<unknown, unknown> }) {
   return {
     async send(
       input: AgentInput,
       { context = {}, onProgress, signal }: SendOptions = {},
-    ): Promise<ClientReply | StructuredClientReply<unknown>> {
+    ): Promise<ClientResult<unknown>> {
       const headers = new Headers(options.headers);
       headers.set('Accept', agentAccept);
       const { input: message, media } = start(input);
@@ -216,9 +213,10 @@ export function createAgentClient(options: ClientOptions & { replySchema?: Stand
       signal?.throwIfAborted();
       const result = await finishReply(() => decoder.finish(json), signal);
       signal?.throwIfAborted();
-      if (transcript) {
-        const meta = 'meta' in result ? result.meta : result;
-        meta.checkpoint = transcript.advance(meta.checkpoint);
+      if (transcript && result.finishReason === 'completed') {
+        const checkpoint = transcript.advance(result.meta.checkpoint);
+        if (checkpoint) result.meta.checkpoint = checkpoint;
+        else delete result.meta.checkpoint;
       }
       return result;
     },

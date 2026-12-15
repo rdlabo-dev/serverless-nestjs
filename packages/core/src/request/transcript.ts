@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { RuntimeTurn } from './options.js';
 import { agentError } from '../transport/errors.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
+import { immediate, type ImmediateReply } from './immediate.js';
 
 export type ConversationInput = {
   latest: string;
@@ -15,14 +16,14 @@ const publicEvents = z.array(z.object({ turn: z.number().int().nonnegative(), ev
 type Awaitable<T> = T | Promise<T>;
 
 /** A transcript owns both fields, so inference cannot use a different message than the one the host approved. */
-export type RequestSource<I, Q extends ConversationInput, Turn> =
+export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends object> =
   | {
       transcript?: never;
-      prepare: (input: I) => Awaitable<Response | (Turn & { message: string })>;
+      prepare: (input: I) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message: string })>;
     }
   | {
       transcript: { shareEvents?: boolean; read: (input: NoInfer<I>) => Q };
-      prepare: (input: I, question: Q) => Awaitable<Response | (Turn & { message?: never; history?: never })>;
+      prepare: (input: I, question: Q) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message?: never; history?: never })>;
     };
 
 export type PreparedTurn = {
@@ -31,13 +32,13 @@ export type PreparedTurn = {
 };
 
 export function bindSource(
-  options: RequestSource<object, ConversationInput, RuntimeTurn>,
-): (input: object) => Promise<Response | PreparedTurn> {
+  options: RequestSource<object, ConversationInput, RuntimeTurn, object>,
+): (input: object) => Promise<Response | ImmediateReply<object> | PreparedTurn> {
   if (options.transcript === undefined) {
     const prepare = options.prepare.bind(options);
     return async (input) => {
       const request = await prepare(input);
-      return request instanceof Response ? request : { request };
+      return request instanceof Response || immediate in request ? request : { request };
     };
   }
   if (typeof options.transcript?.read !== 'function') throw new TypeError('Supply a transcript reader');
@@ -55,7 +56,7 @@ export function bindSource(
     const { latest, history } = question;
     if (typeof latest !== 'string' || !latest.trim()) return agentError('invalid_request');
     const request = await prepare(input, question);
-    if (request instanceof Response) return request;
+    if (request instanceof Response || immediate in request) return request;
     if ('message' in request || 'history' in request)
       throw new TypeError('The transcript supplies message and history');
     return {

@@ -1,4 +1,5 @@
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { immediateReply } from '@agent-inside/core/http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -18,6 +19,52 @@ const provider = workersProvider(
 );
 const base = { schema: z.object({}), provider, tools: {}, reply: (message) => ({ message }) };
 const input = { memory: { checkpoint: { through: 'a', summary: 'unrelated history' } } };
+
+for (const transcript of [undefined, { read: () => ({ latest: 'hello', history: [] }) }]) {
+  test('prepare returns only typed immediate successes or HTTP errors, transcript=' + !!transcript, async () => {
+    const data = { message: 'Select a shop', budget: 42 };
+    const screen = prepare => createAgentHandler({ ...base, transcript, prepare, presentation: assert.fail });
+    const send = (agent, accept) => agent.handle(new Request('https://app.test', {
+      method: 'POST', body: '{}', headers: { accept },
+    }));
+    const routes = [
+      agent => agent.plan({}),
+      agent => agent.run({}),
+      agent => send(agent, 'application/json'),
+      agent => send(agent, 'text/event-stream'),
+    ];
+    for (const route of routes) {
+      const response = await route(screen(async () => immediateReply(data)));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await response.json(), { data, meta: { threadId: null, usage: { totalTokens: 0 } } });
+      for (const status of [403, 503]) {
+        const error = new Response('denied', { status });
+        assert.equal(await route(screen(() => error)), error);
+      }
+      for (const status of [200, 204, 302]) {
+        await assert.rejects(route(screen(() => new Response(null, { status }))), /immediateReply/);
+      }
+    }
+  });
+}
+
+test('immediate replies reject non-JSON data', async () => {
+  const invalid = { optional: undefined, message: Promise.reject(Error('first')), extra: [Promise.reject(Error('second'))] };
+  invalid.loop = invalid;
+  assert.throws(() => immediateReply(invalid), TypeError);
+  await new Promise(resolve => setImmediate(resolve));
+  for (const value of [undefined, new Response(), { count: NaN }, Promise.resolve({ message: 'later' })])
+    assert.throws(() => immediateReply(value), TypeError);
+});
+
+test('the selected payload cannot change after prepare creates an immediate reply', async () => {
+  const data = { message: 'public' };
+  const response = immediateReply(data);
+  data.message = 'private';
+  const reply = await createAgentHandler({ ...base, prepare: () => response }).run({});
+  assert.deepEqual((await reply.json()).data, { message: 'public' });
+});
 
 test('load a selected record once after access, before inference, without sharing wider memory', async () => {
   let calls = 0;

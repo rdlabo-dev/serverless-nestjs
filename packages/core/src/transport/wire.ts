@@ -16,9 +16,19 @@ export interface Interrupt {
   readonly summary: string;
   readonly expiresAt: number;
 }
-export type TurnResponse = {
-  text: string;
+export interface ResponseMetadata {
   threadId: string | null;
   usage: TokenReport['usage'];
   budget?: TokenBudget;
-} & ({ finishReason: 'completed' } | { finishReason: 'interrupted'; threadId: string; interrupt: Interrupt });
+  checkpoint?: { through: string; summary: string };
+}
+
+/** Successful JSON body or terminal SSE reply, before client validation. */
+export type AgentResponse<T = { text: string; finishReason: 'completed' }> =
+  | { data: T; meta: ResponseMetadata & { interrupt?: never } }
+  | { data: { text: string }; meta: ResponseMetadata & { threadId: string; interrupt: Interrupt; checkpoint?: never } };
+
+/** Validated business data or a control message, never both. */
+export type ClientResult<T = { text: string }> =
+  | { finishReason: 'completed'; data: T; meta: ResponseMetadata }
+  | { finishReason: 'interrupted'; interrupt: Interrupt; meta: ResponseMetadata & { threadId: string } };

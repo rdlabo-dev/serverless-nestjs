@@ -340,7 +340,7 @@ for (const mode of ['json', 'sse']) {
     await assert.rejects(cancelling.send('test', { signal: controller.signal }), { name: 'AbortError' });
     assert.equal(advanced, 0);
     payload = turn;
-    assert.equal((await client.send('test')).text, 'done');
+    assert.equal((await client.send('test')).data.text, 'done');
     payload = envelope({ message: 'ok' });
     assert.equal((await custom.send('test')).meta.usage.totalTokens, 1);
     assert.equal(advanced, 2);
@@ -352,8 +352,8 @@ test('custom transports validate JSON and SSE with the same payload and accounti
   const reply = envelope({ stock: 12 }, { usage: { totalTokens: 42 } });
   const decoder = createReplyDecoder({ replySchema });
   decoder.feed('event: reply\ndata: ' + JSON.stringify(reply) + '\n\n');
-  assert.deepEqual(await decoder.finish(), reply);
-  assert.deepEqual(await createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), reply);
+  assert.deepEqual(await decoder.finish(), { ...reply, finishReason: 'completed' });
+  assert.deepEqual(await createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), { ...reply, finishReason: 'completed' });
   for (const invalid of [envelope({ stock: '12' }), envelope(reply.data, { usage: { totalTokens: -1 } }), envelope(reply.data, { budget: {} })]) {
     await assert.rejects(createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
       status: 502,
@@ -384,7 +384,7 @@ test('client accepts async Valibot validation without a model converter', async 
   const replySchema = v.pipeAsync(v.strictObject({ n: v.number() }), v.transformAsync(async ({ n }) => ({ count: n })));
   const decoder = createReplyDecoder({ replySchema });
   decoder.feed('event: reply\ndata: {"data":{"n":2},"meta":{"threadId":null,"usage":{"totalTokens":4}}}\n\n');
-  assert.deepEqual(await decoder.finish(), envelope({ count: 2 }, { usage: { totalTokens: 4 } }));
+  assert.deepEqual(await decoder.finish(), { ...envelope({ count: 2 }, { usage: { totalTokens: 4 } }), finishReason: 'completed' });
   await assert.rejects(decoder.finish(), AgentClientError);
 });
 
@@ -405,4 +405,28 @@ test('cancellation settles a pending reply without waiting for validation or adv
   controller.abort();
   await assert.rejects(result, { name: 'AbortError' });
   pending.reject(new Error('late failure'));
+});
+
+test('structured clients validate controls before application schemas over JSON and SSE', async () => {
+  const interrupt = { summary: 'Reserve?', interruptId: 'confirm', expiresAt: 100 };
+  const meta = { threadId: 'thread', interrupt, usage: { totalTokens: 3 } };
+  const data = { text: interrupt.summary };
+  const replySchema = z.any().transform(() => assert.fail('Control reached business validation'));
+  for (const stream of [true, false]) {
+    const decode = (payload) => {
+      const decoder = createReplyDecoder({ replySchema });
+      if (!stream) return decoder.finish(JSON.stringify(payload));
+      decoder.feed('event: reply\ndata: ' + JSON.stringify(payload) + '\n\n');
+      return decoder.finish();
+    };
+    const result = await decode({ data, meta });
+    assert.equal(result.finishReason, 'interrupted');
+    assert.deepEqual(result.interrupt, interrupt);
+    for (const malformed of [
+      { data, meta: { ...meta, threadId: null } },
+      { data, meta: { ...meta, checkpoint: { through: '1', summary: 'unsafe' } } },
+      { data: { text: 'different' }, meta },
+      { data: { ...data, finishReason: 'completed' }, meta },
+    ]) await assert.rejects(decode(malformed), { code: 'invalid_response' });
+  }
 });

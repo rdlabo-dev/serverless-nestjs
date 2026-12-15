@@ -1,5 +1,4 @@
 import { projectedResponse, type JsonBody } from '../transport/projection.js';
-export type { TurnResponse } from '../transport/wire.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
 import { tokenTotal, type TurnUsage, type TraceEntry } from '../usage/accounting.js';

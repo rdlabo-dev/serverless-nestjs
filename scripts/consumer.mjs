@@ -128,7 +128,7 @@ try {
       );
       writeFileSync(
         join(cwd, 'client.mts'),
-        "import {createAgentClient} from '@agent-inside/core/client'; const client=createAgentClient({endpoint:'/chat'}); (await client.send('red')).text.toUpperCase();",
+        "import {createAgentClient} from '@agent-inside/core/client'; const client=createAgentClient({endpoint:'/chat'}); const reply=await client.send('red'); if(reply.finishReason==='completed') reply.data.text.toUpperCase(); else reply.interrupt.summary.toUpperCase();",
       );
       compile(cwd, '--exactOptionalPropertyTypes', '--noEmit', 'client.mts');
       continue;

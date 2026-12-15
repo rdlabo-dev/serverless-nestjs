@@ -5,6 +5,7 @@ import { agentError } from './transport/errors.js';
 import { readAgentRequest, requestFormat } from './transport/input.js';
 
 export { readAgentRequest } from './transport/input.js';
+export { immediateReply, type ImmediateReply } from './request/immediate.js';
 
 /** Accept an input-only POST. The host supplies identity, tools and limits in the run callback. */
 export async function handleAgent(

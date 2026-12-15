@@ -14,6 +14,7 @@ Public
 - AgentInput
 - AgentOf
 - AgentOptions
+- AgentResponse
 - AgentStorage
 - AgentTools
 - ArtifactStore
@@ -49,6 +50,7 @@ Public
 - ReadAgent
 - ReadCatalog
 - RegisterReads
+- ResponseMetadata
 - RunOptions
 - RunResult
 - ScopedAgent
@@ -62,7 +64,6 @@ Public
 - ToolOperation
 - ToolPolicy
 - TurnEvent
-- TurnResponse
 - Usage
 - UsageRecord
 - UsageStatus
@@ -105,7 +106,9 @@ Experimental
 
 Public
 
+- ImmediateReply
 - handleAgent
+- immediateReply
 - readAgentRequest
 
 ## @agent-inside/core/client
@@ -114,9 +117,9 @@ Public
 
 - AgentClient
 - AgentClientError
-- ClientReply
-- StructuredClientReply
-- TurnResponse
+- AgentResponse
+- ClientResult
+- ResponseMetadata
 - agentAccept
 - createAgentClient
 - createReplyDecoder
@@ -1423,17 +1426,12 @@ export type { RequestAgent } from './request/handler.js';
 // client.d.ts
 import { type AgentInput } from './agent/input.js';
 export { readAgentRequest } from './transport/input.js';
-import type { TurnResponse } from './transport/wire.js';
-export type { TurnResponse } from './transport/wire.js';
-import { type StructuredClientReply, type ReplySchema } from './transport/reply.js';
-export type { StructuredClientReply } from './transport/reply.js';
-import type { Checkpoint } from './context/compaction.js';
+import type { ClientResult } from './transport/wire.js';
+export type { AgentResponse, ClientResult, ResponseMetadata } from './transport/wire.js';
+import { type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';
 export declare const agentAccept = "text/event-stream, application/json;q=0.9";
 export declare function isEventStream(contentType: string | null): boolean;
-export type ClientReply<Reply extends object = TurnResponse> = Reply & {
-    checkpoint?: Checkpoint;
-};
 type Progress = (stage: string, detail?: string) => void;
 export declare class AgentClientError extends Error {
     readonly status: number;
@@ -1449,11 +1447,11 @@ interface Decoder<R> {
 export declare function createReplyDecoder(options?: {
     onProgress?: Progress;
     replySchema?: never;
-}): Decoder<ClientReply>;
+}): Decoder<ClientResult>;
 export declare function createReplyDecoder<R>(options: {
     onProgress?: Progress;
     replySchema: ReplySchema<R>;
-}): Decoder<StructuredClientReply<R>>;
+}): Decoder<ClientResult<R>>;
 interface ClientOptions {
     endpoint: string | URL;
     fetch?: typeof fetch;
@@ -1473,15 +1471,15 @@ type SendOptions = {
     onProgress?: Progress;
     signal?: AbortSignal;
 };
-export interface AgentClient<R = ClientReply> {
+export interface AgentClient<R = ClientResult> {
     send(message: AgentInput, options?: SendOptions): Promise<R>;
 }
 export declare function createAgentClient(options: ClientOptions & {
     replySchema?: never;
-}): AgentClient<ClientReply>;
+}): AgentClient<ClientResult>;
 export declare function createAgentClient<R>(options: ClientOptions & {
     replySchema: ReplySchema<R>;
-}): AgentClient<StructuredClientReply<R>>;
+}): AgentClient<ClientResult<R>>;
 
 // context/archive.d.ts
 import { type TranscriptRow } from './transcript.js';
@@ -2275,9 +2273,11 @@ export { groundedTools } from './tools/grounded.js';
 import type { AgentInput } from './agent/input.js';
 import type { RunResult } from './agent/turn.js';
 export { readAgentRequest } from './transport/input.js';
+export { immediateReply, type ImmediateReply } from './request/immediate.js';
 export declare function handleAgent(request: Request, run: (input: AgentInput, signal: AbortSignal) => Promise<RunResult>): Promise<Response>;
 
 // index.d.ts
+export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
 export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
@@ -2291,7 +2291,7 @@ export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, A
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeTurn } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
-export { FinishReason, type RunResult, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
+export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export { definePermissions, type PermissionCatalog, type PermissionedTool, type PortableRead, type PortableAction, type ToolOperation, } from './tools/registry.js';
@@ -3187,6 +3187,14 @@ export interface RequestAgent<Input, Reply extends object, Context extends objec
     plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response>;
 }
 
+// request/immediate.d.ts
+import type { JsonBody } from '../transport/projection.js';
+export declare const immediate: unique symbol;
+export type ImmediateReply<R extends object> = {
+    readonly [immediate]: R;
+};
+export declare function immediateReply<R extends object>(data: R & JsonBody<R>): ImmediateReply<R>;
+
 // request/options.d.ts
 import type { AuthorizedTurn } from './handler.js';
 import type { ScopedRead } from '../tools/scoped-reads.js';
@@ -3254,7 +3262,7 @@ import type { GuardFields } from '../tools/guard.js';
 import { type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import { type RequestTool, type ReadRegistry } from '../tools/policies.js';
 import { type ConversationInput, type RequestSource } from './transcript.js';
-export type RequestAgentOptions<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = RequestConnection<I, R> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>> & Omit<ReadRegistry<C, R, T, Fields>, 'reply'> & (Step extends R ? {
+export type RequestAgentOptions<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = RequestConnection<I, R> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>> & Omit<ReadRegistry<C, R, T, Fields>, 'reply'> & (Step extends R ? {
     reply?: ReadRegistry<C, R, T, Fields>['reply'];
 } : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
     timeZone?: string;
@@ -3273,14 +3281,15 @@ export declare function createAgentHandler<I extends object, C extends object, R
 
 // request/transcript.d.ts
 import type { DialogueMessage } from '../agent/structured-plan.js';
+import { type ImmediateReply } from './immediate.js';
 export type ConversationInput = {
     latest: string;
     history: readonly DialogueMessage[];
 };
 type Awaitable<T> = T | Promise<T>;
-export type RequestSource<I, Q extends ConversationInput, Turn> = {
+export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends object> = {
     transcript?: never;
-    prepare: (input: I) => Awaitable<Response | (Turn & {
+    prepare: (input: I) => Awaitable<Response | ImmediateReply<Reply> | (Turn & {
         message: string;
     })>;
 } | {
@@ -3288,7 +3297,7 @@ export type RequestSource<I, Q extends ConversationInput, Turn> = {
         shareEvents?: boolean;
         read: (input: NoInfer<I>) => Q;
     };
-    prepare: (input: I, question: Q) => Awaitable<Response | (Turn & {
+    prepare: (input: I, question: Q) => Awaitable<Response | ImmediateReply<Reply> | (Turn & {
         message?: never;
         history?: never;
     })>;
@@ -4299,16 +4308,6 @@ export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never : B 
 
 // transport/reply.d.ts
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { TurnResponse, TokenReport } from './wire.js';
-import type { Checkpoint } from '../context/compaction.js';
-type Metadata = Pick<TokenReport, 'usage'> & Partial<Pick<TokenReport, 'budget'>> & {
-    threadId: string | null;
-    checkpoint?: Checkpoint;
-};
-export type StructuredClientReply<R> = {
-    data: R;
-    meta: Metadata;
-};
 export type ReplySchema<R> = StandardSchemaV1<unknown, R> & (Extract<R, PromiseLike<unknown> | Function | Date> extends never ? unknown : never);
 
 // transport/wire.d.ts
@@ -4328,18 +4327,46 @@ export interface Interrupt {
     readonly summary: string;
     readonly expiresAt: number;
 }
-export type TurnResponse = {
-    text: string;
+export interface ResponseMetadata {
     threadId: string | null;
     usage: TokenReport['usage'];
     budget?: TokenBudget;
-} & ({
+    checkpoint?: {
+        through: string;
+        summary: string;
+    };
+}
+export type AgentResponse<T = {
+    text: string;
     finishReason: 'completed';
+}> = {
+    data: T;
+    meta: ResponseMetadata & {
+        interrupt?: never;
+    };
+} | {
+    data: {
+        text: string;
+    };
+    meta: ResponseMetadata & {
+        threadId: string;
+        interrupt: Interrupt;
+        checkpoint?: never;
+    };
+};
+export type ClientResult<T = {
+    text: string;
+}> = {
+    finishReason: 'completed';
+    data: T;
+    meta: ResponseMetadata;
 } | {
     finishReason: 'interrupted';
-    threadId: string;
     interrupt: Interrupt;
-});
+    meta: ResponseMetadata & {
+        threadId: string;
+    };
+};
 
 // usage/accounting.d.ts
 import type { TraceTiming } from '../conversation/event-types.js';

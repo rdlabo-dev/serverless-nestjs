@@ -1,4 +1,5 @@
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { immediateReply } from '@agent-inside/core/http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definePermissions, ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -141,9 +142,9 @@ test('browser client receives the public turn report', async () => {
     fetch: async () => (await agent.run('red', { budget: { limitTokens: 50000 } })).toResponse(),
   });
   const turn = await chat.send('red');
-  assert.equal(turn.text, 'red: 12 bottles');
-  assert.ok(turn.usage.totalTokens > 0);
-  assert.equal(turn.budget.remainingTokens, 50000 - turn.usage.totalTokens);
+  assert.equal(turn.data.text, 'red: 12 bottles');
+  assert.ok(turn.meta.usage.totalTokens > 0);
+  assert.equal(turn.meta.budget.remainingTokens, 50000 - turn.meta.usage.totalTokens);
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
@@ -358,7 +359,7 @@ test('screen admission runs before prepare for class and plain configurations', 
         reply: (message) => ({ message }),
         prepare() {
           prepared++;
-          return new Response('prepared');
+          return immediateReply({ message: 'prepared' });
         },
       }),
     );
@@ -801,7 +802,11 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       fetch: async () => result.toResponse(),
       history: { prepare: () => ({ body: {}, transcript: { advance: assert.fail } }) },
     });
-    await assert.rejects(structured.send('reserve'), { code: 'invalid_response' });
+    const confirmation = await structured.send('reserve');
+    assert.equal(confirmation.finishReason, 'interrupted');
+    assert.deepEqual(confirmation.interrupt, result.interrupt);
+    assert.equal(confirmation.meta.threadId, result.threadId);
+    assert.ok(!('data' in confirmation));
     assert.doesNotMatch(JSON.stringify(events), /Reserve red|interruptId/);
     for (const sse of [false, true]) {
       const client = createAgentClient({

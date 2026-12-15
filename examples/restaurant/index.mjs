@@ -41,7 +41,9 @@ const client = createAgentClient({
   replySchema: estimate,
   fetch: (url, init) => estimateOrder(new Request(url, init)),
 });
-const { data, meta } = await client.send('red');
+const result = await client.send('red');
+assert.equal(result.finishReason, 'completed');
+const { data, meta } = result;
 assert.deepEqual(data, { sku: 'red', missing: 8, budget: 12000 });
 assert.equal(meta.budget.limitTokens, 1000);
 assert.ok(meta.usage.totalTokens > 0);

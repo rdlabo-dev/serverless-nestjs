@@ -156,23 +156,36 @@ See [thread storage](conversations.md#continue-a-thread) for concurrency and iso
 
 ## Browser client
 
+Run [the approval example](../examples/approval.mjs) with `node examples/approval.mjs`
+after building. A signed-in user first receives an immediate shop selection
+prompt with zero tokens. After selecting a shop, the same schema client
+receives a confirmation. Only an explicit approval on the scoped thread
+reserves a bottle. The scripted example uses a temporary local directory.
+For multiple servers, use a shared store with an exclusive lock and enforce
+the idempotency key at the write boundary.
+
 ```ts
 import { createAgentClient } from '@agent-inside/core/client';
 
 const chat = createAgentClient({ endpoint: '/assistant' });
-const { text, usage, budget } = await chat.send('How many bottles?');
-console.log(text, usage.totalTokens, budget?.remainingTokens);
+const reply = await chat.send('How many bottles?');
+if (reply.finishReason === 'completed') console.log(reply.data.text);
+else console.log(reply.interrupt.summary);
+console.log(reply.meta.usage.totalTokens, reply.meta.budget?.remainingTokens);
 ```
 
-Every successful JSON response and SSE `reply` has the same envelope.
-The default client returns a validated `TurnResponse` with direct access to
-`text`, `threadId` and `usage`. With `replySchema`, the client validates
-`data` with your Standard Schema and returns `{ data, meta }`. The data
-can be any JSON value, including an array or an object with its own `budget`.
-The client validates `meta` separately before advancing history. Invalid
-replies throw `AgentClientError` with status 502. Use the default client for approval flows.
-It validates `meta.interrupt` and returns `finishReason: 'interrupted'`. A decoder with
-`replySchema` rejects an interrupt before validation and leaves the transcript unchanged.
+Every successful JSON response and terminal SSE `reply` carries an
+`AgentResponse<T>` envelope. The client validates this wire format and returns
+a `ClientResult<T>`. Both text and schema clients expose `meta` for accounting
+and thread identity. Check `finishReason` before reading business data.
+
+- `completed` exposes `data`. A Standard Schema can validate an array, a scalar,
+  or an object with its own `budget` field.
+- `interrupted` exposes `interrupt` and a non-null `meta.threadId`. Show the
+  summary and submit the decision through your authenticated resume endpoint.
+  This path skips business validation and leaves the local transcript unchanged.
+
+Malformed replies throw `AgentClientError` with status 502.
 
 ```json
 {"data":{"budget":15000},"meta":{"threadId":null,"usage":{"totalTokens":42}}}
@@ -188,7 +201,11 @@ const screen = createAgentClient({
   replySchema: z.object({ message: z.string() }),
 });
 const result = await screen.send('Stock?');
-console.log(result.data.message, result.meta.usage.totalTokens);
+if (result.finishReason === 'interrupted') {
+  console.log(result.interrupt.summary);
+} else {
+  console.log(result.data.message, result.meta.usage.totalTokens);
+}
 ```
 
 Only SSE endpoints send progress to the browser. [Agent progress](api.md#streaming)
