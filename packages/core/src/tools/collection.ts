@@ -37,10 +37,16 @@ type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Rule<
   /** Page model-facing JSON while keeping the trusted catalog.read result intact. */
   paginate?: boolean;
   inputSchema: S;
-  outputSchema?: StandardSchemaV1<Raw, Value>;
   execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
   toModelOutput?: never;
+  outputSchema?: StandardSchemaV1<Raw, Value>;
 };
+
+type ReadValue<D extends { execute: (...args: never[]) => unknown; outputSchema?: StandardSchemaV1 }> =
+  D extends { outputSchema: infer Schema extends StandardSchemaV1 }
+    ? StandardSchemaV1.InferOutput<Schema>
+    : Awaited<ReturnType<D['execute']>> |
+      ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
 
 type CatalogAction<C, P, S extends ToolInput, R, Raw> = Rule<P> & {
   inputSchema: S;
@@ -65,12 +71,12 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
 
 export interface ToolCatalog<C, P> {
   /** Invoke only an exact registered read. Actions cannot be called through this method. */
-  read<S extends ToolInput, R, Value = R, Raw = unknown>(
-    definition: CatalogRead<C, P, S, R, Value, Raw>,
-    input: StandardSchemaV1.InferInput<NoInfer<S>>,
+  read<D extends CatalogRead<C, P, ToolInput, unknown>>(
+    definition: D,
+    input: StandardSchemaV1.InferInput<D['inputSchema']>,
     services: C,
     signal?: AbortSignal,
-  ): Promise<NonNullable<Value> | null>;
+  ): Promise<NonNullable<ReadValue<D>> | null>;
   tools: CatalogTools<C>;
   rules: readonly Rule<P>[];
   access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
@@ -181,15 +187,15 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   }
   return {
     /** A trusted host can invoke only the exact registered read, never an action or a look-alike. */
-    async read<S extends ToolInput, R, Value = R, Raw = unknown>(
-      definition: CatalogRead<C, P, S, R, Value, Raw>,
-      input: StandardSchemaV1.InferInput<NoInfer<S>>,
+    async read<D extends CatalogRead<C, P, ToolInput, unknown>>(
+      definition: D,
+      input: StandardSchemaV1.InferInput<D['inputSchema']>,
       services: C,
       signal?: AbortSignal,
-    ): Promise<NonNullable<Value> | null> {
+    ): Promise<NonNullable<ReadValue<D>> | null> {
       const invoke = reads.get(definition);
       if (!invoke) throw new TypeError('Expected a registered read');
-      return (await invoke(input, services, signal)) as NonNullable<Value> | null;
+      return (await invoke(input, services, signal)) as NonNullable<ReadValue<D>> | null;
     },
     tools: Object.freeze(Object.assign(
       Object.fromEntries<CatalogTool<C>>(

@@ -3283,10 +3283,16 @@ type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Rule<
     kind: 'read';
     paginate?: boolean;
     inputSchema: S;
-    outputSchema?: StandardSchemaV1<Raw, Value>;
     execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
     toModelOutput?: never;
+    outputSchema?: StandardSchemaV1<Raw, Value>;
 };
+type ReadValue<D extends {
+    execute: (...args: never[]) => unknown;
+    outputSchema?: StandardSchemaV1;
+}> = D extends {
+    outputSchema: infer Schema extends StandardSchemaV1;
+} ? StandardSchemaV1.InferOutput<Schema> : Awaited<ReturnType<D['execute']>> | ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
 type CatalogAction<C, P, S extends ToolInput, R, Raw> = Rule<P> & {
     inputSchema: S;
     kind: 'action';
@@ -3305,7 +3311,7 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
     readonly [name: string]: CatalogTool<C>;
 }
 export interface ToolCatalog<C, P> {
-    read<S extends ToolInput, R, Value = R, Raw = unknown>(definition: CatalogRead<C, P, S, R, Value, Raw>, input: StandardSchemaV1.InferInput<NoInfer<S>>, services: C, signal?: AbortSignal): Promise<NonNullable<Value> | null>;
+    read<D extends CatalogRead<C, P, ToolInput, unknown>>(definition: D, input: StandardSchemaV1.InferInput<D['inputSchema']>, services: C, signal?: AbortSignal): Promise<NonNullable<ReadValue<D>> | null>;
     tools: CatalogTools<C>;
     rules: readonly Rule<P>[];
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;

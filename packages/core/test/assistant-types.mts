@@ -573,3 +573,17 @@ addChecked({ ...stockOutput, name: 'stock', permission: 'read', execute: async (
 addChecked({ kind:'read', description:'Stock', inputSchema:z.object({sku:z.string()}), outputSchema:z.number(), name:'inline', permission:'read', execute:async ({sku})=>sku.length });
 // @ts-expect-error An unchecked null is not valid catalog output.
 addChecked({ ...stockOutput, kind: 'read', name: 'badRead', permission: 'read', execute: async () => Math.random() > .5 ? null : 2 });
+const conditionalRead = {
+  kind: 'read', name: 'stock', permission: 'read', description: 'Stock', inputSchema: z.object({}),
+  ...(Math.random() > .5 && { outputSchema: z.string().transform(Number) }),
+  execute: async () => '12',
+} as const;
+addChecked(conditionalRead);
+declare const checkedCatalog: import('@agent-inside/core/tools').ToolCatalog<{}, 'read'>;
+const possible: number | string | null = await checkedCatalog.read(conditionalRead, {}, {});
+// @ts-expect-error A conditional transform may still yield a string.
+const definite: number | null = await checkedCatalog.read(conditionalRead, {}, {});
+const { outputSchema: optionalTransform, ...untransformed } = conditionalRead;
+const selectedRead = Math.random() > .5 ? { ...untransformed, outputSchema: z.string().transform(Number) } : untransformed;
+// @ts-expect-error A conditional definition also includes the transformed result.
+const onlyString: string | null = await checkedCatalog.read(selectedRead, {}, {});
