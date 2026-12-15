@@ -297,3 +297,5 @@ Pass `budget` to `createAgent`. Every limit needs enough headroom for the reserv
 Periods use UTC or `lifetime`. Cost limits use USD. Size reservations for the largest expected run. Providers can report more than the estimate after work has started. Unknown consumption blocks subsequent reservations for that metric and period. A hold expires after 15 minutes by default. Late settlement charges the original period. Release manually only when no work started.
 
 The default store lives in one process. For shared quotas, supply a `BudgetPolicyStore` that serializes updates per scope and atomically commits the returned opaque snapshot. Keep the account scope stable across requests. Custom reservations cannot be used with execution checkpoints.
+
+When combining interrupts with a reservation adapter, forward the complete budget and grant. The budget must supply `approval.scope` and an atomic `approval.admit(name)`. Grants must supply `admitTool(name)` to enforce per-run dispatch limits. The built-in policy supplies all three. A pending approval cannot move to another budget scope.

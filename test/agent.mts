@@ -363,3 +363,10 @@ const arrayTool = { kind: ToolKind.Read, description: 'list', execute: () => 0 }
 tool({ ...arrayTool, inputSchema: z.array(z.number()) });
 // @ts-expect-error Handlers also require object-shaped results after validation.
 tool({ ...arrayTool, inputSchema: z.object({ n: z.number() }).transform(({ n }) => [n]) });
+
+import { createBudget } from '@agent-inside/core';
+const dailyBudget = createBudget({ limits: [{ metric: 'tokens', period: 'day', reserve: 10, limit: 100 }] });
+createAgent({ ...protectedOptions, storage, execution: interrupts, budget: dailyBudget });
+const { approval: omittedApproval, ...withoutApproval } = dailyBudget;
+// @ts-expect-error Custom reservations with interrupts must authorize resumed dispatches.
+createAgent({ ...protectedOptions, storage, execution: interrupts, budget: withoutApproval });

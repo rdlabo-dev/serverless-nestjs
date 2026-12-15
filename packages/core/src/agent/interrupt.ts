@@ -47,7 +47,7 @@ export function executionFor(
   store?: StateStore,
   budget?: unknown,
 ) {
-  const policy = approvalPolicy(budget);
+  const policy = settings?.interrupts && !settings.checkpoints ? approvalPolicy(budget) : undefined;
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
@@ -136,7 +136,6 @@ export function executionFor(
       message: string,
       pause: Pause,
       accounting: TurnAccounting,
-      budgetScope: string | undefined,
       journal?: import('../conversation/checkpoint.js').Journal,
     ) {
       const { nameOfTool: name, input, args, confirmation } = pause;
@@ -159,7 +158,7 @@ export function executionFor(
           ...interrupt,
           state: 'pending',
           version,
-          ...(budgetScope && { budgetScope }),
+          ...(policy && { budgetScope: policy.scope }),
           resourceVersion: confirmation.version,
           name,
           input,
@@ -195,7 +194,7 @@ export function executionFor(
       if (command.state === 'declined' && !approved) return done(declined);
       if (command.state !== 'pending') return fail('thread_conflict');
       if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
-      observation.admitTool = policy?.admit;
+      observation.admitTool = policy && (name => policy.admit(name));
       let resolved = false;
       const save = async (status: Receipt['state'], text?: string) => {
         const row = state.execution;

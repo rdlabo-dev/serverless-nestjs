@@ -260,7 +260,7 @@ export function structuredRuntime<Reply, Context extends object>(
             trace: ledger.trace(),
           };
         settle = (usage) => admission.settle(usage);
-        Object.assign(ledger.observation, toolAdmission(admission));
+        ledger.observation.admitTool = toolAdmission(admission, budget);
         grant = admission.grantedTokens;
         if (!config.modelHistory) priorOutcomes = admission.outcomes;
       }

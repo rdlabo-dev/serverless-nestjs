@@ -519,7 +519,7 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
     provider: Provider;
     models?: never;
     tools?: Record<string, ToolOperation<object, false>>;
-    budget?: TokenAllowance;
+    budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
 type Approval = ExecutionConfig & {
@@ -541,6 +541,16 @@ type Durability<C extends object> = {
 } | {
     execution: Approval;
     tools: object;
+    budget?: (BudgetOptions & {
+        reserve?: never;
+    }) | {
+        approval: import('../usage/policy.js').ApprovalBudget;
+        reserve(tokens: number): Promise<{
+            reply: Response;
+        } | (import('../usage/budget.js').TokenGrant & {
+            admitTool(name: string): boolean;
+        })>;
+    };
 }));
 type PublicSettings = Exclude<(typeof registrationKeys)[number], 'threads' | 'tools' | 'budget' | 'maxSteps' | 'maxTurnTokens' | 'limits' | 'execution' | 'onEvent' | 'auth'> | keyof import('./admission.js').WithoutRequest | 'prepare' | 'reply' | 'presentation';
 type Config<O, C extends object, N extends string> = O extends Connection ? NoTopLevelLimits & Pick<O, Extract<keyof O, PublicSettings>> & {
@@ -4294,6 +4304,10 @@ export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
 
 // usage/policy.d.ts
 import type { TurnUsage } from './accounting.js';
+export interface ApprovalBudget {
+    readonly scope: string;
+    admit(name: string): Promise<boolean>;
+}
 export type BudgetLimit = {
     readonly period: 'day' | 'month' | 'lifetime';
     readonly limit: number;
@@ -4318,14 +4332,17 @@ export declare function createBudget(options: {
     holdTtlMs?: number;
     now?: () => Date;
 }): {
+    approval: ApprovalBudget;
     maxTurnTokens: number;
     maxOutputTokens: number;
     reserve(requested: number): Promise<{
+        reply: Response;
+    } | {
+        admitTool: (name: string) => boolean;
         grantedTokens: number;
         settle: (usage: TurnUsage) => Promise<void>;
         release: () => Promise<void>;
-    } | {
-        reply: Response;
+        reply?: undefined;
     }>;
 };
 

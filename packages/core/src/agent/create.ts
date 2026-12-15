@@ -30,7 +30,7 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
   provider: Provider;
   models?: never;
   tools?: Record<string, ToolOperation<object, false>>;
-  budget?: TokenAllowance;
+  budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
@@ -42,7 +42,12 @@ type Durability<C extends object> =
       };
     } & (
       | { execution: ExecutionConfig; budget?: BudgetOptions & { reserve?: never }; tools: Record<string, DirectEntry<C>> }
-      | { execution: Approval; tools: object }
+      | { execution: Approval; tools: object; budget?: (BudgetOptions & { reserve?: never }) | {
+          approval: import('../usage/policy.js').ApprovalBudget;
+          reserve(tokens: number): Promise<{ reply: Response } | (import('../usage/budget.js').TokenGrant & {
+            admitTool(name: string): boolean;
+          })>;
+        } }
     ));
 type PublicSettings =
   | Exclude<

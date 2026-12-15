@@ -3,17 +3,25 @@ import { budgetExceeded, settledUSD } from './budget.js';
 import type { TurnUsage } from './accounting.js';
 import { defaultMaxOutputTokens } from './limits.js';
 
-// Enumerable symbols survive forwarding with object spread, without adding public options.
-const admission = Symbol('tool admission');
-interface Policy {
-  scope: string;
+export interface ApprovalBudget {
+  readonly scope: string;
   admit(name: string): Promise<boolean>;
 }
-export function approvalPolicy(value: unknown): Policy | undefined {
-  return (value as { [admission]?: Policy } | undefined)?.[admission];
+
+export function approvalPolicy(budget: unknown): ApprovalBudget | undefined {
+  if (!budget || typeof budget !== 'object' || !('reserve' in budget)) return;
+  const approval = (budget as { approval?: ApprovalBudget }).approval;
+  if (!approval || typeof approval.scope !== 'string' || !approval.scope.trim() || typeof approval.admit !== 'function')
+    throw new TypeError('Custom reservations with interrupts require budget.approval');
+  return approval;
 }
-export function toolAdmission(value: object) {
-  return (value as { [admission]?: { budgetScope: string; admitTool(name: string): boolean } })[admission];
+
+export function toolAdmission(grant: object, budget: unknown) {
+  if ('admitTool' in grant && typeof grant.admitTool === 'function') {
+    return (name: string) => (grant as { admitTool(name: string): boolean }).admitTool(name);
+  }
+  if (budget && typeof budget === 'object' && 'approval' in budget)
+    throw new TypeError('Expected dispatch admission on the reservation');
 }
 
 export type BudgetLimit = {
@@ -159,13 +167,12 @@ export function createBudget(options: {
         for (const counter of matches) counter.remaining--;
         return true;
       };
-      Object.assign(grant, { [admission]: { budgetScope: scope, admitTool } });
-      return grant;
+      return { ...grant, admitTool };
     },
   };
   // A resumed approval dispatches one action without a model call. Charge
   // the attempt atomically, including a failed or indeterminate write.
-  const policy: Policy = { scope, admit: name =>
+  const approval: ApprovalBudget = { scope, admit: name =>
     transact(accounts => {
       const time = now().getTime();
       const rows: Bucket[] = [];
@@ -178,6 +185,5 @@ export function createBudget(options: {
       for (const row of rows) row.used = amount([[row.used, 1], [1, 1]]);
       return true;
     }) };
-  Object.assign(budget, { [admission]: policy });
-  return budget;
+  return { ...budget, approval };
 }
