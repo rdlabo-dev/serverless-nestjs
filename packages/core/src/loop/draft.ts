@@ -21,7 +21,7 @@ export function draftComposer(options: {
     while (!signal?.aborted && progress.canGenerate(generation.remaining)) {
       const correction = progress.repair?.reason;
       const draftInput =
-        correction && correction !== 'retry' ? [{ role: 'system', content: repairs[correction] }, ...input] : input;
+        correction ? [{ role: 'system', content: repairs[correction] }, ...input] : input;
       const result = await generate({ tools: [tool], required: tool.name, input: draftInput }, progress.generation());
       if (signal?.aborted || result.status === 'unavailable') return;
       const call = result.calls.length === 1 ? result.calls[0] : undefined;

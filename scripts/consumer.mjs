@@ -18,7 +18,7 @@ function compile(cwd, ...flags) {
 const consumers = {
   client: { packages: ['core'], peers: [], entries: ['', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
-    '/tools', '/context/schema', '/presentation', '/cloudflare', '/experimental/responses',
+    '/tools', '/context/schema', '/presentation', '/cloudflare',
   ] },
   runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel', '/experimental/agent'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },

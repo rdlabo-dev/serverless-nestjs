@@ -66,8 +66,8 @@ test('per-run output limits use only compatible models after overrides', async (
 
 const scenarios = [
   ['stock', null],
-  ['stock', 'unsupported'],
-  ['other', 'unsupported'],
+  ['stock', 'retry'],
+  ['other', 'retry'],
   ['other', 'lookup'],
   ['stock', 'arguments'],
 ];

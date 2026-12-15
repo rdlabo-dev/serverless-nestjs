@@ -77,11 +77,12 @@ it('selects instructions, data and tools together and repairs only the rejected 
       { role: 'user', content: 'stock?' },
     ],
   });
-  expect(queries[1].input).toEqual(queries[2].input);
+  expect(queries[2].input.slice(1)).toEqual(queries[1].input);
   expect(queries[2]).toMatchObject({
     required: 'answer_question',
     model: 'medium',
     input: [
+      { role: 'system', content: expect.any(String) },
       { content: expect.stringContaining('Use the requested language') },
       { content: 'stock?' },
       { content: '{"count":7}' },
@@ -372,7 +373,7 @@ it('charges action and draft against the same explicit step limit', async () => 
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('reasoning') } });
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } });
   const result = await createStructuredAssistant<string>({
     ...common,
     tools: [defineTerminalTool('stock', 'Stock', z.object({}), read)],

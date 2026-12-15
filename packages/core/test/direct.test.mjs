@@ -245,7 +245,7 @@ test('revises the public answer after an action without replaying it or leaking 
       ['answer_question', { message: 'Draft' }],
       ['answer_question', { message: 'Reserved.' }],
     ],
-    ['accept', 'unsupported', 'accept'],
+    ['accept', 'retry', 'accept'],
   );
   let writes = 0;
   const reserve = tool({

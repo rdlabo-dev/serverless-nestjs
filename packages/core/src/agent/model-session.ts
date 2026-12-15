@@ -101,8 +101,6 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
   maxToolOutputBytes?: number;
   /** Replaces the inference call entirely — custom transport, proxy or streaming. */
   infer?: AssistantInfer;
-  /** Keep tools available after an answer is rejected following a successful tool result. */
-  retryRead?(): boolean;
   /** Approve or reject each proposed tool call or answer; defaults to accepting. */
   review?(proposal: { calls: ToolCall[] } | { answer: unknown }, messages: ModelMessage[]): Promise<boolean>;
   /** Incremental token counts from routing and inference. A send may emit multiple counts. */
@@ -342,7 +340,7 @@ export function modelAssistant<T extends object>(
                     'answer' in proposal &&
                     session.items.some((item) => item.kind === 'output' && item.error === undefined)
                   ) {
-                    if (boundary.scope === 'all' && !options.retryRead?.()) boundary.seal();
+                    if (boundary.scope === 'all') boundary.seal();
                   }
                   return accepted;
                 }),

@@ -15,7 +15,7 @@ import type { ExecutionConfig } from '../tools/confirmation.js';
 import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
-import { snapshotOptions } from './admission.js';
+import { snapshotOptions, type HostAuthorized } from './admission.js';
 import { agentPermissions, type ToolServices, type AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
@@ -52,6 +52,7 @@ type PublicSettings =
   | 'presentation';
 export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends { tools?: unknown; budget?: unknown }
   ? NoTopLevelLimits &
+      HostAuthorized &
       Pick<O, Extract<keyof O, PublicSettings>> & {
         limits?: InvocationLimits;
         onUsage?: never;
@@ -62,13 +63,8 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         ephemeral?: never;
         output?: never;
         onEvent?: import('../conversation/event-types.js').Observer;
-        auth?: never;
-        principal?: never;
-        permissions?: never;
-        scope?: never;
         signal?: never;
         threadId?: never;
-        allowedTools?: never;
         memory?: never;
         context?: never;
         threads?: never;
@@ -99,25 +95,28 @@ type Local<O> = O extends { execution: ExecutionConfig } ? false
 type ModeOf<O> = O extends { execution: infer E extends ExecutionConfig } ? E : undefined;
 type SingleName<N extends string, All = N> = N extends unknown
   ? [All] extends [N] ? string extends N ? false : true : false : never;
-type CatalogAgent<O, T extends Catalog, C extends object = Services<T>> =
-  Local<O> extends true
+// Only stateless children with public reads or a single named action may be delegated.
+type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> =
+  [keyof T] extends [never] ? Agent<Services<T>, never>
+  : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
+    ? T extends Record<string, PortableRead<object, unknown, false>> ? ReadAgent<N>
+      : T extends Record<string, PortableAction<object>>
+        ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>, N>
+        : Agent<Services<T>, N>
+    : Agent<Services<T>, N>;
+type CatalogAgent<O, T extends Catalog> =
+  T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>>
+  : Local<O> extends true
     ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
-      ? [keyof T] extends [never] ? Agent<C, never>
-        : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
-          ? T extends Record<string, PortableRead<object, unknown, false>>
-            ? ReadAgent<keyof T & string>
-            : T extends Record<string, PortableAction<object>>
-              ? SingleName<keyof T & string> extends true ? ActionAgent<keyof T & string> : Agent<C, keyof T & string>
-              : Agent<C, keyof T & string>
-          : Agent<C, keyof T & string>
-      : ScopedAgent<C, keyof T & string, undefined>
-    : ScopedAgent<C, keyof T & string, ModeOf<O>>;
+      ? LocalAgent<O, T>
+      : ScopedAgent<Services<T>, keyof T & string, undefined>
+    : ScopedAgent<Services<T>, keyof T & string, ModeOf<O>>;
 
 /** Infer the run contract from a concrete registration, including its authenticated principal. */
 export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
   ? AuthenticatedAgent<P, ModeOf<O>>
   : O extends { tools: infer T extends Catalog }
-    ? T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>> : CatalogAgent<O, T>
+    ? CatalogAgent<O, T>
     : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
 
 type Keys<T> = T extends unknown ? keyof T : never;
@@ -135,7 +134,7 @@ type DurableCatalog<O> = O extends { tools: infer T }
         }
     : { execution?: never }
   : unknown;
-type Registration<O, Options = AgentOptions> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
+type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
   [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
     ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
@@ -155,7 +154,7 @@ export function agentFactory<Options, Scoped, Connection extends { budget?: unkn
   return ((input: object) => registerAgent(input, connect)) as AgentFactory<Options, Scoped>;
 }
 
-export const createAgent = agentFactory<AgentOptions, AgentOptions<never>, DirectAssistantOptions>(config => {
+export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectAssistantOptions) => {
   if (!isDirect(config)) throw new TypeError('Use @agent-inside/core/ai-sdk for AI SDK models');
   return directAssistant(config);
 });
