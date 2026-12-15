@@ -1,9 +1,9 @@
-"""Drive the same offline decisions with local Python tools."""
+"""Use the installed wheel as a client of the shared offline replays."""
 import asyncio
 import json
 import sys
 
-from turn_probe import Turn
+from agent_inside import Agent
 
 
 async def replay(case):
@@ -17,28 +17,23 @@ async def replay(case):
         calls.append("reserve:" + sku)
         return f"Reserved {sku}."
 
-    tools = {"stock": stock, "reserve": reserve}
-    turn = Turn(case.get("maxSteps", 5), "stock", "reserve")
-    response = None
-    while True:
-        request = json.loads(turn.step(json.dumps(response)))
-        if "generate" in request:
-            data = request["generate"]
-            generations.append(data["promoted"])
-            if data["evidence"]:
-                evidence.append(data["evidence"])
-            response = case["steps"][len(generations) - 1]
-        elif "review" in request:
-            p = request["review"]
-            reviewed.append(p["text"] if "text" in p else p["name"] + ":" + p["args"]["sku"])
-            response = case["reviews"][len(reviewed) - 1][1]
-        elif "execute" in request:
-            response = await asyncio.gather(*(
-                tools[call["name"]](**call["args"]) for call in request["execute"]
-            ))
-        else:
-            return dict(calls=calls, reviewed=reviewed, generations=generations,
-                        evidence=evidence, outcome=request)
+    class Provider:
+        def generate(self, question, *, history, promoted, tools):
+            if history and "results" in history[-1]:
+                evidence.append(history[-1]["results"])
+            generations.append(promoted)
+            return case["steps"][len(generations) - 1]
+
+        def review(self, question, proposal, **context):
+            reviewed.append(proposal["text"] if "text" in proposal else
+                            proposal["name"] + ":" + proposal["args"]["sku"])
+            return case["reviews"][len(reviewed) - 1][1]
+
+    agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=lambda *_: True)
+    result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5))
+    outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
+    return dict(calls=calls, reviewed=reviewed, generations=generations,
+                evidence=evidence, outcome=outcome)
 
 
 async def main():

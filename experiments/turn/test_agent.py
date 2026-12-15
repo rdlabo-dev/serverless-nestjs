@@ -1,0 +1,148 @@
+import asyncio
+import unittest
+
+from agent_inside import Agent
+
+
+class Script:
+    def __init__(self, *steps, verdict="accept"):
+        self.steps = iter(steps)
+        self.verdict = verdict
+        self.reviews = []
+
+    async def generate(self, question, **context):
+        return next(self.steps)
+
+    async def review(self, question, proposal, **context):
+        self.reviews.append(proposal)
+        return self.verdict
+
+
+def call(name, **args):
+    return {"name": name, "args": args}
+
+
+class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_distinct_functions_and_concurrent_requests(self):
+        def stock(sku: str):
+            """Count bottles."""
+            return len(sku)
+
+        async def price(sku: str):
+            await asyncio.sleep(0)
+            return sku.upper()
+
+        class Provider(Script):
+            async def generate(self, question, *, tools, history, promoted):
+                if not history:
+                    assert tools["stock"]["description"] == "Count bottles."
+                    assert tools["stock"]["parameters"]["properties"]["sku"] == {"type": "string"}
+                    return {"calls": [call("stock", sku=question), call("price", sku=question)]}
+                return {"text": str(history[-1]["results"])}
+
+        agent = Agent(Provider(), tools=[stock, price])
+        results = await asyncio.gather(agent.run("red"), agent.run("white"))
+        self.assertEqual([r.text for r in results], ["[3, 'RED']", "[5, 'WHITE']"])
+
+    async def test_validate_the_entire_batch_before_review_or_dispatch(self):
+        calls = []
+
+        def count(qty: int):
+            calls.append(qty)
+
+        for invalid in [call("missing"), call("count"), call("count", qty=True),
+                        call("count", qty="2"), call("count", qty=2, extra=0),
+                        call("count", qty=2**53)]:
+            provider = Script({"calls": [call("count", qty=1), invalid]})
+            with self.assertRaises(ValueError):
+                await Agent(provider, tools=[count]).run("count")
+            self.assertEqual(provider.reviews, [])
+            self.assertEqual(calls, [])
+
+    async def test_no_write_without_explicit_approval(self):
+        def reserve(sku: str):
+            self.fail("unapproved action")
+
+        for approval in [None, lambda name, args: False, lambda name, args: "yes"]:
+            provider = Script({"calls": [call("reserve", sku="red")]})
+            agent = Agent(provider, actions=[reserve], approve=approval)
+            result = await agent.run("reserve red")
+            self.assertEqual(result.finish_reason, "confirmation_required")
+            self.assertIsNone(result.text)
+
+    async def test_host_receipt_is_final_even_if_callbacks_edit_their_inputs(self):
+        writes = []
+
+        async def reserve(sku: str):
+            writes.append(sku)
+            return "Reserved " + sku
+
+        async def approve(name, args):
+            self.assertEqual((name, args), ("reserve", {"sku": "red"}))
+            args["sku"] = "blue"
+            return True
+
+        provider = Script({"calls": [call("reserve", sku="red")]})
+        agent = Agent(provider, actions=[reserve], approve=approve)
+        self.assertEqual((await agent.run("reserve red")).text, "Reserved red")
+        self.assertEqual(writes, ["red"])
+
+    async def test_no_retry_on_uncertain_write(self):
+        writes = []
+
+        def reserve():
+            writes.append(1)
+            raise OSError("receipt unavailable")
+
+        provider = Script({"calls": [call("reserve")]})
+        agent = Agent(provider, actions=[reserve], approve=lambda *_: True)
+        with self.assertRaises(OSError):
+            await agent.run("reserve")
+        self.assertEqual(writes, [1])
+
+    async def test_argument_correction_cannot_switch_to_a_write(self):
+        def stock(sku: str):
+            self.fail("rejected read")
+
+        def reserve(sku: str):
+            self.fail("unexpected write")
+
+        class Provider(Script):
+            def review(self, question, proposal, **context):
+                return "arguments" if proposal["name"] == "stock" else "accept"
+
+        provider = Provider({"calls": [call("stock", sku="blue")]},
+                            {"calls": [call("reserve", sku="red")]})
+        agent = Agent(provider, tools=[stock], actions=[reserve], approve=lambda *_: True)
+        with self.assertRaises(ValueError):
+            await agent.run("count red")
+
+    async def test_a_failed_read_waits_for_its_sibling(self):
+        completed = []
+
+        async def count(sku: str):
+            if sku == "blue":
+                raise OSError("unavailable")
+            await asyncio.sleep(0)
+            completed.append(sku)
+
+        provider = Script({"calls": [call("count", sku="blue"), call("count", sku="red")]})
+        with self.assertRaises(OSError):
+            await Agent(provider, tools=[count]).run("compare")
+        self.assertEqual(completed, ["red"])
+
+    async def test_reject_ambiguous_registration(self):
+        def count(qty: int):
+            return qty
+
+        def raw(qty):
+            return qty
+
+        with self.assertRaises(ValueError):
+            Agent(Script(), tools=[count], actions=[count])
+        with self.assertRaises(TypeError):
+            Agent(Script(), tools=[raw])
+
+
+if __name__ == "__main__":
+    unittest.main()
