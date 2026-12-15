@@ -76,14 +76,14 @@ try {
       const worker = 'packages/core/test/worker.test.mjs';
       const files = name === 'tools'
         ? [worker, 'examples/worker.mjs']
-        : ['approval', 'history', 'file-threads', 'support/local-provider', 'support/inventory'].map(
+        : ['approval', 'history', 'restaurant/journey', 'file-threads', 'support/local-provider', 'support/inventory'].map(
             file => 'examples/' + file + '.mjs',
           );
       for (const file of files) {
         mkdirSync(join(cwd, dirname(file)), { recursive: true });
         copyFileSync(file, join(cwd, file));
       }
-      const tests = name === 'tools' ? [worker] : ['examples/approval.mjs', 'examples/history.mjs'];
+      const tests = name === 'tools' ? [worker] : ['examples/approval.mjs', 'examples/history.mjs', 'examples/restaurant/journey.mjs'];
       execFileSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit' });
       continue;
     }

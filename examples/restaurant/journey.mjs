@@ -32,8 +32,8 @@ const provider = offlineProvider('other', (prompt) => {
   if (instruction === question) return call('stock', { sku: 'red' });
   if (instruction === followUp) {
     const previous = prompt.findLast((row) => row.role === 'assistant').content[0].text;
-    const [, bottles] = previous.match(/I suggest ordering (\d+) red/);
-    return call('order', { sku: 'red', bottles: Number(bottles) });
+    assert.ok(previous.includes(proposal.text));
+    return call('order', { sku: 'red', bottles: 8 });
   }
   assert.equal(instruction, includeWhite);
   const [red, white] = prompt.filter((row) => row.role === 'tool').map((row) => row.content[0].output.value);
