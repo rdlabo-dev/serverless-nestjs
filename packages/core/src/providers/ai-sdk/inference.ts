@@ -5,6 +5,11 @@ import type { usageLedger } from '../../usage/accounting.js';
 import type { turnGeneration } from '../../loop/generation.js';
 import type { liveHistory } from '../../context/live-history.js';
 
+// AI SDK 6 also forwards V2 provider warnings without normalizing them.
+function unsupported({ type }: { type: string }) {
+  return type === 'unsupported' || type === 'unsupported-setting' || type === 'unsupported-tool';
+}
+
 // Meter SDK calls before interpreting the output, including discarded drafts.
 export function sdkInference(options: {
   ledger: ReturnType<typeof usageLedger>;
@@ -12,6 +17,7 @@ export function sdkInference(options: {
   live: ReturnType<typeof liveHistory>;
   limits: ReadonlyMap<string, number>;
   routine: LanguageModel;
+  hasAttachments: boolean;
   maxOutputTokens?: number;
   signal?: AbortSignal;
 }) {
@@ -65,6 +71,13 @@ export function sdkInference(options: {
           signal?.aborted ? 'cancelled' : 'failed',
         );
         return result;
+      }
+      // Warning feature names are provider-defined. A text reviewer cannot
+      // establish whether the generator actually saw the attachment.
+      if (options.hasAttachments && result.warnings?.some(unsupported)) {
+        const usage = aiSdkUsage(model, result);
+        ledger.add({ stage: 'generate', ...usage }, signal?.aborted ? 'cancelled' : 'failed');
+        return { status: 'unavailable' as const, tokens: usage.tokens };
       }
       const tokens = record('generate', model, result);
       return { ...(await fromAiSdkResult(result)), tokens };

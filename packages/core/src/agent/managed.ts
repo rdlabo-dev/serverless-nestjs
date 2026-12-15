@@ -244,6 +244,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           signal,
         });
         const inference = sdkInference({
+          hasAttachments: !!thread?.media,
           generation,
           ledger,
           live,
