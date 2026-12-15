@@ -1,12 +1,12 @@
 import { threadSnapshot } from '../context/snapshot.js';
 import { threadKey } from '../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { createAgent } from '../index.js';
+import { createAgent, tool } from '../ai-sdk.js';
 
 import { MockLanguageModelV3 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { memoryBudgetStore, reservedTokens, tool } from '../index.js';
+import { memoryBudgetStore, reservedTokens } from '../index.js';
 import { openRouterJev, openRouterProvider } from '../providers/openrouter/decisions.js';
 import type { JevDecision } from '../experimental-structured.js';
 

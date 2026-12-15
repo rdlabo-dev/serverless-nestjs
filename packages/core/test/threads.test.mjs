@@ -415,7 +415,7 @@ test('thread HTTP observes lock release failures after a successful write', asyn
 });
 
 test('custom admission denials share the same code across turn and observer without rewriting HTTP', async () => {
-  const { createAgent } = await import('@agent-inside/core');
+  const { createAgent } = await import('@agent-inside/core/ai-sdk');
   for (const [status, code] of [
     [403, 'forbidden'],
     [429, 'budget_exceeded'],

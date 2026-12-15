@@ -2,7 +2,8 @@ import { createAgentHandler } from '@agent-inside/core/http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 

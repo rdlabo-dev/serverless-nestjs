@@ -22,15 +22,15 @@ export { summarizeTurn } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
-export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
+export { tool, type PortableTools as AgentTools } from './tools/registry.js';
 export {
   definePermissions,
   type PermissionCatalog,
   type PermissionedTool,
   type PortableRead,
+  type PortableAction,
   type ToolOperation,
 } from './tools/registry.js';
-export type { ModelProvider } from './agent/managed.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
@@ -46,5 +46,5 @@ export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversa
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { defineReads } from './tools/catalog.js';
-export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
+export { draftReply, formatReply, type DraftRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';

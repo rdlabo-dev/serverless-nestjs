@@ -1,6 +1,7 @@
 import { expect, expectTypeOf, it } from 'vitest';
 import { currentSelection, previousRead } from './builtins.js';
-import { formatReply, prepareReads } from './policies.js';
+import { prepareReads } from './policies.js';
+import { formatReply } from './rendering.js';
 import { bindTools } from './registry.js';
 
 it('only exposes the current display name from the calling request', async () => {

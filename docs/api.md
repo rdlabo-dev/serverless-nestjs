@@ -4,6 +4,11 @@
 
 ## Register once
 
+Import `createAgent`, `AgentOptions`, `AuthenticatedAgentOptions` and `Provider` from
+`@agent-inside/core` for custom transports and Workers AI. Use
+`@agent-inside/core/ai-sdk` for AI SDK models, OpenRouter, Vercel or a mix of connections.
+Both factories use the same registration checks and run contracts.
+
 For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
@@ -100,7 +105,7 @@ on the thread handle throws before any model or tool is called.
 | `allowedTools` | All tools                                  | Explicit list of registered names. Pass `[]` to deny every app tool. Explicit `undefined` is invalid.            |
 | `budget`       | Startup budget, otherwise no account limit | Supply a token allowance at startup or per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
 | `limits` | Startup ceilings | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
-| `output` | Text | Supply a Zod schema for a [typed result](invocation.md#get-a-typed-result). |
+| `output` | Text | Supply a Standard Schema with a JSON Schema input converter for a [typed result](invocation.md#get-a-typed-result). |
 | `signal`       | No cancellation                            | Pass an `AbortSignal` from the request or an abort controller.                                                   |
 
 The [budget](usage.md) can also specify `maxTurnTokens`, a transactional

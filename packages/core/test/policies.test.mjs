@@ -2,7 +2,7 @@ import { fromAiSdkTool } from '@agent-inside/core/ai-sdk';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { defineTool } from '@agent-inside/core/structured';
 import { createModelAssistant, runTurn } from '@agent-inside/core/experimental/agent';
 import { createStructuredAgent } from '@agent-inside/core/structured';

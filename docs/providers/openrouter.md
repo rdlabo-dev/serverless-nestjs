@@ -16,7 +16,7 @@ Run this module beside `inventory.mjs` with `OPENROUTER_API_KEY` set.
 It calls external services and can incur charges.
 
 ```js
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { tools } from './inventory.mjs';
 

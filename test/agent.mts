@@ -231,13 +231,14 @@ const adapter = {
     return { reply: new Response() };
   },
 };
-createAgent({ provider: (await import('@agent-inside/core/vercel')).vercelGateway('test'), budget: adapter });
+import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+createSdkAgent({ provider: (await import('@agent-inside/core/vercel')).vercelGateway('test'), budget: adapter });
 const reserved = { ...adapter, maxTokens: 0 };
 const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test');
 // @ts-expect-error A reservation must not shadow per-invocation limits.
-createAgent({ provider: preset, budget: reserved });
+createSdkAgent({ provider: preset, budget: reserved });
 // @ts-expect-error Nested limits are misplaced even with a custom reserve callback.
-createAgent({ provider: preset, budget: { ...adapter, limits: { maxSteps: 2 } } });
+createSdkAgent({ provider: preset, budget: { ...adapter, limits: { maxSteps: 2 } } });
 
 export function forwarded(options: import('@agent-inside/core').AgentOptions) {
   const agent = createAgent(options);

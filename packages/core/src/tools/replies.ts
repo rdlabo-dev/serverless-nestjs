@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import { clarification } from '../context/schema.js';
+import { messageInput } from './message-input.js';
 import { defineTerminalTool } from './terminal.js';
 
 /** Names of the built-in terminal replies: direct answer, question, blocker explanation. */
@@ -14,7 +13,7 @@ export interface TextReply {
   /** The reply text shown to the user. */
   message: string;
   /** Presentation hint only. Never authorizes a tool call. */
-  clarification?: z.infer<typeof clarification>;
+  clarification?: 'yes_no' | 'none';
   /** Two to four localized choices copied verbatim from the message, in supplied order. */
   replyOptions?: string[];
 }
@@ -22,7 +21,6 @@ export interface TextReply {
 export const languageInstructions =
   'Use the requested language for replies and choices. Otherwise follow the user’s language.';
 
-const choices = z.array(z.string().trim().min(1).max(120)).min(2).max(4);
 // At most four choices. Try each display order, consuming each occurrence once.
 function containsChoices(text: string, labels: string[], start = 0): boolean {
   if (!labels.length) return true;
@@ -40,9 +38,10 @@ function containsChoices(text: string, labels: string[], start = 0): boolean {
 }
 
 function clarify(message: string, options: unknown, kind: TextReply['clarification']): TextReply {
-  const labels = choices.safeParse(options).data;
   const fallback: TextReply = { message, clarification: 'none' };
-  if (!labels) return fallback;
+  if (!Array.isArray(options) || options.length < 2 || options.length > 4) return fallback;
+  const labels = Array.from(options, value => typeof value === 'string' ? value.trim() : '');
+  if (labels.some(label => !label || label.length > 120)) return fallback;
   const question = message.normalize();
   // Compare canonical Unicode forms without rewriting the displayed labels.
   const keys = labels.map((label) => label.normalize());
@@ -82,7 +81,7 @@ export function replyTools<R extends object>(options: ReplyOptions & { format?: 
 function buildReplies<R extends object>(options: ReplyOptions, format: (reply: TextReply) => R) {
   const limit = options.maxLength ?? 1200;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid answer length');
-  const text = z.strictObject({ message: z.string().min(1).max(limit) });
+  const text = messageInput('answer', limit);
   const description = options.descriptions;
   function plain<Name extends typeof ReplyTool.Answer | typeof ReplyTool.Blocker>(name: Name, fallback: string) {
     return defineTerminalTool(name, description?.[name] ?? fallback, text, ({ message }) => format({ message }));
@@ -99,16 +98,7 @@ function buildReplies<R extends object>(options: ReplyOptions, format: (reply: T
     ReplyTool.Ask,
     description?.[ReplyTool.Ask] ??
       'Ask one question for missing information. Include any choices verbatim in the question and in options. Set clarification to "yes_no" only for a yes/no question with both localized answers. Otherwise use "none". For free text use an empty array.',
-    text
-      .extend({
-        clarification: clarification.optional(),
-        // Preserve the question even when a provider returns malformed choices.
-        options: z
-          .unknown()
-          .optional()
-          .meta({ type: 'array', items: { type: 'string' }, maxItems: 4 }),
-      })
-      .meta({ required: ['message', 'options', 'clarification'] }),
+    messageInput('question', limit),
     ({ message, options, clarification }) => format(clarify(message, options, clarification)),
   );
   replies.set(answer, 'answer');

@@ -1,7 +1,8 @@
 import { createAgentHandler } from '@agent-inside/core/http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, definePermissions, tool, ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { definePermissions, ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/support/local-provider.mjs';

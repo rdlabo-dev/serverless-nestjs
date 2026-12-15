@@ -24,7 +24,7 @@ test('the browser history entry loads only context modules, without providers or
   assert.equal(typeof openTranscript, 'function');
 });
 
-test('public imports resolve to JavaScript and declarations and share identically named values', async () => {
+test('public imports resolve to JavaScript and declarations and share common runtime values', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const values = new Map();
   for (const [path, entry] of Object.entries(pkg.exports)) {
@@ -32,6 +32,11 @@ test('public imports resolve to JavaScript and declarations and share identicall
     const exports = Object.entries(await import(specifier));
     assert.ok(exports.length, specifier);
     for (const [name, value] of exports) {
+      // The adapter contributes its own factory. All shared tool builders must remain identical.
+      if (name === 'createAgent' && path === './ai-sdk') {
+        assert.notEqual(value, (await import('@agent-inside/core')).createAgent);
+        continue;
+      }
       if (values.has(name))
         assert.equal(value, values.get(name), specifier + ' must share the implementation of ' + name);
       values.set(name, value);

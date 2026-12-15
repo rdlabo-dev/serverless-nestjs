@@ -5,7 +5,7 @@
 ## Direct binding
 
 Use the same provider and tools pattern as OpenRouter and Vercel.
-Install `ai@^6.0.191` and `zod@4` alongside core for this root entry.
+Install `zod@4` for the Workers AI binding. It validates the provider response without the AI SDK.
 Configure your Worker's `AI` binding and `GATEWAY_ID`, then enable Jev
 on the gateway. The binding handles classification, generation and review.
 
@@ -86,7 +86,7 @@ handler with durable storage and a trusted session. Keep the returned
 `threadId` in that session after a successful turn.
 
 ```js
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { tools } from './inventory.mjs';

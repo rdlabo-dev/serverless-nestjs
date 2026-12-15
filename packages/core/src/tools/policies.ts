@@ -1,9 +1,8 @@
-import { bindGuard } from './guard.js';
+import { bindGuard, type GuardFields, type ReadGuard } from './guard.js';
 import type { ToolPolicies } from '../request/options.js';
-import { portableRead, type PortableRead } from './registry.js';
+import { portableRead } from './registry.js';
 import { checkNoPermissions, type SdkOptions } from './contract.js';
 import type { ModelMessage, Tool, ToolExecutionOptions } from 'ai';
-import type { z } from 'zod';
 import { defineTerminalTool, type ToolContext } from './terminal.js';
 import { bindInput, type ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
@@ -11,47 +10,8 @@ import { fromAiSdkTool, toolProgress } from '../providers/ai-sdk/tool.js';
 import { bindReads, type ScopedRead, type BoundRead } from './scoped-reads.js';
 import { fromEvidence, Evidence } from './evidence.js';
 
-export class DraftRead<
-  C extends object,
-  Source extends PortableRead<C, object | string> = PortableRead<C, object | string>,
-> {
-  constructor(
-    readonly source: Source,
-    readonly instructions: string,
-    readonly includeQuestion?: boolean,
-  ) {}
-}
-
-/** Draft a screen reply from a portable read without changing its public result. */
-export function draftReply<
-  C extends object,
-  V extends object | string = object | string,
-  Protected extends boolean = boolean,
->(
-  source: PortableRead<C, V, Protected>,
-  { instructions, includeQuestion }: { instructions: string; includeQuestion?: boolean },
-) {
-  return new DraftRead<C, typeof source>(source, instructions, includeQuestion);
-}
-
-export class FormattedRead<C extends object, R, Source extends PortableRead<C, unknown> = PortableRead<C, unknown>> {
-  constructor(
-    readonly source: Source,
-    readonly format: (value: unknown, context: C) => R,
-  ) {}
-}
-
-/** Keep chat-specific rendering outside the operation shared with MCP. */
-export function formatReply<C extends object, Value, R extends object, Protected extends boolean>(
-  source: PortableRead<C, Value, Protected>,
-  format: (value: NoInfer<Value>, context: C) => R,
-) {
-  return new FormattedRead<C, R, typeof source>(source, (value, context) => format(value as Value, context));
-}
-
-export type RequestTool<C extends object, R> =
-  ServerTool<R> | PortableRead<C, Result<R>> | DraftRead<C> | FormattedRead<C, R>;
-type Result<R> = R | Evidence<R> | string | null | undefined;
+import { DraftRead, FormattedRead, type ChatRead, type ReadResult as Result } from './rendering.js';
+export type RequestTool<C extends object, R> = ServerTool<R> | ChatRead<C, R>;
 
 // Input types vary by key. The SDK validator owns the input/handler pairing.
 /** An AI SDK tool registered server-side; executions return the app's reply type. */
@@ -74,17 +34,14 @@ export type ReadRegistry<
   C extends object,
   R extends object,
   T extends Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape,
+  Fields extends GuardFields,
 > = {
   /** Portable reads or SDK tools; executions receive the request's authorized `context`. */
   tools: T & Record<string, RequestTool<C, R>>;
   /** Per-tool authorization and lookup configuration. */
   policies?: ToolPolicies<NoInfer<T>, C, R>;
   /** Check shared input fields against the authorized context before executing a scoped tool. */
-  guard?: {
-    fields: Fields;
-    check(fields: z.output<z.ZodObject<Fields>>, context: C): R | string | undefined | Promise<R | string | undefined>;
-  };
+  guard?: ReadGuard<C, Fields, R | string>;
   /** Wrap a plain reply message into the app's reply type. */
   reply(message: string, details?: Omit<import('./controls.js').Step, 'message'>): R;
   /** Map a tool failure to the reply shown to the user. */
@@ -96,7 +53,7 @@ export function prepareReads<
   C extends object,
   R extends object,
   T extends Record<string, RequestTool<C, R>>,
-  Fields extends z.ZodRawShape,
+  Fields extends GuardFields,
 >({ tools, policies, guard, reply, onToolError }: ReadRegistry<C, R, T, Fields>) {
   for (const name of Object.keys(policies ?? {})) {
     if (!Object.hasOwn(tools, name)) throw new TypeError('Unknown tool policy: ' + name);

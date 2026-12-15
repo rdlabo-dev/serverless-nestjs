@@ -28,7 +28,7 @@ The [connection helper](examples/support/local-auth.mjs) issues a read-only toke
 and sends MCP requests directly to the handler in memory.
 
 ```js
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { createMcpServer } from '@agent-inside/mcp';
 import { auth, tools, Permission, principal, offlineRead } from './support/staff.mjs';
 import { connect } from './support/local-auth.mjs';
@@ -172,11 +172,14 @@ the directory containing the tested tarballs. Install the files you need by path
 
 | Entry point | Tarballs | npm dependencies |
 | --- | --- | --- |
-| Chat only | Core | `ai@6 zod@4` |
-| MCP only | Core, MCP | `zod@4` (import tools from `@agent-inside/core/tools`) |
-| Chat and MCP | Core, MCP | `ai@6 zod@4` |
-| Chat and MCP with shared permissions | Core, MCP, Auth | `ai@6 zod@4` |
-| Structured replies without the AI SDK | Core | `zod@4` (import from `@agent-inside/core/structured`) |
+| Chat with a custom provider | Core | None |
+| Workers AI | Core | `zod@4` |
+| Chat with AI SDK models | Core | `ai@^6.0.191 zod@4` |
+| MCP only | Core, MCP | `zod@4` |
+| Chat and MCP | Core, MCP | `zod@4`, plus `ai` for SDK models |
+| Shared permissions | Add Auth | See the [auth guide](packages/auth/) |
+
+Add `zod@4` to your own project if you import it in tool definitions.
 
 To run the authenticated example in another project, copy `examples/shared.mjs`
 and `examples/support/` into the same paths there. Alongside the three tarballs,
@@ -214,8 +217,10 @@ generation and review so you can inspect the behavior reproducibly.
 
 ## Choose a provider
 
-Use the same `createAgent({ provider, tools })` and `thread.run(message)`
-with each connection. The first three include Jev for classification and
+Import `createAgent` from `@agent-inside/core` for Workers AI and custom transports.
+For AI SDK models, including OpenRouter and Vercel, import `createAgent` from
+`@agent-inside/core/ai-sdk`.
+All connections use the same tools and thread methods. The first three include Jev for classification and
 review, plus three model tiers. Follow one guide for credentials and setup.
 
 | Connection                                      | Provider                                            |
@@ -242,7 +247,8 @@ makes paid requests. [TypeScript setup](docs/README.md#typescript-setup) is avai
 for applications using strict types.
 
 ```js
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { tool, ToolKind } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
 

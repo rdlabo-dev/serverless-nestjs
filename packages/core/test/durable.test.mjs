@@ -40,7 +40,8 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
   assert.deepEqual(codec.decode(codec.encode(state)), state);
 });
 
-import { createAgent, memoryBudgetStore, tool, ToolKind } from '@agent-inside/core';
+import { memoryBudgetStore, ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])

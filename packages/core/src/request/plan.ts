@@ -7,7 +7,7 @@ import type { TurnTool } from '../loop/turn.js';
 import { groundedTools, type GroundedCatalog } from '../tools/grounded.js';
 import { z } from 'zod';
 import { defineTerminalTool } from '../tools/terminal.js';
-import { screenTools, ScreenTool } from '../tools/controls.js';
+import { screenTools, ScreenTool } from '../tools/screen-tools.js';
 
 // A read can be registered directly. Extra policy stays beside the read and
 // never becomes part of the tool declaration sent to the provider.

@@ -38,7 +38,7 @@ test('overlapping runs isolate parents and close every span despite telemetry fa
   assert.deepEqual(times, [12, 7, 40, 50]);
 });
 
-import { createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
 
 test('exporter failures cannot alter a real run or expose its message', async () => {

@@ -10,7 +10,8 @@ with a common configuration. At request time, authenticate the user and
 resolve their permissions before passing a private context to `run`.
 
 ```ts
-import { createAgent, tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-inside/core';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
 
@@ -110,7 +111,7 @@ replay a possible write automatically. Keep the same billing account.
 ## Pass private context to an AI SDK tool
 
 ```ts
-import { tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core/ai-sdk';
 import { toolContext } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 

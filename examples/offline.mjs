@@ -4,7 +4,8 @@ import { printEvent } from './support/trace.mjs';
 import assert from 'node:assert/strict';
 import { scriptedProvider } from './support/scripted-provider.mjs';
 import { z } from 'zod';
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 
 const reads = [];
 const script = scriptedProvider();

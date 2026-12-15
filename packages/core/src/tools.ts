@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { cursorDescription, cursorLimit } from './tools/result-page.js';
+
 export type { Confirmation } from './tools/confirmation.js';
 export {
   tool,
@@ -7,6 +10,7 @@ export {
   type PermissionCatalog,
   type PermissionedTool,
   type PortableRead,
+  type PortableAction,
   type PortableTools,
   type ToolServices,
   type ToolOperation,
@@ -17,4 +21,5 @@ export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } 
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
 export { createToolCatalog, type CatalogAccess, type CatalogRequest, type CatalogTools, type ToolCatalog, type RegisterTool } from './tools/collection.js';
-export { pageToolResult, pageCursor } from './tools/result-page.js';
+export { pageToolResult } from './tools/result-page.js';
+export const pageCursor = z.string().max(cursorLimit).nullish().describe(cursorDescription);
