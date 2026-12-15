@@ -1,6 +1,12 @@
+import { createTranscriptArchive } from '@agent-inside/core/context';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
 import { handleAgent } from '@agent-inside/core/http';
 import { defineProvider } from '@agent-inside/core/provider';
+
+const archive = createTranscriptArchive('older');
+if (archive.status() !== 'pending') throw Error('Expected a pending transcript');
+await archive.extend(async () => ({ items: [] }));
+if (archive.status() !== 'complete') throw Error('Expected complete history');
 
 const shape = () => ({ type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] });
 type Stock = { sku: string };

@@ -133,6 +133,10 @@ Public
 
 ## @agent-inside/core/context/schema
 
+Public
+
+- storedCheckpoint
+
 Experimental
 
 - choiceSelections
@@ -141,30 +145,34 @@ Experimental
 - readSelection
 - readTurn
 - screenStep
-- storedCheckpoint
 
 ## @agent-inside/core/context
 
-Experimental
+Public
 
 - Checkpoint
-- CompactionOptions
-- ContextPolicy
-- Entry
-- Memory
-- PackedTurns
 - ReplyClaim
 - Transcript
 - TranscriptMessage
 - createReplySession
 - createTranscriptArchive
+- openTranscript
+- textPage
+- transcriptFormat
+
+Experimental
+
+- CompactionOptions
+- ContextPolicy
+- Entry
+- Memory
+- PackedTurns
 - dialogueRows
 - fitMemory
 - fitPending
 - hasCheckpointBoundary
 - matchChoices
 - memoryReserveBytes
-- openTranscript
 - packEntries
 - packTurns
 - packWithMemory
@@ -174,8 +182,6 @@ Experimental
 - resolveChoices
 - resumeMemory
 - taggedDialogue
-- textPage
-- transcriptFormat
 - unpackTurns
 - visibleTurnIds
 
@@ -1484,6 +1490,7 @@ interface Page<Row> {
     nextCursor?: string | null;
 }
 export declare function createTranscriptArchive<Row extends TranscriptRow>(nextCursor?: string | null, incomplete?: boolean): {
+    status(): "complete" | "pending" | "incomplete";
     extend(load: (before: string) => Promise<Page<Row>>): Promise<void>;
     history(head: readonly Row[]): Row[];
     canCompact(rows: readonly Row[]): boolean;

@@ -328,3 +328,22 @@ For exact names, `matchChoices(keys, labels, key => lists.get(key))` from
 A missing or ambiguous label in any group returns undefined. Check the
 original scope before offering a list and ask for clarification if an
 explicit reference cannot be resolved.
+
+## Application contracts
+
+For database-backed chat, use `messageHistory` from the root and validate
+trusted records with `storedCheckpoint` from `/context/schema`. Verify the
+cursor belongs to the authorized conversation before reusing a summary.
+
+For client-owned history, the public exports of `/context` are
+`transcriptFormat`, `createTranscriptArchive`, `openTranscript`,
+`createReplySession`, `textPage` and the types `Checkpoint`, `Transcript`,
+`TranscriptMessage` and `ReplyClaim`. The packing and compaction algorithms
+remain experimental.
+
+Read `archive.status()` after loading pages. A complete archive with zero
+rows represents an empty history. A pending archive still has older pages.
+An incomplete archive has an unreadable row, a cursor cycle or a failed load.
+Keep the readable suffix and tell the model when a comparison lacks evidence.
+A later `extend` retries the failed cursor. Always stop on lost authorization.
+Use `canCompact(rows)` to check for a usable checkpoint boundary separately.
