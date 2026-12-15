@@ -1,3 +1,4 @@
+import { reviewHistory } from '../conversation/control.js';
 import { turnProgress } from '../loop/progress.js';
 import { attach } from '../providers/ai-sdk/media.js';
 import { currentPages, pageBudget } from '../context/page-evidence.js';
@@ -328,12 +329,9 @@ export function modelAssistant<T extends object>(
               review:
                 review &&
                 (async (proposal, query) => {
-                  // The reviewer already receives the current question separately.
-                  // Match by identity so an identical earlier question survives.
-                  const current = history?.at(-1);
-                  const messages = dialogue && current?.role === 'user' && current.content === text
-                    ? query.messages.filter(message => message !== current)
-                    : query.messages;
+                  const current = dialogue && history?.at(-1);
+                  const question = current?.role === 'user' && current.content === text ? current : undefined;
+                  const messages = reviewHistory(query.messages, question, observation?.control);
                   const accepted = await review(proposal, messages);
                   if (
                     !accepted &&

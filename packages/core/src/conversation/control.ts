@@ -8,7 +8,7 @@ export class Control {
   private closed = false;
   private sealed = false;
   private pending: string[] = [];
-  private applied: string[] = [];
+  readonly instructions: { role: 'user'; content: string }[] = [];
   signal = this.controller.signal;
   bind(signal?: AbortSignal) {
     if (signal) this.signal = AbortSignal.any([this.signal, signal]);
@@ -37,7 +37,7 @@ export class Control {
   persist?: () => Promise<void>;
   redirected = false;
   async apply() {
-    this.applied.push(...this.pending.splice(0));
+    for (const content of this.pending.splice(0)) this.instructions.push(Object.freeze({ role: 'user', content }));
     this.redirected = true;
     await this.persist?.();
   }
@@ -46,19 +46,24 @@ export class Control {
     this.redirected = false;
     return changed;
   }
-  get instructions() {
-    return this.applied.map((content) => ({ role: 'user' as const, content }));
-  }
   question(message: string) {
-    return [message, ...this.applied].join('\n');
+    return [message, ...this.instructions.map(m => m.content)].join('\n');
   }
   commit(state: Conversation, message: string) {
-    if (!this.applied.length) return state;
+    if (!this.instructions.length) return state;
     const history = restore(state)!;
     history.messages[history.messages.length - 2] = this.question(message);
     return snapshot(history, state.recent.length, state.checkpoint);
   }
 }
+// The reviewer gets the question and corrections separately. Match by identity
+// so identical history and tool evidence survive.
+export function reviewHistory<T>(messages: T[], current: unknown, control?: Control) {
+  const skip = new Set<unknown>(control?.instructions);
+  if (current) skip.add(current);
+  return skip.size ? messages.filter(message => !skip.has(message)) : messages;
+}
+
 export function controlled<T>(start: (emit: (event: StreamSignal) => void, control: Control) => Promise<T>) {
   const control = new Control();
   const run = streamTurn<T>((emit) => start(emit, control).finally(control.close));
