@@ -2,7 +2,7 @@ import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineReads } from './catalog.js';
 import { bindTools, tool, definePermissions, type PortableRead } from './registry.js';
-import { prepareReads } from './policies.js';
+import { prepareReads } from '../request/policies.js';
 import { draftReply, formatReply } from './rendering.js';
 
 import { Evidence } from './evidence.js';

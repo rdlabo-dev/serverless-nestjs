@@ -221,7 +221,7 @@ test('one transcript supplies the authorized question and the model dialogue', a
 
 test('screen reply defaults survive explicit undefined values', async () => {
   const { screenReply } = await import('@agent-inside/core/structured');
-  assert.deepEqual(screenReply('hello', { action: undefined, fields: undefined }), {
+  assert.deepEqual(screenReply('hello', { action: undefined, fields: undefined, replyOptions: undefined, clarification: undefined }), {
     message: 'hello',
     action: null,
     fields: [],

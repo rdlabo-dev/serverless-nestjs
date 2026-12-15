@@ -110,6 +110,23 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   assert.equal(rows.size, 1);
 });
 
+test('custom identity defaults billing to the owner and keeps unrelated owners separate', async () => {
+  const auth = {
+    session: user => ({
+      scope: [user],
+      ...(user === 'bob' && { billingScope: undefined }),
+      authorize: async () => ({ ...policy, credentialVersion: '1' }),
+    }),
+  };
+  const agent = createAgent({ provider, tools, auth });
+  const run = principal => agent.run('red', { principal, budget: { limitTokens: 999 } });
+  const first = await run('alice');
+  assert.match(first.text, /92/);
+  assert.ok(first.usage.totalTokens > 0);
+  assert.equal((await run('alice')).budget.usedTokens, first.usage.totalTokens * 2);
+  assert.equal((await run('bob')).budget.usedTokens, first.usage.totalTokens);
+});
+
 test('only Auth resolves a missing credential version before handing access to Core', async () => {
   const auth = createAuth({ authorize: async () => policy });
   const session = auth.session(principal);

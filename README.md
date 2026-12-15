@@ -77,6 +77,17 @@ supply `context` and one grant per request. Use `allowedTools` for tools without
 permission declarations or `permissions` for protected tools. Each mode exposes
 only its own group.
 
+### Reuse an existing login and permissions
+
+You can share protected tools across chat and MCP without installing
+`@agent-inside/auth`. Declare your own permission names with `definePermissions`.
+For example, a notes app can use `notes.read` and keep its existing user IDs.
+Implement Core's `AgentAuth` with your session and permission lookup. For MCP,
+create the server without `auth`, authenticate each request in your middleware
+and pass the same lookup result to `mcp.handle(request, { context, permissions })`.
+Keep document ownership checks in the service. The [MCP guide](packages/mcp/README.md#connect-a-route)
+also shows how to grant access by tool name.
+
 ## What the in-app agent handles
 
 | What would you have to build?     | What Agent Inside does                                                                                         |
@@ -197,7 +208,8 @@ the directory containing the tested tarballs. Install the files you need by path
 | Chat with AI SDK models | Core | `ai@^6.0.191 zod@4` |
 | MCP only | Core, MCP | `zod@4` |
 | Chat and MCP | Core, MCP | `zod@4`, plus `ai` for SDK models |
-| Shared permissions | Add Auth | See the [auth guide](packages/auth/) |
+| Shared permissions with your own login | Core, MCP | See [existing permissions](#reuse-an-existing-login-and-permissions) |
+| Built-in personal tokens or OAuth integration | Add Auth | See the [auth guide](packages/auth/) |
 | NestJS injection | Core, NestJS | An existing NestJS 12 app with `@nestjs/common@12`, plus peers for your provider |
 | OpenTelemetry | Core, OTel | `@opentelemetry/api@^1.10.0` |
 

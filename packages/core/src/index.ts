@@ -49,4 +49,4 @@ export { messageHistory } from './context/messages.js';
 export { defineReads, type RegisterReads, type ReadCatalog } from './tools/catalog.js';
 export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
-export type { ToolPolicy } from './request/options.js';
+export type { ToolPolicy } from './tools/catalog.js';

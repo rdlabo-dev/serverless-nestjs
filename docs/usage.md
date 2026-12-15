@@ -278,6 +278,16 @@ stream consumption do not affect the charge. Public HTTP responses omit the reco
 
 ## Combine limits
 
+When implementing storage, check which update contract your budget uses.
+
+| Option | What the transaction must persist | What update returns |
+| --- | --- | --- |
+| `storage.usage` | The account mutated by `change(account)`. Initialize a missing row with `{ tokens: 0, usd: '0', unpriced: 0, holds: {} }`. | The value returned by `change` |
+| `createBudget({ store, limits })` | The opaque `snapshot` returned by `change(previousSnapshot)`. Pass `undefined` for a missing row. | The returned `result` |
+
+Serialize updates per key. Commit before returning the result and keep
+the previous state on failure.
+
 Use one budget per trusted account. The following policy reserves both allowances before inference.
 
 ```ts

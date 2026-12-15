@@ -113,21 +113,28 @@ function permits(needed: readonly string[] | undefined, granted?: readonly strin
     : Array.isArray(granted) && needed.every((permission) => granted.includes(permission));
 }
 
+type PermissionSource = { isPermission?(value: string): boolean };
+
+function declaredPermissions(name: string, needed: readonly string[] | undefined, auth: PermissionSource) {
+  if (!needed) throw new TypeError('Declare permissions on authenticated tool: ' + name);
+  const known = auth.isPermission?.bind(auth);
+  if (known && !needed.every(known))
+    throw new TypeError('Unknown permission on tool: ' + name);
+  return needed;
+}
+
 // Both agent providers use this same catalog before offering tools to the model.
 export function agentPermissions(
   tools: Record<string, object>,
-  authenticated: boolean,
-  known?: (value: string) => boolean,
+  auth?: PermissionSource,
 ) {
-  if (!authenticated) {
+  if (!auth) {
     if (Object.values(tools).some((entry) => (entry as ToolOperation)?.[required] !== undefined))
       throw new TypeError('Tool permissions require auth');
     return () => [];
   }
   const entries = Object.entries(tools).map(([name, entry]) => {
-    const needed = (entry as ToolOperation)[required];
-    if (!needed) throw new TypeError('Declare permissions on authenticated tool: ' + name);
-    if (known && !needed.every((value) => known(value))) throw new TypeError('Unknown permission on tool: ' + name);
+    const needed = declaredPermissions(name, (entry as ToolOperation)[required], auth);
     return { name, needed };
   });
   return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);
@@ -293,18 +300,21 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
 
 // A protocol adapter can expose the same definitions without loading the agent.
 // Every invocation parses arguments and uses the same action disclosure policy.
-export function bindTools<T extends PortableTools>(tools: T): ReturnType<typeof bindCatalog<ToolServices<T>>>;
-export function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>): ReturnType<typeof bindCatalog<C>>;
-export function bindTools(tools: PortableTools) {
-  return bindCatalog(tools);
+type BindingOptions = { auth?: PermissionSource | undefined };
+
+export function bindTools<T extends PortableTools>(tools: T, options?: BindingOptions): ReturnType<typeof bindCatalog<ToolServices<T>>>;
+export function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
+export function bindTools(tools: PortableTools, options?: BindingOptions) {
+  return bindCatalog(tools, options?.auth);
 }
 
-function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>) {
+function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource) {
   // Protocol clients supply input before defaults and transforms. Model catalogs also enforce provider constraints.
   return toolEntries(tools, 'input').map(({ operation, entry }) => {
     if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
     const { name, description, parameters } = operation;
     const needed = entry[required];
+    if (auth) declaredPermissions(name, needed, auth);
     const kind =
       'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
     return {

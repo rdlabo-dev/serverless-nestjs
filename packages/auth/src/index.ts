@@ -1,3 +1,4 @@
+import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { grant, session, type Identity, type Policy, type Principal } from './policy.js';
 export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
@@ -70,9 +71,8 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
   if (!resource) throw new TypeError('Supply an MCP resource URL');
   const url = endpoint(resource);
   if (oauth) endpoint(oauth.issuer);
-  const metadata = oauth
-    ? new URL('/.well-known/oauth-protected-resource' + (url.pathname === '/' ? '' : url.pathname), url)
-    : undefined;
+  const routes = resourceRoutes(url);
+  const metadata = oauth ? new URL(routes.resourceMetadata, url) : undefined;
   const tokens = storage
     ? personalTokens({ storage, activeScopes: activeScopes?.bind(options) }, resource, policy)
     : undefined;
@@ -82,7 +82,7 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
   async function handle(request: Request, issue: false): ReturnType<ResourceAuth<C>['authenticate']>;
   async function handle(request: Request, issue: boolean) {
     const target = new URL(request.url);
-    const path = issue ? url.pathname.replace(/\/$/, '') + '/tokens' : url.pathname;
+    const path = issue ? routes.issue : routes.resource;
     if (target.origin !== url.origin || target.pathname !== path) return unauthorized();
     const [scheme, secret, extra] = (request.headers.get('authorization') ?? '').split(' ');
     if (scheme.toLowerCase() !== 'bearer' || !secret || extra !== undefined) return unauthorized();

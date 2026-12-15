@@ -1,3 +1,4 @@
+import { projectedResponse } from './projection.js';
 import { InvalidAdmission } from '../usage/limits.js';
 import { agentError, type AgentErrorCode } from './errors.js';
 import type { Checkpoint } from '../context/compaction.js';
@@ -21,7 +22,7 @@ export function replyResponse(
     } }),
     ...(checkpoint && { checkpoint: { through: checkpoint.through, summary: checkpoint.summary } }),
   };
-  return Response.json({ data, meta }, { headers: { 'Cache-Control': 'no-store' } });
+  return projectedResponse({ data, meta }, { 'Cache-Control': 'no-store' });
 }
 
 export interface ConversationResult extends TurnAccounting {

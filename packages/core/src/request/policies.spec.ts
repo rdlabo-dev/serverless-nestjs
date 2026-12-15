@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { tool as portable } from './registry.js';
+import { tool as portable } from '../tools/registry.js';
 import { tool } from 'ai';
-import { Evidence } from './evidence.js';
-import { bindTools, definePermissions, guardReads } from './registry.js';
+import { Evidence } from '../tools/evidence.js';
+import { bindTools, definePermissions, guardReads } from '../tools/registry.js';
 import { prepareReads, toolContext } from './policies.js';
-import { draftReply, formatReply } from './rendering.js';
+import { draftReply, formatReply } from '../tools/rendering.js';
 
 const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };

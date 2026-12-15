@@ -188,6 +188,8 @@ test('a tool outside the configured vocabulary fails at registration on both pat
       execute: () => 12,
     }),
   };
+  assert.equal([tools, tools].map(bindTools).length, 2);
+  assert.throws(() => bindTools(tools, { auth }), /Unknown permission/);
   assert.throws(() => createAgent({ provider: actionSdk([]), tools, auth }), /Unknown permission/);
   assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
 });

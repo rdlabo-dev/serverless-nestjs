@@ -185,7 +185,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
   const ceilings = validateLimits(limits);
-  const select = agentPermissions(config.tools ?? {}, !!auth, auth?.isPermission?.bind(auth));
+  const select = agentPermissions(config.tools ?? {}, auth);
   if (config.storage !== undefined) config.storage = resolveStorage(config.storage);
   checkModelHistory(config.modelHistory, 'modelHistory');
   const { budget, storage } = config;

@@ -764,7 +764,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     assert.equal(defaults, 1);
   });
 
-  function interruptFixture() {
+  function interruptFixture(checkpoints = false) {
     const log = [],
       writes = [],
       events = [],
@@ -786,7 +786,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         tools: { reserve },
         onEvent: (e) => events.push(e),
         storage: { conversations },
-        execution: { interrupts: true, version: '1' },
+        execution: { interrupts: true, checkpoints, version: '1' },
       });
     const scope = ['tenant', 'owner'];
     const thread = create().startThread({ scope });
@@ -802,6 +802,23 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       reopen: (owner = scope) => create().resumeThread(thread.id, { scope: owner }),
     };
   }
+  test(name + ' preserves the completed write when the answer budget is denied', async () => {
+    const { thread, writes, log } = interruptFixture(true);
+    const budget = { accountId: 'shop', limitTokens: 50000 };
+    const first = await thread.run('reserve red', { budget });
+    assert.equal(first.finishReason, 'interrupted');
+    const calls = log.length;
+    const decision = { interruptId: first.interrupt.interruptId, approved: true };
+    const result = await thread.resume(decision, { budget: { ...budget, limitTokens: 0 } });
+    assert.equal(result.finishReason, 'budget_exceeded');
+    assert.equal(log.length, calls);
+    assert.equal(writes.length, 1);
+    assert.deepEqual(result.usage.entries.map(e => e.metric), ['tool.dispatch']);
+    assert.deepEqual(result.trace.map(e => [e.stage, e.name, e.status]), [['tool', 'reserve', 'completed']]);
+    assert.equal((await thread.recover(first.runId, { budget })).finishReason, 'completed');
+    assert.equal(writes.length, 1);
+  });
+
   test(name + ' pauses a reviewed action and resumes once without model reselection', async () => {
     const { thread, log, writes, events, reopen } = interruptFixture();
     const result = await thread.runStreamed('reserve red').result;

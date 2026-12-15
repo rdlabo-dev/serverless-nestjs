@@ -14,6 +14,13 @@ fixture with an authorized API call. The root entry accepts direct providers wit
 Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models, OpenRouter and Vercel.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
+A single model can handle classification, generation and review. Even a
+short answer may use three model requests. The AI SDK preset needs a model
+that can produce structured decisions. A custom `defineProvider` supplies both
+`decide` and `generate` and must support tool calls even for text replies.
+Only tools declared as reads qualify for a required lookup. If none are
+available, the run stops before another generation.
+
 ## What stays the same
 
 Use `createAgent({ provider, tools })` with `tool({ kind: ToolKind.Read, ... })`,

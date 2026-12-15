@@ -1,16 +1,16 @@
-import { bindGuard, type GuardFields, type ReadGuard } from './guard.js';
-import type { ToolPolicies } from '../request/options.js';
-import { portableRead } from './registry.js';
-import { checkNoPermissions, type SdkOptions } from './contract.js';
+import { bindGuard, type GuardFields, type ReadGuard } from '../tools/guard.js';
+import type { ToolPolicies } from './options.js';
+import { portableRead } from '../tools/registry.js';
+import { checkNoPermissions, type SdkOptions } from '../tools/contract.js';
 import type { ModelMessage, Tool, ToolExecutionOptions } from 'ai';
-import { defineTerminalTool, type ToolContext } from './terminal.js';
-import { bindInput, type ToolInput } from './input.js';
-import type { CalendarOptions } from './calendar.js';
+import { defineTerminalTool, type ToolContext } from '../tools/terminal.js';
+import { bindInput, type ToolInput } from '../tools/input.js';
+import type { CalendarOptions } from '../tools/calendar.js';
 import { fromAiSdkTool, toolProgress } from '../providers/ai-sdk/tool.js';
-import { bindReads, type ScopedRead, type BoundRead } from './scoped-reads.js';
-import { fromEvidence, Evidence } from './evidence.js';
+import { bindReads, type ScopedRead, type BoundRead } from '../tools/scoped-reads.js';
+import { fromEvidence, Evidence } from '../tools/evidence.js';
 
-import { DraftRead, FormattedRead, type ChatRead, type ReadResult as Result } from './rendering.js';
+import { DraftRead, FormattedRead, type ChatRead, type ReadResult as Result } from '../tools/rendering.js';
 export type RequestTool<C extends object, R> = ServerTool<R> | ChatRead<C, R>;
 
 // Input types vary by key. The SDK validator owns the input/handler pairing.
@@ -43,7 +43,7 @@ export type ReadRegistry<
   /** Check shared input fields against the authorized context before executing a scoped tool. */
   guard?: ReadGuard<C, Fields, R | string>;
   /** Wrap a plain reply message into the app's reply type. */
-  reply(message: string, details?: Omit<import('./controls.js').Step, 'message'>): R;
+  reply(message: string, details?: Omit<import('../tools/controls.js').Step, 'message'>): R;
   /** Map a tool failure to the reply shown to the user. */
   onToolError?(error: unknown, name: string, context: C): R | string | Promise<R | string>;
 };
