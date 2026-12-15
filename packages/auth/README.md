@@ -263,6 +263,8 @@ app.on(['GET', 'POST'], workspace.managementPath, requireLogin, c =>
 ```
 
 Return `{ kv, executionCtx, store, authorize }` from your request-local `runtime(c)`.
+Pass the original Workers context through unchanged, for example `executionCtx: c.executionCtx`
+in Hono. The router may expose a narrower type. Copying the object can lose native method bindings.
 Use the server-authenticated principal only on the management route. The handler
 ignores it on public routes, where OAuth and personal tokens identify the caller.
 Return `{ context, permissions, credentialVersion }` from `authorize`.
