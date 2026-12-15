@@ -349,3 +349,14 @@ An incomplete archive has an unreadable row, a cursor cycle or a failed load.
 Keep the readable suffix and tell the model when a comparison lacks evidence.
 A later `extend` retries the failed cursor. Always stop on lost authorization.
 Use `canCompact(rows)` to check for a usable checkpoint boundary separately.
+
+### Corrections and past observations
+
+The AI SDK chat path replays a contiguous suffix as dialogue. Earlier
+matches stay in chronological order in the historical context. After
+compaction, only the reviewed checkpoint and dated tool observations
+represent the covered turns. A matching old question cannot become a new
+instruction. When the backlog is too large, the runtime tries to preserve
+the reply pair after a match as well. A gap can still hide a correction.
+Ask for clarification or check a current record before relying on a past
+value. See the [offline history example](../examples/history.mjs).

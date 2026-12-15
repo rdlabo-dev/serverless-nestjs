@@ -962,7 +962,6 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
     model?: LanguageModel;
     routing?: RoutingPolicy<LanguageModel>;
     recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
-    historyPrefix?(retained: ReadonlySet<number>): ModelMessage[];
     tools?: Record<string, (Tool & SdkOptions) | AssistantToolSpec> | readonly AssistantTool[];
     sdkTools?: Record<string, (Tool & SdkOptions) | AssistantToolSpec>;
     context?: object;

@@ -1,0 +1,61 @@
+// Offline payload audit. Measure serialized SDK inputs before provider framing.
+import assert from 'node:assert/strict';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
+import { lookup } from '../examples/support/inventory.mjs';
+import { skuProvider, formatStock } from '../examples/support/local-provider.mjs';
+
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+for (const [size, selected] of [
+  [1, true],
+  [119, true],
+  [119, false],
+]) {
+  const provider = skuProvider('stock', formatStock);
+  const model = provider.models.routine;
+  const generate = model.doGenerate;
+  const decide = provider.jev;
+  const stages = [];
+  const systems = [];
+  model.doGenerate = async (request) => {
+    const { prompt, tools = [] } = request;
+    systems.push(prompt.filter((m) => m.role === 'system'));
+    stages.push({
+      stage: 'generate',
+      promptBytes: bytes(prompt),
+      names: tools.map((t) => t.name),
+      schemaBytes: bytes(tools),
+    });
+    return generate(request);
+  };
+  provider.jev = async (request) => {
+    stages.push({ stage: request.questions.review ? 'review' : 'classify', promptBytes: bytes(request) });
+    const result = await decide(request);
+    if (!selected && result.answers.read) result.answers.read.choice = 'other';
+    return result;
+  };
+  const tools = Object.fromEntries(
+    Array.from({ length: size }, (_, index) => [
+      index ? 'lookup' + index : 'stock',
+      tool({ ...lookup, execute: ({ sku }) => ({ sku, count: 12 }) }),
+    ]),
+  );
+  const agent = createAgent({ provider, tools });
+  const result = await agent.run('red');
+  assert.equal(result.text, 'red: 12 bottles');
+  const generations = stages.filter((s) => s.stage === 'generate');
+  if (selected)
+    assert.deepEqual(
+      generations.map((s) => s.names),
+      [['stock'], []],
+    );
+  else assert.equal(generations[0].names.length, size);
+  assert.deepEqual(systems[0], systems[1]);
+  console.log(
+    JSON.stringify({
+      size,
+      selected,
+      stages: stages.map(({ names, ...stage }) => ({ ...stage, definitions: names?.length })),
+    }),
+  );
+}

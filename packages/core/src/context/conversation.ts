@@ -110,18 +110,40 @@ export function prepareConversation(
       countTokens: compaction?.countTokens,
     });
   const live = liveHistory();
-  function historyPrefix(retained: ReadonlySet<number>, checkpoint?: Checkpoint) {
-    if (!retained.has(messages.length)) throw new RangeError('The current question exceeds the conversation budget');
-    const start = boundary(checkpoint, messages.length) / 2;
-    const omitted = (memory.incomplete ? (memory.pending ?? []) : turns.slice(start)).filter(
-      (turn) => !retained.has(Number(turn.id)),
+  function projectHistory(indices: number[], recentStart: number, checkpoint?: Checkpoint) {
+    if (indices.at(-1) !== messages.length) throw new RangeError('The current question exceeds the conversation budget');
+    // Only a contiguous suffix can be replayed as dialogue. Keep recalled
+    // prose in chronological order, and never reissue a summarized request.
+    const start = boundary(checkpoint, messages.length);
+    const offset = indices.findIndex(index => index >= Math.max(start, recentStart));
+    const archived = new Set(indices.slice(0, offset));
+    const end = indices[offset]!;
+    const omitted = (memory.incomplete ? (memory.pending ?? []) : turns.slice(start / 2)).filter(
+      turn => Number(turn.id) < end,
     );
+    // Reserve the retrieved pairs (already priced by packTurns). Spend
+    // spare backlog space on their immediate follow-ups, which can correct
+    // the match without repeating its search terms. Keep the newest tail.
+    const tail = fitPending(omitted, 3 * budget);
+    let pending = tail.pending;
+    if (tail.incomplete && archived.size) {
+      const older = omitted.slice(0, omitted.length - pending.length);
+      const followUps = older.filter(turn => archived.has(Number(turn.id) - 2) && !archived.has(Number(turn.id)));
+      const keep = new Set(fitPending([...followUps, ...pending], 3 * budget).pending);
+      pending = omitted.filter(turn => archived.has(Number(turn.id)) || keep.has(turn));
+    }
     const prefix = live.render({
       checkpoint,
-      ...fitPending(omitted, 3 * budget),
-      ...(memory.incomplete && { incomplete: true }),
+      pending,
+      incomplete: memory.incomplete || pending.length < omitted.length,
     });
-    return prefix ? [prefix] : [];
+    const pastObservations = (restored?.observations ?? [])
+      .filter(({ turn, tools }) => archived.has(turn) && tools?.length)
+      .sort((a, b) => a.turn - b.turn)
+      .map(({ turn, tools }) => ({ historicalEvidence: { turn, tools } }));
+    const context = prefix ? [prefix] : [];
+    if (pastObservations.length) context.push({ role: 'user', content: JSON.stringify({ pastObservations }) });
+    return { prefix: context, offset };
   }
-  return { restored, memory, historyPrefix, live };
+  return { restored, memory, projectHistory, live };
 }

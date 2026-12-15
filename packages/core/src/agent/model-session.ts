@@ -74,8 +74,6 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
   routing?: RoutingPolicy<LanguageModel>;
   /** Bounds and retrieval policy for the packed context the model sees. */
   recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
-  // Called after packing so supplementary history can exclude both the active suffix and retrieved archive entries.
-  historyPrefix?(retained: ReadonlySet<number>): ModelMessage[];
   // Either an AI SDK ToolSet (provider-defined tools pass through; tools
   // with execute run locally) or a catalog of defineTool-style definitions.
   // A map entry may also be {tool, retain, references} — retain projects
@@ -153,7 +151,10 @@ export function modelAssistant<T extends object>(
   options: AiAssistantOptions<T>,
   progress?: { generation(): number; redirect(): void; observed(call: ToolCall, value: unknown): void },
   observation?: RunObservation,
-  historyStart = 0,
+  dialogue?: {
+    start: number;
+    project(indices: number[], recentStart: number): { prefix: ModelMessage[]; offset: number };
+  },
   media?: import('./input.js').MediaInput,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
@@ -213,7 +214,7 @@ export function modelAssistant<T extends object>(
         const policy = options.recall;
         const archiveIndices: number[] = [];
         // Preserve positions through retrieval even when two turns have identical text.
-        const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(historyStart), question, {
+        const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(dialogue?.start ?? 0), question, {
           activeBudget: policy.activeBudget,
           locale: policy.locale,
           startsTurn: (index) => {
@@ -232,10 +233,11 @@ export function modelAssistant<T extends object>(
           archived: (_, index) => index < archived.length,
         });
         const rendered = unpackTurns(packed).map(renderEntry);
-        if (!options.historyPrefix) return rendered;
+        if (!dialogue) return rendered;
         const positions = archiveIndices.concat(recent.map((_, index) => entries.length - recent.length + index));
-        const retained = new Set(positions.slice(positions.length - packed.messages.length));
-        return [...options.historyPrefix(retained), ...rendered];
+        const indices = positions.slice(positions.length - rendered.length);
+        const { prefix, offset } = dialogue.project(indices, entries.length - recent.length);
+        return [...prefix, ...rendered.slice(offset)];
       };
       return {
         entries: session.entries,
@@ -325,7 +327,13 @@ export function modelAssistant<T extends object>(
               review:
                 review &&
                 (async (proposal, query) => {
-                  const accepted = await review(proposal, query.messages);
+                  // The reviewer already receives the current question separately.
+                  // Match by identity so an identical earlier question survives.
+                  const current = history?.at(-1);
+                  const messages = dialogue && current?.role === 'user' && current.content === text
+                    ? query.messages.filter(message => message !== current)
+                    : query.messages;
+                  const accepted = await review(proposal, messages);
                   if (
                     !accepted &&
                     'answer' in proposal &&
