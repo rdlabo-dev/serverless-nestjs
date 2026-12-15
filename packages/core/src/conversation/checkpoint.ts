@@ -7,6 +7,7 @@ import { signature, type ToolCall } from '../tools/arguments.js';
 import type { ThreadState, StateStore } from './thread-store.js';
 
 export interface ExecutionCheckpoint {
+  attachment?: import('./artifacts.js').AttachmentRef;
   runId: string;
   version: string;
   message: string;
@@ -43,7 +44,12 @@ export function matchesBudget(saved?: string, current?: string): boolean {
 }
 
 export type Policy = ReturnType<typeof checkpointPolicy>;
+export class ExpiredAttachment extends Error {}
+
 export class Journal {
+  checkAttachments() {
+    if (this.row.attachment && this.row.attachment.expiresAt <= Date.now()) throw new ExpiredAttachment();
+  }
   private readonly snapshots = new Map<string, Fact>();
   readonly restored: Fact[];
   lookup(call: ToolCall) {

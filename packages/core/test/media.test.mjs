@@ -121,3 +121,125 @@ test('model catalogs may expose tiers through prototype getters', async () => {
   await agent.run('Hello', { scope: ['owner'] });
   assert.equal(calls[0].modelId, 'small');
 });
+
+import { actionSdk, lockedStore } from './action-fixture.mjs';
+import { tool, ToolKind } from '@agent-inside/core';
+import { z } from 'zod';
+
+for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'declined', 'recover', 'reconcile']) {
+  test('durable media after a restart: ' + mode, async () => {
+    const conversations = lockedStore(), log = [], files = new Map();
+    let writes = 0, reads = 0;
+    const artifacts = {
+      async put(key, parts, expiresAt) {
+        assert.ok(expiresAt > Date.now());
+        files.set(key, parts);
+      },
+      async get(key) {
+        reads++;
+        return files.get(key);
+      },
+    };
+    const provider = { ...actionSdk(log), media: { stock: { mediaTypes: ['image/png'], maxBytes: 32 } } };
+    const reserve = tool({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema: z.object({ sku: z.string() }),
+      approve: () => mode === 'reconcile' || mode === 'recover' || ({ summary: 'Confirm reserve', version: 'v1' }),
+      execute: () => {
+        writes++;
+        if (mode === 'reconcile') throw Error('lost receipt');
+        return { ok: true };
+      },
+      reconcile: async () => 'completed',
+    });
+    const create = () => createAgent({
+      provider, tools: { reserve }, storage: { conversations, artifacts },
+      execution: { version: 'v1', interrupts: true, checkpoints: true },
+    });
+    const scope = ['tenant', 'user'];
+    if (mode === 'recover') {
+      const save = conversations.save;
+      let lost = true;
+      conversations.save = async (key, snapshot) => {
+        if (lost && !JSON.parse(snapshot).state.execution) {
+          lost = false;
+          throw Error('lost final save');
+        }
+        return save(key, snapshot);
+      };
+    }
+    const first = await create().run({ content: [{ type: 'text', text: 'Reserve' }, image()] }, { scope });
+    const row = [...conversations.rows.values()][0];
+    if (mode === 'reconcile' || mode === 'recover') {
+      const thread = create().resumeThread(first.threadId, { scope });
+      const runId = row.execution.runId;
+      const original = new Map(files);
+      files.clear();
+      if (mode === 'recover') {
+        assert.equal((await thread.recover(runId)).errorCode, 'thread_conflict');
+        for (const [key, value] of original) files.set(key, value);
+      }
+      assert.equal((await thread.recover(runId)).finishReason, 'completed');
+      assert.equal(writes, 1);
+      assert.equal(reads, mode === 'recover' ? 2 : 0);
+      return;
+    }
+    assert.equal(first.finishReason, 'interrupted');
+    assert.doesNotMatch(JSON.stringify(row), /image\/png|V1hZWg|87,88,89/);
+    if (mode === 'changed') [...files.values()][0][1].data.fill(1);
+    if (mode === 'missing') files.clear();
+    if (mode === 'expired') row.execution.attachment.expiresAt = 0;
+    const thread = create().resumeThread(first.threadId, { scope: mode === 'denied' ? ['other'] : scope });
+    const before = log.length;
+    const decision = { interruptId: first.interrupt.interruptId, approved: mode !== 'declined' };
+    const result = await thread.resume(decision);
+    if (mode === 'valid') {
+      assert.equal(result.finishReason, 'completed');
+      assert.equal(reads, 1);
+      assert.ok(log.slice(before).some(prompt => Array.isArray(prompt) &&
+        prompt.some(message => Array.isArray(message.content) && message.content.some(part => part.mediaType === 'image/png'))));
+      await thread.resume(decision);
+      assert.equal(writes, 1);
+    } else {
+      assert.equal(reads, ['missing', 'changed'].includes(mode) ? 1 : 0);
+      assert.equal(log.length, before);
+      assert.equal(writes, 0);
+      if (mode !== 'declined') assert.notEqual(result.finishReason, 'completed');
+    }
+  });
+}
+
+for (const phase of ['proposal', 'write']) {
+  test('expire attachments during ' + phase, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100000 });
+    const log = [], events = [], conversations = lockedStore();
+    let content, writes = 0;
+    const reserve = tool({
+      kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+      approve: () => {
+        if (phase === 'proposal') t.mock.timers.tick(61000);
+        return { summary: 'Reserve', version: 'v1' };
+      },
+      execute: () => { writes++; t.mock.timers.tick(61000); return { ok: true }; },
+    });
+    const thread = createAgent({
+      tools: { reserve }, onEvent: e => events.push(e.type),
+      provider: { ...actionSdk(log), media: { stock: { mediaTypes: ['image/png'], maxBytes: 32 } } },
+      storage: { conversations, artifacts: { async put(_, parts) { content = parts; }, async get() { return content; } } },
+      execution: { interrupts: true, checkpoints: true, version: 'v1', ttlMs: 60000 },
+    }).startThread({ scope: ['owner'] });
+    const result = await thread.run({ content: [image()] });
+    if (phase === 'proposal') {
+      assert.equal(result.errorCode, 'thread_conflict');
+      assert.equal(events.includes('interrupt.created'), false);
+      assert.equal(conversations.rows.size, 0);
+    } else {
+      const resumed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
+      assert.equal(resumed.errorCode, 'thread_conflict');
+      assert.equal(writes, 1);
+      assert.equal([...conversations.rows.values()][0].execution.write.state, 'completed');
+      assert.equal(log.filter(Array.isArray).length, 1);
+    }
+  });
+}

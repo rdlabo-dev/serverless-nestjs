@@ -15,6 +15,7 @@ Public
 - AgentOptions
 - AgentStorage
 - AgentTools
+- ArtifactStore
 - AuthenticatedAgent
 - AuthenticatedAgentOptions
 - AuthenticatedRunOptions
@@ -1987,7 +1988,12 @@ export interface ConversationStore {
     load(): Promise<Conversation | undefined>;
     save(state: Conversation): Promise<void>;
 }
+export interface ArtifactStore {
+    put(key: string, parts: readonly import('../agent/input.js').InputPart[], expiresAt: number): Promise<void>;
+    get(key: string): Promise<readonly import('../agent/input.js').InputPart[] | undefined>;
+}
 export interface AssistantStorage {
+    artifacts?: ArtifactStore;
     conversations?: ThreadStore;
     usage?: BudgetStore;
     modelHistory?: ModelHistory;
@@ -2103,7 +2109,7 @@ export type { BudgetStore } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError } from './transport/errors.js';
-export type { AssistantStorage as AgentStorage } from './conversation/store.js';
+export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { defineReads } from './tools/catalog.js';
