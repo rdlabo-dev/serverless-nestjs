@@ -519,3 +519,16 @@ const pagedTerminal = { ...pageConfig, name: 'stock', execute: () => 1 };
 tool(pagedTerminal);
 // @ts-expect-error A terminal reply cannot be paged.
 defineTerminalTool(pagedTerminal);
+
+import { defineProvider } from '@agent-inside/core/provider';
+const service = {
+  models: 'direct',
+  capabilities: { direct: { tools: true, maxOutputTokens: false } },
+  decide: async () => undefined,
+  generate: async () => ({ status: 'unavailable' as const, tokens: 0 }),
+} as const;
+createAgent({ provider: defineProvider(service) });
+// @ts-expect-error The capability declaration must cover the model selected by the provider.
+defineProvider({ ...service, models: 'missing' });
+// @ts-expect-error Overrides cannot introduce undeclared model IDs.
+createAgent({ provider: defineProvider(service), models: { routine: 'typo' } });

@@ -66,6 +66,15 @@ Public
 - summarizeTurn
 - tool
 
+## @agent-inside/core/provider
+
+Public
+
+- DirectProvider
+- ModelCapabilities
+- ProviderOptions
+- defineProvider
+
 ## @agent-inside/core/presentation
 
 Experimental
@@ -587,7 +596,14 @@ export type AgentOf<O> = O extends {
 } ? T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>> : CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type Registration<O> = O & ExactKeys<O, AgentOptions> & {
+type RegisteredModels<O> = O extends {
+    provider: {
+        models: Record<string, infer Id>;
+    } & ((...args: never[]) => unknown);
+} ? {
+    models?: Partial<Record<keyof O['provider']['models'], Id>>;
+} : unknown;
+type Registration<O> = O & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
     [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
 export declare function createAgent<const O extends AgentOptions | AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
@@ -1091,6 +1107,7 @@ type PlanBase<Reply, Context extends object> = Omit<Options<Reply, Context>, 'pr
 type Connection = {
     jev: JevDecision;
     transport: StructuredTransport;
+    limitedModels?: Record<Tier, string>;
 };
 export type StructuredFactory = (models: Record<Tier, string>) => Connection;
 export type StructuredProvider = (Connection | StructuredFactory) & {
@@ -2090,34 +2107,9 @@ export declare const repairs: {
 };
 export type Repair = keyof typeof repairs;
 
-// loop/structured-inference.d.ts
-import type { Inference } from './turn.js';
-export interface Declaration {
-    name: string;
-    description: string;
-    parameters: object;
-    strict?: boolean;
-}
-export interface StructuredQuery {
-    input: unknown[];
-    tools: readonly Declaration[];
-    required?: string;
-}
-export type StructuredTransport = (query: StructuredQuery & {
-    model: string;
-    maxOutputTokens?: number;
-    maxParallelReads?: number;
-}, selected?: (name: string) => Promise<void>) => Promise<Inference & {
-    usageStatus?: import('../usage/accounting.js').UsageStatus;
-    inputTokens?: number;
-    cachedInputTokens?: number;
-    outputTokens?: number;
-    cost?: number;
-}>;
-
 // loop/turn.d.ts
+import type { Inference } from '../providers/contract.js';
 import { type BoundOptions } from '../tools/contract.js';
-import type { FailureReason } from '../providers/failure.js';
 import { type ToolCall } from '../tools/arguments.js';
 export type Item = ({
     kind: 'call';
@@ -2133,21 +2125,6 @@ export type Item = ({
     kind: 'answer';
     value: unknown;
     rejected?: boolean;
-};
-export type Inference = {
-    status: 'unavailable';
-    tokens: number;
-    reason?: FailureReason;
-    retryAfterMs?: number;
-} | {
-    status: 'answer';
-    tokens: number;
-    answer: unknown;
-} | {
-    status: 'calls';
-    tokens: number;
-    calls: ToolCall[];
-    rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
 };
 export interface TurnTool<Context, Reply> extends BoundOptions {
     name: string;
@@ -2584,6 +2561,27 @@ export type SourceCatalog = Readonly<Record<string, {
     description: string;
 }>>;
 
+// provider.d.ts
+import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+export interface ModelCapabilities {
+    readonly tools: boolean;
+    readonly maxOutputTokens: boolean;
+}
+export interface ProviderOptions<Id extends string> {
+    readonly models: Id | Readonly<Record<Tier, Id>>;
+    readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
+    readonly generate: StructuredTransport;
+    readonly decide: JevDecision;
+}
+export interface DirectProvider<Id extends string> {
+    readonly models: Readonly<Record<Tier, Id>>;
+    (selected: Record<Tier, string>): {
+        jev: JevDecision;
+        transport: StructuredTransport;
+    };
+}
+export declare function defineProvider<const Id extends string>(options: ProviderOptions<Id>): DirectProvider<Id>;
+
 // providers/ai-sdk/decisions.d.ts
 import { type LanguageModel } from 'ai';
 import type { JevDecision } from '../../routing/jev.js';
@@ -2727,6 +2725,68 @@ export interface GatewayBinding {
         }>;
     };
 }
+
+// providers/contract.d.ts
+import type { ToolCall } from '../tools/call.js';
+import type { FailureReason } from './failure.js';
+export type Tier = 'routine' | 'reasoning' | 'advanced';
+export type UsageStatus = 'reported' | 'estimated' | 'unknown';
+export interface ChoiceQuestion<Key extends string = string> {
+    type: 'choice';
+    instructions: string;
+    criteria: Record<Key, string>;
+}
+export interface DecisionInput {
+    state: Record<string, unknown>;
+    questions: Record<string, ChoiceQuestion>;
+}
+export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<{
+    answers: unknown;
+    tokens: number;
+    usageStatus?: UsageStatus;
+    cost?: number;
+    inputTokens?: number;
+    outputTokens?: number;
+    model?: string;
+} | undefined>;
+export type Inference = {
+    status: 'unavailable';
+    tokens: number;
+    reason?: FailureReason;
+    retryAfterMs?: number;
+} | {
+    status: 'answer';
+    tokens: number;
+    answer: unknown;
+} | {
+    status: 'calls';
+    tokens: number;
+    calls: ToolCall[];
+    rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
+};
+export interface Declaration {
+    name: string;
+    description: string;
+    parameters: object;
+    strict?: boolean;
+}
+export interface StructuredQuery {
+    input: unknown[];
+    tools: readonly Declaration[];
+    required?: string;
+}
+export type StructuredTransport = (query: StructuredQuery & {
+    model: string;
+    signal?: AbortSignal;
+    maxOutputTokens?: number;
+    maxParallelReads?: number;
+}, selected?: (name: string) => Promise<void>) => Promise<Inference & {
+    usageStatus?: UsageStatus;
+    inputTokens?: number;
+    cachedInputTokens?: number;
+    outputTokens?: number;
+    cost?: number;
+}>;
 
 // providers/failure.d.ts
 export type FailureReason = 'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request';
@@ -2983,25 +3043,8 @@ export type RequestSource<I, Q extends ConversationInput, Turn> = {
 };
 
 // routing/jev.d.ts
+import type { ChoiceQuestion, JevDecision } from '../providers/contract.js';
 import type { Tier } from './route-model.js';
-export interface ChoiceQuestion<Key extends string = string> {
-    type: 'choice';
-    instructions: string;
-    criteria: Record<Key, string>;
-}
-export interface DecisionInput {
-    state: Record<string, unknown>;
-    questions: Record<string, ChoiceQuestion>;
-}
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<{
-    answers: unknown;
-    tokens: number;
-    usageStatus?: import('../usage/accounting.js').UsageStatus;
-    cost?: number;
-    inputTokens?: number;
-    outputTokens?: number;
-    model?: string;
-} | undefined>;
 export declare function readChoice<K extends string>(answers: unknown, key: string, definition: {
     criteria: Partial<Record<K, string>>;
 }): {
@@ -3053,7 +3096,7 @@ export declare function mergeOutcomes(current: Outcomes, delta: Outcomes): Outco
 // routing/route-model.d.ts
 import type { ModelHistory } from './outcomes.js';
 import type { Rates } from '../usage/accounting.js';
-export type Tier = 'routine' | 'reasoning' | 'advanced';
+import type { Tier } from '../providers/contract.js';
 export interface RoutingPolicy<Model, Metadata = unknown> {
     models: Record<Tier, Model>;
     rates?: Rates;
@@ -3112,17 +3155,6 @@ export { approvedAction } from './tools/receipt.js';
 export { createToolCatalog, type CatalogAccess, type CatalogRequest, type CatalogTools, type ToolCatalog, type RegisterTool } from './tools/collection.js';
 export { pageToolResult, pageCursor } from './tools/result-page.js';
 
-// tools/arguments.d.ts
-export interface ToolCall {
-    name: string;
-    args: unknown;
-    id?: string;
-    invalid?: boolean;
-    providerExecuted?: boolean;
-    result?: unknown;
-    error?: string;
-}
-
 // tools/builtins.d.ts
 export declare function currentSelection<C extends object>(name: (context: C) => string | null, description?: string): import("./registry.js").PortableRead<C extends object ? C : object, {
     name: string | null;
@@ -3142,6 +3174,17 @@ export interface CalendarOptions {
 export declare function nextCalendarDay(day: string): string;
 export declare function formatDate(day: string, locale: string): string;
 export declare function includesLocalTime(time: string, from: string | null, to: string | null): boolean;
+
+// tools/call.d.ts
+export interface ToolCall {
+    name: string;
+    args: unknown;
+    id?: string;
+    invalid?: boolean;
+    providerExecuted?: boolean;
+    result?: unknown;
+    error?: string;
+}
 
 // tools/catalog.d.ts
 import type { z } from 'zod';
@@ -3401,7 +3444,7 @@ export declare function defineTool<S extends ToolInput, Name extends string>(opt
 }>): ReturnType<typeof defineProposal<S, Name>>;
 export declare function bindOperation<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Operation<S, Result>, io?: SchemaView): {
     presentation: true;
-    execute: (call: import("./arguments.js").ToolCall, ctx: unknown) => Promise<{
+    execute: (call: import("./call.js").ToolCall, ctx: unknown) => Promise<{
         status: "proposed";
         proposal: {
             name: Name;
@@ -3412,7 +3455,7 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     description: string;
     parameters: object;
     strict: boolean;
-    validate: (call: import("./arguments.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
     paginate?: never;
@@ -3421,7 +3464,7 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     needsApproval?: never;
 } | {
     confirmation: true;
-    execute(call: import("./arguments.js").ToolCall, ctx: unknown): Promise<{
+    execute(call: import("./call.js").ToolCall, ctx: unknown): Promise<{
         status: "confirmation_required";
         proposal: {
             name: Name;
@@ -3435,7 +3478,7 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     description: string;
     parameters: object;
     strict: boolean;
-    validate: (call: import("./arguments.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     permissions?: never;
     kind?: never;
     paginate?: never;
@@ -3969,7 +4012,7 @@ import type { TraceTiming } from '../conversation/event-types.js';
 import type { FailureReason } from '../providers/failure.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
-export type UsageStatus = 'reported' | 'estimated' | 'unknown';
+import type { UsageStatus } from '../providers/contract.js';
 export interface Sample {
     stage: 'classify' | 'generate' | 'review' | 'compact';
     model?: string;

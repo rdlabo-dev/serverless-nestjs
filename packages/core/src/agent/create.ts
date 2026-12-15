@@ -115,7 +115,10 @@ export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type Registration<O> = O & ExactKeys<O, AgentOptions> & {
+type RegisteredModels<O> = O extends { provider: { models: Record<string, infer Id> } & ((...args: never[]) => unknown) }
+  ? { models?: Partial<Record<keyof O['provider']['models'], Id>> }
+  : unknown;
+type Registration<O> = O & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
   [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
     ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };

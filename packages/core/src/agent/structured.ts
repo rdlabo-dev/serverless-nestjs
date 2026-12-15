@@ -123,7 +123,7 @@ type PlanBase<Reply, Context extends object> = Omit<
     budget?: ReservedBudget<Reply>;
   };
 
-type Connection = { jev: JevDecision; transport: StructuredTransport };
+type Connection = { jev: JevDecision; transport: StructuredTransport; limitedModels?: Record<Tier, string> };
 /** Builds the `{jev, transport}` connection once per model-id set. */
 export type StructuredFactory = (models: Record<Tier, string>) => Connection;
 /** A direct `{jev, transport}` connection or a factory that builds one per model set. */
@@ -171,6 +171,7 @@ export function prepareStructured(settings: {
   return {
     limits,
     outputBytes,
+    limitedModels: connection.limitedModels,
     jev: connection.jev.bind(connection),
     transport: connection.transport.bind(connection),
   };
@@ -196,7 +197,12 @@ export function structuredRuntime<Reply, Context extends object>(
   if ('provider' in input) {
     const { provider, ...plan } = snapshotPlan(input);
     prepared ??= prepareStructured({ ...plan, provider });
-    config = { ...plan, jev: prepared.jev, transport: prepared.transport };
+    config = {
+      ...plan,
+      ...(invocation?.maxOutputTokens && prepared.limitedModels && { models: prepared.limitedModels }),
+      jev: prepared.jev,
+      transport: prepared.transport,
+    };
   } else {
     config = input;
   }

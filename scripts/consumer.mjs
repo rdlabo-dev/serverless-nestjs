@@ -16,7 +16,7 @@ function compile(cwd, ...flags) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['/client', '/errors'] },
+  client: { packages: ['core'], peers: [], entries: ['/client', '/errors', '/provider'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context', '/context/schema', '/presentation', '/cloudflare', '/structured',
     '/experimental/structured', '/experimental/responses',
@@ -97,6 +97,8 @@ try {
       continue;
     }
     if (name === 'client') {
+      copyFileSync('test/provider.mts', join(cwd, 'provider.mts'));
+      compile(cwd, '--exactOptionalPropertyTypes', '--declaration', '--emitDeclarationOnly', 'provider.mts');
       execFileSync(
         process.execPath,
         [

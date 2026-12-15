@@ -1,7 +1,8 @@
 import { validRate } from '../usage/cost.js';
 import type { ModelHistory } from './outcomes.js';
 import type { Rates } from '../usage/accounting.js';
-export type Tier = 'routine' | 'reasoning' | 'advanced';
+import type { Tier } from '../providers/contract.js';
+export type { Tier } from '../providers/contract.js';
 
 /** How each generation picks its model: a tier catalog plus optional classification. */
 export interface RoutingPolicy<Model, Metadata = unknown> {

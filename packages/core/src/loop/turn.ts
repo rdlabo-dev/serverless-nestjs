@@ -1,8 +1,9 @@
+import type { Inference } from '../providers/contract.js';
+export type { Inference } from '../providers/contract.js';
 import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
-import type { FailureReason } from '../providers/failure.js';
 import { dispatchCall, type ToolCall } from '../tools/arguments.js';
 
 export type { ToolCall } from '../tools/arguments.js';
@@ -33,23 +34,6 @@ export type Item =
   | ({ kind: 'call' } & ToolCall & { step?: number })
   | { kind: 'output'; name: string; callId?: string; result?: unknown; error?: string }
   | { kind: 'answer'; value: unknown; rejected?: boolean };
-
-// One inference step. Tokens are charged for every status.
-// - 'calls': dispatch each offered call in order; an empty list just means
-//   the model produced nothing executable and the turn moves to the next step.
-//   A terminal tool result ends the turn; other results and rejections are
-//   recorded as output items.
-// - 'answer': a final answer emitted outside a tool call.
-// - 'unavailable': the provider produced no output at all.
-export type Inference =
-  | { status: 'unavailable'; tokens: number; reason?: FailureReason; retryAfterMs?: number }
-  | { status: 'answer'; tokens: number; answer: unknown }
-  | {
-      status: 'calls';
-      tokens: number;
-      calls: ToolCall[];
-      rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
-    };
 
 // A tool is executable only while offered on this step. `terminal` marks a
 // tool whose result completes the turn — through finalize, or as the reply

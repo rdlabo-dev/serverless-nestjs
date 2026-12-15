@@ -1,0 +1,61 @@
+import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+
+export interface ModelCapabilities {
+  readonly tools: boolean;
+  readonly maxOutputTokens: boolean;
+}
+
+export interface ProviderOptions<Id extends string> {
+  readonly models: Id | Readonly<Record<Tier, Id>>;
+  readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
+  readonly generate: StructuredTransport;
+  readonly decide: JevDecision;
+}
+
+export interface DirectProvider<Id extends string> {
+  readonly models: Readonly<Record<Tier, Id>>;
+  (selected: Record<Tier, string>): { jev: JevDecision; transport: StructuredTransport };
+}
+
+/** Connect a model service to the built-in reviewed tool loop. */
+export function defineProvider<const Id extends string>(options: ProviderOptions<Id>): DirectProvider<Id> {
+  const { models, capabilities, decide, generate } = options;
+  if (typeof decide !== 'function' || typeof generate !== 'function')
+    throw new TypeError('A provider needs decide and generate');
+  const configured = typeof models === 'string' ? { routine: models, reasoning: models, advanced: models } : models;
+  const eligible = new Map<string, boolean>();
+  // Even a text-only answer uses a terminal tool. Promote unsupported tiers
+  // before routing so price, retries and summaries see the same candidates.
+  function select(id: Id, higher?: Id): Id {
+    if (typeof id !== 'string' || !id.trim() || !Object.hasOwn(capabilities, id))
+      throw new TypeError('Missing model capabilities');
+    const model = capabilities[id];
+    if (typeof model?.tools !== 'boolean' || typeof model.maxOutputTokens !== 'boolean')
+      throw new TypeError('Invalid model capabilities');
+    if (model.tools) {
+      eligible.set(id, model.maxOutputTokens);
+      return id;
+    }
+    if (!higher) throw new TypeError('The highest tier must support tool calls');
+    return higher;
+  }
+  const advanced = select(configured.advanced);
+  const reasoning = select(configured.reasoning, advanced);
+  const routine = select(configured.routine, reasoning);
+  return Object.assign(
+    (selected: Record<Tier, string>) => {
+      for (const id of Object.values(selected)) {
+        if (!eligible.has(id)) throw new TypeError('Unsupported provider model');
+      }
+      const limited = (id: string, higher?: string) => eligible.get(id) ? id : higher;
+      const top = limited(selected.advanced);
+      const mid = limited(selected.reasoning, top);
+      const low = limited(selected.routine, mid);
+      const limitedModels = top && mid && low ? { routine: low, reasoning: mid, advanced: top } : undefined;
+      return { jev: decide, transport: generate, ...(limitedModels && { limitedModels }) };
+    },
+    {
+      models: Object.freeze({ routine, reasoning, advanced }),
+    },
+  );
+}

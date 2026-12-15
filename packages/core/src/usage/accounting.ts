@@ -4,7 +4,8 @@ import type { FailureReason } from '../providers/failure.js';
 import { reportedCost, validRate, tokenCount } from './cost.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
-export type UsageStatus = 'reported' | 'estimated' | 'unknown';
+import type { UsageStatus } from '../providers/contract.js';
+export type { UsageStatus } from '../providers/contract.js';
 /** One metered operation inside a turn. */
 export interface Sample {
   /** Which stage performed the work. */
