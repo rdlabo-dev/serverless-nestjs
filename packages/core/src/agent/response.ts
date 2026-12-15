@@ -252,7 +252,13 @@ export function responseRunner<Reply extends object>(
       ...(await run(message, signal, { ...request, observation })),
       runId: observation.runId,
     })).catch(rethrowCause);
-  return { plan, invoke, runWithState, recentCount: count };
+  return {
+    plan,
+    invoke,
+    runWithState,
+    recentCount: count,
+    supportsMaxOutputTokens: !!prepared.limitedModels || plan.provider.supportsMaxOutputTokens === true,
+  };
 }
 
 function bindPlan<Reply extends object>(

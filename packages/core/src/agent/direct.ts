@@ -102,12 +102,12 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     operations,
   );
 
-  const { runWithState, recentCount } = responseRunner(settings);
+  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
   return {
     catalog,
     names,
     recentCount,
-    supportsMaxOutputTokens: provider.supportsMaxOutputTokens === true,
+    supportsMaxOutputTokens,
     async run(question, state, signal, thread) {
       signal?.throwIfAborted();
 

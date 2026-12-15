@@ -1,3 +1,5 @@
+import type { ChoiceQuestion, DecisionInput, JevDecision } from '../providers/contract.js';
+export type { ChoiceQuestion, DecisionInput, JevDecision } from '../providers/contract.js';
 import type { Tier } from './route-model.js';
 
 // Recent text reaches the classifier only as bounded follow-up cues: at most
@@ -10,40 +12,6 @@ export function jevMessage(text: string) {
   const last = text.charCodeAt(maxJevMessageLength - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? maxJevMessageLength - 1 : maxJevMessageLength);
 }
-
-/** A multiple-choice question with an explicit set of allowed answers. */
-export interface ChoiceQuestion<Key extends string = string> {
-  type: 'choice';
-  /** What to decide, without domain hints the state does not carry. */
-  instructions: string;
-  /** Allowed answers with the criterion for each key. */
-  criteria: Record<Key, string>;
-}
-
-/** Context and questions for a single classification or review. */
-export interface DecisionInput {
-  /**
-   * May include app context, a proposal or source text for summary review.
-   * Only the automatically supplied recent dialogue for classification is
-   * limited to six messages of up to 512 UTF-16 code units each.
-   */
-  state: Record<string, unknown>;
-  /** Questions to answer in one call (difficulty, review, route key, ...). */
-  questions: Record<string, ChoiceQuestion>;
-}
-
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<
-  | {
-      answers: unknown;
-      tokens: number;
-      usageStatus?: import('../usage/accounting.js').UsageStatus;
-      cost?: number;
-      inputTokens?: number;
-      outputTokens?: number;
-      model?: string;
-    }
-  | undefined
->;
 
 const difficulty: ChoiceQuestion<Tier> = {
   type: 'choice',

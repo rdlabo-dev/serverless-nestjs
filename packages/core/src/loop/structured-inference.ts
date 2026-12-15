@@ -1,33 +1,9 @@
 import { jsonBytes } from '../context/outputs.js';
 import { requestFailed } from '../providers/failure.js';
 import { restrictInference, type turnGeneration } from './generation.js';
-import type { Inference } from './turn.js';
 import type { usageLedger } from '../usage/accounting.js';
-export interface Declaration {
-  name: string;
-  description: string;
-  parameters: object;
-  strict?: boolean;
-}
-
-export interface StructuredQuery {
-  input: unknown[];
-  tools: readonly Declaration[];
-  required?: string;
-}
-
-export type StructuredTransport = (
-  query: StructuredQuery & { model: string; maxOutputTokens?: number; maxParallelReads?: number },
-  selected?: (name: string) => Promise<void>,
-) => Promise<
-  Inference & {
-    usageStatus?: import('../usage/accounting.js').UsageStatus;
-    inputTokens?: number;
-    cachedInputTokens?: number;
-    outputTokens?: number;
-    cost?: number;
-  }
->;
+import type { StructuredQuery, StructuredTransport } from '../providers/contract.js';
+export type { Declaration, StructuredQuery, StructuredTransport } from '../providers/contract.js';
 
 // Both compaction and generation are billable even if the result is
 // rejected or the caller cancels while the provider is working.
@@ -44,7 +20,10 @@ export function structuredInference(
     let result: Awaited<ReturnType<StructuredTransport>>;
     try {
       const [query, selected] = args;
-      result = await transport(maxOutputTokens === undefined ? query : { ...query, maxOutputTokens }, selected);
+      result = await transport(
+        { ...query, ...(signal && { signal }), ...(maxOutputTokens !== undefined && { maxOutputTokens }) },
+        selected,
+      );
     } catch (error) {
       result = requestFailed(error, (usage) =>
         ledger.add({ stage, model: args[0].model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'),

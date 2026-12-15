@@ -75,3 +75,30 @@ starts a fresh deadline per provider connection. Classification and generation
 share the remaining allowance. The per-call `timeoutMs` still caps each generation.
 Use either a relative duration or an absolute `deadline`. The gateway timeout
 does not cancel application tools.
+
+## Connect your own model service
+
+Use `defineProvider` from `@agent-inside/core/provider` to supply a decision
+function and a tool-calling model. The adapter entry has no SDK dependency.
+
+```ts
+const provider = defineProvider({
+  models: 'inventory-model',
+  capabilities: { 'inventory-model': { tools: true, maxOutputTokens: true } },
+  decide,
+  generate,
+});
+const agent = createAgent({ provider, tools });
+```
+
+`decide(input, signal)` answers the supplied choice questions for routing and
+review. `generate(query)` receives the selected model, messages in `input`,
+tool declarations, an optional required tool name and the cancellation signal.
+Return calls with parsed arguments and report token usage on both paths.
+Enforce `query.maxOutputTokens` whenever supplied.
+
+For tiered routing, pass `models: { routine, reasoning, advanced }` and declare
+capabilities for each model ID. The runtime promotes a tier to the next capable
+tier before classification, including for retries and summaries. The advanced
+tier must support tools because even the final reply uses a tool. If it cannot
+enforce an explicit output cap, the run is rejected before inference.
