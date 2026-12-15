@@ -217,7 +217,7 @@ const screenReply: StructuredClientReply<{ message: string }> = await createAgen
 }).send('red');
 // @ts-expect-error A client reply must be a synchronous object.
 createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
-const screenTokens: number | undefined = screenReply.usage?.totalTokens;
+const screenTokens: number | undefined = screenReply.meta.usage?.totalTokens;
 
 import { tool as portable } from '@agent-inside/core/tools';
 const publish = portable({
@@ -329,7 +329,7 @@ agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.
 agent.run(req, misplacedAuth);
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/http';
+import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/ai-sdk';
 declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
 const custom = createAgentHandler(screenOptions);
 const requestResult = await custom.run({message:'test'});
@@ -390,15 +390,13 @@ connect(durableMixed);
 connect({ ...durableMixed, tools: { scopedStock } });
 
 const dictionary = z.record(z.string(), z.string());
-// @ts-expect-error a string index would also describe the usage and budget objects
 createReplyDecoder({ replySchema: dictionary });
-// @ts-expect-error the fetch client shares the same reserved metadata
 createAgentClient({ endpoint: '/screen', replySchema: dictionary });
 const decoded = await createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
-const stock: number = decoded.stock;
+const stock: number = decoded.data.stock;
 void stock;
 
-import type { TurnContext } from '@agent-inside/core/http';
+import type { TurnContext } from '@agent-inside/core/ai-sdk';
 const selection: TurnContext<{team:string},{message:string}>['selection'] = {
   kind:'order',
   async load(context) {

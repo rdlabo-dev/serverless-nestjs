@@ -31,7 +31,7 @@ import {
 import { finishTurn, type RunResult } from './turn.js';
 import { TurnError } from '../usage/settlement.js';
 import { InvalidGrant } from '../usage/accounting.js';
-import { InvalidAdmission } from '../usage/limits.js';
+import { InvalidAdmission, UnsupportedMedia } from '../usage/limits.js';
 
 export interface ThreadExecution extends ResolvedRequest {
   media?: MediaInput & { tiers: import('../routing/route-model.js').Tier[] };
@@ -88,9 +88,9 @@ export function bindAgent(
       const attachments = command.kind === 'start' ? command.media : undefined;
       const tiers = attachments && runtime.mediaTiers?.(attachments);
       const artifacts = options.storage?.artifacts;
-      if (attachments && !tiers) throw new InvalidAdmission('Attachments require a media-capable provider');
+      if (attachments && !tiers) throw new UnsupportedMedia('Attachments require a media-capable provider');
       if (attachments && options.execution && (!options.execution.checkpoints || !artifacts))
-        throw new InvalidAdmission('Durable attachments require checkpoints and storage.artifacts');
+        throw new UnsupportedMedia('Durable attachments require checkpoints and storage.artifacts');
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');

@@ -60,10 +60,8 @@ test('all four execution paths serialize through the same scoped history', async
   }
   const body = await first.toResponse().json();
   assert.deepEqual(body, {
-    threadId,
-    text: first.text,
-    finishReason: 'completed',
-    usage: { totalTokens: first.usage.totalTokens },
+    data: { text: first.text, finishReason: 'completed' },
+    meta: { threadId, usage: { totalTokens: first.usage.totalTokens } },
   });
 });
 

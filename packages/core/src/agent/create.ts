@@ -16,7 +16,7 @@ import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
 import { snapshotOptions } from './admission.js';
-import { agentPermissions, type PortableTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
+import { agentPermissions, type ToolServices, type AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import { bindAgent } from './conversation.js';
@@ -83,11 +83,11 @@ export type AgentOptions<C extends object = object, Name extends string = string
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
 type Catalog = Record<string, object>;
-type PortableEntry<T extends Catalog> = Extract<T[keyof T], ToolOperation<never>>;
+type PortableEntry<T extends Catalog> = Extract<T[keyof T], AgentOperation<never>>;
 type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
   ? object
   : ToolServices<Record<string, PortableEntry<T>>>;
-type ProtectedTools = Record<string, ToolOperation<never, true>>;
+type ProtectedTools = Record<string, AgentOperation<never, true>>;
 export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = ProtectedOptions<AgentOptions<never>, T, P>;
 export type ProtectedOptions<Options, T extends ProtectedTools, P> = OmitAuth<Options> & {
   tools: T;
@@ -167,7 +167,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
   const options = input as
     | AgentOptions
     | AgentOptions<never>
-    | (OmitAuth<AgentOptions<never>> & { tools: PortableTools; auth: AgentAuth<unknown, object> });
+    | (OmitAuth<AgentOptions<never>> & { tools: ProtectedTools; auth: AgentAuth<unknown, object> });
   checkPlacement(options, 'agent');
   if ('onUsage' in options) throw new TypeError('Use turn.usage or the run.completed event');
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');

@@ -1,3 +1,6 @@
+import { start, type AgentInput } from './agent/input.js';
+import { requestBody } from './transport/input.js';
+export { readAgentRequest } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { TurnResponse } from './transport/wire.js';
 export type { TurnResponse } from './transport/wire.js';
@@ -59,9 +62,9 @@ interface Decoder<R> {
   finish(json?: string): Promise<R>;
 }
 
-type DecoderOptions = { onProgress?: Progress; replySchema?: StandardSchemaV1<unknown, object> };
+type DecoderOptions = { onProgress?: Progress; replySchema?: StandardSchemaV1<unknown, unknown> };
 export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientReply>;
-export function createReplyDecoder<R extends object>(options: {
+export function createReplyDecoder<R>(options: {
   onProgress?: Progress;
   replySchema: ReplySchema<R>;
 }): Decoder<StructuredClientReply<R>>;
@@ -147,7 +150,7 @@ async function finishReply<T>(validate: () => Promise<T>, signal?: AbortSignal):
 }
 
 interface ClientOptions {
-  /** The assistant endpoint accepting `POST` JSON bodies. */
+  /** The assistant endpoint accepting JSON or multipart POST bodies. */
   endpoint: string | URL;
   /** Fetch implementation for non-browser transports. */
   fetch?: typeof fetch;
@@ -164,28 +167,29 @@ interface ClientOptions {
 }
 type SendOptions = { context?: object; onProgress?: Progress; signal?: AbortSignal };
 export interface AgentClient<R = ClientReply> {
-  send(message: string, options?: SendOptions): Promise<R>;
+  send(message: AgentInput, options?: SendOptions): Promise<R>;
 }
 export function createAgentClient(options: ClientOptions & { replySchema?: never }): AgentClient<ClientReply>;
-export function createAgentClient<R extends object>(
+export function createAgentClient<R>(
   options: ClientOptions & { replySchema: ReplySchema<R> },
 ): AgentClient<StructuredClientReply<R>>;
-export function createAgentClient(options: ClientOptions & { replySchema?: StandardSchemaV1<unknown, object> }) {
+export function createAgentClient(options: ClientOptions & { replySchema?: StandardSchemaV1<unknown, unknown> }) {
   return {
     async send(
-      message: string,
+      input: AgentInput,
       { context = {}, onProgress, signal }: SendOptions = {},
-    ): Promise<ClientReply | StructuredClientReply<object>> {
+    ): Promise<ClientReply | StructuredClientReply<unknown>> {
       const headers = new Headers(options.headers);
       headers.set('Accept', agentAccept);
-      headers.set('Content-Type', 'application/json');
+      const { input: message, media } = start(input);
+      if (typeof input !== 'string' && !message) throw new TypeError('Invalid agent input');
       const { body, transcript } = options.history
         ? await options.history.prepare(message, context)
         : { body: { ...context, message }, transcript: undefined };
       const response = await (options.fetch ?? fetch)(options.endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify(body),
+        body: requestBody(headers, body, media),
         signal,
       });
       if (!response.ok) throw failure(response.status, await response.json().catch(() => undefined));
@@ -212,7 +216,10 @@ export function createAgentClient(options: ClientOptions & { replySchema?: Stand
       signal?.throwIfAborted();
       const result = await finishReply(() => decoder.finish(json), signal);
       signal?.throwIfAborted();
-      if (transcript) result.checkpoint = transcript.advance(result.checkpoint);
+      if (transcript) {
+        const meta = 'meta' in result ? result.meta : result;
+        meta.checkpoint = transcript.advance(meta.checkpoint);
+      }
       return result;
     },
   };

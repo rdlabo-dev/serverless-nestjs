@@ -16,11 +16,11 @@ function compile(cwd, ...flags) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context/schema', '/presentation', '/cloudflare', '/experimental/responses',
   ] },
-  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/http', '/ai-sdk', '/vercel', '/experimental/agent'] },
+  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel', '/experimental/agent'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
   agent: { entries: ['/openrouter'], packages: ['core'], peers: ['valibot', '@valibot/to-json-schema', 'zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
@@ -211,7 +211,7 @@ try {
       import {inventory} from './support/inventory.mjs';
       import {localProvider} from './support/local-provider.mjs';
       const response=await handleInventory(inventoryAgent(localProvider),new Request('https://example.test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'red'})}),{tenantId:'shop',userId:'alice',inventory,allowedTools:['stock']},{});
-      assert.equal((await response.json()).text,'red: 12 bottles');
+      assert.equal((await response.json()).data.text,'red: 12 bottles');
     `,
         ],
         { cwd },

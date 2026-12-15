@@ -21,7 +21,7 @@ const errors = {
   invalid_request: [400, 'Invalid request.'],
   forbidden: [403, 'Access denied.'],
   method_not_allowed: [405, 'Use POST for assistant requests.'],
-  unsupported_media_type: [415, 'Expected a JSON request.'],
+  unsupported_media_type: [415, 'Unsupported request or attachment media type.'],
   thread_not_found: [404, 'Thread not found.'],
   thread_conflict: [409, 'Thread already exists.'],
   exhausted: [422, 'Could not complete this request. Please clarify your question.'],

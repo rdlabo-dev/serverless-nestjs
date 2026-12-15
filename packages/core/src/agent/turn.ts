@@ -1,5 +1,4 @@
 import { projectedResponse, type JsonBody } from '../transport/projection.js';
-import type { TurnResponse } from '../transport/wire.js';
 export type { TurnResponse } from '../transport/wire.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
@@ -96,6 +95,9 @@ export function finishTurn(
       toResponse: () => (denial ? denial.clone() : agentError(errorCode)),
     };
   }
+  const meta = { threadId, usage: { totalTokens: details.usage.totalTokens }, ...(balance && { budget: balance }) };
+  const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+  if (threadId !== null) headers['X-Thread-Id'] = threadId;
   if ('interrupt' in outcome) {
     if (threadId === null) throw new TypeError('Approval requires a thread');
     const interrupt = Object.freeze(outcome.interrupt);
@@ -105,18 +107,9 @@ export function finishTurn(
       finishReason: 'interrupted',
       text: interrupt.summary,
       interrupt,
-      toResponse: () =>
-        Response.json(
-          {
-            text: interrupt.summary,
-            threadId,
-            finishReason: 'interrupted',
-            interrupt,
-            usage: { totalTokens: details.usage.totalTokens },
-            ...(balance && { budget: balance }),
-          } satisfies TurnResponse,
-          { headers: { 'Cache-Control': 'no-store', 'X-Thread-Id': threadId } },
-        ),
+      toResponse: () => Response.json({
+        data: { text: interrupt.summary }, meta: { ...meta, interrupt },
+      }, { headers }),
     };
   }
   const { text, structured } = outcome;
@@ -126,22 +119,11 @@ export function finishTurn(
     ...(structured && { output: structured.data }),
     finishReason: FinishReason.Completed,
     toResponse(options?: { serialize: (output: unknown) => unknown }) {
-      const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
-      if (threadId !== null) headers['X-Thread-Id'] = threadId;
       if (structured) {
         if (typeof options?.serialize !== 'function') throw new TypeError('Select public output with serialize');
-        return projectedResponse(options.serialize(structured.data), headers);
+        return projectedResponse({ data: options.serialize(structured.data), meta }, headers);
       }
-      return Response.json(
-        {
-          text,
-          threadId,
-          finishReason: FinishReason.Completed,
-          usage: { totalTokens: details.usage.totalTokens },
-          ...(balance && { budget: balance }),
-        } satisfies TurnResponse,
-        { headers },
-      );
+      return Response.json({ data: { text, finishReason: FinishReason.Completed }, meta }, { headers });
     },
   };
 }

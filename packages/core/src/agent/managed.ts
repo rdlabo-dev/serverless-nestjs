@@ -1,5 +1,5 @@
 import { toolAdmission } from '../usage/policy.js';
-import { mediaRouter, type MediaSupport } from '../providers/ai-sdk/media.js';
+import { mediaRouter, type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
 import type { ThreadExecution, Runtime } from './conversation.js';
 
@@ -86,6 +86,8 @@ export interface ManagedOptions
 /** A connection supplying models, the Jev decision function and optional pricing. */
 export interface AssistantProvider {
   media?: MediaSupport;
+  /** Opt in to review of the original image and audio input. */
+  reviewMedia?: MediaReviewer;
   /** Current prices per model for cost-aware routing. */
   prices?(): Promise<Rates>;
   /** Resolve a model id to a LanguageModel. */
@@ -103,6 +105,8 @@ export interface PresetProvider extends AssistantProvider {
 /** AI SDK models already instantiated by the application. */
 export interface ModelProvider {
   media?: MediaSupport;
+  /** Opt in to review of the original image and audio input. */
+  reviewMedia?: MediaReviewer;
   models: Record<Tier, LanguageModel>;
   jev: JevDecision;
   model?: never;
@@ -119,7 +123,8 @@ export type ConnectedOptions = Connection &
     jev?: never;
   };
 
-function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>, media?: MediaSupport): Runtime {
+function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>, media?: MediaSupport, reviewer?: MediaReviewer): Runtime {
+  const decide = reviewer?.decide.bind(reviewer);
   const { routine, reasoning, advanced } = options.models;
   const models = { routine, reasoning, advanced };
   for (const tier of ['routine', 'reasoning', 'advanced'] as const) {
@@ -182,6 +187,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       {
         jev: options.jev.bind(options),
         hasAttachments: !!thread?.media,
+        mediaReview: decide && thread?.media ? { decide, parts: thread.media.parts } : undefined,
         rates,
         maxTurnTokens,
       },
@@ -333,7 +339,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (balance) result.budget = balance;
     return result;
   }
-  return { catalog, names, run, recentCount: count, mediaTiers: mediaRouter(models, media) };
+  return { catalog, names, run, recentCount: count, mediaTiers: mediaRouter(models, media, reviewer) };
 }
 
 // Both connection styles use the same managed runtime.
@@ -373,7 +379,7 @@ export function managedRuntime(options: AssistantOptions): Runtime {
       instructions,
       jev: provider.jev.bind(provider),
       models: provider.models,
-    }, undefined, provider.media);
+    }, undefined, provider.media, provider.reviewMedia);
   }
   const models = { ...('models' in provider ? provider.models : {}), ...overrides };
   const select = (tier: Tier) => {
@@ -394,5 +400,6 @@ export function managedRuntime(options: AssistantOptions): Runtime {
     },
     provider.prices?.bind(provider),
     provider.media,
+    provider.reviewMedia,
   );
 }

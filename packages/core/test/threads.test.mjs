@@ -92,7 +92,7 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
   const other = setup({ threads });
   const { events, result } = other.agent.resumeThread(original.id).runStreamed('second');
   const third = original.run('third');
-  assert.deepEqual(await (await first).json(), { message: 'reply-1' });
+  assert.deepEqual((await (await first).json()).data, { message: 'reply-1' });
   const observed = await collect(events);
   assert.deepEqual(
     observed.map((e) => (e.type === 'stage.started' ? e.stage : e.type)),

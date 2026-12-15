@@ -1,4 +1,4 @@
-import { createAgentHandler } from '@agent-inside/core/http';
+import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definePermissions, ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -794,7 +794,14 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     assert.ok(result.usage.totalTokens > 0);
     assert.equal(writes.length, 0);
     const wire = await result.toResponse().json();
-    assert.deepEqual(wire.interrupt, result.interrupt);
+    assert.deepEqual(wire.meta.interrupt, result.interrupt);
+    const structured = createAgentClient({
+      endpoint: '/reserve',
+      replySchema: z.object({ text: z.string() }),
+      fetch: async () => result.toResponse(),
+      history: { prepare: () => ({ body: {}, transcript: { advance: assert.fail } }) },
+    });
+    await assert.rejects(structured.send('reserve'), { code: 'invalid_response' });
     assert.doesNotMatch(JSON.stringify(events), /Reserve red|interruptId/);
     for (const sse of [false, true]) {
       const client = createAgentClient({
@@ -1154,7 +1161,7 @@ test('built-in replies use the host formatter and preserve verified proposals', 
   });
   const turn = await agent.run({});
   assert.deepEqual(turn.output, { custom: 'done' });
-  assert.deepEqual(await turn.toResponse().json(), turn.output);
+  assert.deepEqual((await turn.toResponse().json()).data, turn.output);
   const plan = await agent.plan({ controls: [{ id: 1, kind: 'open' }] });
   const choose = plan.tools.find((t) => t.name === 'choose_control');
   assert.deepEqual(await choose.execute({ name: choose.name, args: { action: 1, message: 'open' } }, {}), {

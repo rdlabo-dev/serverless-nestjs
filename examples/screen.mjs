@@ -1,4 +1,4 @@
-import { createAgentHandler } from '@agent-inside/core/http';
+import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { draftReply } from '@agent-inside/core';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';

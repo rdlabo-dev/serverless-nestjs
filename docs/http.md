@@ -2,6 +2,28 @@
 
 [Developer guide](README.md)
 
+## Serve an existing agent
+
+`handleAgent` works with a custom provider using Core alone. The same route
+accepts agents registered through `@agent-inside/core/ai-sdk`. For example,
+serve a single question after authenticating the caller and limiting body size.
+
+```js
+import { handleAgent } from '@agent-inside/core/http';
+
+export function post(request, agent) {
+  return handleAgent(request, (input, signal) =>
+    agent.run(input, { signal, threadId: null }));
+}
+```
+
+Send a JSON POST with `{ "message": "How many bottles?" }`. The handler also
+accepts multipart attachments sent by `createAgentClient`. Verify file contents
+and MIME types before passing binary input to the agent. Extra body fields
+are rejected. If the app needs its own fields, use `readAgentRequest(request)`
+from the same entry and validate its `context` before use. Keep permissions,
+scope, budget and thread ownership under server control.
+
 ## Share one agent
 
 At startup, register the tools, model provider, instructions, compaction
@@ -11,6 +33,7 @@ resolve their permissions before passing a private context to `run`.
 
 ```ts
 import { createAgent } from '@agent-inside/core/ai-sdk';
+import { handleAgent } from '@agent-inside/core/http';
 import { tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-inside/core';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
@@ -37,21 +60,19 @@ export async function handle(
   usedTokens: number,
 ) {
   const { tenantId, userId, threadId, canReadStock } = session;
-  const body = z.strictObject({ message: z.string().trim().min(1) });
-  const parsed = body.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ code: 'invalid_request', message: 'Invalid request.' }, { status: 400 });
-  const { message } = parsed.data;
-  const turn = await agent.run(message, {
-    signal: request.signal,
-    scope: [tenantId, userId],
-    threadId,
-    allowedTools: canReadStock ? ['stock'] : [],
-    context,
-    budget: { limitTokens, usedTokens },
+  return handleAgent(request, async (input, signal) => {
+    const turn = await agent.run(input, {
+      signal,
+      scope: [tenantId, userId],
+      threadId,
+      allowedTools: canReadStock ? ['stock'] : [],
+      context,
+      budget: { limitTokens, usedTokens },
+    });
+    if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
+    if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
+    return turn;
   });
-  if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
-  if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
-  return turn.toResponse();
 }
 ```
 
@@ -59,14 +80,15 @@ For a single question without conversation storage, pass `threadId: null` and
 skip the session update. Authorization, limits and accounting still apply.
 Approval and recovery require a conversation.
 
-The request body accepts only `{ "message": "..." }`. Both `approve` and
+Both `approve` and
 `execute` receive the current `context` and `abortSignal`. Never put secrets
 in tool results. Recheck access on every request and start a new scope when
 the user loses access to prior history. Keep one session entry per chat.
 
-The host enforces method, content type and body limits. Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../examples/server.mjs).
-Success includes `X-Thread-Id` and JSON with `text`, `threadId`, `finishReason`,
-`usage.totalTokens` and an optional `budget`. Keep traces and service context private.
+Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../examples/server.mjs).
+Completed text replies include `data.text`, `data.finishReason`, `meta.threadId`,
+`meta.usage.totalTokens` and an optional `meta.budget`. Conversations also
+return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt`. Keep traces and service context private.
 
 ## Per-user tool permissions
 
@@ -142,11 +164,21 @@ const { text, usage, budget } = await chat.send('How many bottles?');
 console.log(text, usage.totalTokens, budget?.remainingTokens);
 ```
 
-The default client validates a `TurnResponse`. For custom JSON or SSE replies,
-pass a Standard Schema validator that returns a plain object with the application fields. Async validators are supported.
-Reserve `usage`, `budget` and `checkpoint` for the transport. The client validates
-`usage`, `budget` and `checkpoint` separately before advancing history.
-Invalid replies throw `AgentClientError` with status 502.
+Every successful JSON response and SSE `reply` has the same envelope.
+The default client returns a validated `TurnResponse` with direct access to
+`text`, `threadId` and `usage`. With `replySchema`, the client validates
+`data` with your Standard Schema and returns `{ data, meta }`. The data
+can be any JSON value, including an array or an object with its own `budget`.
+The client validates `meta` separately before advancing history. Invalid
+replies throw `AgentClientError` with status 502. Use the default client for approval flows.
+It validates `meta.interrupt` and returns `finishReason: 'interrupted'`. A decoder with
+`replySchema` rejects an interrupt before validation and leaves the transcript unchanged.
+
+```json
+{"data":{"budget":15000},"meta":{"threadId":null,"usage":{"totalTokens":42}}}
+```
+
+See [sending attachments](client-input.md) for multipart input.
 
 ```ts
 import { z } from 'zod';
@@ -156,7 +188,7 @@ const screen = createAgentClient({
   replySchema: z.object({ message: z.string() }),
 });
 const result = await screen.send('Stock?');
-console.log(result.message, result.usage?.totalTokens);
+console.log(result.data.message, result.meta.usage.totalTokens);
 ```
 
 Only SSE endpoints send progress to the browser. [Agent progress](api.md#streaming)

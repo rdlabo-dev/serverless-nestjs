@@ -1,5 +1,5 @@
 import { bindReads, requestPlan, bindRequestHandler } from './index.js';
-import { createAgentHandler as appAssistant } from '../http.js';
+import { createAgentHandler as appAssistant } from './register.js';
 import { tool } from '../ai-sdk.js';
 import { tool as portable } from '../tools/registry.js';
 import { toolContext } from '../ai-sdk.js';
@@ -187,10 +187,10 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
   expect(jev).toHaveBeenCalledTimes(3);
   expect((await post('two')).status).toBe(200);
   expect(transport).toHaveBeenCalledTimes(2);
-  expect(await (await post('fresh', false, 0)).json()).toMatchObject({
+  expect(await (await post('fresh', false, 0)).json()).toMatchObject({ meta: {
     usage: { totalTokens: 9 },
     budget: { limitTokens: 10, usedTokens: 9, remainingTokens: 1 },
-  });
+  } });
   expect((await post('fresh', false, 10)).status).toBe(429);
   expect(transport).toHaveBeenCalledTimes(3);
 });
@@ -228,9 +228,8 @@ it('derives reads, screen actions, models and accounting from a validated reques
     tools: [],
   });
   expect(await response.json()).toMatchObject({
-    message: '7',
-    usage: { totalTokens: 9 },
-    budget: { usedTokens: 13, remainingTokens: 87 },
+    data: { message: '7' },
+    meta: { usage: { totalTokens: 9 }, budget: { usedTokens: 13, remainingTokens: 87 } },
   });
   expect(transport.mock.calls[0]?.[0]).toMatchObject({ model: 'override', required: 'stock' });
   expect(tools).toHaveBeenCalledWith({ message: 'Stock?' });
@@ -433,7 +432,7 @@ it('uses only server-provided scope and budget with an SDK registry on HTTP', as
     }),
   );
   const body = await res.json();
-  expect(body).toMatchObject({ message: '7', budget: { limitTokens: 20, usedTokens: 11 } });
+  expect(body).toMatchObject({ data: { message: '7' }, meta: { budget: { limitTokens: 20, usedTokens: 11 } } });
   expect(execute).toHaveBeenCalledOnce();
   expect(JSON.stringify(transport.mock.calls)).toContain('Read inventory');
   expect(JSON.stringify([body, transport.mock.calls])).not.toContain('private-owner');

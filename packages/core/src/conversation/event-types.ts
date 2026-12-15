@@ -4,7 +4,8 @@ import type { FinishReason } from '../agent/turn.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 export type Step = { runId: string; stepId: number; startedAt: number; parentStepId?: number };
 type Timing = Step & { durationMs: number };
-export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled';
+import type { ToolStatus } from '../tools/arguments.js';
+export type { ToolStatus };
 export type StageStatus = 'completed' | 'failed' | 'cancelled';
 export type ProgressEvent = Readonly<
   | (Step & { type: 'route.selected'; difficulty: Tier; selected: Tier })

@@ -6,7 +6,7 @@ import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { threadText } from '../conversation/thread.js';
 import { isRead, checkReads } from '../tools/reads.js';
-import { toolEntries, type ToolOperation } from '../tools/registry.js';
+import { toolEntries, type AgentOperation } from '../tools/registry.js';
 import { modelOutput, type ReadTool } from '../tools/terminal.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import type { Runtime } from './conversation.js';
@@ -15,7 +15,7 @@ import { responseRunner, textPlan, resolveModels, type ResponsePlan, type TextPl
 import type { StructuredPreset } from './structured.js';
 import type { TextReply } from '../tools/replies.js';
 
-export type DirectEntry<C extends object> = ToolOperation<C, false> | ReturnType<typeof bindOperation>;
+export type DirectEntry<C extends object> = AgentOperation<C, false> | ReturnType<typeof bindOperation>;
 
 const supported = new Set<string>(sharedSettings);
 

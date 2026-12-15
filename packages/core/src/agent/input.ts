@@ -9,13 +9,16 @@ export interface MediaInput {
   bytes: number;
 }
 
+export const maxInputParts = 32;
+export const maxAttachmentBytes = 10 * 1024 * 1024;
+
 const invalid = { kind: 'start', input: '' } as const;
 
 // Snapshot before the first await, including Buffer views. Only the text
 // representation is eligible for conversation history and classification.
 export function start(input: AgentInput): { kind: 'start'; input: string; media?: MediaInput } {
   if (typeof input === 'string') return { kind: 'start', input };
-  if (!input || !Array.isArray(input.content) || input.content.length > 32) return invalid;
+  if (!input || !Array.isArray(input.content) || input.content.length > maxInputParts) return invalid;
   const parts: InputPart[] = [];
   const text: string[] = [];
   let bytes = 0;
@@ -36,7 +39,7 @@ export function start(input: AgentInput): { kind: 'start'; input: string; media?
     if (type !== 'file' && !mediaType.startsWith(type + '/')) return invalid;
     if (!(data instanceof Uint8Array) || !data.byteLength) return invalid;
     bytes += data.byteLength;
-    if (bytes > 10 * 1024 * 1024) return invalid;
+    if (bytes > maxAttachmentBytes) return invalid;
     parts.push({ type, mediaType, data: new Uint8Array(data) });
     text.push('[' + type + ' attachment]');
   }

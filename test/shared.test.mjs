@@ -296,7 +296,7 @@ test('screen and MCP share the same read and honor permission removal on the nex
   }));
   assert.equal(response.status, 200);
   assert.deepEqual(reads, ['red']);
-  assert.deepEqual(await response.json(), { message: 'red: 12 bottles', action: null, fields: [] });
+  assert.deepEqual((await response.json()).data, { message: 'red: 12 bottles', action: null, fields: [] });
 
   const auth = localAuth(permissions, async () => access());
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });

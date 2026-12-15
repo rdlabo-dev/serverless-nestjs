@@ -135,9 +135,9 @@ test('the five-option HTTP setup keeps server context private and bills the enti
   const response = await handleAgent(assistant, request({ message: 'red stock?' }), { context });
   const body = await response.json();
   assert.equal(reads, 1);
-  assert.equal(body.text, '12 bottles');
-  assert.ok(body.usage.totalTokens > 0);
-  assert.equal(body.budget.usedTokens, 100 + body.usage.totalTokens);
+  assert.equal(body.data.text, '12 bottles');
+  assert.ok(body.meta.usage.totalTokens > 0);
+  assert.equal(body.meta.budget.usedTokens, 100 + body.meta.usage.totalTokens);
   assert.ok(JSON.stringify(calls).includes('Help with inventory.'));
   assert.doesNotMatch(JSON.stringify([calls, body]), /server-only-user|private-field/);
 });
@@ -147,7 +147,7 @@ test('Workers Jev and AI SDK models handle Jev, tool feedback, review and server
   const assistant = createAgent({ provider, tools });
   const saved = await assistant.run('stock red?');
   const response = saved.toResponse();
-  assert.equal((await response.json()).text, '12 bottles');
+  assert.equal((await response.json()).data.text, '12 bottles');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(calls[0].input.questions.read.criteria.stock, 'Read the current bottle count for a SKU');
   assert.equal(saved.usage.totalTokens, 20);

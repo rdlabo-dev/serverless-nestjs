@@ -58,3 +58,22 @@ export const write = defineTool({ ...definition, kind: ToolKind.Action, approve:
 export const proposal = defineTool({ ...definition, kind: ToolKind.Proposal });
 // @ts-expect-error Catalog entries are fixed at registration.
 chatTools.inventory = chatTools.local;
+
+import { asTool, type ReadAgent, type ActionAgent } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
+declare const child: ReadAgent<'stock'>;
+declare const writer: ActionAgent<'reserve'>;
+const delegated = { wine: asTool(child, { description: 'Find wine' }) } satisfies import('@agent-inside/core').AgentTools;
+createAgent({ provider, tools: delegated });
+// @ts-expect-error A standalone invocation has no parent run.
+bindTools(delegated);
+// @ts-expect-error MCP cannot register a delegated read even inside a mixed catalog.
+createMcpServer({ name: 'wine', version: '1', tools: { ...tools, ...delegated } });
+const actionTools = { reserve: asTool(writer, { description: 'Reserve', action: 'reserve', permissions: ['inventory.read'] }) };
+// @ts-expect-error Authentication does not supply a parent run.
+createMcpServer({ name: 'wine', version: '1', tools: actionTools, auth });
+const widened: import('@agent-inside/core').AgentTools = delegated;
+// @ts-expect-error A broad agent catalog may contain a delegate.
+bindTools(widened);
+// @ts-expect-error An annotation cannot erase the parent run requirement.
+createMcpServer({ name: 'wine', version: '1', tools: widened });

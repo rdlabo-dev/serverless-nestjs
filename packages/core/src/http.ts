@@ -1,35 +1,27 @@
-import type { ConversationInput } from './request/transcript.js';
-import { bindRequestAgent, type RequestAgentOptions } from './request/register.js';
-import type { RequestAgent } from './request/handler.js';
-import type { RequestTool } from './tools/policies.js';
-import type { GuardFields } from './tools/guard.js';
+import { UnsupportedMedia } from './usage/limits.js';
+import type { AgentInput } from './agent/input.js';
+import type { RunResult } from './agent/turn.js';
+import { agentError } from './transport/errors.js';
+import { readAgentRequest, requestFormat } from './transport/input.js';
 
-export type { RequestAgentOptions, RequestAgent };
-export type { TurnContext } from './request/options.js';
+export { readAgentRequest } from './transport/input.js';
 
-// Contextually type prepare(input, question) even when the transcript arrives via an object spread.
-export function createAgentHandler<
-  I extends object,
-  C extends object,
-  R extends object = import('./tools/controls.js').Step,
-  Facts extends object = object,
-  Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends GuardFields = {},
-  Q extends ConversationInput = ConversationInput,
->(
-  options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
-): RequestAgent<I, R, Facts>;
-export function createAgentHandler<
-  I extends object,
-  C extends object,
-  R extends object = import('./tools/controls.js').Step,
-  Facts extends object = object,
-  Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
-  Fields extends GuardFields = {},
-  Q extends ConversationInput = ConversationInput,
->(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
-export function createAgentHandler(options: object) {
-  return bindRequestAgent(options as RequestAgentOptions<object, object, object>);
+/** Accept an input-only POST. The host supplies identity, tools and limits in the run callback. */
+export async function handleAgent(
+  request: Request,
+  run: (input: AgentInput, signal: AbortSignal) => Promise<RunResult>,
+): Promise<Response> {
+  if (request.method !== 'POST') return agentError('method_not_allowed');
+  if (!requestFormat(request)) return agentError('unsupported_media_type');
+  if (request.signal.aborted) return agentError('cancelled');
+  const body = await readAgentRequest(request).catch(() => undefined);
+  if (request.signal.aborted) return agentError('cancelled');
+  if (!body || Object.keys(body.context).length) return agentError('invalid_request');
+  try {
+    const turn = await run(body.message, request.signal);
+    return turn.toResponse();
+  } catch (error) {
+    if (error instanceof UnsupportedMedia) return agentError('unsupported_media_type');
+    throw error;
+  }
 }

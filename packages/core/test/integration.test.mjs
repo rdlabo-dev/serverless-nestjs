@@ -109,7 +109,7 @@ test('shared storage restores threads and learned prices separately from server-
     }),
   );
   const wire = await response.json();
-  assert.equal(wire.budget.usedTokens, 14);
+  assert.equal(wire.meta.budget.usedTokens, 14);
   assert.ok(!('trace' in wire));
   const stats = await usage.update(JSON.stringify(['a']), (account) => account.outcomes);
   assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 2);
@@ -165,10 +165,12 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
   assert.equal(conversationContext({ source, history, context: {} }).hasPriorContext, true);
 });
 
+const envelope = (data, meta = {}) => ({ data, meta: { threadId: null, usage: { totalTokens: 1 }, ...meta } });
+
 test('the fetch client handles UTF-8 fragments, progress, budget and server JSON errors', async () => {
   const events = [];
   const data = new TextEncoder().encode(
-    'event: progress\ndata: interpret\n\nevent: reply\ndata: {"message":"完了","usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}\n\n',
+    'event: progress\ndata: interpret\n\nevent: reply\ndata: {"data":{"message":"完了"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
   );
   const client = createAgentClient({
     replySchema: z.object({ message: z.string() }),
@@ -188,8 +190,8 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
     },
   });
   const reply = await client.send('hello', { onProgress: (stage) => events.push(stage) });
-  assert.equal(reply.message, '完了');
-  assert.equal(reply.budget.remainingTokens, 4);
+  assert.equal(reply.data.message, '完了');
+  assert.equal(reply.meta.budget.remainingTokens, 4);
   assert.deepEqual(events, ['interpret']);
   const unavailable = createAgentClient({
     endpoint: '/',
@@ -218,9 +220,9 @@ test('the client only advances history after a whole reply and rejects duplicate
     replySchema: z.object({ message: z.string() }),
     endpoint,
     history,
-    fetch: async () => Response.json({ message: 'ok', checkpoint: { summary: 's', through: '1' } }),
+    fetch: async () => Response.json(envelope({ message: 'ok' }, { checkpoint: { summary: 's', through: '1' } })),
   });
-  assert.equal((await client.send('hello')).checkpoint.through, '1');
+  assert.equal((await client.send('hello')).meta.checkpoint.through, '1');
   const broken = createAgentClient({
     endpoint,
     history,
@@ -286,7 +288,7 @@ test('a numeric budget, including zero, cannot silently disable structured accou
 for (const mode of ['json', 'sse']) {
   test(mode + ' validates the reply and metering before advancing the transcript', async () => {
     let advanced = 0;
-    const turn = { text: 'done', threadId: crypto.randomUUID(), finishReason: 'completed', usage: { totalTokens: 3 } };
+    const turn = envelope({ text: 'done', finishReason: 'completed' });
     let payload = turn;
     const options = {
       endpoint: '/',
@@ -310,20 +312,20 @@ for (const mode of ['json', 'sse']) {
     const client = createAgentClient(options);
     for (const invalid of [
       {},
-      { ...turn, text: 12 },
-      { ...turn, usage: { tokens: 3 } },
-      { ...turn, usage: { totalTokens: -1 } },
-      { ...turn, budget: { remaining: 3 } },
-      { ...turn, checkpoint: { through: 'last' } },
+      envelope({ ...turn.data, text: 12 }),
+      envelope(turn.data, { usage: { tokens: 3 } }),
+      envelope(turn.data, { usage: { totalTokens: -1 } }),
+      envelope(turn.data, { budget: { remaining: 3 } }),
+      envelope(turn.data, { checkpoint: { through: 'last' } }),
     ]) {
       payload = invalid;
       await assert.rejects(client.send('test'), { status: 502 });
     }
     const custom = createAgentClient({ ...options, replySchema: z.object({ message: z.string() }) });
-    payload = { message: false, checkpoint: { through: 'last', summary: 'secret' } };
+    payload = envelope({ message: false }, { checkpoint: { through: 'last', summary: 'secret' } });
     await assert.rejects(custom.send('test'), { status: 502 });
     const controller = new AbortController();
-    for (const parse of [() => new Date(), () => Promise.reject(new Error('private')), () => ({ budget: {} })]) {
+    for (const parse of [() => new Date(), () => Promise.reject(new Error('private'))]) {
       const invalid = createAgentClient({ ...options, replySchema: z.unknown().transform(parse) });
       await assert.rejects(invalid.send('test'), { status: 502 });
     }
@@ -339,20 +341,20 @@ for (const mode of ['json', 'sse']) {
     assert.equal(advanced, 0);
     payload = turn;
     assert.equal((await client.send('test')).text, 'done');
-    payload = { message: 'ok', usage: { totalTokens: 1 } };
-    assert.equal((await custom.send('test')).usage.totalTokens, 1);
+    payload = envelope({ message: 'ok' });
+    assert.equal((await custom.send('test')).meta.usage.totalTokens, 1);
     assert.equal(advanced, 2);
   });
 }
 
 test('custom transports validate JSON and SSE with the same payload and accounting contract', async () => {
   const replySchema = z.strictObject({ stock: z.number() });
-  const reply = { stock: 12, usage: { totalTokens: 42 } };
+  const reply = envelope({ stock: 12 }, { usage: { totalTokens: 42 } });
   const decoder = createReplyDecoder({ replySchema });
   decoder.feed('event: reply\ndata: ' + JSON.stringify(reply) + '\n\n');
   assert.deepEqual(await decoder.finish(), reply);
   assert.deepEqual(await createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), reply);
-  for (const invalid of [{ stock: '12' }, { stock: 12, usage: { totalTokens: -1 } }, { stock: 12, budget: {} }]) {
+  for (const invalid of [envelope({ stock: '12' }), envelope(reply.data, { usage: { totalTokens: -1 } }), envelope(reply.data, { budget: {} })]) {
     await assert.rejects(createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
       status: 502,
       code: 'invalid_response',
@@ -381,8 +383,8 @@ test('client accepts async Valibot validation without a model converter', async 
   const v = await import('valibot');
   const replySchema = v.pipeAsync(v.strictObject({ n: v.number() }), v.transformAsync(async ({ n }) => ({ count: n })));
   const decoder = createReplyDecoder({ replySchema });
-  decoder.feed('event: reply\ndata: {"n":2,"usage":{"totalTokens":4}}\n\n');
-  assert.deepEqual(await decoder.finish(), { count: 2, usage: { totalTokens: 4 } });
+  decoder.feed('event: reply\ndata: {"data":{"n":2},"meta":{"threadId":null,"usage":{"totalTokens":4}}}\n\n');
+  assert.deepEqual(await decoder.finish(), envelope({ count: 2 }, { usage: { totalTokens: 4 } }));
   await assert.rejects(decoder.finish(), AgentClientError);
 });
 
@@ -391,7 +393,7 @@ test('cancellation settles a pending reply without waiting for validation or adv
   const started = Promise.withResolvers();
   const pending = Promise.withResolvers();
   const client = createAgentClient({
-    endpoint: '/chat', fetch: async () => Response.json({ message: 'ok' }),
+    endpoint: '/chat', fetch: async () => Response.json(envelope({ message: 'ok' })),
     replySchema: z.unknown().transform(async () => {
       started.resolve();
       return pending.promise;

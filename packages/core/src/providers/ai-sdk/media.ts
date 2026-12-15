@@ -1,19 +1,35 @@
 import type { LanguageModel, ModelMessage, UserModelMessage } from 'ai';
-import type { MediaInput } from '../../agent/input.js';
+import type { JevDecision } from '../contract.js';
+import type { InputPart, MediaInput } from '../../agent/input.js';
 import type { Tier } from '../../routing/route-model.js';
-import { InvalidAdmission } from '../../usage/limits.js';
+import { InvalidAdmission, UnsupportedMedia } from '../../usage/limits.js';
 
-export type MediaSupport = Readonly<Record<string, {
+// AI SDK 6 also forwards V2 provider warnings without normalizing them.
+export function unsupported({ type }: { type: string }) {
+  return type === 'unsupported' || type === 'unsupported-setting' || type === 'unsupported-tool';
+}
+
+interface MediaRule {
   readonly mediaTypes: readonly string[];
   readonly maxBytes: number;
-}>>;
+}
+export type MediaSupport = Readonly<Record<string, MediaRule>>;
+export interface MediaReviewer extends MediaRule {
+  readonly decide: JevDecision;
+}
 
-export function mediaRouter(models: Record<Tier, LanguageModel>, support?: MediaSupport) {
-  const rules = new Map(Object.entries(support ?? {}).map(([id, rule]) => {
-    if (!Number.isSafeInteger(rule.maxBytes) || rule.maxBytes < 1 || !Array.isArray(rule.mediaTypes))
-      throw new TypeError('Invalid media support');
-    return [id, { types: new Set(rule.mediaTypes), limit: rule.maxBytes }] as const;
-  }));
+function accepts(rule: MediaRule) {
+  const { maxBytes, mediaTypes } = rule;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Array.isArray(mediaTypes))
+    throw new TypeError('Invalid media support');
+  const types = new Set(mediaTypes);
+  return ({ bytes, parts }: MediaInput) => bytes <= maxBytes &&
+    parts.every(part => part.type === 'text' || types.has(part.mediaType));
+}
+
+export function mediaRouter(models: Record<Tier, LanguageModel>, support?: MediaSupport, reviewer?: MediaReviewer) {
+  const rules = new Map(Object.entries(support ?? {}).map(([id, rule]) => [id, accepts(rule)]));
+  const review = reviewer === undefined ? undefined : accepts(reviewer);
   const tiers: Tier[] = ['routine', 'reasoning', 'advanced'];
   const owners = new Map<string, string | undefined>();
   const catalog = tiers.map(tier => {
@@ -25,10 +41,11 @@ export function mediaRouter(models: Record<Tier, LanguageModel>, support?: Media
     owners.set(id, provider);
     return { tier, rule: rules.get(id) };
   });
-  return ({ bytes, parts }: MediaInput) => {
-    const eligible = catalog.filter(({ rule }) => rule && bytes <= rule.limit &&
-      parts.every(part => part.type === 'text' || rule.types.has(part.mediaType)));
-    if (!eligible.length) throw new InvalidAdmission('No configured model accepts these attachments');
+  return (input: MediaInput) => {
+    if (review && (!review(input) || input.parts.some(part => part.type === 'file')))
+      throw new UnsupportedMedia('The configured reviewer does not accept these attachments');
+    const eligible = catalog.filter(({ rule }) => rule?.(input));
+    if (!eligible.length) throw new UnsupportedMedia('No configured model accepts these attachments');
     return eligible.map(({ tier }) => tier);
   };
 }
@@ -43,15 +60,18 @@ function base64(data: Uint8Array) {
   return encoded.join('');
 }
 
-// Replace the current message only in the generation request. Never pass
-// binary content through tool contexts, classification, review or storage.
-export function attach(messages: ModelMessage[], current: ModelMessage | undefined, media: MediaInput) {
-  if (current?.role !== 'user' || !messages.includes(current)) throw new InvalidAdmission('Missing attachment target');
-  const content: UserModelMessage['content'] = media.parts.map(part => {
+export function mediaContent(parts: readonly InputPart[]) {
+  return parts.map((part): Exclude<UserModelMessage['content'], string>[number] => {
     if (part.type === 'text') return { type: 'text', text: part.text };
     // An SDK image part can silently override the admitted MIME by sniffing bytes.
     return { type: 'file', data: base64(part.data), mediaType: part.mediaType };
   });
+}
+
+// Only replace the current user message. Classification and history retain placeholders.
+export function attach(messages: ModelMessage[], current: ModelMessage | undefined, media: MediaInput) {
+  if (current?.role !== 'user' || !messages.includes(current)) throw new InvalidAdmission('Missing attachment target');
+  const content = mediaContent(media.parts);
   const user: UserModelMessage = { role: 'user', content };
   return messages.map(message => message === current ? user : message);
 }
