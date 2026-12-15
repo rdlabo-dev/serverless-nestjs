@@ -279,7 +279,10 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               },
             },
             maxSteps,
-            review: selection.review,
+            // The SDK sends system guidance separately from the message history.
+            review: (proposal, messages) => selection.review(proposal, options.instructions
+              ? [{ role: 'system', content: options.instructions }, ...messages]
+              : messages),
             exhausted: () => failure('exhausted'),
             unavailable: () => failure('unavailable'),
             async infer({ model, system, messages, tools, signal }) {

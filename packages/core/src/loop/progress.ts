@@ -90,12 +90,8 @@ export function turnProgress() {
     },
     get scope() {
       if (access === 'answer') return 'answer';
-      if (next.status === 'repair') {
-        if (next.target === 'reply') {
-          access = 'answer';
-          selected = undefined;
-        } else if (next.target === 'reads' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
-      }
+      if (next.status === 'repair' &&
+          (next.target === 'reads' || (next.reason === 'retry' && next.call && access === 'reads'))) return 'lookup';
       return selected ? { required: selected } : access;
     },
     get repair() {

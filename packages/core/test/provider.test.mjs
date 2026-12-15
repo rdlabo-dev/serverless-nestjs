@@ -165,3 +165,32 @@ for (const path of ['direct', 'sdk']) for (const [route, repair] of scenarios) {
     assert.equal(result.text, '12 available, 7 sold');
   });
 }
+
+test('SDK reviewer can verify a clarification against the requested answer format', async () => {
+  const instructions = '対象週が不明なら {"ask":"week"} のみを返す。';
+  const text = '{"ask":"week"}';
+  const model = new MockLanguageModelV3({
+    modelId: 'local',
+    async doGenerate({ prompt }) {
+      assert.ok(prompt.some(m => m.role === 'system' && m.content.includes(instructions)));
+      return {
+        content: [{ type: 'text', text }],
+        finishReason: { unified: 'stop' },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+        warnings: [],
+      };
+    },
+  });
+  const provider = {
+    models: { routine: model, reasoning: model, advanced: model },
+    async jev({ state, questions }) {
+      const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+      if (questions.difficulty) return { tokens: 1, answers: { difficulty: choice('routine') } };
+      const informed = state.messages.some(m => m.role === 'system' && m.content.includes(instructions));
+      return { tokens: 1, answers: { review: choice(informed ? 'accept' : 'retry') } };
+    },
+  };
+  const agent = createSdkAgent({ provider, instructions });
+  const turn = await agent.run('第一週と第二週の両方に印がある。丸をした方の週の予約数、数字だけ教えて。');
+  assert.equal(turn.text, text);
+});
