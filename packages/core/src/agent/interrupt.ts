@@ -140,7 +140,7 @@ export function executionFor(
       const interrupt = {
         interruptId: crypto.randomUUID(),
         summary: confirmation.summary,
-        expiresAt: Date.now() + ttlMs,
+        expiresAt: Math.min(Date.now() + ttlMs, journal?.row.attachment?.expiresAt ?? Infinity),
       };
       const next: ThreadState = {
         ...(journal
@@ -161,6 +161,7 @@ export function executionFor(
           args,
         },
       };
+      if (interrupt.expiresAt <= Date.now()) return finishTurn(id, accounting, { errorCode: 'thread_conflict' });
       await store.save(key, next);
       return finishTurn(id, accounting, { interrupt });
     },
@@ -173,6 +174,7 @@ export function executionFor(
       context: object | undefined,
       signal: AbortSignal | undefined,
       observation: Observation,
+      restoreMedia: (row: import('../conversation/checkpoint.js').ExecutionCheckpoint) => Promise<boolean>,
       budgetScope?: string,
     ) {
       const command = state.interrupt;
@@ -238,6 +240,8 @@ export function executionFor(
         await save('invalidated');
         return fail('forbidden');
       }
+      if (state.execution && !(await restoreMedia(state.execution))) return fail('thread_conflict');
+      signal?.throwIfAborted();
       // Persist the claim before crossing the external write boundary. Never replay
       // an indeterminate result, even if the worker dies before saving the receipt.
       try {

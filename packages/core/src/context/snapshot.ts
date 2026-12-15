@@ -37,6 +37,7 @@ const interrupt = z.discriminatedUnion('state', [
   z.strictObject({ interruptId: text, state: z.enum(['completed', 'declined', 'expired', 'invalidated']) }),
 ]);
 const execution = z.strictObject({
+  attachment: z.strictObject({ id: z.uuid(), digest: z.string().length(64), expiresAt: count }).optional(),
   runId: text,
   version: text,
   message: text,

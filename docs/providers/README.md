@@ -135,4 +135,4 @@ Only the generation model receives the bytes. Text reviewers can check relevance
 and business evidence but cannot verify a transcription or visual observation.
 Conversation history keeps placeholders and the answer, which can include
 sensitive information. Send the attachment again for a new inspection.
-Durable execution is unavailable for these inputs.
+For recovery, configure [artifact storage](../execution.md#durable-attachments).

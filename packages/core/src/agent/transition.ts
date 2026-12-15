@@ -24,6 +24,7 @@ export async function prepareTurn(
   store: StateStore,
   execution: ExecutionServices | undefined,
   observation: Observation,
+  restoreMedia: (row: import('../conversation/checkpoint.js').ExecutionCheckpoint) => Promise<boolean>,
 ): Promise<ReadyTurn | RunResult> {
   if (id === null) {
     if (command.kind !== 'start' || execution) throw new TypeError('Durable execution requires a thread');
@@ -58,6 +59,7 @@ export async function prepareTurn(
       state?.interrupt?.state === 'claimed'
     )
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+    if (!(await restoreMedia(row))) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     return { message: row.message, state, restored: true };
   }
   if (command.kind === 'resume') {
@@ -71,6 +73,7 @@ export async function prepareTurn(
       context,
       signal,
       observation,
+      restoreMedia,
       budgetScope,
     );
     if (!('continuation' in resumed)) return resumed;

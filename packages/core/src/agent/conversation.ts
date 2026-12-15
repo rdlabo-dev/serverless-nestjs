@@ -1,3 +1,5 @@
+import { ExpiredAttachment } from '../conversation/checkpoint.js';
+import { persistInput, restoreInput } from '../conversation/artifacts.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
 import type { TurnEvent } from './contracts.js';
 import { Pause, type InterruptDecision } from '../tools/confirmation.js';
@@ -80,8 +82,10 @@ export function bindAgent(
         return finishTurn(id, undefined, { errorCode: 'invalid_request' });
       const attachments = command.kind === 'start' ? command.media : undefined;
       const tiers = attachments && runtime.mediaTiers?.(attachments);
-      if (attachments && (!tiers || options.execution))
-        throw new InvalidAdmission('Attachments require a media-capable provider without durable execution');
+      const artifacts = options.storage?.artifacts;
+      if (attachments && !tiers) throw new InvalidAdmission('Attachments require a media-capable provider');
+      if (attachments && options.execution && (!options.execution.checkpoints || !artifacts))
+        throw new InvalidAdmission('Durable attachments require checkpoints and storage.artifacts');
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
@@ -108,22 +112,38 @@ export function bindAgent(
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         const policy = options.execution?.checkpoints;
         run.restoreIdentity(session.state);
-        const ready = await prepareTurn(id, command, session, store, options.execution, observation);
+        let media = attachments && tiers ? { ...attachments, tiers } : undefined;
+        const ready = await prepareTurn(id, command, session, store, options.execution, observation, async row => {
+          if (!row.attachment) return true;
+          if (!artifacts || !runtime.mediaTiers) return false;
+          const input = await restoreInput(artifacts, key, row.attachment, row.message);
+          if (!input) return false;
+          media = { ...input, tiers: runtime.mediaTiers(input) };
+          return true;
+        });
         if ('finishReason' in ready) return ready;
         const { state, message, restored } = ready;
         observation.calendar = (restored && state?.execution?.calendar) || request.calendar;
         signal?.throwIfAborted();
         if (policy) openCheckpoint(policy, store, session, ready, observation, () => { fresh = false; });
+        if (attachments && artifacts && observation.journal) {
+          const row = observation.journal.row;
+          row.attachment = await persistInput(artifacts, key, attachments, row.expiresAt);
+          signal?.throwIfAborted();
+          if (row.expiresAt <= Date.now()) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        }
         try {
           result = await runtime.run(message, structuredClone(state), signal, {
             ...request,
-            ...(attachments && tiers && { media: { ...attachments, tiers } }),
+            media,
             context,
             observation,
             allowedTools:
               restored && state?.execution?.write ? [] : allowedTools === runtime.names ? undefined : allowedTools,
           });
         } catch (error) {
+          if (error instanceof TurnError && error.cause instanceof ExpiredAttachment)
+            return finishTurn(id, error, { errorCode: 'thread_conflict' });
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
             signal?.throwIfAborted();
@@ -137,7 +157,10 @@ export function bindAgent(
               error,
               observation.journal,
             );
+            if (paused.finishReason !== 'interrupted') return paused;
             fresh = false;
+            if (paused.interrupt.expiresAt <= Date.now())
+              return finishTurn(id, error, { errorCode: 'thread_conflict' });
             observation.notify({ type: 'interrupt.created', runId: observation.runId });
             return paused;
           }

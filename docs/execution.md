@@ -140,3 +140,19 @@ exactly. An absent optional field means no record of that kind. Do not
 substitute null. Treat the complete snapshot as private, including any
 verbatim user statements in the checkpoint. On deletion, remove derived
 memory as well as source rows.
+
+## Durable attachments
+
+To resume a run that includes attachments, enable checkpoints and provide
+`storage.artifacts` alongside your locked conversation store. Its two methods are
+`put(key, parts, expiresAt)` and `get(key)`. Store the ordered parts with their
+`Uint8Array` bytes, enforce the absolute expiry in Unix milliseconds, and
+automatically delete expired entries, including abandoned uploads. Use private
+storage and treat the entire key as opaque and sensitive.
+
+A run stores its input separately before inference. The checkpoint holds an ID,
+SHA-256 digest and deadline. On recovery or approval the agent reauthorizes the
+caller, loads the input under the same authorized thread key and checks the
+digest and model capabilities. Missing or changed content stops the operation.
+Declining a request and reconciling a claimed write do not need the original bytes.
+After completion, a new question sees conversation text only.

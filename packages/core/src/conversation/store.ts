@@ -89,9 +89,16 @@ export function prepareDialogue(
   };
 }
 
+/** Store an ordered request separately from thread history. Expire it by expiresAt. */
+export interface ArtifactStore {
+  put(key: string, parts: readonly import('../agent/input.js').InputPart[], expiresAt: number): Promise<void>;
+  get(key: string): Promise<readonly import('../agent/input.js').InputPart[] | undefined>;
+}
+
 // A shared account persists review outcomes with its usage. A separate
 // modelHistory is optional, for example when learning across billing cycles.
 export interface AssistantStorage {
+  artifacts?: ArtifactStore;
   /** Persists resumable threads. */
   conversations?: ThreadStore;
   /** Shared transactional store for usage admission across workers. */
@@ -109,7 +116,9 @@ export function checkModelHistory(history: ModelHistory | undefined, field: stri
 export function resolveStorage(storage: AssistantStorage): AssistantStorage {
   if (!storage || typeof storage !== 'object' || Array.isArray(storage))
     throw new TypeError('Expected storage options');
-  const { conversations, usage, modelHistory } = storage;
+  const { conversations, usage, modelHistory, artifacts } = storage;
+  if (artifacts !== undefined && (typeof artifacts?.put !== 'function' || typeof artifacts.get !== 'function'))
+    throw new TypeError('Expected storage.artifacts with put and get');
   if (
     conversations !== undefined &&
     (typeof conversations?.load !== 'function' ||
@@ -119,7 +128,7 @@ export function resolveStorage(storage: AssistantStorage): AssistantStorage {
     throw new TypeError('Expected storage.conversations with load, save and optional withLock');
   checkBudgetStore(usage, 'storage.usage');
   checkModelHistory(modelHistory, 'storage.modelHistory');
-  return { ...(conversations && { conversations }), ...(usage && { usage }), ...(modelHistory && { modelHistory }) };
+  return { ...(artifacts && { artifacts }), ...(conversations && { conversations }), ...(usage && { usage }), ...(modelHistory && { modelHistory }) };
 }
 export function accountStore(budget: TokenAllowance, storage?: AssistantStorage): TokenAllowance {
   if (!storage?.usage) return budget;

@@ -166,6 +166,7 @@ export class Observation {
       signal?.throwIfAborted();
       const journal = this.journal;
       if (journal) {
+        journal.checkAttachments();
         const prior = journal.lookup(call);
         if (prior) {
           end('completed');
