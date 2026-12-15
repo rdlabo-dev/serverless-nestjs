@@ -746,6 +746,29 @@ it.each(['clarify', 'blocked', 'lookup'])('keeps the tier for a %s correction', 
   expect(result.reply).toBe('Which item?');
 });
 
+it('keeps a blocked action unavailable while revising the refusal', async () => {
+  const reserve = (id: string) => ({ ...call('red', id), toolName: 'reserve' });
+  const h = setup([[reserve('a')], 'No', [reserve('b')], 'Reservations are unavailable.'], ['blocked', 'retry']);
+  const approve = vi.fn(() => true);
+  const write = vi.fn(() => ({ changed: true }));
+  const agent = createAgent({
+    provider: { models: h.models, jev: h.decide },
+    tools: {
+      reserve: tool({
+        kind: 'action',
+        description: 'Reserve',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        approve,
+        execute: write,
+      }),
+    },
+  });
+  await agent.run('Reserve red');
+  expect(h.offered.slice(0, 3)).toEqual([1, 0, 0]);
+  expect(approve).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
 it('repairs one SDK call without promoting or replaying it after success', async () => {
   const h = setup([[call('white')], [call('red', 'b')], '12'], ['arguments', 'accept', 'accept']);
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('red stock');

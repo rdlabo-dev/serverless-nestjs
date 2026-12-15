@@ -1,3 +1,4 @@
+import { turnProgress } from '../loop/progress.js';
 import { attach } from '../providers/ai-sdk/media.js';
 import { currentPages, pageBudget } from '../context/page-evidence.js';
 import { lookup, isRead } from '../tools/reads.js';
@@ -150,7 +151,7 @@ export function createModelAssistant<T extends object>(options: AiAssistantOptio
 
 export function modelAssistant<T extends object>(
   options: AiAssistantOptions<T>,
-  progress?: { generation(): number; redirect(): void; observed(call: ToolCall, value: unknown): void },
+  progress?: ReturnType<typeof turnProgress>,
   observation?: RunObservation,
   dialogue?: {
     start(): number;
@@ -265,7 +266,7 @@ export function modelAssistant<T extends object>(
           let history: ModelMessage[] | undefined;
           let modelForAttempt: ((attempt: number) => LanguageModel) | undefined;
           const review = options.review;
-          let answerOnly = false;
+          const boundary = progress ?? turnProgress();
           let retries = 0;
           let cursor = 0;
           return session.send<ModelContext, { tools: TurnTool<ModelContext, string>[]; messages: ModelMessage[] }>(
@@ -282,8 +283,7 @@ export function modelAssistant<T extends object>(
               query: (step, items) => {
                 const control = observation?.control;
                 if (control?.begin()) {
-                  answerOnly = false;
-                  progress?.redirect();
+                  boundary.redirect();
                 }
                 history ??= historyMessages(text ?? '');
                 if (
@@ -325,7 +325,7 @@ export function modelAssistant<T extends object>(
                   });
                 }
                 if (control) messages.push(...control.instructions);
-                return { tools: answerOnly ? [] : turnTools, messages };
+                return { tools: boundary.scope === 'answer' ? [] : turnTools, messages };
               },
               review:
                 review &&
@@ -342,7 +342,7 @@ export function modelAssistant<T extends object>(
                     'answer' in proposal &&
                     session.items.some((item) => item.kind === 'output' && item.error === undefined)
                   ) {
-                    answerOnly = !options.retryRead?.();
+                    if (boundary.scope === 'all' && !options.retryRead?.()) boundary.seal();
                   }
                   return accepted;
                 }),
@@ -367,7 +367,7 @@ export function modelAssistant<T extends object>(
                   ...(model !== undefined && { model }),
                   ...(options.system !== undefined && { system: options.system }),
                   messages: media ? attach(query.messages, history?.at(-1), media) : query.messages,
-                  tools: answerOnly ? {} : sdkTools,
+                  tools: boundary.scope === 'answer' ? {} : sdkTools,
                   ...(signal !== undefined && { signal }),
                   step,
                 };
@@ -382,7 +382,7 @@ export function modelAssistant<T extends object>(
                     model,
                     ...(options.system !== undefined && { system: options.system }),
                     messages: query.messages,
-                    tools: answerOnly ? {} : sdkTools,
+                    tools: boundary.scope === 'answer' ? {} : sdkTools,
                     ...(signal !== undefined && { abortSignal: signal }),
                   }),
                 );

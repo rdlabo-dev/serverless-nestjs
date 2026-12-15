@@ -64,9 +64,16 @@ test('per-run output limits use only compatible models after overrides', async (
   assert.deepEqual(calls, [['small', undefined], ['large', 32], ['large', 32]]);
 });
 
-for (const path of ['direct', 'sdk']) for (const repairRoute of [null, 'stock', 'other']) {
-  const scenario = repairRoute ? 'after answer rejection on route ' + repairRoute : 'after a single-read classification';
-  test(path + ' can complete a two-read question ' + scenario, async () => {
+const scenarios = [
+  ['stock', null],
+  ['stock', 'unsupported'],
+  ['other', 'unsupported'],
+  ['other', 'lookup'],
+  ['stock', 'arguments'],
+];
+for (const path of ['direct', 'sdk']) for (const [route, repair] of scenarios) {
+  const scenario = repair === 'arguments' ? 'after a corrected read returns undefined' : repair ?? 'without repair';
+  test(path + ' completes a two-read question on ' + route + ' route ' + scenario, async () => {
     const executed = [];
     const offers = [];
     const read = (name, result) => tool({
@@ -75,6 +82,7 @@ for (const path of ['direct', 'sdk']) for (const repairRoute of [null, 'stock', 
       inputSchema: z.strictObject({ sku: z.string() }),
       execute({ sku }) {
         executed.push([name, sku]);
+        if (repair === 'arguments' && name === 'sales' && executed.length === 2) return undefined;
         return result;
       },
     });
@@ -94,14 +102,14 @@ for (const path of ['direct', 'sdk']) for (const repairRoute of [null, 'stock', 
     let rejected = false;
     async function decide({ questions }) {
       if (questions.difficulty && questions.read) classified = true;
-      if (repairRoute && questions.review && offers.length === 2) {
+      if (repair && questions.review && offers.length === 2) {
         rejected = true;
-        return { tokens: 1, answers: { review: choice('unsupported') } };
+        return { tokens: 1, answers: { review: choice(repair) } };
       }
       return {
         tokens: 1,
         answers: questions.difficulty
-          ? { difficulty: choice('routine'), read: choice(repairRoute ?? 'stock') }
+          ? { difficulty: choice('routine'), read: choice(route) }
           : { review: choice('accept') },
       };
     }
@@ -113,7 +121,8 @@ for (const path of ['direct', 'sdk']) for (const repairRoute of [null, 'stock', 
       const stock = evidence.includes('"availableUnits":12');
       const sales = evidence.includes('"soldUnits":7');
       if (!stock && names.includes('stock')) return { name: 'stock', args: { sku: 'red' } };
-      if ((!repairRoute || rejected) && !sales && names.includes('sales')) return { name: 'sales', args: { sku: 'red' } };
+      if (repair === 'arguments' && !rejected && names.includes('sales')) return { name: 'sales', args: { sku: 'blue' } };
+      if ((!repair || rejected) && !sales && names.includes('sales')) return { name: 'sales', args: { sku: 'red' } };
       const message = stock && sales ? '12 available, 7 sold' : 'Incomplete';
       return { name: 'answer_question', args: { message } };
     }
@@ -142,12 +151,16 @@ for (const path of ['direct', 'sdk']) for (const repairRoute of [null, 'stock', 
     });
     const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
     const agent = path === 'direct' ? createAgent({ provider: direct, tools }) : createSdkAgent({ provider: sdk, tools });
-    const result = await agent.run('How many red bottles are available and how many sold?');
+    const result = await agent.run('How many red bottles are available and how many sold?',
+      repair === 'arguments' ? { limits: { maxSteps: 5 } } : undefined,
+    );
     assert.ok(classified);
-    assert.equal(rejected, !!repairRoute);
-    const restricted = repairRoute === 'other' ? offers.slice(2) : offers;
+    assert.equal(rejected, !!repair);
+    const restricted = route === 'other' ? offers.slice(2) : offers;
     assert.ok(restricted.every(names => !names.includes('update')), JSON.stringify(offers));
-    assert.deepEqual(executed, [['stock', 'red'], ['sales', 'red']], JSON.stringify(offers));
+    const expected = [['stock', 'red'], ['sales', 'red']];
+    if (repair === 'arguments') expected.push(['sales', 'red']);
+    assert.deepEqual(executed, expected, JSON.stringify(offers));
     assert.equal(result.finishReason, 'completed');
     assert.equal(result.text, '12 available, 7 sold');
   });

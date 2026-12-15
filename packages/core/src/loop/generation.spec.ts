@@ -94,14 +94,17 @@ it('shares explicit generation caps without masking why a turn stopped', () => {
 
 it('bounds repairs by the rejected call, read permissions or a reply', () => {
   const progress = turnProgress();
-  const reads = () => ['stock'];
   progress.record('arguments', { name: 'reserve', args: {} });
-  expect(progress.repairScope(reads)).toEqual({ required: 'reserve' });
+  expect(progress.scope).toEqual({ required: 'reserve' });
   progress.record('lookup');
-  expect(progress.repairScope(reads)).toEqual({ tools: ['stock'] });
-  progress.record('clarify');
-  expect(progress.repairScope(reads)).toEqual({ tools: [] });
-  expect(progress.repairScope(reads, 'ask')).toEqual({ required: 'ask' });
+  expect(progress.scope).toBe('lookup');
   progress.record('accept');
-  expect(progress.repairScope(reads)).toBeUndefined();
+  expect(progress.scope).toBe('reads');
+  progress.record('clarify');
+  expect(progress.scope).toBe('answer');
+  progress.record('retry');
+  expect(progress.scope).toBe('answer');
+  progress.record('lookup');
+  progress.redirect();
+  expect(progress.scope).toBe('answer');
 });

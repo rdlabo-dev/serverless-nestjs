@@ -82,6 +82,30 @@ function completion(part) {
   };
 }
 
+test('steering before the first generation invalidates the original read selection', async () => {
+  const { localProvider } = await import('../../../examples/support/local-provider.mjs');
+  const seen = [];
+  const model = new MockLanguageModelV3({
+    modelId: 'local',
+    async doGenerate({ tools, toolChoice, prompt }) {
+      seen.push({ names: tools?.map(tool => tool.name), choice: toolChoice?.type, prompt });
+      return completion({ type: 'text', text: 'Ready' });
+    },
+  });
+  const read = description => tool({ kind: ToolKind.Read, description, inputSchema: z.object({}), execute: () => 1 });
+  const agent = createAgent({
+    provider: { models: { routine: model, reasoning: model, advanced: model }, jev: localProvider.jev },
+    tools: { stock: read('Check stock'), sales: read('Check sales') },
+  });
+  const stream = agent.runStreamed('Check stock');
+  assert.equal(stream.steer('Check sales instead'), true);
+  const turn = await stream.result;
+  assert.match(JSON.stringify(seen[0].prompt), /Check sales instead/);
+  assert.ok(seen[0].names.includes('sales'));
+  assert.notEqual(seen[0].choice, 'required');
+  assert.equal(turn.finishReason, 'completed');
+});
+
 test('routing honors confidence and allows a selected read to finish paging without forcing another call', async () => {
   for (const [confidence, stable] of [[1, false], [1, true], [0.3, false], [null, false]]) {
     const jev = aiSdkDecisions(new MockLanguageModelV3({
