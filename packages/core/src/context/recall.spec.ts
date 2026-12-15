@@ -29,7 +29,7 @@ it('filters roots and orphan replies before ranking, then expands only direct su
 });
 
 it.each([
-  ['zh', '茶', '茶'],
+  ['zh', 'chá', 'chá'],
   ['ko', '쌀', '쌀'],
   ['tr', 'IŞIK', 'ışık'],
   ['fr', 'CAFÉ', 'cafe\u0301'],

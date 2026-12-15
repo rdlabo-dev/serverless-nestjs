@@ -176,7 +176,7 @@ it('orders identical timestamps by reply identity and rejects a larger UTF-8 env
   const same = rows.map((row) => ({ ...row, createdAt: 100 }));
   const transcript = openTranscript([...same.slice(2, 4), ...same.slice(0, 2), ...same.slice(4)], { project });
   expect(transcript.memory.batch?.ids).toEqual(['a1', 'a0', 'a2', 'a3', 'a4', 'a5', 'a6']);
-  expect(transcript.advance({ through: 'a6', summary: '界'.repeat(30) })).toBeUndefined();
+  expect(transcript.advance({ through: 'a6', summary: '★'.repeat(30) })).toBeUndefined();
   expect(transcript.memory.pending).toHaveLength(10);
   expect(transcript.memory.batch).toBeUndefined();
 });

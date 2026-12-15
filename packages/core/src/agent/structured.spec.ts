@@ -113,7 +113,7 @@ it('never advances a missing boundary and only folds complete turns before the t
 });
 
 it('reserves for the configured step limit and only includes compaction when a batch is planned', () => {
-  const first = { input: ['確認'], tools: [] };
+  const first = { input: ['Confirm'], tools: [] };
   const options = { maxOutputTokens: 100 };
   const estimate = estimateStructuredTokens(first, options);
   expect(estimate).toBe(2 * estimateStructuredTokens(first, { ...options, maxSteps: 1 }));

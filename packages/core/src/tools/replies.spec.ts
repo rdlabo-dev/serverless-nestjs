@@ -16,7 +16,7 @@ it('advertises the confirmation intent to strict providers', () => {
 it.each([
   ['Continuer ? Non ou Oui ?', ['Non', 'Oui']],
   ['هل تريد المتابعة؟ نعم أم لا؟', ['نعم', 'لا']],
-  ['続けますか？ はい／いいえ', ['はい', 'いいえ']],
+  ['Continue? Yes／No', ['Yes', 'No']],
   ['¿Continuar? Sí o No', ['Si\u0301', 'No']],
 ] as const)('preserves the supplied order and spelling for %s', async (message, labels) => {
   expect(await question(message, labels, 'yes_no')).toEqual({ message, clarification: 'yes_no', replyOptions: labels });
@@ -27,7 +27,7 @@ it('never infers intent from labels or the number of choices', async () => {
     clarification: 'none',
     replyOptions: ['Yes', 'No'],
   });
-  expect(await question('はい／いいえ', ['はい', 'いいえ'], 'none')).toMatchObject({ clarification: 'none' });
+  expect(await question('Yes／No', ['Yes', 'No'], 'none')).toMatchObject({ clarification: 'none' });
   expect(await question('A, B, C?', ['A', 'B', 'C'], 'yes_no')).toMatchObject({
     clarification: 'none',
     replyOptions: ['A', 'B', 'C'],
@@ -44,9 +44,9 @@ it.each(
 });
 
 it('requires separate occurrences for overlapping labels, in either order', async () => {
-  expect(await question('11日でよいですか？', ['1日', '11日'])).toEqual({
-    message: '11日でよいですか？',
+  expect(await question('Is 11 AM OK?', ['1 AM', '11 AM'])).toEqual({
+    message: 'Is 11 AM OK?',
     clarification: 'none',
   });
-  expect(await question('11日か1日ですか？', ['1日', '11日'])).toMatchObject({ replyOptions: ['1日', '11日'] });
+  expect(await question('11 AM or 1 AM?', ['1 AM', '11 AM'])).toMatchObject({ replyOptions: ['1 AM', '11 AM'] });
 });

@@ -63,7 +63,10 @@ for (const [size, selected] of [
 // The same summary and latest exchange are available in both arms. Only
 // keyword recall can add an older exchange across the gap.
 const samples = [
-  ['shared phrasing', '予約はどうなったの？', ['予約をキャンセルしました', '配送はどうなったの？'], '予約をキャンセルしました'],
+  [
+    'shared phrasing', 'What happened to my reservation?',
+    ['Your reservation was cancelled.', 'What happened to my delivery?'], 'Your reservation was cancelled.',
+  ],
   ['specific term', 'parcel?', ['parcel 123', 'shipping costs'], 'parcel 123'],
   ['later correction', 'France?', ['France only', 'Budget 300', 'Four guests', 'Italy only'], 'Italy only', ['Italy only']],
 ];

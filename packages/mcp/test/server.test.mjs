@@ -24,7 +24,7 @@ async function connect(t, server, scope, mode = 'legacy') {
 for (const mode of ['legacy', { pin: '2026-07-28' }]) {
   test('bounded UTF-8 results ' + (mode.pin ?? mode), async (t) => {
     let writes = 0;
-    const big = '界'.repeat(47);
+    const big = '€'.repeat(47);
     const tools = {
       stock: read(() => ({ big })),
       reserve: tool({

@@ -58,7 +58,7 @@ for (const [id, answer, verdicts, success] of [
     const calls = [];
     const agent = createAgent({
       provider, tools: fixture(task, calls), limits: { maxSteps: 3 },
-      instructions: '対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。',
+      instructions: 'If the date or week is unclear, skip all lookups and return only {"ask":"date"} or {"ask":"week"}.',
     });
     const turn = await agent.run(task.context + '\n' + task.question);
     assert.equal(attempts, verdicts.length);

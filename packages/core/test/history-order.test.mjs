@@ -86,29 +86,29 @@ test('an unavailable correction never leaves its original request behind', async
 
 test('a keyword hit cannot revive a superseded request across a gap', async () => {
   const turns = [
-    '配送先は東京都', '了解', '別件', '了解', '訂正、札幌へ', '了解',
+    'Ship to London', 'Got it', 'Another topic', 'Got it', 'Correction: send it to Leeds', 'Got it',
     'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok',
   ];
-  for (const question of ['配送先は？', 'どこへ送る？']) {
+  for (const question of ['Ship to which city?', 'Where should it go?']) {
     const prompt = await render(turns, question, undefined, 1000);
     assert.match(prompt, /missingHistory/);
-    assert.doesNotMatch(prompt, /東京都/);
+    assert.doesNotMatch(prompt, /London/);
     const withCorrection = await render(turns, question, undefined, 1250);
-    assert.match(withCorrection, /札幌/);
+    assert.match(withCorrection, /Leeds/);
   }
 });
 
-test('a transcript restores the same authorized tail regardless of Japanese wording', async () => {
+test('a transcript restores the same authorized tail regardless of question wording', async () => {
   const { transcriptFormat } = await import('@agent-inside/core/context');
   const chat = transcriptFormat({
     tags: { user: 'Q ', assistant: 'A ' },
     historyBytes: 450, maxTextLength: 200, metadata: () => ({}), facts: () => ({}),
   });
-  const rows = ['配送先は東京', '了解', 'private', 'hidden', '訂正、札幌へ', '了解', '続き', 'はい']
+  const rows = ['Ship to London', 'Got it', 'private', 'hidden', 'Correction: send it to Leeds', 'Got it', 'Continue', 'Yes']
     .map((text, i) => ({ id: String(i), text, speaker: i % 2 ? 'assistant' : 'user', time: i }));
   const restore = (question) => chat.restore(rows, question, String, (row) => row.id !== '2');
-  const latest = restore('どこへ送る？');
-  assert.deepEqual(restore('配送先は？'), latest);
-  assert.match(JSON.stringify(latest), /札幌/);
+  const latest = restore('Where should it go?');
+  assert.deepEqual(restore('Ship to which city?'), latest);
+  assert.match(JSON.stringify(latest), /Leeds/);
   assert.doesNotMatch(JSON.stringify(latest), /private|hidden/);
 });

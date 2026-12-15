@@ -1,7 +1,7 @@
 {
   "name": "@agent-inside/mcp",
   "version": "0.1.0-alpha.1",
-  "private": true,
+  "private": false,
   "description": "Serve Agent Inside tools over MCP Streamable HTTP.",
   "license": "MIT",
   "repository": {

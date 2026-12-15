@@ -23,23 +23,23 @@ it('runs the whole loop from a plain utterance', async () => {
       ? {
           status: 'calls',
           tokens: 10,
-          calls: [{ name: 'searchWines', id: 'c1', args: { q: 'ブルゴーニュ' } }],
+          calls: [{ name: 'searchWines', id: 'c1', args: { q: 'Burgundy' } }],
         }
-      : { status: 'answer', tokens: 20, answer: '3件あります' };
+      : { status: 'answer', tokens: 20, answer: 'I found three matches.' };
   });
   const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
   const session = assistant.open();
 
-  const reply = await session.send('ブルゴーニュの赤を探して');
+  const reply = await session.send('Find red wines from Burgundy');
 
-  expect(reply).toBe('3件あります');
-  expect(search.mock.calls).toEqual([[{ q: 'ブルゴーニュ' }, expect.anything()]]);
+  expect(reply).toBe('I found three matches.');
+  expect(search.mock.calls).toEqual([[{ q: 'Burgundy' }, expect.anything()]]);
   // Step 1 re-sends the dialogue plus the recorded call and its result.
   expect(seen[1]).toEqual([
-    { role: 'user', content: 'ブルゴーニュの赤を探して' },
+    { role: 'user', content: 'Find red wines from Burgundy' },
     {
       role: 'assistant',
-      content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'searchWines', input: { q: 'ブルゴーニュ' } }],
+      content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'searchWines', input: { q: 'Burgundy' } }],
     },
     {
       role: 'tool',
@@ -48,7 +48,7 @@ it('runs the whole loop from a plain utterance', async () => {
           type: 'tool-result',
           toolCallId: 'c1',
           toolName: 'searchWines',
-          output: { type: 'json', value: 'found:ブルゴーニュ' },
+          output: { type: 'json', value: 'found:Burgundy' },
         },
       ],
     },
@@ -56,18 +56,18 @@ it('runs the whole loop from a plain utterance', async () => {
   // User entry and encoded reply landed in the restorable state — the
   // reply carries the turn's tool traffic as structured context.
   expect(session.entries).toEqual([
-    'ブルゴーニュの赤を探して',
+    'Find red wines from Burgundy',
     {
-      text: '3件あります',
+      text: 'I found three matches.',
       context: {
         role: 'assistant',
-        tools: [{ name: 'searchWines', args: { q: 'ブルゴーニュ' }, result: 'found:ブルゴーニュ' }],
+        tools: [{ name: 'searchWines', args: { q: 'Burgundy' }, result: 'found:Burgundy' }],
       },
     },
   ]);
 });
 
-// "2本目を詳しく" is only answerable if the previous turn's tool results
+// "Tell me about the second wine" is only answerable if the previous turn's tool results
 // stay model-legible — the recorded context rides inside the assistant
 // message even after a state() round-trip.
 it('keeps previous tool results model-legible across sessions', async () => {
@@ -75,31 +75,31 @@ it('keeps previous tool results model-legible across sessions', async () => {
   const infer = vi.fn(async ({ messages, step }: Parameters<AssistantInfer>[0]): Promise<Inference> => {
     seen.push(messages);
     return step === 0
-      ? { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 'c1', args: { q: '赤' } }] }
-      : { status: 'answer', tokens: 1, answer: '2本あります' };
+      ? { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 'c1', args: { q: 'Red' } }] }
+      : { status: 'answer', tokens: 1, answer: 'I found two wines.' };
   });
   const assistant = createModelAssistant<{ role?: string; tools?: unknown[] }>({ tools, infer });
   const first = assistant.open();
-  await first.send('ブルゴーニュの赤を探して');
+  await first.send('Find red wines from Burgundy');
 
   const restored = assistant.open(first.state());
   seen.length = 0;
   infer.mockImplementation(async ({ messages }) => {
     seen.push(messages);
-    return { status: 'answer', tokens: 1, answer: '2本目は○○です' };
+    return { status: 'answer', tokens: 1, answer: 'The second wine is a Pinot Noir.' };
   });
-  await restored.send('2本目を詳しく');
+  await restored.send('Tell me about the second wine');
 
   expect(seen[0]).toEqual([
-    { role: 'user', content: 'ブルゴーニュの赤を探して' },
+    { role: 'user', content: 'Find red wines from Burgundy' },
     {
       role: 'assistant',
       content: JSON.stringify({
-        tools: [{ name: 'searchWines', args: { q: '赤' }, result: 'found:赤' }],
-        reply: '2本あります',
+        tools: [{ name: 'searchWines', args: { q: 'Red' }, result: 'found:Red' }],
+        reply: 'I found two wines.',
       }),
     },
-    { role: 'user', content: '2本目を詳しく' },
+    { role: 'user', content: 'Tell me about the second wine' },
   ]);
 });
 
@@ -107,20 +107,20 @@ it('restores history across opens and keeps replying', async () => {
   const infer = vi.fn<AssistantInfer>(async (): Promise<Inference> => ({ status: 'answer', tokens: 1, answer: 'ok' }));
   const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
   const first = assistant.open();
-  await first.send('こんにちは');
+  await first.send('Hello');
   const restored = assistant.open(first.state());
 
   const step1: ModelMessage[][] = [];
   infer.mockImplementation(async ({ messages }) => {
     step1.push(messages);
-    return { status: 'answer', tokens: 1, answer: '2本目を詳しく' };
+    return { status: 'answer', tokens: 1, answer: 'Tell me about the second wine' };
   });
-  await restored.send('2本目を詳しく');
+  await restored.send('Tell me about the second wine');
 
   expect(step1[0]).toEqual([
-    { role: 'user', content: 'こんにちは' },
+    { role: 'user', content: 'Hello' },
     { role: 'assistant', content: 'ok' },
-    { role: 'user', content: '2本目を詳しく' },
+    { role: 'user', content: 'Tell me about the second wine' },
   ]);
 });
 
@@ -222,16 +222,16 @@ it('packs the conversation under the configured budget', async () => {
   const assistant = createModelAssistant<{ role?: string }>({ infer, contextBytes: 200 });
   const session = assistant.open();
 
-  await session.send('最初の長い発話で履歴を埋める'.repeat(10));
-  await session.send('最新の質問');
+  await session.send('Fill the history with a long first message.'.repeat(10));
+  await session.send('Latest question');
 
   const last = seen[1]!;
-  expect(last.at(-1)).toEqual({ role: 'user', content: '最新の質問' });
+  expect(last.at(-1)).toEqual({ role: 'user', content: 'Latest question' });
   expect(last.length).toBeLessThan(4);
 });
 
 // The inventory example: search returns three wines, the reply presents two,
-// "2本目を詳しく" must resolve the presented id — while the third wine and
+// "Tell me about the second wine" must resolve the presented id — while the third wine and
 // internal references never reach the model.
 it('resolves "the second one" from retained facts without leaking the rest', async () => {
   const wines = [
@@ -243,15 +243,15 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
   const details = vi.fn(async ({ id }: { id: string }) => `details:${id}`);
   const getWineDetails = tool({ inputSchema: z.strictObject({ id: z.string() }), execute: details });
   const seen: ModelMessage[][] = [];
-  // The mock model resolves "2本目" only from what it can read — it cannot
+  // The mock model resolves "the second wine" only from what it can read — it cannot
   // reach the unshown third wine because it is never rendered.
   const infer = vi.fn(async ({ messages, step }: Parameters<AssistantInfer>[0]): Promise<Inference> => {
     seen.push(messages);
     if (step > 0) {
-      return { status: 'answer', tokens: 1, answer: '回答' };
+      return { status: 'answer', tokens: 1, answer: 'Answer' };
     }
     const latest = messages.at(-1);
-    if (latest?.role === 'user' && latest.content === '2本目を詳しく') {
+    if (latest?.role === 'user' && latest.content === 'Tell me about the second wine') {
       const prior = messages.find(
         (message) =>
           message.role === 'assistant' && typeof message.content === 'string' && message.content.includes('tools'),
@@ -263,7 +263,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
         calls: [{ name: 'getWineDetails', id: 'd1', args: { id: presented[1].id } }],
       };
     }
-    return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 's1', args: { q: 'ブルゴーニュ' } }] };
+    return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 's1', args: { q: 'Burgundy' } }] };
   });
   const assistant = createModelAssistant<{ role?: string }>({
     tools: {
@@ -279,7 +279,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
     infer,
   });
   const session = assistant.open();
-  await session.send('ブルゴーニュの赤を探して');
+  await session.send('Find red wines from Burgundy');
 
   // The reply keeps the presented pair for inference and the SKUs for the app.
   const replyEntry = session.entries.at(-1);
@@ -292,7 +292,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
   });
 
   const restored = assistant.open(session.state());
-  await restored.send('2本目を詳しく');
+  await restored.send('Tell me about the second wine');
 
   // The correct presented id executed; the unshown wine never reached the model.
   expect(details.mock.calls).toEqual([[{ id: 'w2' }, expect.anything()]]);
@@ -320,7 +320,7 @@ it('executes catalog tools declared with defineTool-style shapes', async () => {
     ),
   });
 
-  expect(await assistant.open().send('探して')).toBe('yes');
+  expect(await assistant.open().send('Search')).toBe('yes');
   expect(run.mock.calls).toEqual([[{ name: 'lookup', id: 'c1', args: { id: 'a' } }, expect.anything()]]);
 });
 
@@ -340,11 +340,11 @@ it('routes once per send and escalates failed steps only', async () => {
       return { status: 'answer', tokens: 3, answer: 'ok' };
     },
   }).open();
-  await Promise.all([session.send('wine'), session.send('訂正')]);
+  await Promise.all([session.send('wine'), session.send('Correction')]);
   expect(seen).toEqual(['small', 'small', 'medium', 'small', 'small', 'medium']);
   expect(classify.mock.calls).toEqual([
     ['wine', false],
-    ['訂正', true],
+    ['Correction', true],
   ]);
   expect(usage.mock.calls.flat()).toEqual([4, 1, 2, 3, 4, 1, 2, 3]);
 });

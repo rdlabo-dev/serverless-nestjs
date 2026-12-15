@@ -43,11 +43,11 @@ it('never substitutes the latest reply for a missing explicit turn', () => {
 });
 
 it('matches complete labels independently per list and rejects ambiguous or partial matches', () => {
-  const items = (key: string) => key === 'a' ? ['赤', '赤 大'] : ['赤 大', '赤'];
-  expect(matchChoices(['a', 'b'], ['赤 大'], items)).toEqual([
+  const items = (key: string) => key === 'a' ? ['Red', 'Red Large'] : ['Red Large', 'Red'];
+  expect(matchChoices(['a', 'b'], ['Red Large'], items)).toEqual([
     { key: 'a', numbers: [2] }, { key: 'b', numbers: [1] },
   ]);
-  expect(matchChoices(['a', 'b'], ['赤'], key => key === 'a' ? items(key) : [])).toBeUndefined();
-  expect(matchChoices(['a'], ['赤'], () => ['赤', '赤'])).toBeUndefined();
-  expect(matchChoices(['a'], ['大'], items)).toBeUndefined();
+  expect(matchChoices(['a', 'b'], ['Red'], key => key === 'a' ? items(key) : [])).toBeUndefined();
+  expect(matchChoices(['a'], ['Red'], () => ['Red', 'Red'])).toBeUndefined();
+  expect(matchChoices(['a'], ['Large'], items)).toBeUndefined();
 });

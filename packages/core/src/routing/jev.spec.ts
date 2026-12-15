@@ -75,7 +75,7 @@ it('does not force a tool on an uncertain decision or change the chosen model', 
       }),
       { questions: { intent }, minimumConfidence: { intent: 0.8 } },
     );
-    const result = await classify('どれ？', true);
+    const result = await classify('Which one?', true);
     expect(result?.choice).toBe('routine');
     expect(result?.metadata.intent).toBe(confidence === 0.8 ? 'stock' : undefined);
   }

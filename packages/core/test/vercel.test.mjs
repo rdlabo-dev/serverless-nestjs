@@ -70,7 +70,7 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
 });
 
 const question = { type: 'choice', instructions: 'Route', criteria: { routine: 'Simple', reasoning: 'Complex' } };
-const decision = { state: { text: '例' }, questions: { difficulty: question } };
+const decision = { state: { text: 'Example' }, questions: { difficulty: question } };
 const usage = { input_tokens: 2, output_tokens: 1, total_tokens: 3 };
 const valid = { name: 'difficulty', type: 'choice', choice: 'routine', confidence: 0.99 };
 

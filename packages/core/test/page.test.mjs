@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { textPage } from '@agent-inside/core/context';
 
 test('pages preserve Unicode and keep the entire JSON envelope within the byte limit', () => {
-  const source = '𠮷🍷"\n\\\0é赤'.repeat(200);
+  const source = '𝄞🍷"\n\\\0é€'.repeat(200);
   let offset = 0;
   let restored = '';
   do {

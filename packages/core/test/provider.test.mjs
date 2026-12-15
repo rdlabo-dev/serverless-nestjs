@@ -187,7 +187,7 @@ for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool, r
 
 for (const path of ['direct', 'sdk']) {
   test(path + ' shares host instructions and the run output schema once with generation and review', async () => {
-    const instructions = '対象週が不明なら週を聞き返す。';
+    const instructions = 'If the week is unclear, ask which week the user means.';
     const output = z.strictObject({ ask: z.enum(['week', 'businessDate']) });
     const text = '{"ask":"week"}';
     let generated, reviewed;
@@ -220,7 +220,7 @@ for (const path of ['direct', 'sdk']) {
     const agent = path === 'direct'
       ? createAgent({ provider: direct, instructions })
       : createSdkAgent({ provider: sdk, instructions });
-    const turn = await agent.run('第一週と第二週の両方に印がある。丸をした方の週の予約数は？', { output });
+    const turn = await agent.run('Weeks one and two are both marked. How many bookings are there for the circled week?', { output });
     assert.equal(turn.text, text);
     for (const [stage, messages] of Object.entries({ generated, reviewed })) {
       const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');

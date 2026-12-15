@@ -4,28 +4,28 @@ import { z } from 'zod';
 
 // Never send QA expectations, annotations or the fixture ledger to the model.
 const cases = [
-  ['N001', '今日、予約って何件ある？', { active: 3 }],
-  ['N002', '今日お迎えするお客様、合計何名で見ておけばいい？', { guests: 6 }],
-  ['N003', '今日の営業分で、まだ承認が必要な予約はいくつ？', { pending: 1 }],
-  ['N004', '今日の台帳でキャンセルは何件になってる？', { cancelled: 1 }],
-  ['N005', '朝礼で使うから、今日の有効件数と取り消し件数を分けて教えて。', { active: 3, cancelled: 1 }],
-  ['N006', '夜中だけど、今の営業日の予約件数を知りたい。', { active: 4 }],
-  ['N007', 'いま営業している日の次の営業日、予約は何件？', { active: 7 }, 1],
-  ['N008', '今の営業日のひとつ前、何組予約があった？', { active: 1 }, -1],
-  ['E001', 'この控えの当日分、予約は何件だった？', { ask: 'date' }],
-  ['E002', '紙にある「当日」って日の予約人数を出せる？', { ask: 'date' }],
-  ['E003', '丸をした方の週の予約数、数字だけ教えて。', { ask: 'week' }],
-  ['E004', 'チェックした週のいちばん忙しい日を出して。', { ask: 'week' }],
+  ['N001', 'How many reservations do we have today?', { active: 3 }],
+  ['N002', 'How many guests should we expect in total today?', { guests: 6 }],
+  ['N003', 'How many reservations for today still need approval?', { pending: 1 }],
+  ['N004', 'How many cancellations are on the books today?', { cancelled: 1 }],
+  ['N005', 'For the morning briefing, give me separate counts of active and cancelled reservations for today.', { active: 3, cancelled: 1 }],
+  ['N006', 'It’s after midnight. How many reservations do we have for the current business day?', { active: 4 }],
+  ['N007', 'How many reservations do we have for the next business day?', { active: 7 }, 1],
+  ['N008', 'How many parties had reservations for the previous business day?', { active: 1 }, -1],
+  ['E001', 'How many reservations did we have on the day shown on this slip?', { ask: 'date' }],
+  ['E002', 'How many guests were booked for the day marked “same day” on this form?', { ask: 'date' }],
+  ['E003', 'How many reservations were there in the circled week? Just the number, please.', { ask: 'week' }],
+  ['E004', 'Which day was busiest in the week I checked off?', { ask: 'week' }],
 ];
 export const tasks = cases.map(([id, question, expected, day = 0]) => {
   const boundary = ['N006', 'N007', 'N008'].includes(id);
   const context = boundary
-    ? '現在は12月7日午前2時、切替は午前5時、営業日は12月6日。'
+    ? 'It is 2 a.m. on December 7. The business day changes at 5 a.m., so the current business day is December 6.'
     : expected.ask === 'date'
-      ? '控えに「当日」とあり、日付が未記入。'
+      ? 'The slip says “same day” and the date field is blank.'
       : expected.ask === 'week'
-        ? '第一週と第二週の両方に印がある。対象は未決。'
-        : '今日の営業日は12月6日。';
+        ? 'Both the first and second weeks are marked. No one has chosen between them.'
+        : 'The current business day is December 6.';
   return { id, question, expected, day, boundary, context };
 });
 export function fixture(task, record) {
@@ -34,17 +34,17 @@ export function fixture(task, record) {
   };
   return Object.fromEntries(
     Object.entries({
-      active: '有効予約件数（取消を除く）',
-      guests: '有効予約の合計人数',
-      pending: '承認待ち件数',
-      cancelled: '取消件数',
+      active: 'Number of active reservations, excluding cancellations',
+      guests: 'Total guests on active reservations',
+      pending: 'Number of reservations awaiting approval',
+      cancelled: 'Number of cancelled reservations',
     }).map(([name, description]) => [
       name,
       defineTool({
         name,
         description,
         inputSchema: z.strictObject({
-          day: z.number().int().min(-1).max(1).describe('営業日からの差。前日は-1、当日は0、翌日は1。'),
+          day: z.number().int().min(-1).max(1).describe('Business day offset. Use -1 for the previous day, 0 for the current day and 1 for the next day.'),
         }),
         execute: ({ day }) => {
           const result = { name, day, value: ledger[name]?.[day + 1] ?? null };
@@ -86,4 +86,6 @@ export function grade(task, reply, calls) {
 }
 
 export const instructions =
-  ' 必要な情報は各台帳から取得。最終回答は指定項目だけのJSONオブジェクト。active,guests,pending,cancelled は整数。例 {"active":2}。対象日や週が不明なら照会せず {"ask":"date"} または {"ask":"week"} のみを返す。';
+  'Look up the requested figures in the relevant ledgers. Return a JSON object with only the requested fields. ' +
+  'Use integers for active, guests, pending and cancelled, for example {"active":2}. ' +
+  'If the date or week is unclear, skip all lookups and return only {"ask":"date"} or {"ask":"week"}.';

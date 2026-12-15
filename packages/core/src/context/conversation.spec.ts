@@ -32,7 +32,7 @@ it('keeps complete observations by date independent of query matches and storage
   const { dialogue } = prepareDialogue(saved, 'recount', 6);
   const { pastObservations } = JSON.parse(dialogue[0]!.content);
   expect(pastObservations.map((row: { historicalEvidence: { turn: number } }) => row.historicalEvidence.turn)).toEqual([1, 3, 5, 7]);
-  expect(prepareDialogue(saved, 'いくつ？', 6).dialogue[0]).toEqual(dialogue[0]);
+  expect(prepareDialogue(saved, 'How many?', 6).dialogue[0]).toEqual(dialogue[0]);
 });
 
 it('keeps prior quantities as dated evidence when a new summary covers the original exchange', () => {

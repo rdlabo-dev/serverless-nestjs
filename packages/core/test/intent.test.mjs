@@ -7,10 +7,10 @@ import { MockLanguageModelV3 } from 'ai/test';
 // Script a plausible but incorrect first proposal. Only the reviewed
 // interpretation may cross the business boundary.
 for (const [question, mistake, expected, value] of [
-  ['予約は何名？', 'bookings', 'guests', 6],
-  ['2番目の商品は？', 'quantity2', 'position2', 'Merlot'],
-  ['在庫は3本ある？', 'subtract3', 'available3', true],
-  ['キャンセルできる？', 'cancel', 'cancellable', false],
+  ['How many guests are booked?', 'bookings', 'guests', 6],
+  ['What is the second item?', 'quantity2', 'position2', 'Merlot'],
+  ['Do we have three bottles in stock?', 'subtract3', 'available3', true],
+  ['Can I cancel?', 'cancel', 'cancellable', false],
 ]) {
   test(question + ' rejects the first interpretation before dispatch', async () => {
     const write = mistake === 'cancel' || mistake === 'subtract3';
