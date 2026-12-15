@@ -6,10 +6,10 @@ The [AI SDK provider](https://github.com/OpenRouterTeam/ai-sdk-provider)
 handles answer generation. The [Decisions client](https://openrouter.ai/typesafe/jev-1.14)
 uses Jev for routing and review. Configure both on the server.
 
-With the local core package installed, add the AI SDK 6 compatible clients:
+Install Core and the AI SDK 6 clients.
 
 ```sh
-npm install ai@^6.0.191 zod@4 @openrouter/ai-sdk-provider@2.9.1 @openrouter/sdk@1.4.25
+npm install @agent-inside/core@0.1.0 'ai@^6.0.191' 'zod@^4.5.4' @openrouter/ai-sdk-provider@2.9.1 @openrouter/sdk@1.4.25
 ```
 
 Run this module beside `inventory.mjs` with `OPENROUTER_API_KEY` set.

@@ -2,6 +2,10 @@
 
 Register existing instances in a NestJS 12 module. Import the module where the controller lives.
 
+```sh
+npm install @agent-inside/core@0.1.0 @agent-inside/nestjs@0.1.0 '@nestjs/common@^12.0.0'
+```
+
 ```ts
 import { Inject, Module } from '@nestjs/common';
 import { AGENT_INSIDE, AgentInsideModule } from '@agent-inside/nestjs';

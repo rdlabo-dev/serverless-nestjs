@@ -3,8 +3,11 @@
 Serve the same tools your app uses over MCP Streamable HTTP. The adapter uses
 the [official TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 for the protocol and `@agent-inside/core/tools` for input validation, approval and result disclosure.
-Install `@agent-inside/core` and `zod@^4.5.4` as peers.
 It runs without an AI SDK, agent, provider or conversation store.
+
+```sh
+npm install @agent-inside/core@0.1.0 @agent-inside/mcp@0.1.0 'zod@^4.5.4'
+```
 
 ## Share a read with a screen
 

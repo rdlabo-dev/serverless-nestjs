@@ -1,0 +1,76 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version without a v prefix
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency: npm-release
+defaults:
+  run:
+    shell: bash
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'rdlabo-dev/agent-inside'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          cache: npm
+      - name: Match the requested stable version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$VERSION" = "$(node -p "require('./packages/core/package.json').version")"
+      - run: npm ci
+      - run: npm run verify
+      - name: Test the release archives
+        id: preview
+        run: |
+          npm run preview | tee "$RUNNER_TEMP/preview.log"
+          packs=$(sed -n 's/^Verified tarballs in //p' "$RUNNER_TEMP/preview.log")
+          test -d "$packs"
+          echo "path=$packs" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: ${{ steps.preview.outputs.path }}/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Publish verified archives via npm trusted publishing
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          for package in core auth mcp otel nestjs; do
+            file="./agent-inside-$package-$VERSION.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+            url="https://registry.npmjs.org/@agent-inside%2f$package/$VERSION"
+            status=$(curl -sS -o metadata.json -w '%{http_code}' "$url")
+            case "$status" in
+              200) test "$integrity" = "$(jq -r .dist.integrity metadata.json)" ;;
+              404) npm publish "$file" --access public --tag latest --provenance ;;
+              *) echo "Registry returned $status for $package" >&2; exit 1 ;;
+            esac
+          done

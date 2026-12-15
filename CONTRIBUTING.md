@@ -27,19 +27,25 @@ it print a temporary directory containing the five tested tarballs. Follow
 the [installation table](README.md#install-in-another-project) to select files
 for your app. The workspace and npm registry are unchanged.
 
-## Prepare a preview release
+## Publish a stable release
 
-1. Start from a clean checkout. Review the [public API](test/api/) and write
-   notes for users covering changes to dependencies, permissions and stored data.
-2. In a release branch, set the candidate versions in the package manifests.
-   Pin the Core peer in MCP, OpenTelemetry and NestJS to the candidate Core version. Refresh
-   the root lockfile with `npm install --package-lock-only --ignore-scripts`.
-3. Run `npm ci`, `npm run verify` and `npm run preview`. Save the tarball
-   hashes with the candidate commit. Test those exact files in downstream apps.
-4. Keep the root private. All five workspaces are currently private too.
-   Publishing requires a separate release decision and a reviewed change to
-   the selected packages. Revalidate any repacked files before publication.
-   Release Core before packages with a Core peer and use a preview tag.
+1. Update all five package versions on a release branch. Pin the Core peer in
+   MCP, OpenTelemetry and NestJS to the same version. Keep the root private.
+   Refresh the lockfile with `npm install --package-lock-only --ignore-scripts`.
+2. Review [API changes](test/api/) and update the [changelog](CHANGELOG.md).
+   Run `npm ci`, `npm run verify` and `npm run preview`. Merge the reviewed
+   change and check both verification jobs on the resulting main commit.
+3. Run `gh workflow run release.yml --ref main -f version=X.Y.Z` with the
+   approved version. Check the run SHA before proceeding. The workflow tests
+   and publishes the same archives, starting with Core. Each npm package must
+   trust this repository and `release.yml` for publishing via GitHub OIDC.
+   The publish job uses no npm token. Only that job can request an ID token.
+4. If publication stops, rerun the failed job on the same commit. It skips an
+   existing version only if its registry integrity matches the tested archive.
+   Investigate mismatches before publishing a new version.
+5. Confirm all five npm latest tags and test a fresh install. Create a GitHub
+   release tagged `vX.Y.Z` at the exact published commit with user-facing notes
+   covering dependencies, permissions, storage and migration.
 
 In a pull request, describe the developer workflow affected, include a
 small reproduction and list checks run. Flag changes to public types,

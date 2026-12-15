@@ -8,8 +8,8 @@ export function checkPackage(pkg, cwd, coreVersion) {
   const manifest = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'));
   assert.equal(manifest.name, pkg.name);
   assert.equal(manifest.version, pkg.version);
-  assert.notEqual(coreVersion, '0.0.0', 'Set a preview version before packing');
-  assert.equal(manifest.version, coreVersion, pkg.name + ' must match the Core preview');
+  assert.notEqual(coreVersion, '0.0.0', 'Set a package version before packing');
+  assert.equal(manifest.version, coreVersion, pkg.name + ' must match the Core version');
   if (['@agent-inside/mcp', '@agent-inside/nestjs', '@agent-inside/otel'].includes(pkg.name)) {
     assert.equal(manifest.peerDependencies['@agent-inside/core'], coreVersion, pkg.name + ' requires a matching Core peer');
   }

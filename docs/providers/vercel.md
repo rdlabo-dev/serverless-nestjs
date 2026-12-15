@@ -2,7 +2,7 @@
 
 [Overview](../../README.md) · [Stock tool](../../examples/support/inventory.mjs)
 
-Install core with `ai@^6.0.191` and `zod@4`. Set `AI_GATEWAY_API_KEY` on
+Install core with `ai@^6.0.191` and `zod@^4.5.4`. Set `AI_GATEWAY_API_KEY` on
 the server. This preset takes an explicit Gateway API key, including on
 Vercel. It makes paid requests. No OpenRouter or Workers credentials are
 needed.

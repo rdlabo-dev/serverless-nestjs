@@ -5,7 +5,7 @@
 ## Direct binding
 
 Use the same provider and tools pattern as OpenRouter and Vercel.
-Install `zod@4` for the Workers AI binding. It validates the provider response without the AI SDK.
+Install `zod@^4.5.4` for the Workers AI binding. It validates the provider response without the AI SDK.
 Configure your Worker's `AI` binding and `GATEWAY_ID`, then enable Jev
 on the gateway. The binding handles classification, generation and review.
 
@@ -50,7 +50,7 @@ and any summary update.
 ## Use the handler with Hono
 
 In an existing Hono Worker, copy [worker.mjs](../../examples/worker.mjs)
-beside your entry point. Install Core and `zod@4` and configure the direct
+beside your entry point. Install Core and `zod@^4.5.4` and configure the direct
 binding above. Register this route after your authentication middleware.
 The middleware must set `readStock` to a function scoped to the current
 user and shop. Leave the request body unread for the handler.
@@ -77,10 +77,10 @@ uses the binding for both.
 
 ## Worker setup
 
-With the local core package installed, add the host dependencies:
+Install Core and the host dependencies.
 
 ```sh
-npm install ai@^6.0.191 zod@4 @ai-sdk/openai-compatible@2.0.96
+npm install @agent-inside/core@0.1.0 'ai@^6.0.191' 'zod@^4.5.4' @ai-sdk/openai-compatible@2.0.96
 ```
 
 Add the binding to your Worker's `wrangler.toml`:

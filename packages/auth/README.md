@@ -4,6 +4,10 @@ Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
 tenant and scope, and supplies a fresh set of services and permissions.
 
+```sh
+npm install @agent-inside/auth@0.1.0
+```
+
 ## Choose an authentication boundary
 
 | Use case | Required options in addition to `authorize` | Result |
