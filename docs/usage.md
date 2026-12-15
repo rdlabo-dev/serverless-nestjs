@@ -275,3 +275,25 @@ share the run ID and add new work. A repeated receipt adds no work.
 
 The reservation settles directly from the ledger. Observer availability and
 stream consumption do not affect the charge. Public HTTP responses omit the records.
+
+## Combine limits
+
+Use one budget per trusted account. The following policy reserves both allowances before inference.
+
+```ts
+import { createBudget } from '@agent-inside/core';
+
+const budget = createBudget({
+  scope: 'team-42',
+  limits: [
+    { metric: 'tokens', period: 'month', limit: 500000, reserve: 10000 },
+    { metric: 'tool.dispatch', tool: 'reserve', period: 'day', limit: 20, reserve: 1 },
+  ],
+});
+```
+
+Pass `budget` to `createAgent`. Every limit needs enough headroom for the reservation, even when a run ultimately uses no tools. A dispatch counts an attempt, including a confirmation request. Approving it later charges one additional dispatch atomically without reserving model usage. Declining costs no dispatch.
+
+Periods use UTC or `lifetime`. Cost limits use USD. Size reservations for the largest expected run. Providers can report more than the estimate after work has started. Unknown consumption blocks subsequent reservations for that metric and period. A hold expires after 15 minutes by default. Late settlement charges the original period. Release manually only when no work started.
+
+The default store lives in one process. For shared quotas, supply a `BudgetPolicyStore` that serializes updates per scope and atomically commits the returned opaque snapshot. Keep the account scope stable across requests. Custom reservations cannot be used with execution checkpoints.

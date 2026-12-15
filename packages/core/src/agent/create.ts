@@ -172,7 +172,7 @@ function registerAgent(
   if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
   const account = connection.budget;
   const runtime = isDirect(connection) ? directAssistant(connection) : managedRuntime(connection);
-  const services = executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations));
+  const services = executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations), account);
   if (services?.checkpoints && account && 'reserve' in account)
     throw new TypeError('Checkpoints require an identifiable token allowance');
   return bindAgent(runtime, {

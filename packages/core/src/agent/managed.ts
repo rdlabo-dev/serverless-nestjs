@@ -1,3 +1,4 @@
+import { toolAdmission } from '../usage/policy.js';
 import { mediaRouter, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
 import type { ThreadExecution, Runtime } from './conversation.js';
@@ -190,6 +191,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     );
     const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
+    if (admission) ledger.observation.admitTool = toolAdmission(admission);
     let routingHistory = history;
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
       ledger,

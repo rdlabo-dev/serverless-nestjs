@@ -1,6 +1,7 @@
 import { checkpointPolicy, matchesBudget } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
+import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import {
   reconcilers,
@@ -44,7 +45,9 @@ export function executionFor(
   settings: ExecutionConfig | undefined,
   { catalog, names, recentCount }: Runtime,
   store?: StateStore,
+  budget?: unknown,
 ) {
+  const policy = approvalPolicy(budget);
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
@@ -155,6 +158,7 @@ export function executionFor(
           ...interrupt,
           state: 'pending',
           version,
+          ...(policy && { budgetScope: policy.scope }),
           resourceVersion: confirmation.version,
           name,
           input,
@@ -179,7 +183,7 @@ export function executionFor(
     ) {
       const command = state.interrupt;
       const { interruptId, approved } = answer;
-      const fail = (errorCode: 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled') =>
+      const fail = (errorCode: 'budget_exceeded' | 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled') =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.entries }, { errorCode });
       if (!command || command.interruptId !== interruptId) return fail('invalid_request');
       const done = (text: string) =>
@@ -189,6 +193,8 @@ export function executionFor(
       if (command.state === 'completed' && approved) return done(completed);
       if (command.state === 'declined' && !approved) return done(declined);
       if (command.state !== 'pending') return fail('thread_conflict');
+      if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
+      observation.admitTool = policy?.admit;
       let resolved = false;
       const save = async (status: Receipt['state'], text?: string) => {
         const row = state.execution;
@@ -253,6 +259,7 @@ export function executionFor(
           });
           return accepted ? true : undefined;
         });
+        if (observation.budgetStopped) return fail('budget_exceeded');
         if (!executed) {
           await save('invalidated');
           return fail(signal?.aborted ? 'cancelled' : 'forbidden');

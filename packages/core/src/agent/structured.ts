@@ -1,3 +1,4 @@
+import { toolAdmission } from '../usage/policy.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import type { OutputContract } from './output.js';
@@ -259,6 +260,7 @@ export function structuredRuntime<Reply, Context extends object>(
             trace: ledger.trace(),
           };
         settle = (usage) => admission.settle(usage);
+        ledger.observation.admitTool = toolAdmission(admission);
         grant = admission.grantedTokens;
         if (!config.modelHistory) priorOutcomes = admission.outcomes;
       }

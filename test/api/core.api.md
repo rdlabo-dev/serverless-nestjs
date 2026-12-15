@@ -21,7 +21,9 @@ Public
 - AuthenticatedRunOptions
 - AuthenticatedThread
 - Budget
+- BudgetLimit
 - BudgetOptions
+- BudgetPolicyStore
 - BudgetStore
 - CalendarOptions
 - CompactionOptions
@@ -57,6 +59,7 @@ Public
 - UsageStatus
 - agentError
 - createAgent
+- createBudget
 - definePermissions
 - defineReads
 - draftReply
@@ -2117,6 +2120,7 @@ export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { defineReads } from './tools/catalog.js';
 export { draftReply, formatReply, type DraftRead } from './tools/policies.js';
+export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 
 // loop/repair.d.ts
 export declare const repairs: {
@@ -4287,6 +4291,43 @@ export type NoRunLimits = NoTopLevelLimits & {
     limits?: never;
 };
 export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
+
+// usage/policy.d.ts
+import type { TurnUsage } from './accounting.js';
+export type BudgetLimit = {
+    readonly period: 'day' | 'month' | 'lifetime';
+    readonly limit: number;
+    readonly reserve: number;
+} & ({
+    readonly metric: 'tokens' | 'cost';
+    readonly tool?: never;
+} | {
+    readonly metric: 'tool.dispatch';
+    readonly tool?: string;
+});
+export interface BudgetPolicyStore {
+    update<T>(scope: string, change: (snapshot?: string) => {
+        snapshot: string;
+        result: T;
+    }): Promise<T>;
+}
+export declare function createBudget(options: {
+    limits: readonly BudgetLimit[];
+    scope?: string;
+    store?: BudgetPolicyStore;
+    holdTtlMs?: number;
+    now?: () => Date;
+}): {
+    maxTurnTokens: number;
+    maxOutputTokens: number;
+    reserve(requested: number): Promise<{
+        grantedTokens: number;
+        settle: (usage: TurnUsage) => Promise<void>;
+        release: () => Promise<void>;
+    } | {
+        reply: Response;
+    }>;
+};
 
 // usage/records.d.ts
 import type { Sample, UsageStatus } from './accounting.js';

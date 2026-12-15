@@ -143,7 +143,7 @@ export function monthlyBudget(options: MonthlyOptions) {
 
 // Detailed records preserve fractions lost by the numeric summary. Never
 // substitute a missing record for a known charge or trust conflicting amounts.
-function settledUSD(usage: TurnUsage) {
+export function settledUSD(usage: TurnUsage) {
   const calls = usage.calls ?? [];
   const details = usage.entries?.filter(entry => entry.unit === 'token');
   if (details && details.length !== calls.length) throw new RangeError('Inconsistent cost records');
