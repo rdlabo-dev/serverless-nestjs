@@ -23,7 +23,7 @@ const consumers = {
   ] },
   runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/http', '/ai-sdk', '/vercel', '/experimental/agent'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
-  agent: { entries: ['/openrouter'], packages: ['core'], peers: ['zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
+  agent: { entries: ['/openrouter'], packages: ['core'], peers: ['valibot', '@valibot/to-json-schema', 'zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
   nest: { packages: ['core', 'nestjs'], peers: ['@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod'] },
 };

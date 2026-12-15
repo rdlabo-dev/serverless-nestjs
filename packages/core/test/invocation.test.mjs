@@ -163,7 +163,7 @@ for (const kind of ['sdk', 'workers']) {
     const events = [];
     const thread = createAgent({ provider, onEvent: (e) => events.push(e) }).startThread();
     let parsed = 0;
-    const output = z.object({ count: z.number() }).transform(({ count }) => {
+    const output = z.object({ count: z.number() }).transform(async ({ count }) => {
       parsed++;
       return { remaining: count };
     });
@@ -351,4 +351,36 @@ test('a history-free request cannot bypass a revoked grant or opt out of durable
   const durable = createAgent({ provider, tools: { stock }, storage, execution: { version: '1', checkpoints: true } });
   await assert.rejects(durable.run('hi', { scope, threadId: null }), /requires a thread/);
   assert.deepEqual(requests, []);
+});
+
+for (const kind of ['workers', 'sdk']) {
+  test(kind + ' validates Valibot output before review and returns the transformed value', async () => {
+    const v = await import('valibot');
+    const { toStandardJsonSchema } = await import('@valibot/to-json-schema');
+    const schema = v.pipe(
+      v.object({ count: v.pipe(v.number(), v.minValue(1)) }),
+      v.transform(({ count }) => ({ remaining: count })),
+    );
+    const { provider, requests } = setup(kind, { answers: ['{"count":0}', '{"count":6}'] });
+    const agent = createAgent({ provider });
+    await assert.rejects(agent.run('stock', { output: schema }), /input converter/);
+    assert.equal(requests.length, 0);
+    const turn = await agent.run('stock', { output: toStandardJsonSchema(schema) });
+    assert.equal(turn.finishReason, 'completed');
+    assert.deepEqual(turn.output, { remaining: 6 });
+    assert.equal(requests.length, 2);
+  });
+}
+
+test('a rejecting async output transform runs once and fails the run without exposing its exception', async () => {
+  const { provider } = setup('sdk', { answers: ['"stock"'] });
+  let count = 0;
+  const output = z.string().transform(async () => {
+    count++;
+    throw new Error('private lookup failure');
+  });
+  const turn = await createAgent({ provider }).run('stock', { output });
+  assert.equal(count, 1);
+  assert.equal(turn.finishReason, 'error');
+  assert.doesNotMatch(await turn.toResponse().text(), /private lookup failure/);
 });
