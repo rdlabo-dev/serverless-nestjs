@@ -4,6 +4,7 @@ import type { StateStore, ThreadState, Receipt } from '../conversation/thread-st
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import {
+  delegatedActions,
   reconcilers,
   resumable,
   type Pause,
@@ -65,6 +66,10 @@ export function executionFor(
     !Number.isSafeInteger(Date.now() + ttlMs)
   )
     throw new TypeError('Expected execution.version and a positive ttlMs');
+  // A command cannot cross from a delegated action to a local namesake, even on a rolling deploy.
+  const delegated = (name: string) => catalog.some(tool => tool.name === name && delegatedActions.has(tool));
+  const matches = (command: { version: string; name: string; delegated?: true }) =>
+    command.version === version && !!command.delegated === delegated(command.name);
   const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
   for (const operation of catalog) {
     const handler = resumable.get(operation);
@@ -105,7 +110,7 @@ export function executionFor(
       if (
         receipt &&
         (!pending ||
-          pending.version !== version ||
+          !matches(pending) ||
           (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
       )
         return conflict();
@@ -158,6 +163,7 @@ export function executionFor(
           ...interrupt,
           state: 'pending',
           version,
+          ...(delegated(name) && { delegated: true }),
           ...(policy && { budgetScope: policy.scope }),
           resourceVersion: confirmation.version,
           name,
@@ -211,7 +217,7 @@ export function executionFor(
             : undefined,
           interrupt:
             status === 'claimed'
-              ? { interruptId, state: status, name: command.name, version }
+              ? { interruptId, state: status, name: command.name, version, ...(command.delegated && { delegated: true }) }
               : { interruptId, state: status },
         };
         await store.save(key, next);
@@ -242,7 +248,7 @@ export function executionFor(
       )
         return fail('thread_conflict');
       const handler = handlers.get(command.name);
-      if (!handler || version !== command.version || (allowed && !allowed.includes(command.name))) {
+      if (!handler || !matches(command) || (allowed && !allowed.includes(command.name))) {
         await save('invalidated');
         return fail('forbidden');
       }

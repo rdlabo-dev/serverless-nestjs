@@ -1,6 +1,6 @@
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { receiptApprovals, receiptKeys } from './receipt.js';
-import { approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
@@ -235,6 +235,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
 ) {
   checkNoPermissions(options);
   const boundary = Symbol();
+  const proposalOnly = Symbol();
   const waiting = new WeakMap<object, Confirmation>();
   const tool = defineTerminalTool(
     name,
@@ -245,6 +246,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const input = receiptApprovals.has(options.approve) ? args : structuredClone(args);
       const approved = await options.approve(input, request);
       request.abortSignal?.throwIfAborted();
+      if ((ctx as { [proposalOnly]?: boolean })?.[proposalOnly] && typeof approved !== 'object') return;
       if (approved !== true) {
         const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
         if (approved && typeof approved === 'object') waiting.set(outcome, confirm(approved));
@@ -281,7 +283,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     async execute(call: ToolCall, ctx: unknown) {
       const input = agentInput(call);
       const journal = writeBoundary.get(call);
-      const result = await execute(call, journal ? { ...(ctx as object), [boundary]: journal } : ctx);
+      const result = await execute(call, delegatedProposals.has(call) ? { ...(ctx as object), [proposalOnly]: true } : journal ? { ...(ctx as object), [boundary]: journal } : ctx);
       const confirmation = result && waiting.get(result);
       if (input !== undefined && confirmation) {
         const stored = calendarFactory(schema) ? { input, calendar: callCalendar(call) } : input;

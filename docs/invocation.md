@@ -121,3 +121,23 @@ const concierge = createAgent({
 Use explicit public Read tools that require no private services. The child receives the selected message and the parent's cancellation signal. It receives no conversation, attachments, credentials or application context. Its reviewed text returns as evidence. Only delegate questions that the child provider may see.
 
 The parent reserves and settles usage once. Each child attempt keeps its own charge IDs and reports its parent and root IDs to the observer. The tighter token and timeout limits apply. Dispatch allowances include child tools. Runs containing a delegation serialize reads and permit at most three child invocations in total, one level deep. The child cannot have its own budget, authorization, model history or storage. Durable execution and standalone MCP binding reject these delegations.
+
+### Delegate an action for approval
+
+Let a child propose arguments for a single portable Action. The parent owns the durable approval. Both catalogs must use the same action name.
+
+```ts
+const stock = createAgent({ provider, tools: { reserve } });
+const parent = createAgent({
+  provider,
+  tools: { reserve: asTool(stock, { action: 'reserve', description: 'Reserve stock' }) },
+  storage: { conversations },
+  execution: { interrupts: true, version: 'stock-v1' },
+});
+const thread = parent.startThread({ scope: [userId] });
+const result = await thread.run('Reserve one bottle of red');
+```
+
+Use a shared store with `withLock`. Require a confirmation summary and resource version from `approve`. A boolean cannot authorize a child write. For an authenticated parent, include `permissions` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
+
+Show the confirmation to the user and [resume the parent thread](execution.md) with their decision. A new worker can reopen that thread with the same identity. It rechecks access and the exact command before claiming the write. No model runs on resume. Use the idempotency key and implement `reconcile` for uncertain outcomes. Change the parent execution version whenever the child contract changes. This mode excludes checkpoints, nested delegation and MCP binding.

@@ -144,6 +144,10 @@
             {
               "type": "object",
               "properties": {
+                "delegated": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "interruptId": {
                   "type": "string",
                   "minLength": 1
@@ -202,6 +206,10 @@
             {
               "type": "object",
               "properties": {
+                "delegated": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "interruptId": {
                   "type": "string",
                   "minLength": 1
