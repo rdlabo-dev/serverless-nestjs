@@ -220,3 +220,12 @@ node eval/cloudflare-review.mjs --live ./path/to/qa-runtime.mjs my-gateway
 
 Compare how often each variant accepts incorrect answers (`falseAccepts`) or rejects correct ones
 (`falseRejects`) for the same questions and candidates. A missing verdict stops aggregation.
+
+### Diagnosing a failed lookup
+
+In the synthetic comparison report, `proposals` preserves every SDK call in each
+generation before dispatch validation. An empty array means no tool call and
+`null` marks a failed attempt. Match the one-based generation number in
+`rejections` and `reviews` to distinguish a runtime refusal such as
+`multiple_calls` from a review verdict on a read or an answer. Only `calls`
+records actual ledger reads. Keep these raw arguments confined to synthetic inputs.
