@@ -142,7 +142,7 @@ console.log(text, usage.totalTokens, budget?.remainingTokens);
 ```
 
 The default client validates a `TurnResponse`. For custom JSON or SSE replies,
-pass a synchronous schema that returns a plain object with the application fields.
+pass a Standard Schema validator that returns a plain object with the application fields. Async validators are supported.
 Reserve `usage`, `budget` and `checkpoint` for the transport. The client validates
 `usage`, `budget` and `checkpoint` separately before advancing history.
 Invalid replies throw `AgentClientError` with status 502.

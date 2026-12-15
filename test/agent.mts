@@ -1,3 +1,4 @@
+import * as v from 'valibot';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import {
   createAgent,
@@ -76,7 +77,7 @@ else screen.question.toUpperCase();
 interface Quote {
   message: string;
 }
-declare const quote: { parse(input: unknown): Quote };
+const quote = v.pipeAsync(v.object({ message: v.string() }), v.transformAsync(async (reply): Promise<Quote> => reply));
 const answer = await createAgentClient({ endpoint, replySchema: quote }).send('quote?');
 answer.message.toUpperCase();
 // @ts-expect-error A union branch cannot own metering fields.
@@ -332,7 +333,6 @@ ordinary.run<null>('red');
 // @ts-expect-error Checkpoints need persistent state.
 durable.run('red', { principal, threadId: null });
 
-import * as v from 'valibot';
 import { toStandardJsonSchema } from '@valibot/to-json-schema';
 const inventorySchema = v.pipe(v.object({ quantity: v.number() }), v.transform(value => String(value.quantity)));
 // @ts-expect-error The validator alone lacks the model schema converter.

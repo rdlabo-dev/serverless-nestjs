@@ -267,8 +267,8 @@ encrypted reply. The server stores opaque envelopes.
 
 For XHR or another transport that owns authentication, pass your application payload schema to
 `createReplyDecoder({ replySchema, onProgress })` from `@agent-inside/core/client`.
-Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
-`decoder.finish()` at EOF. Both validate usage, budget and checkpoint separately from your schema.
+Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `await decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
+`await decoder.finish()` at EOF. The client awaits Standard Schema validation, including async transformations. Client schemas need no JSON Schema converter. Both validate usage, budget and checkpoint separately from your schema.
 A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.
 
 

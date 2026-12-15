@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { bindSchema } from './calendar-schema.js';
 import type { CalendarOptions } from './calendar.js';
 import { calendarInputs, parseArguments, fieldNames, objectShape, type ToolInput } from './input.js';
-import { validateInput } from '../schema.js';
+import { validateInput } from '../validate.js';
 
 export type ReadGuard<C, Fields extends z.ZodRawShape, R = string> = {
   fields: Fields;

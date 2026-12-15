@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { TurnResponse } from './transport/wire.js';
 export type { TurnResponse } from './transport/wire.js';
 import { createParser } from 'eventsource-parser';
@@ -55,10 +56,10 @@ function parse(text: string) {
 interface Decoder<R> {
   feed(chunk: string): void;
   cumulative(text: string): void;
-  finish(json?: string): R;
+  finish(json?: string): Promise<R>;
 }
 
-type DecoderOptions = { onProgress?: Progress; replySchema?: { parse(value: unknown): object } };
+type DecoderOptions = { onProgress?: Progress; replySchema?: StandardSchemaV1<unknown, object> };
 export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientReply>;
 export function createReplyDecoder<R extends object>(options: {
   onProgress?: Progress;
@@ -115,18 +116,34 @@ function decoderFor({ onProgress: progress, replySchema }: DecoderOptions = {}) 
       feed(text, consumed);
       consumed = text.length;
     },
-    finish(json?: string) {
+    async finish(json?: string) {
       ensureOpen();
       closed = true;
       if (json !== undefined) accept(parse(json));
       if (!reply) throw failure(502, undefined);
       try {
-        return parseReply(reply, replySchema);
+        return await parseReply(reply, replySchema);
       } catch {
         throw new AgentClientError(502, 'invalid_response', 'Invalid agent response');
       }
     },
   };
+}
+
+// A validator may outlive the request. Race its result, keeping late failures handled.
+async function finishReply<T>(validate: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return validate();
+  signal.throwIfAborted();
+  let abort: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, validate()]);
+  } finally {
+    signal.removeEventListener('abort', abort!);
+  }
 }
 
 interface ClientOptions {
@@ -153,7 +170,7 @@ export function createAgentClient(options: ClientOptions & { replySchema?: never
 export function createAgentClient<R extends object>(
   options: ClientOptions & { replySchema: ReplySchema<R> },
 ): AgentClient<StructuredClientReply<R>>;
-export function createAgentClient(options: ClientOptions & { replySchema?: { parse(value: unknown): object } }) {
+export function createAgentClient(options: ClientOptions & { replySchema?: StandardSchemaV1<unknown, object> }) {
   return {
     async send(
       message: string,
@@ -193,7 +210,7 @@ export function createAgentClient(options: ClientOptions & { replySchema?: { par
         }
       } else json = await response.text();
       signal?.throwIfAborted();
-      const result = decoder.finish(json);
+      const result = await finishReply(() => decoder.finish(json), signal);
       signal?.throwIfAborted();
       if (transcript) result.checkpoint = transcript.advance(result.checkpoint);
       return result;

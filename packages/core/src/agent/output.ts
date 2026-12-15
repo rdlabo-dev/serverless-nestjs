@@ -1,4 +1,5 @@
-import { inputShape, validateInput, type ModelSchema } from '../schema.js';
+import { inputShape, type ModelSchema } from '../schema.js';
+import { validateInput } from '../validate.js';
 
 export type OutputContract = ReturnType<typeof outputContract>;
 
