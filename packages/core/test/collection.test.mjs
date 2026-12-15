@@ -515,7 +515,7 @@ test('a rounded negative delta does not discard the completed action projection'
       toModelOutput: delta => ({ id: 'stock', delta: Math.round(delta) }),
     }),
   });
-  assert.deepEqual(await operation.execute({}, {}), { status: 'completed', id: 'stock', delta: -0 });
+  assert.deepEqual(await operation.execute({}, {}), { status: 'completed', id: 'stock', delta: 0 });
 });
 
 test('recursive guard fields keep their own schema root alongside a page cursor', () => {
@@ -525,4 +525,22 @@ test('recursive guard fields keep their own schema root alongside a page cursor'
   });
   const [operation] = bindTools(guardReads({ fields: { scope }, check() {} }, { search }));
   assert.equal(operation.parameters.properties.scope.properties.children.items.$ref, '#/properties/scope');
+});
+
+test('action projections cannot flatten private nested objects or evaluate getters', async () => {
+  class Row {
+    secret = 'hidden';
+    toJSON() { return {}; }
+  }
+  let reads = 0;
+  for (const row of [new Row(), { get secret() { reads++; return 'hidden'; } }]) {
+    const [operation] = bindTools({
+      adjust: tool({
+        kind: 'action', description: 'Adjust stock', inputSchema: z.strictObject({}),
+        approve: () => true, execute: () => row, toModelOutput: value => ({ row: value }),
+      }),
+    });
+    assert.deepEqual(await operation.execute({}, {}), { status: 'completed' });
+  }
+  assert.equal(reads, 0);
 });

@@ -1,4 +1,4 @@
-import { isJsonRecord, record } from '../json.js';
+import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
@@ -194,8 +194,10 @@ export async function modelOutput(tool: object, outcome: unknown): Promise<unkno
   if (project in outcome && typeof outcome[project] === 'function') {
     try {
       const projection = await outcome[project]();
-      const fields = record(projection) ? structuredClone(projection) : undefined;
-      if (isJsonRecord(fields)) return { ...fields, status };
+      if (record(projection)) {
+        const fields: Record<string, unknown> = JSON.parse(encode(projection, 'projection'));
+        return { ...fields, status };
+      }
     } catch {
       // The write already succeeded. Never retry it or expose a projection error.
     }
