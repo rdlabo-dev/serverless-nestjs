@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "release": "node scripts/release.mjs",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",

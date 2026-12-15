@@ -40,15 +40,23 @@ jobs:
       - run: npm run verify
       - name: Test the release archives
         id: preview
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           npm run preview | tee "$RUNNER_TEMP/preview.log"
           packs=$(sed -n 's/^Verified tarballs in //p' "$RUNNER_TEMP/preview.log")
           test -d "$packs"
+          awk -v heading="## $VERSION" '
+            /^## / { section = ($0 == heading); next }
+            section && NF { found=1 }
+            section { print }
+            END { exit !found }
+          ' CHANGELOG.md > "$packs/notes.md"
           echo "path=$packs" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: packages
-          path: ${{ steps.preview.outputs.path }}/*.tgz
+          path: ${{ steps.preview.outputs.path }}
           if-no-files-found: error
 
   publish:
@@ -86,3 +94,19 @@ jobs:
           for file in "${pending[@]}"; do
             npm publish "$file" --access public --provenance
           done
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Publish the GitHub release at the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Agent Inside $VERSION" --notes-file notes.md

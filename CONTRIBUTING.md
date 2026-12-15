@@ -35,17 +35,18 @@ for your app. The workspace and npm registry are unchanged.
 2. Review [API changes](test/api/) and update the [changelog](CHANGELOG.md).
    Run `npm ci`, `npm run verify` and `npm run preview`. Merge the reviewed
    change and check both verification jobs on the resulting main commit.
-3. Run `gh workflow run release.yml --ref main -f version=X.Y.Z -f commit=SHA` with the
-   approved version and full verified main commit SHA. The workflow tests
-   and publishes the same archives, starting with Core. Each npm package must
-   trust this repository and `release.yml` for publishing via GitHub OIDC.
-   The publish job uses no npm token. Only that job can request an ID token.
+3. From a clean checkout of that main commit run `npm run release -- X.Y.Z`
+   with the approved version. This requires GitHub CLI authentication.
+   Follow the printed workflow link. The release workflow verifies the commit,
+   tests the archives, publishes all five via npm Trusted Publishing, then
+   creates the GitHub release and tag from the matching changelog section.
+   Each package must trust this repository and `release.yml`. Only the
+   publish job can request an ID token. No npm token is needed.
 4. If publication stops, rerun the failed job on the same commit. It skips an
    existing version only if its registry integrity matches the tested archive.
    Investigate mismatches before publishing a new version.
-5. Confirm all five npm latest tags and test a fresh install. Create a GitHub
-   release tagged `vX.Y.Z` at the exact published commit with user-facing notes
-   covering dependencies, permissions, storage and migration.
+5. Confirm all five npm latest tags, test a fresh install and check the public
+   release notes and tag on GitHub.
 
 In a pull request, describe the developer workflow affected, include a
 small reproduction and list checks run. Flag changes to public types,

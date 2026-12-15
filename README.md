@@ -443,3 +443,9 @@ in that scope. Use durable conversation and usage stores across workers.
 - [Evaluation](eval/) compares behavior offline by default.
 
 Run the [offline conformance suite](test/README.md) with `npm run conformance`. Run `npm run verify` from the repository root. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
+
+## Releases
+
+See the [changelog](CHANGELOG.md) for release notes. Maintainers run
+`npm run release -- X.Y.Z` from the reviewed main commit to publish all five
+packages and the GitHub release. See the [release checklist](CONTRIBUTING.md#publish-a-stable-release).
