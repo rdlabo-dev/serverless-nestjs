@@ -80,8 +80,7 @@ class Agent:
                 data = request["generate"]
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
-                required = data["required"]
-                offered = self._tools if required is None else {required: self._tools[required]}
+                offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered),
                     history=deepcopy(history), promoted=data["promoted"],

@@ -20,9 +20,7 @@ enum Proposal {
     Answer { text: String },
 }
 
-#[derive(Default)]
 enum Phase {
-    #[default]
     Start,
     Generate,
     Review(Vec<Call>, usize),
@@ -51,8 +49,20 @@ impl Turn {
         }
         self.remaining -= 1;
         self.phase = Phase::Generate;
-        let required = self.rejected.last().map(|call| &call.name);
-        json!({"generate":{"promoted":self.promoted, "evidence":evidence, "required":required}})
+        let tools: Vec<_> = match self.rejected.last() {
+            Some(call) => vec![&call.name],
+            None => self.reads.iter().chain(&self.actions).collect(),
+        };
+        json!({"generate":{"promoted":self.promoted, "evidence":evidence, "tools":tools}})
+    }
+
+    fn retry(&mut self, read_or_answer: bool) -> Value {
+        self.promoted = true;
+        // A retry after evidence can gather more facts, never initiate a write.
+        if read_or_answer && !self.completed.is_empty() {
+            self.actions.clear();
+        }
+        self.generate(Value::Null)
     }
 
     fn review(&mut self, calls: Vec<Call>, index: usize) -> Value {
@@ -64,6 +74,42 @@ impl Turn {
         request
     }
 
+    fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
+        let calls = match proposal {
+            Proposal::Answer { text } if self.rejected.is_empty() => {
+                let request = json!({"review":{"text":text}});
+                self.phase = Phase::Answer(text);
+                return Ok(request);
+            }
+            Proposal::Answer { .. } => return Err("expected corrected arguments"),
+            Proposal::Calls { calls } => calls,
+        };
+        let allowed = match calls.as_slice() {
+            [one] => self.reads.contains(&one.name) != self.actions.contains(&one.name),
+            [a, b] => {
+                a != b
+                    && calls
+                        .iter()
+                        .all(|c| self.reads.contains(&c.name) && !self.actions.contains(&c.name))
+            }
+            _ => false,
+        };
+        if !allowed
+            || self
+                .rejected
+                .last()
+                .is_some_and(|prior| calls.iter().any(|c| c.name != prior.name))
+        {
+            return Err("invalid batch");
+        }
+        // Skip the whole batch before review if any read was already completed.
+        if calls.iter().any(|c| self.completed.contains(c)) {
+            self.promoted = true;
+            return Ok(self.generate(Value::Null));
+        }
+        Ok(self.review(calls, 0))
+    }
+
     fn advance(&mut self, input: Value) -> Result<Value, &'static str> {
         // Consume the pending operation before crossing back into the host.
         // A malformed receipt must never reopen a write.
@@ -71,39 +117,7 @@ impl Turn {
         Ok(match phase {
             Phase::Start if input.is_null() => self.generate(Value::Null),
             Phase::Generate => {
-                match serde_json::from_value(input).map_err(|_| "invalid proposal")? {
-                    Proposal::Calls { calls } => {
-                        let read = |c: &Call| self.reads.contains(&c.name);
-                        let action = |c: &Call| self.actions.contains(&c.name);
-                        let allowed = match calls.as_slice() {
-                            [one] => read(one) != action(one),
-                            [a, b] => a != b && calls.iter().all(|c| read(c) && !action(c)),
-                            _ => false,
-                        };
-                        if !allowed
-                            || self.rejected.last().is_some_and(|prior| {
-                                calls.iter().any(|call| call.name != prior.name)
-                            })
-                        {
-                            return Err("invalid batch");
-                        }
-                        // A completed read invalidates the whole batch before review.
-                        // A generation that misses review promotes the next attempt.
-                        if calls.iter().any(|c| self.completed.contains(c)) {
-                            self.promoted = true;
-                            return Ok(self.generate(Value::Null));
-                        }
-                        self.review(calls, 0)
-                    }
-                    Proposal::Answer { .. } if !self.rejected.is_empty() => {
-                        return Err("expected corrected arguments");
-                    }
-                    Proposal::Answer { text } => {
-                        let request = json!({"review":{"text":text}});
-                        self.phase = Phase::Answer(text);
-                        request
-                    }
-                }
+                self.propose(serde_json::from_value(input).map_err(|_| "invalid proposal")?)?
             }
             Phase::Review(calls, index) => match input.as_str() {
                 Some("accept") if index + 1 < calls.len() => self.review(calls, index + 1),
@@ -120,10 +134,7 @@ impl Turn {
                     self.rejected.push(calls[index].clone());
                     self.generate(Value::Null)
                 }
-                Some("retry") => {
-                    self.promoted = true;
-                    self.generate(Value::Null)
-                }
+                Some("retry") => self.retry(self.reads.contains(&calls[index].name)),
                 _ => return Err("unsupported verdict"),
             },
             Phase::Read(calls)
@@ -143,6 +154,7 @@ impl Turn {
             {
                 json!({"complete":input[0]})
             }
+            Phase::Answer(_) if input == "retry" => self.retry(true),
             Phase::Answer(text) if input == "accept" => json!({"complete":text}),
             _ => return Err("unexpected response or closed turn"),
         })

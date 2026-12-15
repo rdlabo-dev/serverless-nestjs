@@ -131,6 +131,31 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await Agent(provider, tools=[count]).run("compare")
         self.assertEqual(completed, ["red"])
 
+    async def test_answer_retry_preserves_evidence_and_cannot_become_a_write(self):
+        def stock(sku: str):
+            return 12
+
+        def reserve(sku: str):
+            self.fail("unexpected write")
+
+        class Provider(Script):
+            async def generate(self, question, *, tools, history, **kwargs):
+                if len(history) == 3:
+                    self.offered = list(tools)
+                    self.results = history[1]["results"]
+                return next(self.steps)
+
+            def review(self, question, proposal, **kwargs):
+                return "retry" if "text" in proposal else "accept"
+
+        provider = Provider({"calls": [call("stock", sku="red")]}, {"text": "4"},
+                            {"calls": [call("reserve", sku="red")]})
+        agent = Agent(provider, tools=[stock], actions=[reserve], approve=lambda *_: True)
+        with self.assertRaises(ValueError):
+            await agent.run("count red")
+        self.assertEqual(provider.offered, ["stock"])
+        self.assertEqual(provider.results, [12])
+
     async def test_reject_ambiguous_registration(self):
         def count(qty: int):
             return qty

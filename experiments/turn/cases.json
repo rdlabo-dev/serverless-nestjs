@@ -54,5 +54,25 @@
     "text": "12",
     "evidence": [[12]],
     "tokens": {"sdk":147,"workers":207}
+  },
+  {
+    "question": "赤の在庫は？",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"4本"},{"text":"12本"}],
+    "reviews": [["stock:red","accept"],["4本","retry"],["12本","accept"]],
+    "calls": ["stock:red"],
+    "text": "12本",
+    "evidence": [[12]],
+    "tokens": {"sdk":149,"workers":209}
+  },
+  {
+    "question": "Correct the rejected count only if a step remains.",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"4"}],
+    "reviews": [["stock:red","accept"],["4","retry"]],
+    "calls": ["stock:red"],
+    "maxSteps": 2,
+    "error": "exhausted",
+    "text": "Could not complete this request. Please clarify your question.",
+    "evidence": [[12]],
+    "tokens": {"sdk":140,"workers":140}
   }
 ]
