@@ -27,6 +27,8 @@ function replay(task, calls) {
           }
         : { review: choice('accept') },
       tokens: 2,
+      inputTokens: 1,
+      outputTokens: 1,
       cost: 0.000001,
     }),
     model: (modelId) =>
@@ -140,6 +142,7 @@ const summary = modes.map((mode) => {
   };
 });
 if (!live) {
+  if (summary.some(row => !Number.isSafeInteger(row.inputTokens))) throw new Error("Missing replay input counts");
   const selected = (mode) => rows.filter((row) => row.mode === mode).map((row) => row.models[0]);
   const cold = selected('auto');
   const warm = selected('auto-history');
