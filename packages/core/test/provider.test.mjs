@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { lockedStore } from './action-fixture.mjs';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
 import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -70,12 +71,15 @@ const scenarios = [
   ['other', 'retry'],
   ['other', 'retry', 'sales'],
   ['other', 'retry', 'update'],
+  ['other', 'retry', 'sales', true],
+  ['other', 'retry', 'update', true],
   ['other', 'lookup'],
   ['stock', 'arguments'],
 ];
-for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool] of scenarios) {
+for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool, recover] of scenarios) {
   const scenario = repair === 'arguments' ? 'after a corrected read returns undefined' : repair ?? 'without repair';
-  test(path + ' completes a two-read question on ' + route + ' route ' + scenario + (rejectedTool ? ' on ' + rejectedTool : ''), async () => {
+  const action = recover ? ' recovers' : ' completes';
+  test(path + action + ' a two-read question on ' + route + ' route ' + scenario + (rejectedTool ? ' on ' + rejectedTool : ''), async () => {
     const executed = [];
     const offers = [];
     const read = (name, result) => tool({
@@ -153,10 +157,17 @@ for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool] o
       },
     });
     const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
-    const agent = path === 'direct' ? createAgent({ provider: direct, tools }) : createSdkAgent({ provider: sdk, tools });
-    const result = await agent.run('How many red bottles are available and how many sold?',
-      repair === 'arguments' ? { limits: { maxSteps: 5 } } : undefined,
+    const config = {
+      tools,
+      ...(recover && { storage: { conversations: lockedStore() }, execution: { version: '1', checkpoints: true } }),
+    };
+    const agent = path === 'direct' ? createAgent({ provider: direct, ...config }) : createSdkAgent({ provider: sdk, ...config });
+    const thread = recover ? agent.startThread({ scope: ['shop'] }) : agent;
+    const first = await thread.run('How many red bottles are available and how many sold?',
+      recover ? { limits: { maxSteps: 1 } } : repair === 'arguments' ? { limits: { maxSteps: 5 } } : undefined,
     );
+    if (recover) assert.equal(first.finishReason, 'max_steps');
+    const result = recover ? await thread.recover(first.runId) : first;
     assert.ok(classified);
     assert.equal(rejected, !!repair);
     const restricted = route === 'other' ? offers.slice(2) : offers;

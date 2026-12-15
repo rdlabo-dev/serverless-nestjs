@@ -76,7 +76,7 @@ export function decisions(
       ledger.reviewed(verdict);
     }
   }
-  const progress = turnProgress();
+  const progress = turnProgress(!!observation?.journal?.restored.length);
   return {
     progress,
     ledger,
