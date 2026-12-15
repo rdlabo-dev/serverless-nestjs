@@ -32,8 +32,9 @@ for your app. The workspace and npm registry are unchanged.
 1. Review the [public API](test/api/) and add a `## X.Y.Z` section to the
    [changelog](CHANGELOG.md) in a PR. Run `npm ci`, `npm run verify` and
    `npm run preview`. Merge after review and check main CI.
-2. From a clean, up-to-date main checkout run `npm run release -- X.Y.Z`.
-   Use a stable version. The root is private. `np` runs the npm version
+2. From a clean, up-to-date main checkout run `npm run release -- patch`.
+   Choose `patch`, `minor` or `major` to match the changelog. Pass the increment
+   instead of a literal version with the pinned `np` CLI. The root is private. `np` runs the npm version
    hook to align all five manifests, Core peer pins and the lockfile in
    one commit, then pushes that commit and its `vX.Y.Z` tag.
 3. Follow the Release workflow on GitHub. The tag starts verification,

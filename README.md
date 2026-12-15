@@ -447,5 +447,5 @@ Run the [offline conformance suite](test/README.md) with `npm run conformance`. 
 ## Releases
 
 See the [changelog](CHANGELOG.md) for release notes. Maintainers run
-`npm run release -- X.Y.Z` from the reviewed main commit to publish all five
+`npm run release -- patch` from the reviewed main commit to publish all five
 packages and the GitHub release. See the [release checklist](CONTRIBUTING.md#publish-a-stable-release).
