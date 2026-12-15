@@ -506,6 +506,10 @@ type PresetConnection = Omit<DirectAssistantOptions, 'provider' | 'models' | 'to
     budget?: TokenAllowance;
 };
 type Connection = AssistantOptions | DirectAssistantOptions | PresetConnection;
+type Approval = ExecutionConfig & {
+    interrupts: true;
+    checkpoints?: false;
+};
 type Durability<C extends object> = {
     execution?: never;
 } | ({
@@ -566,27 +570,6 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = OmitAuth<Ag
     auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
-type ExplicitOptions<C extends object, N extends string> = [
-    C
-] extends [
-    never
-] ? never : AgentOptions<NoInfer<C>, N>;
-type Explicit<C extends object, N extends string, E extends ExecutionConfig> = ExplicitOptions<C, N> & {
-    tools: Record<N, unknown>;
-    execution: E;
-};
-type Both = ExecutionConfig & {
-    interrupts: true;
-    checkpoints: true;
-};
-type Recovery = ExecutionConfig & {
-    checkpoints: true;
-    interrupts?: false;
-};
-type Approval = ExecutionConfig & {
-    interrupts: true;
-    checkpoints?: false;
-};
 type Local<O> = O extends {
     execution: ExecutionConfig;
 } ? false : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
@@ -606,24 +589,10 @@ type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 type Registration<O> = O & ExactKeys<O, AgentOptions> & {
     [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
-export declare function createAgent<const O extends AgentOptions>(options: Registration<O>): AgentOf<O>;
-export declare function createAgent<const O extends AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
+export declare function createAgent<const O extends AgentOptions | AgentOptions<never>>(options: Registration<O>): AgentOf<O>;
 export declare function createAgent<T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(options: AuthenticatedAgentOptions<T, P> & {
     execution?: E;
 } & Registration<O>): AuthenticatedAgent<P, E>;
-export declare function createAgent<C extends object = never, N extends string = string>(options: Explicit<NoInfer<C>, N, Both>): ScopedAgent<C, N, Both>;
-export declare function createAgent<C extends object = never, N extends string = string>(options: Explicit<NoInfer<C>, N, Approval>): ScopedAgent<C, N, Approval>;
-export declare function createAgent<C extends object = never, N extends string = string>(options: Explicit<NoInfer<C>, N, Recovery>): ScopedAgent<C, N, Recovery>;
-export declare function createAgent<C extends object = never, Name extends string = string>(options: ExplicitOptions<NoInfer<C>, Name> & LocalHistory & {
-    tools: Record<Name, unknown>;
-    execution?: never;
-}): C extends {
-    readonly [requiresOwner]: true;
-} ? ScopedAgent<C, Name, undefined> : Agent<C, Name>;
-export declare function createAgent<C extends object = never, Name extends string = string>(options: ExplicitOptions<NoInfer<C>, Name> & {
-    execution?: never;
-}): ScopedAgent<C, Name, undefined>;
-export declare function createAgent<C extends object = never, Name extends string = string>(options: ExplicitOptions<NoInfer<C>, Name>): ScopedAgent<C, Name, ExecutionConfig>;
 
 // agent/direct.d.ts
 import { sharedSettings } from './settings.js';
