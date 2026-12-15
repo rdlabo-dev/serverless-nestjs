@@ -166,31 +166,48 @@ for (const path of ['direct', 'sdk']) for (const [route, repair] of scenarios) {
   });
 }
 
-test('SDK reviewer can verify a clarification against the requested answer format', async () => {
-  const instructions = '対象週が不明なら {"ask":"week"} のみを返す。';
-  const text = '{"ask":"week"}';
-  const model = new MockLanguageModelV3({
-    modelId: 'local',
-    async doGenerate({ prompt }) {
-      assert.ok(prompt.some(m => m.role === 'system' && m.content.includes(instructions)));
-      return {
-        content: [{ type: 'text', text }],
-        finishReason: { unified: 'stop' },
-        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
-        warnings: [],
-      };
-    },
+for (const path of ['direct', 'sdk']) {
+  test(path + ' shares host instructions and the run output schema once with generation and review', async () => {
+    const instructions = '対象週が不明なら週を聞き返す。';
+    const output = z.strictObject({ ask: z.enum(['week', 'businessDate']) });
+    const text = '{"ask":"week"}';
+    let generated, reviewed;
+    async function decide(input) {
+      if (input.questions.review) reviewed = input.state.messages;
+      return options.decide(input);
+    }
+    const direct = defineProvider({
+      models: 'local',
+      capabilities: { local: capable },
+      decide,
+      async generate({ input }) {
+        generated = input;
+        return { tokens: 1, status: 'calls', calls: [{ name: 'answer_question', args: { message: text } }] };
+      },
+    });
+    const model = new MockLanguageModelV3({
+      modelId: 'local',
+      async doGenerate({ prompt }) {
+        generated = prompt;
+        return {
+          content: [{ type: 'text', text }],
+          finishReason: { unified: 'stop' },
+          usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          warnings: [],
+        };
+      },
+    });
+    const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
+    const agent = path === 'direct'
+      ? createAgent({ provider: direct, instructions })
+      : createSdkAgent({ provider: sdk, instructions });
+    const turn = await agent.run('第一週と第二週の両方に印がある。丸をした方の週の予約数は？', { output });
+    assert.equal(turn.text, text);
+    for (const [stage, messages] of Object.entries({ generated, reviewed })) {
+      const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+      assert.equal(system.split(instructions).length - 1, 1, stage + ' host instructions');
+      // Only the schema mentions the alternative, never the question or the answer.
+      assert.equal(system.split('businessDate').length - 1, 1, stage + ' output schema');
+    }
   });
-  const provider = {
-    models: { routine: model, reasoning: model, advanced: model },
-    async jev({ state, questions }) {
-      const choice = choice => ({ type: 'choice', choice, confidence: 1 });
-      if (questions.difficulty) return { tokens: 1, answers: { difficulty: choice('routine') } };
-      const informed = state.messages.some(m => m.role === 'system' && m.content.includes(instructions));
-      return { tokens: 1, answers: { review: choice(informed ? 'accept' : 'retry') } };
-    },
-  };
-  const agent = createSdkAgent({ provider, instructions });
-  const turn = await agent.run('第一週と第二週の両方に印がある。丸をした方の週の予約数、数字だけ教えて。');
-  assert.equal(turn.text, text);
-});
+}
