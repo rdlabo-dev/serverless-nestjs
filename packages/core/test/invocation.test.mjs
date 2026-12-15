@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { MockLanguageModelV3 } from 'ai/test';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, tool, ToolKind } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 
 const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
@@ -307,3 +307,48 @@ for (const kind of ['sdk', 'workers'])
     assert.throws(() => createAgent({ provider, modelHistory: {} }), /modelHistory/);
     assert.throws(() => createAgent({ provider, budget: { limitTokens: 100, store: {} } }), /budget.store/);
   });
+
+for (const kind of ['workers', 'sdk']) {
+  test(kind + ' runs without touching history while preserving authorization and metering', async () => {
+    const { provider, requests } = setup(kind);
+    const unexpected = () => assert.fail('one-off run touched the conversation store');
+    const events = [];
+    const agent = createAgent({
+      provider,
+      storage: { conversations: { load: unexpected, save: unexpected, withLock: unexpected } },
+      onEvent: event => events.push(event),
+    });
+    await assert.rejects(agent.run('hi', { threadId: null }), /scope/);
+    const config = { threadId: null, scope: ['shop'] };
+    const stream = agent.runStreamed('hi', config);
+    const result = await stream.result;
+    assert.equal(result.finishReason, 'completed');
+    assert.equal(result.threadId, null);
+    assert.equal(result.usage.totalTokens, 9);
+    assert.throws(() => agent.resumeThread(null, { scope: ['shop'] }), TypeError);
+    assert.equal(result.toResponse().headers.has('x-thread-id'), false);
+    assert.equal((await result.toResponse().json()).threadId, null);
+    const progress = await Array.fromAsync(stream.events);
+    assert.equal(progress[0].threadId, null);
+    assert.equal(progress.at(-1).runId, result.runId);
+    assert.equal(events.at(-1).runId, result.runId);
+    const blocked = await agent.run('hi', { ...config, limits: { maxTokens: 0 } });
+    assert.equal(blocked.finishReason, 'budget_exceeded');
+    assert.equal(requests.length, 1);
+  });
+}
+
+test('a history-free request cannot bypass a revoked grant or opt out of durable execution', async () => {
+  const { provider, requests } = setup('workers');
+  const scope = ['shop'];
+  const auth = { session: () => ({ scope, billingScope: scope, authorize: async () => null }) };
+  const agent = createAgent({ provider, tools: {}, auth });
+  const denied = await agent.run('hi', { principal: 'user', threadId: null });
+  assert.equal(denied.errorCode, 'forbidden');
+  assert.equal(denied.threadId, null);
+  const storage = { conversations: { load: assert.fail, save: assert.fail, withLock: assert.fail } };
+  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
+  const durable = createAgent({ provider, tools: { stock }, storage, execution: { version: '1', checkpoints: true } });
+  await assert.rejects(durable.run('hi', { scope, threadId: null }), /requires a thread/);
+  assert.deepEqual(requests, []);
+});

@@ -60,7 +60,7 @@ There is no partial output on failure. Zod transforms run before review,
 so keep them free of side effects. Semantic review checks the model's
 candidate against the evidence. Your application owns any transformation.
 
-A typed Turn keeps raw text and parsed output on the server. On success,
+A typed RunResult keeps raw text and parsed output on the server. On success,
 select the public JSON body explicitly. The same rule applies to the final
 result of a streamed run.
 
@@ -84,7 +84,7 @@ answer. Supply the original budget account and updated balances.
 `stage.completed` reports each model attempt. `tool.completed.status`
 distinguishes failure and confirmation. A pause ends with one
 `turn.completed` event whose status is `interrupted`. Only the trusted
-Turn and its HTTP projection contain the interrupt. See [events](api.md#observing-a-run).
+RunResult and its HTTP projection contain the interrupt. See [events](api.md#observing-a-run).
 
 ### Pre-dispatch decisions
 

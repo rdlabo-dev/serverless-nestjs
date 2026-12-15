@@ -54,6 +54,10 @@ export async function handle(
 }
 ```
 
+For a single question without conversation storage, pass `threadId: null` and
+skip the session update. Authorization, limits and accounting still apply.
+Approval and recovery require a conversation.
+
 The request body accepts only `{ "message": "..." }`. Both `approve` and
 `execute` receive the current `context` and `abortSignal`. Never put secrets
 in tool results. Recheck access on every request and start a new scope when

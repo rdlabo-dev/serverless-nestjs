@@ -4,7 +4,7 @@ import type { Observation } from '../conversation/observation.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
 import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
-import { finishTurn, type Turn } from './turn.js';
+import { finishTurn, type RunResult } from './turn.js';
 
 export type AgentInput = string;
 export type RunCommand =
@@ -19,13 +19,17 @@ interface ReadyTurn {
 
 // Only a fresh question or a verified continuation can reach model inference.
 export async function prepareTurn(
-  id: string,
+  id: string | null,
   command: RunCommand,
   session: AuthorizedThread,
   store: StateStore,
   execution: ExecutionServices | undefined,
   observation: Observation,
-): Promise<ReadyTurn | Turn> {
+): Promise<ReadyTurn | RunResult> {
+  if (id === null) {
+    if (command.kind !== 'start' || execution) throw new TypeError('Durable execution requires a thread');
+    return { message: command.input, state: undefined, restored: false };
+  }
   const { key, context, allowedTools, signal, budgetScope } = session;
   let { state } = session;
   const policy = execution?.checkpoints;

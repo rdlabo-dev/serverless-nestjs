@@ -694,7 +694,7 @@ it.each([false, true])(
       },
     });
     const turn = await agent.startThread().run('Reserve red');
-    expect(approve).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, abortSignal: undefined });
+    expect(approve).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, abortSignal: expect.any(AbortSignal) });
     expect(write).toHaveBeenCalledTimes(approved ? 1 : 0);
     expect(turn.text).toBe(approved ? 'Reserved' : 'Confirm?');
     expect(vi.mocked(h.decide).mock.calls[0]![0].questions.read).toBeUndefined();

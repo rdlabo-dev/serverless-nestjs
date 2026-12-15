@@ -73,7 +73,7 @@ access versions. Supply the same server-derived tool restrictions on resume.
 The default TTL is five minutes. Change `execution.version` when the
 tool implementation or schema changes incompatibly. Arguments must round-trip
 through JSON. The runtime revalidates the original input and checks the
-parsed result against the saved arguments. By default a resume returns a text Turn
+parsed result against the saved arguments. By default a resume returns a text RunResult
 with zero model usage. The status reply is deterministic. No private result
 or original command appears in the browser response or observer events.
 

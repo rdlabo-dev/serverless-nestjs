@@ -71,7 +71,7 @@ export interface AuthorizedThread extends Pick<ResolvedRequest, 'signal' | 'budg
 
 // Call inside serialize. The queue identity stays stable while membership may change.
 export async function loadAuthorized(
-  store: StateStore,
+  store: StateStore | undefined,
   lock: string,
   authorize: ReturnType<typeof bindIdentity>['authorize'],
   request: ResolvedRequest,
@@ -82,7 +82,7 @@ export async function loadAuthorized(
   signal?.throwIfAborted();
   if (access === null) return null;
   const key = access?.key ?? lock;
-  const state = await store.load(key);
+  const state = await store?.load(key);
   signal?.throwIfAborted();
   return {
     key,

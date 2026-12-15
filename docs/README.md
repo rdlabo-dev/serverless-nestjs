@@ -5,11 +5,11 @@ Start with [one conversation](../README.md#first-conversation).
 ## Five concepts
 
 A **Provider** connects models. A **Tool** exposes one app operation.
-Create an **Agent** once with both. Each `run` returns a **Turn**.
+Create an **Agent** once with both. Each `run` returns a **RunResult**.
 Keep a **Thread** for follow-ups, or pass the previous turn's `threadId`
 to the agent. [See both execution styles and streaming](conversations.md).
 
-[Agent methods](api.md#create-an-agent) · [Run options](api.md#run-options) · [Turn fields](api.md#turn) · [Errors](api.md#completion-and-recovery) · [Streaming](api.md#streaming)
+[Agent methods](api.md#create-an-agent) · [Run options](api.md#run-options) · [RunResult fields](api.md#runresult) · [Errors](api.md#completion-and-recovery) · [Streaming](api.md#streaming)
 
 ## Build your integration
 

@@ -38,6 +38,7 @@ Public
 - Provider
 - Rates
 - RunOptions
+- RunResult
 - ScopedAgent
 - StreamedTurn
 - Thread
@@ -47,7 +48,6 @@ Public
 - ToolContext
 - ToolKind
 - ToolOperation
-- Turn
 - TurnEvent
 - TurnResponse
 - Usage
@@ -382,13 +382,16 @@ import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.j
 import type { RunEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
-import type { Turn } from './turn.js';
-export type TurnEvent<T = never> = RunEvent<Turn<T>>;
-export interface StreamedTurn<T = never> {
+import type { RunResult } from './turn.js';
+type Identified<T, I> = RunResult<T> & {
+    threadId: I;
+};
+export type TurnEvent<T = never, I extends Id = Id> = RunEvent<Identified<T, I>>;
+export interface StreamedTurn<T = never, I extends Id = Id> {
     steer(message: string): boolean;
     cancel(): boolean;
-    events: AsyncIterable<TurnEvent<T>>;
-    result: Promise<Turn<T>>;
+    events: AsyncIterable<TurnEvent<T, I>>;
+    result: Promise<Identified<T, I>>;
 }
 type Args<C, O> = object extends C ? [
     options?: O
@@ -396,31 +399,37 @@ type Args<C, O> = object extends C ? [
     options: O
 ];
 type Mode = ExecutionConfig | undefined;
-type Runner<C, O, E extends Mode = undefined> = true extends (E extends {
+type Id = string | null;
+type Runner<C, O, E extends Mode = undefined> = RunMethods<C, O & {
+    threadId?: string | undefined;
+}, E, string> & (null extends O[keyof O & 'threadId'] ? RunMethods<never, O & {
+    threadId: null;
+}, E, null> & RunMethods<never, O, E, Id> : {});
+type RunMethods<C, O, E extends Mode, I extends Id> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
-} ? Enabled : false) ? TextRunner<C, O> : StructuredRunner<Omit<O, 'output'>> & TextRunner<C, O>;
-interface StructuredRunner<O> {
+} ? Enabled : false) ? TextRunner<C, O, I> : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
+interface StructuredRunner<O, I extends Id> {
     run: <S extends z.ZodType>(message: AgentInput, options: O & {
         output: S;
-    }) => Promise<Turn<z.output<S>>>;
+    }) => Promise<Identified<z.output<S>, I>>;
     runStreamed: <S extends z.ZodType>(message: AgentInput, options: O & {
         output: S;
-    }) => StreamedTurn<z.output<S>>;
+    }) => StreamedTurn<z.output<S>, I>;
 }
-interface TextRunner<C, O> {
-    run: (message: AgentInput, ...args: Args<C, O>) => Promise<Turn>;
-    runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedTurn;
+interface TextRunner<C, O, I extends Id> {
+    run: (message: AgentInput, ...args: Args<C, O>) => Promise<Identified<never, I>>;
+    runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedTurn<never, I>;
 }
 type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
 } & (E extends {
     interrupts: true;
 } ? {
-    resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Turn>;
+    resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
 } : {}) & (E extends {
     checkpoints: true;
 } ? {
-    recover: (runId: string, ...args: Args<C, O>) => Promise<Turn>;
+    recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
     discard(runId: string, options?: Omit<O, 'context'> & {
         context?: never;
         limits?: never;
@@ -429,17 +438,19 @@ type ThreadMethods<C, O, E extends Mode> = {
     }): Promise<boolean>;
 } : {});
 export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
-export interface Agent<C extends object = object, Name extends string = string> extends Runner<C, RunOptions<C, Name>> {
+export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & {
     startThread: (options?: ThreadOptions) => Thread<C, Name>;
     resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
-}
+};
 type Scoped = {
     scope: readonly [
         string,
         ...string[]
     ];
 };
-export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped, E> & {
+export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? {} : {
+    threadId?: string | undefined;
+}), E> & {
     startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
     resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
 };
@@ -461,11 +472,13 @@ type ProtectedThreadRun = ProtectedRun & {
 export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> & ThreadMethods<object, ProtectedThreadRun, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & {
     principal: P;
-    threadId?: string | undefined;
+    threadId?: string | null | undefined;
 };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
     principal: P;
-}, AuthenticatedRunOptions<P>, E> & {
+}, AuthenticatedRunOptions<P> & (E extends undefined ? {} : {
+    threadId?: string | undefined;
+}), E> & {
     startThread: (options: Owner<P>) => AuthenticatedThread<E>;
     resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
 };
@@ -853,7 +866,7 @@ export type ThreadRunOptions<C extends object = object, Name extends string = st
 };
 export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & OwnerOptions & {
     output?: never;
-    threadId?: string | undefined;
+    threadId?: string | null | undefined;
 };
 
 // agent/response.d.ts
@@ -1174,7 +1187,7 @@ export type Trace = readonly TraceEntry[];
 export interface TurnDetails {
     runId: string;
     text: string;
-    threadId: string;
+    threadId: string | null;
     usage: Usage;
     budget?: Budget;
     trace: Trace;
@@ -1197,13 +1210,14 @@ type Result<Success> = TurnDetails & (({
     errorCode?: never;
 } & Success) | ({
     finishReason: 'interrupted';
+    threadId: string;
     interrupt: Interrupt;
     errorCode?: never;
 } & PublicResponse) | ({
     finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>;
     errorCode: AgentErrorCode;
 } & PublicResponse));
-export type Turn<T = never> = Result<Completed<T>>;
+export type RunResult<T = never> = Result<Completed<T>>;
 export type RequestTurn<T> = Result<{
     output: T;
 } & PublicResponse>;
@@ -1926,7 +1940,7 @@ export type ThreadProgress = ProgressEvent;
 export type RunEvent<T> = ThreadProgress | {
     type: 'turn.started';
     runId: string;
-    threadId: string;
+    threadId: string | null;
 } | {
     type: 'turn.completed';
     runId?: string;
@@ -2074,7 +2088,7 @@ export type { AgentAuth } from './agent/authorization.js';
 export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedTurn, TurnEvent, } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeTurn } from './usage/summary.js';
-export { FinishReason, type Turn, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
+export { FinishReason, type RunResult, type TurnResponse, type Usage, type Budget } from './agent/turn.js';
 export type { ToolContext } from './tools/terminal.js';
 export { tool, type AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export { definePermissions, type PermissionCatalog, type PermissionedTool, type PortableRead, type ToolOperation, } from './tools/registry.js';
@@ -3955,13 +3969,14 @@ export interface Interrupt {
 }
 export type TurnResponse = {
     text: string;
-    threadId: string;
+    threadId: string | null;
     usage: TokenReport['usage'];
     budget?: TokenBudget;
 } & ({
     finishReason: 'completed';
 } | {
     finishReason: 'interrupted';
+    threadId: string;
     interrupt: Interrupt;
 });
 
@@ -4220,9 +4235,9 @@ export declare function createReservationStore<Scope>({ update, holdTtlMs }: Sto
 };
 
 // usage/summary.d.ts
-import type { Turn, Usage } from '../agent/turn.js';
+import type { RunResult, Usage } from '../agent/turn.js';
 type Counts = Pick<Usage, 'inputTokens' | 'outputTokens'>;
-export declare function summarizeTurn(turn: Pick<Turn, 'trace' | 'usage'>, ...external: readonly (Counts | undefined)[]): Counts & {
+export declare function summarizeTurn(turn: Pick<RunResult, 'trace' | 'usage'>, ...external: readonly (Counts | undefined)[]): Counts & {
     completedTools: readonly string[];
     model: string | null;
 };

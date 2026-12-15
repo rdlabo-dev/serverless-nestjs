@@ -7,7 +7,7 @@ export type ThreadProgress = ProgressEvent;
 // Events carry no tool arguments, private observations or unreviewed drafts.
 export type RunEvent<T> =
   | ThreadProgress
-  | { type: 'turn.started'; runId: string; threadId: string }
+  | { type: 'turn.started'; runId: string; threadId: string | null }
   | { type: 'turn.completed'; runId?: string; turn: T };
 export function streamTurn<T>(start: (emit: (event: RunEvent<T>) => void) => Promise<T>) {
   const pending: RunEvent<T>[] = [];

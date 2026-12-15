@@ -27,6 +27,32 @@ the same checks, escalation rules, evidence handling and accounting.
 Only the host knows which records the user can access and which operations
 are safe to perform.
 
+## Execution boundaries
+
+An agent defines the available operations and provider. A run owns one attempt
+to execute a command. A thread connects runs for one authorized conversation.
+A one-off run uses the same policy, loop and accounting without reading or
+saving chat history. Each run returns a `RunResult`.
+
+| Boundary | Contract |
+| --- | --- |
+| Host → tools | Resolve trusted identity and services per request. Check business rules at the operation. |
+| Chat and MCP → tools | Share validation, permissions, approval and public result projection. MCP clients own their loop. |
+| Thread → run | Lock by owner before resolving current access. Persist evidence and receipts without service objects or grants. |
+| Run → provider | Check model capabilities before routing. Keep transport and provider details out of execution policy. |
+| Run → usage | Settle once even after cancellation, a failed save or a closed stream. Observers never authorize work or settle charges. |
+| Run → transport | Project public responses explicitly. Keep prompts, arguments and execution IDs server-side. |
+
+A checkpoint identifies the original operation. Each new attempt has its own
+observation ID and accounts only for new work. Recovery rechecks ownership,
+execution version and billing scope. Reconcile uncertain writes before continuing.
+The lifetime includes persistence and lock release even after HTTP headers are sent.
+
+See [recovery](execution.md), [usage](usage.md) and [distribution tests](../test/README.md).
+The runtime should depend on operation and provider contracts. SDK bindings,
+schema conversion and telemetry export belong at the edges. The current
+[peer matrix](README.md#compatibility-before-10) describes installed dependencies.
+
 ## A booking across turns
 
 | Situation                                                              | What the assistant should do                                               |
@@ -42,7 +68,7 @@ The managed assistant keeps a compact index of the full conversation and a separ
 
 ## The turn loop
 
-One `run` is a **turn**. Each answer-model sample is a **step**.
+A conversational run produces one **turn**. Each answer-model sample is a **step**.
 Jev classifies a nonempty question once and reviews each eligible proposal.
 Checks consume tokens but do not consume generation steps.
 

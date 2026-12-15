@@ -169,7 +169,7 @@ if `limits.maxTokens` is also set. The runtime settles observed
 usage once even on failure or cancellation. Use `contextBytes` for the byte limit on conversation history. Numeric `budget` values are rejected.
 
 For text agents, tool exceptions and storage failures return a failed
-[Turn](api.md#completion-and-recovery). The result retains observed usage and
+[RunResult](api.md#completion-and-recovery). The result retains observed usage and
 the balance if settlement returned one. A failed settlement leaves the balance
 unknown. Reconcile with the account before retrying. A transport
 that fails before reporting usage may leave some charges unknown. The host
