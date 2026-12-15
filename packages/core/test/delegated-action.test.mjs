@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAgent, asTool, tool, ToolKind } from '@agent-inside/core';
+import { createBudget, createAgent, asTool, tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 
-function fixture() {
+function fixture(budget) {
   const store = lockedStore();
   const calls = [], writes = [], events = [];
   const build = (approval = { summary: 'Reserve red?', version: 'r1' }, version = 'v1', auth, local = false) => {
@@ -19,7 +19,7 @@ function fixture() {
     });
     const child = createAgent({ provider: actionSdk(calls), tools: { reserve } });
     return createAgent({
-      provider: actionSdk(calls, { message: 'Reserve red' }),
+      ...(budget && { budget }), provider: actionSdk(calls, { message: 'Reserve red' }),
       ...(auth && { auth }),
       tools: { reserve: local ? reserve : asTool(child, {
         action: 'reserve', description: 'Reserve inventory', ...(auth && { permissions: ['write'] }),
@@ -86,4 +86,12 @@ test('reconcile a committed delegated write after receipt loss', async () => {
   store.save = save;
   assert.equal((await resume()).finishReason, 'completed');
   assert.equal(writes.length, 1);
+});
+test('the child cannot turn a dispatch limit into a missing confirmation error', async () => {
+  const { build, writes } = fixture(createBudget({
+    limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }],
+  }));
+  const result = await build().startThread(options).run('Reserve red');
+  assert.equal(result.finishReason, 'budget_exceeded');
+  assert.deepEqual(writes, []);
 });

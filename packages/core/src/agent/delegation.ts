@@ -60,9 +60,10 @@ export function asTool(child: object, options: { description: string; action?: s
       // Only the parent owns the pending command and claim. Resume never runs the child model.
       const operation = {
         ...definition, confirmation: true,
-        async execute(call: ToolCall): Promise<never> {
+        async execute(call: ToolCall): Promise<undefined> {
           try {
             await dispatch(call);
+            if (dispatches.get(call)?.parent.budgetStopped) return;
           } catch (error) {
             if (error instanceof Pause) toolOutcomes.get(call)?.('confirmation_required');
             throw error;
