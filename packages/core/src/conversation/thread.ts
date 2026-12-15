@@ -18,7 +18,7 @@ import {
   threadKey,
   type ThreadStore,
 } from './thread-store.js';
-import { streamTurn, type RunEvent } from './events.js';
+import { streamTurn, type RunEvent, type StreamSignal } from './events.js';
 
 interface StructuredOptions extends NoRunLimits {
   auth?: never;
@@ -131,7 +131,7 @@ export function threadMethods<R extends object | string>(
       message: string,
       observation: Observation,
       signal?: AbortSignal,
-      emit?: (event: StructuredTurnEvent<R>) => void,
+      emit?: (event: StreamSignal) => void,
     ): Promise<StructuredTurn<R>> {
       signal?.throwIfAborted();
       if (typeof message !== 'string' || !message.trim()) throw new TypeError('Expected a nonempty message');
@@ -139,7 +139,7 @@ export function threadMethods<R extends object | string>(
       signal?.throwIfAborted();
       if (!fresh && !state) throw new StructuredThreadError(agentError('thread_not_found'));
       if ((fresh && state) || blocksNewRun(state)) throw new StructuredThreadError(agentError('thread_conflict'));
-      emit?.({ type: 'turn.started', runId: observation.runId, threadId: id });
+      emit?.(observation.streamStart(id));
       const {
         result: { reply, usage, budget, trace, errorCode },
         next,

@@ -238,13 +238,13 @@ test('a failed generation and retry settle once even after unsubscribe and obser
     provider,
     budget: { limitTokens: 100000 },
     onEvent(event) {
-      if (event.type === 'turn.completed') totals.push(event.totalTokens);
+      if (event.type === 'run.completed') totals.push(event.totalTokens);
       throw Error('observer offline');
     },
   });
   const { events, result } = agent.runStreamed('hi');
   for await (const event of events) {
-    assert.equal(event.type, 'turn.started');
+    assert.equal(event.type, 'run.started');
     break;
   }
   const turn = await result;

@@ -1922,7 +1922,19 @@ export type ProgressEvent = Readonly<(Step & {
     verdict: NonNullable<Sample['verdict']> | 'unavailable';
 })>;
 export type Rejection = 'unavailable' | 'invalid_arguments' | 'multiple_calls' | 'review_rejected' | 'budget_exceeded';
-export type AgentEvent = ProgressEvent | Readonly<{
+export interface EventMetadata {
+    readonly runId: string;
+    readonly rootRunId: string;
+    readonly parentRunId?: string;
+    readonly sequence: number;
+    readonly timestamp: number;
+}
+export type AgentEvent = EventMetadata & EventBody;
+export type EventBody = ProgressEvent | Readonly<{
+    type: 'usage.recorded';
+    runId: string;
+    entry: import('../usage/records.js').UsageRecord;
+} | {
     type: 'tool.rejected';
     runId: string;
     reason: Rejection;
@@ -1934,11 +1946,11 @@ export type AgentEvent = ProgressEvent | Readonly<{
     runId: string;
     resolution: 'approved' | 'declined' | 'expired' | 'invalidated';
 } | {
-    type: 'turn.started';
+    type: 'run.started';
     runId: string;
     startedAt: number;
 } | {
-    type: 'turn.completed';
+    type: 'run.completed';
     runId: string;
     startedAt: number;
     durationMs: number;
@@ -1953,17 +1965,16 @@ export type TraceTiming = Timing & {
 };
 
 // conversation/events.d.ts
-import type { ProgressEvent } from './event-types.js';
-export type ThreadProgress = ProgressEvent;
-export type RunEvent<T> = ThreadProgress | {
-    type: 'turn.started';
-    runId: string;
+import type { AgentEvent, EventMetadata, ProgressEvent } from './event-types.js';
+export type ThreadProgress = ProgressEvent & EventMetadata;
+type Live = ThreadProgress | (EventMetadata & {
+    type: 'run.started';
     threadId: string | null;
-} | {
-    type: 'turn.completed';
-    runId?: string;
+});
+export type RunEvent<T> = Live | (EventMetadata & {
+    type: 'run.completed';
     turn: T;
-};
+});
 
 // conversation/session.d.ts
 import type { Entry, PackedTurns } from '../context/history.js';

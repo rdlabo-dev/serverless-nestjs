@@ -90,7 +90,14 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   const samples: Sample[] = [];
   const trace = observation.entries;
   function add(sample: Sample, status?: 'failed' | 'cancelled') {
-    if (sample.stage === 'generate' && difficulty) sample = { ...sample, difficulty };
+    // Normalize provider metadata before pricing, tracing or publishing it.
+    sample = { ...sample };
+    for (const field of ['inputTokens', 'outputTokens', 'cachedInputTokens'] as const)
+      if (tokenCount(sample[field]) === undefined) delete sample[field];
+    if (typeof sample.model !== 'string') delete sample.model;
+    if (sample.usageStatus !== undefined && !['reported', 'estimated', 'unknown'].includes(sample.usageStatus))
+      sample.usageStatus = 'unknown';
+    if (sample.stage === 'generate' && difficulty) sample.difficulty = difficulty;
     // Reject invalid increments before they can reduce spend or poison settlement.
     if (!Number.isSafeInteger(sample.tokens) || sample.tokens < 0 || !Number.isSafeInteger(tokens + sample.tokens)) {
       const invalid = {
@@ -118,9 +125,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
       validRate(rate.output) &&
       (rate.cachedInput === undefined || validRate(rate.cachedInput)) &&
       sample.inputTokens !== undefined &&
-      sample.outputTokens !== undefined &&
-      tokenCount(sample.inputTokens) !== undefined &&
-      tokenCount(sample.outputTokens) !== undefined
+      sample.outputTokens !== undefined
     ) {
       const hit = sample.cachedInputTokens ?? 0;
       const cached = Number.isSafeInteger(hit) && hit >= 0 && hit <= sample.inputTokens ? hit : 0;

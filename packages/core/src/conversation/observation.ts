@@ -7,7 +7,7 @@ import type { Sample, TraceEntry } from '../usage/accounting.js';
 import type { Tier } from '../routing/route-model.js';
 import { toolOutcomes, type ToolCall } from '../tools/arguments.js';
 
-import type { AgentEvent, Observer, ProgressEvent, StageStatus, Step, ToolStatus, TraceTiming } from './event-types.js';
+import type { EventBody, EventMetadata, Observer, ProgressEvent, StageStatus, Step, ToolStatus, TraceTiming } from './event-types.js';
 function clock() {
   const start = performance.now();
   return () => Math.max(0, performance.now() - start);
@@ -15,7 +15,9 @@ function clock() {
 
 export class Observation {
   readonly runId = crypto.randomUUID();
-  readonly meter = new Meter(this.runId);
+  readonly meter = new Meter(this.runId, entry =>
+    this.notify({ type: 'usage.recorded', runId: this.runId, entry }));
+  private eventSequence = 0;
   readonly startedAt = Date.now();
   readonly elapsed = clock();
   private sequence = 0;
@@ -43,14 +45,29 @@ export class Observation {
   maxStepsReached = false;
   constructor(
     private readonly observer?: Observer,
-    private readonly stream?: (event: ProgressEvent) => void,
+    private readonly stream?: (event: ProgressEvent & EventMetadata) => void,
   ) {}
-  notify(event: AgentEvent) {
-    observe(this.observer, Object.freeze(event));
+  notify<T extends EventBody>(event: T): T & EventMetadata {
+    const stamped = {
+      ...event,
+      runId: this.runId,
+      rootRunId: this.runId,
+      sequence: ++this.eventSequence,
+      timestamp: event.type === 'run.started' ? this.startedAt : Date.now(),
+    };
+    Object.freeze(stamped);
+    observe(this.observer, stamped);
+    return stamped;
+  }
+  streamStart(threadId: string | null) {
+    return Object.freeze({
+      type: 'run.started' as const, threadId, runId: this.runId, rootRunId: this.runId,
+      sequence: 1, timestamp: this.startedAt,
+    });
   }
   private publish(event: ProgressEvent) {
-    this.notify(event);
-    this.stream?.(event);
+    const stamped = this.notify(event);
+    this.stream?.(stamped);
   }
   private step(): Step {
     return {

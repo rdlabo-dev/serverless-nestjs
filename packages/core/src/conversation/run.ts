@@ -3,7 +3,8 @@ import { responseCode, type AgentErrorCode } from '../transport/errors.js';
 import { BudgetDenied } from '../transport/http.js';
 import { StructuredThreadError } from './thread-error.js';
 import { Observation } from './observation.js';
-import type { Observer, ProgressEvent } from './event-types.js';
+import type { Observer } from './event-types.js';
+import type { StreamSignal } from './events.js';
 
 interface Outcome {
   usage: { totalTokens: number; budgetStopped?: boolean };
@@ -19,11 +20,11 @@ export async function observeRun<T extends Outcome>(
   observer: Observer | undefined,
   signal: AbortSignal | undefined,
   work: (run: Observation) => Promise<T>,
-  stream?: (event: ProgressEvent) => void,
+  stream?: (event: StreamSignal) => void,
 ): Promise<T> {
   const run = new Observation(observer, stream);
   const { runId, startedAt } = run;
-  run.notify({ type: 'turn.started', runId, startedAt });
+  run.notify({ type: 'run.started', runId, startedAt });
   let result: T | undefined;
   let errorCode: AgentErrorCode | undefined;
   try {
@@ -48,8 +49,8 @@ export async function observeRun<T extends Outcome>(
     const status =
       result?.finishReason ??
       (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed');
-    run.notify({
-      type: 'turn.completed',
+    const end = run.notify({
+      type: 'run.completed',
       runId,
       startedAt,
       status,
@@ -57,5 +58,6 @@ export async function observeRun<T extends Outcome>(
       durationMs: run.elapsed(),
       totalTokens: result?.usage.totalTokens ?? run.tokens,
     });
+    stream?.(end);
   }
 }

@@ -97,7 +97,7 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
   assert.deepEqual(
     observed.map((e) => (e.type === 'stage.started' ? e.stage : e.type)),
     [
-      'turn.started',
+      'run.started',
       'classify',
       'stage.completed',
       'route.selected',
@@ -108,7 +108,7 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
       'review.completed',
       'tool.started',
       'tool.completed',
-      'turn.completed',
+      'run.completed',
     ],
   );
   assert.deepEqual(observed.at(-1).turn, await result);
@@ -375,12 +375,12 @@ test('structured SSE headers do not close the run while generation is pending', 
   });
   const response = await agent.handle(request({ message: 'private' }), { stream: true });
   assert.match(response.headers.get('content-type'), /event-stream/);
-  assert.equal(events[0].type, 'turn.started');
-  assert.ok(!events.some((e) => e.type === 'turn.completed'));
+  assert.equal(events[0].type, 'run.started');
+  assert.ok(!events.some((e) => e.type === 'run.completed'));
   release();
   const body = await response.text();
   assert.doesNotMatch(body, /runId|stepId/);
-  assert.equal(events.filter((e) => e.type === 'turn.completed').length, 1);
+  assert.equal(events.filter((e) => e.type === 'run.completed').length, 1);
   assert.equal(events.at(-1).totalTokens, 4);
   assert.doesNotMatch(JSON.stringify(events), /private/);
 });
@@ -409,7 +409,7 @@ test('thread HTTP observes lock release failures after a successful write', asyn
   const { agent } = setup({ threads, onEvent: (e) => events.push(e) });
   await assert.rejects(agent.startThread().handle(request({ message: 'question' })), /release/);
   assert.deepEqual(
-    events.filter((e) => e.type === 'turn.completed').map((e) => [e.status, e.totalTokens]),
+    events.filter((e) => e.type === 'run.completed').map((e) => [e.status, e.totalTokens]),
     [['error', 4]],
   );
 });
@@ -438,7 +438,7 @@ test('custom admission denials share the same code across turn and observer with
     assert.equal(await turn.toResponse().text(), 'original');
     await createStructuredAgent({ provider, ...options }).ask('hi');
     assert.deepEqual(
-      events.filter((e) => e.type === 'turn.completed').map((e) => e.errorCode),
+      events.filter((e) => e.type === 'run.completed').map((e) => e.errorCode),
       [code, code],
     );
   }

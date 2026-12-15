@@ -269,7 +269,7 @@ test('preflight failures complete the iterator without starting a metered run', 
     const { events, result } = agent.runStreamed(message, options);
     const emitted = [];
     for await (const event of events) emitted.push(event.type);
-    assert.deepEqual(emitted, ['turn.completed']);
+    assert.deepEqual(emitted, ['run.completed']);
     assert.equal((await result).usage.totalTokens, 0);
   }
   assert.deepEqual(observed, []);

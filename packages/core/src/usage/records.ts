@@ -16,13 +16,15 @@ export interface UsageRecord {
 export class Meter {
   private readonly records: UsageRecord[] = [];
   runId: string;
-  constructor(private readonly attemptId: string) {
+  constructor(private readonly attemptId: string, private readonly recorded?: (entry: UsageRecord) => void) {
     this.runId = attemptId;
   }
 
   private append(entry: Omit<UsageRecord, 'id' | 'runId'>) {
     const id = this.attemptId + '/' + (this.records.length + 1);
-    this.records.push(Object.freeze({ ...entry, runId: this.runId, id }));
+    const record = Object.freeze({ ...entry, runId: this.runId, id });
+    this.records.push(record);
+    this.recorded?.(record);
   }
 
   model(sample: Sample, estimate?: string) {

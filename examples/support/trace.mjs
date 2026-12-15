@@ -1,7 +1,7 @@
 // Render only allowlisted metadata. A review points back to its own attempt.
 export function printEvent(event) {
   switch (event.type) {
-    case 'turn.started':
+    case 'run.started':
       console.log('Run', event.runId);
       break;
     case 'route.selected':
@@ -24,7 +24,7 @@ export function printEvent(event) {
     case 'tool.completed':
       console.log('#' + event.stepId, 'tool', event.name, event.durationMs.toFixed(1) + 'ms', event.status);
       break;
-    case 'turn.completed':
+    case 'run.completed':
       console.log(event.status, event.totalTokens, 'tokens', event.durationMs.toFixed(1) + 'ms');
       break;
   }

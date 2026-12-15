@@ -317,7 +317,7 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
       provider,
       rates,
       onEvent(event) {
-        if (event.type === 'turn.completed') observed.push(event.totalTokens);
+        if (event.type === 'run.completed') observed.push(event.totalTokens);
       },
     }).run('hello');
     assert.equal(usage.totalTokens, tokens + 4);

@@ -792,7 +792,7 @@ for (const kind of ['sdk', 'direct'])
     assert.ok(turn.usage.totalTokens > 0);
     assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
     assert.deepEqual(
-      events.filter((e) => e.type === 'turn.completed').map((e) => e.totalTokens),
+      events.filter((e) => e.type === 'run.completed').map((e) => e.totalTokens),
       [turn.usage.totalTokens],
     );
     assert.equal(aborted, true);

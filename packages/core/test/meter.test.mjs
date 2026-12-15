@@ -66,3 +66,17 @@ test('failed calls keep partial token counts as a lower bound', () => {
   ledger.add({ stage: 'review', tokens: 0, inputTokens: 0, usageStatus: 'unknown' }, 'failed');
   assert.equal(ledger.total().entries[1].quantity, 0);
 });
+
+import { Observation } from '../dist/conversation/observation.js';
+
+test('non-scalar provider metadata cannot reach observers or the ledger', () => {
+  const events = [];
+  const ledger = usageLedger(undefined, undefined, new Observation(event => events.push(event)));
+  const privateData = { secret: 'private-value' };
+  ledger.add({ stage: 'generate', tokens: 3, model: privateData, usageStatus: privateData,
+    inputTokens: privateData, outputTokens: privateData, cachedInputTokens: privateData });
+  const { entry } = events.find(event => event.type === 'usage.recorded');
+  assert.equal(entry.source, 'model');
+  assert.equal(entry.status, 'unknown');
+  assert.doesNotMatch(JSON.stringify([events, ledger.total(), ledger.trace()]), /private-value/);
+});

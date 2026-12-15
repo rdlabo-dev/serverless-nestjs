@@ -1,7 +1,7 @@
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
-import type { TurnEvent } from './contracts.js';
+import type { StreamSignal } from '../conversation/events.js';
 import { Pause, type InterruptDecision } from '../tools/confirmation.js';
 import { decision, type ExecutionServices } from './interrupt.js';
 import type { InvocationLimits } from '../usage/invocation.js';
@@ -75,7 +75,7 @@ export function bindAgent(
     async function submit(
       command: RunCommand,
       settings: ExecutionOptions,
-      emit?: (event: TurnEvent) => void,
+      emit?: (event: StreamSignal) => void,
       control?: Control,
     ): Promise<RunResult> {
       if (command.kind === 'start' && (typeof command.input !== 'string' || !command.input.trim()))
@@ -187,7 +187,7 @@ export function bindAgent(
         signal,
         async (observation) => {
           const run = new RunContext(id, observation, request, command, control);
-          emit?.({ type: 'turn.started', threadId: run.threadId, runId: run.runId });
+          emit?.(observation.streamStart(run.threadId));
           try {
             const result = await (lock ? serialize(store, lock, () => execute(run)) : execute(run));
             return run.finish(result);
@@ -241,7 +241,7 @@ export function bindAgent(
     async function run(
       message: AgentInput,
       settings: ThreadRunOptions = {},
-      emit?: (event: TurnEvent) => void,
+      emit?: (event: StreamSignal) => void,
       control?: Control,
     ) {
       if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
@@ -279,7 +279,7 @@ export function bindAgent(
   }
 
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
-  async function run(message: AgentInput, settings: RunOptions = {}, emit?: (event: TurnEvent) => void, control?: Control) {
+  async function run(message: AgentInput, settings: RunOptions = {}, emit?: (event: StreamSignal) => void, control?: Control) {
     const { threadId } = settings;
     if (threadId != null && !validThreadId(threadId))
       return finishTurn(crypto.randomUUID(), undefined, { errorCode: 'thread_not_found' });

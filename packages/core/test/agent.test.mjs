@@ -9,8 +9,8 @@ async function consume({ events, result }) {
   const log = [];
   for await (const event of events) log.push(event);
   const turn = await result;
-  assert.equal(log[0].type, 'turn.started');
-  assert.equal(log.at(-1).type, 'turn.completed');
+  assert.equal(log[0].type, 'run.started');
+  assert.equal(log.at(-1).type, 'run.completed');
   assert.equal(log.at(-1).turn, turn);
   return turn;
 }
