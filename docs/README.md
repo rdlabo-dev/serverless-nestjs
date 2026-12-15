@@ -15,6 +15,12 @@ Run `npm ci` and `npm run preview` at the repository root. The consumer tests in
 
 Start with [one conversation](../README.md#first-conversation).
 
+For a task that changes mid-run, see [steering and recovery](execution.md#correct-a-running-task).
+Use a [deterministic screen reply](screen.md) when the application can compute
+the answer from a trusted read. Let the model choose further reads when the
+task requires comparisons or a proposal. Keep the decision to commit a
+change behind [authorization and approval](confirmation.md).
+
 ## Five concepts
 
 A **Provider** connects models. A **Tool** exposes one app operation.
