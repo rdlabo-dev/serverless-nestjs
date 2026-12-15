@@ -32,6 +32,7 @@ export function structuredTools<Context extends object, Reply>(options: {
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
   const successfulSteps = new Set<number>();
+  let readOnly = !!catalog && !!options.metadata?.read && options.metadata.read !== 'other';
   // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
     if (options.observation.control?.instructions.length) return { read: 'other' };
@@ -48,7 +49,9 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
-    if (successfulSteps.size && catalog && options.metadata?.read && options.metadata.read !== 'other') {
+    // A successful follow-up clears the repair verdict, but must not reopen actions.
+    if (progress.revisingAnswer) readOnly = true;
+    if (successfulSteps.size && readOnly) {
       tools = tools.filter((tool) => lookup in tool || replyKind(tool) !== undefined);
     }
     const input = [...prepared.input];
@@ -91,10 +94,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       required = undefined;
     } else if (scope) {
       target = scope.required;
-    } else if (progress.revisingAnswer) {
-      tools = tools.filter((tool) => lookup in tool || replyKind(tool) === 'answer');
-      required = undefined;
-    } else if (catalog && evidence.length && correction) {
+    } else if (catalog && evidence.length && correction && !progress.revisingAnswer) {
       target ??= ReplyTool.Answer;
     }
     if (target) {

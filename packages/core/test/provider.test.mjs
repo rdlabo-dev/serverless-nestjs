@@ -64,8 +64,8 @@ test('per-run output limits use only compatible models after overrides', async (
   assert.deepEqual(calls, [['small', undefined], ['large', 32], ['large', 32]]);
 });
 
-for (const path of ['direct', 'sdk']) for (const correction of [false, true]) {
-  const scenario = correction ? 'after review rejects a premature answer' : 'after a single-read classification';
+for (const path of ['direct', 'sdk']) for (const repairRoute of [null, 'stock', 'other']) {
+  const scenario = repairRoute ? 'after answer rejection on route ' + repairRoute : 'after a single-read classification';
   test(path + ' can complete a two-read question ' + scenario, async () => {
     const executed = [];
     const offers = [];
@@ -94,14 +94,14 @@ for (const path of ['direct', 'sdk']) for (const correction of [false, true]) {
     let rejected = false;
     async function decide({ questions }) {
       if (questions.difficulty && questions.read) classified = true;
-      if (correction && questions.review && offers.length === 2) {
+      if (repairRoute && questions.review && offers.length === 2) {
         rejected = true;
         return { tokens: 1, answers: { review: choice('unsupported') } };
       }
       return {
         tokens: 1,
         answers: questions.difficulty
-          ? { difficulty: choice('routine'), read: choice('stock') }
+          ? { difficulty: choice('routine'), read: choice(repairRoute ?? 'stock') }
           : { review: choice('accept') },
       };
     }
@@ -113,7 +113,7 @@ for (const path of ['direct', 'sdk']) for (const correction of [false, true]) {
       const stock = evidence.includes('"availableUnits":12');
       const sales = evidence.includes('"soldUnits":7');
       if (!stock && names.includes('stock')) return { name: 'stock', args: { sku: 'red' } };
-      if ((!correction || rejected) && !sales && names.includes('sales')) return { name: 'sales', args: { sku: 'red' } };
+      if ((!repairRoute || rejected) && !sales && names.includes('sales')) return { name: 'sales', args: { sku: 'red' } };
       const message = stock && sales ? '12 available, 7 sold' : 'Incomplete';
       return { name: 'answer_question', args: { message } };
     }
@@ -144,8 +144,9 @@ for (const path of ['direct', 'sdk']) for (const correction of [false, true]) {
     const agent = path === 'direct' ? createAgent({ provider: direct, tools }) : createSdkAgent({ provider: sdk, tools });
     const result = await agent.run('How many red bottles are available and how many sold?');
     assert.ok(classified);
-    assert.equal(rejected, correction);
-    assert.ok(offers.every(names => !names.includes('update')));
+    assert.equal(rejected, !!repairRoute);
+    const restricted = repairRoute === 'other' ? offers.slice(2) : offers;
+    assert.ok(restricted.every(names => !names.includes('update')), JSON.stringify(offers));
     assert.deepEqual(executed, [['stock', 'red'], ['sales', 'red']], JSON.stringify(offers));
     assert.equal(result.finishReason, 'completed');
     assert.equal(result.text, '12 available, 7 sold');
