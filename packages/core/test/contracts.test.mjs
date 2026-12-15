@@ -149,7 +149,7 @@ test('browser client receives the public turn report', async () => {
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { tool as portable } from '@agent-inside/core/tools';
+import { createToolCatalog, tool as portable } from '@agent-inside/core/tools';
 
 function actionWorkers(log) {
   let first = true;
@@ -183,6 +183,72 @@ function actionWorkers(log) {
 }
 
 function testAgentContract(name, connect) {
+  for (const resume of [false, true]) for (const phase of ['approve', 'execute']) {
+    test(name + ' reports action failure at ' + phase + ', resume=' + resume, async () => {
+      let approvals = 0, writes = 0;
+      const reserve = portable({
+        kind: ToolKind.Action, description: 'Reserve', inputSchema: z.strictObject({ sku: z.string() }),
+        approve() {
+          if (resume && ++approvals === 1) return { summary: 'Reserve red', version: '1' };
+          if (phase === 'approve') throw Error('private approval error');
+          return resume ? { summary: 'Reserve red', version: '1' } : true;
+        },
+        execute() {
+          writes++;
+          throw Error('private write error');
+        },
+      });
+      const agent = createAgent({
+        provider: connect([]), tools: { reserve }, storage: { conversations: lockedStore() },
+        execution: { interrupts: true, checkpoints: true, version: '1' },
+      });
+      const thread = agent.startThread({ scope: ['owner'] });
+      const first = await thread.run('Reserve red');
+      const turn = resume ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true }) : first;
+      assert.equal(writes, Number(phase === 'execute'));
+      assert.equal(turn.errorCode, 'internal_error');
+      assert.equal(turn.text, phase === 'approve' ? 'Action was not executed.' : 'Action outcome unknown. Check before retrying.');
+      assert.equal((await turn.toResponse().json()).message, turn.text);
+      assert.equal(turn.trace.find(row => row.stage === 'tool').status, 'failed');
+      assert.doesNotMatch(JSON.stringify(turn), /private (approval|write) error/);
+    });
+  }
+
+  for (const phase of ['reauthorization', 'execution']) {
+    test(name + ' catalog failure during ' + phase, async () => {
+      let checks = 0, writes = 0;
+      const catalog = createToolCatalog({
+        register: [add => add({
+          name: 'reserve', kind: 'action', permission: 'write', description: 'Reserve',
+          inputSchema: z.strictObject({ sku: z.string() }),
+          execute() {
+            writes++;
+            throw Error('response lost');
+          },
+        })],
+        visible: () => true,
+        authorize: () => { if (++checks === 2 && phase === 'reauthorization') throw Error('permission revoked'); },
+      });
+      const conversations = lockedStore();
+      const agent = createAgent({
+        provider: connect([]), tools: catalog.tools, storage: { conversations },
+        execution: { checkpoints: true, version: '1' },
+      });
+      const turn = await agent.run('Reserve red', { scope: ['owner'], ...catalog.access({}, async () => 'key') });
+      assert.equal(checks, 2);
+      const { execution } = conversations.rows.values().next().value;
+      if (phase === 'reauthorization') {
+        assert.equal(writes, 0);
+        assert.equal(turn.text, 'Action was not executed.');
+        assert.equal(execution, undefined);
+      } else {
+        assert.equal(writes, 1);
+        assert.equal(turn.text, 'Action outcome unknown. Check before retrying.');
+        assert.deepEqual(execution.write, { name: 'reserve', key: 'key', state: 'claimed' });
+      }
+    });
+  }
+
   for (const mode of ['projected', 'denied']) {
     test(name + ' action output ' + mode, async () => {
       const log = [],
@@ -908,6 +974,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     );
     assert.equal(turn.finishReason, 'cancelled');
     assert.equal(turn.trace.find((e) => e.stage === 'tool')?.status, 'cancelled');
+    assert.equal(turn.text, 'Action was not executed.');
     assert.equal(conversations.rows.values().next().value.interrupt.state, 'invalidated');
     assert.equal(writes.length, 0);
   });

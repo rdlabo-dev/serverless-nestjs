@@ -1,4 +1,4 @@
-import { completedAction, unknownAction } from '../tools/receipt.js';
+import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
@@ -266,12 +266,12 @@ export function executionFor(
       // an indeterminate result, even if the worker dies before saving the receipt.
       try {
         const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
+          observation.receipt = unexecutedAction;
           const accepted = await handler(command, { context, abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
             if (Date.now() >= command.expiresAt) throw new Expired();
-            observation.receipt = unknownAction;
-          });
+          }, () => { observation.receipt = unknownAction; });
           return accepted || undefined;
         });
         if (observation.budgetStopped) return fail('budget_exceeded');

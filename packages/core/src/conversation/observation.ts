@@ -1,4 +1,3 @@
-import { operationReceipt } from '../tools/receipt.js';
 import { delegatedProposals } from '../tools/confirmation.js';
 import { dispatches } from '../agent/delegation.js';
 import { Meter } from '../usage/records.js';
@@ -195,11 +194,11 @@ export class Observation {
     const parent = this.parent;
     const before = precedingReads(call);
     if (!before) this.parent = step.stepId;
-    const end = (status: ToolStatus, localOperation = false) => {
+    const end = (status: ToolStatus, receipt?: string) => {
       if (!toolOutcomes.delete(call)) return;
       entry.durationMs = elapsed();
       entry.status = status;
-      if (localOperation) this.receipt = operationReceipt(entry);
+      if (receipt) this.receipt = receipt;
       this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, name, status });
     };
     toolOutcomes.set(call, end);
@@ -214,13 +213,15 @@ export class Observation {
           end('completed');
           return structuredClone(prior.result) as R;
         }
-        if (journal.policy.writes.has(name))
+        if (journal.policy.writes.has(name)) {
+          let claimed: string | undefined;
           writeBoundary.set(call, {
             expiresAt: journal.row.expiresAt,
-            release: () => journal.release(),
-            claim: key => journal.claim(name, this.tokens, key),
+            release: () => journal.release(claimed),
+            claim: async key => (claimed = await journal.claim(name, this.tokens, key)),
             complete: () => journal.complete(this.tokens),
           });
+        }
       }
       if ((this.owner && !this.canSpend()) || (this.admitTool && !(await this.admitTool(name)))) {
         this.budgetStopped = true;

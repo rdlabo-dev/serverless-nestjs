@@ -134,7 +134,8 @@ export class Journal {
     await this.save(tokens);
     return key;
   }
-  async release() {
+  async release(key: string | undefined) {
+    if (this.row.write?.state !== 'claimed' || this.row.write.key !== key) return;
     delete this.row.write;
     await this.persist(this.row.facts.length ? this.row : undefined);
   }
