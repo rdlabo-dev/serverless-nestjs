@@ -22,10 +22,17 @@ const reserve = tool({
   },
   async execute(args, { context, idempotencyKey, expectedVersion }: ToolContext<Services>) {
     if (!idempotencyKey || !expectedVersion) throw new Error('Missing confirmation');
-    return context.inventory.reserveOnce(args, { idempotencyKey, expectedVersion });
+    const result = await context.inventory.reserveOnce(args, { idempotencyKey, expectedVersion });
+    if (!result.ok) throw new Error('Reservation failed');
+    return result;
   },
 });
 ```
+
+A resolved `execute` marks the operation complete. Adapt your service's result
+at this boundary. For example, the service above reports failures with
+`{ ok: false }`. A thrown error after a claim can leave the outcome unknown.
+[Reconcile it](#reconcile-an-uncertain-write) before trying the operation again.
 
 `approve` runs once at proposal time and again before a confirmed write.
 Use a side-effect-free check for this flow. Return a nonempty, user-safe

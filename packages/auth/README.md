@@ -189,9 +189,10 @@ verify live grants, leave delegation disabled.
 
 ## Cloudflare Workers
 
-Install `@cloudflare/workers-oauth-provider` (1.4.2 or compatible), bind
-`OAUTH_KV` and use Workers types. Only this subpath imports the
-[official provider](https://github.com/cloudflare/workers-oauth-provider).
+Install `@cloudflare/workers-oauth-provider@^1.4.2`, bind `OAUTH_KV` and use
+Workers types. The `/cloudflare` entry point imports the
+[official provider](https://github.com/cloudflare/workers-oauth-provider)
+directly. The `/workspace` handler loads it on demand.
 
 ```ts
 import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
@@ -245,10 +246,20 @@ PKCE, refresh and revocation. Its fixture simulates consent and must never be de
 
 ## A workspace on Cloudflare Workers
 
-Define routes once with `createWorkspaceHandler` from `@agent-inside/auth/workspace`.
-The handler loads the Workers OAuth provider on demand. For example, in Hono:
+Use `@agent-inside/auth/workspace` in a Cloudflare Worker with a KV binding,
+a workspace store and `@cloudflare/workers-oauth-provider@^1.4.2` installed.
+The handler's public types reference the Workers globals `KVNamespace` and
+`ExecutionContext`. Include your generated Workers declarations or install
+`@cloudflare/workers-types` as a dev dependency and include it in
+`compilerOptions.types` in the Worker project. Browser code can import
+`@agent-inside/auth/client` without either dependency.
+
+Use HTTPS for the resource and consent page. Keep the authenticated management
+path separate from the public routes. For example, in Hono:
 
 ```ts
+import { createWorkspaceHandler } from '@agent-inside/auth/workspace';
+
 const workspace = createWorkspaceHandler({
   resource: 'https://api.example.org/mcp/workspace',
   managementPath: '/user/mcp',

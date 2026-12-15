@@ -61,11 +61,8 @@ function buildServer<T extends PortableTools>(
   if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < 256)
     throw new RangeError('maxResultBytes must be at least 256');
   const origins = new Set(options.allowedOrigins);
-  const catalog = bindTools(options.tools).map(
-    ({ name, description, kind, parameters, execute, permits, permissions }) => {
-      if (auth && !permissions) throw new TypeError('Declare permissions on authenticated tool: ' + name);
-      if (auth?.isPermission && permissions?.some((value) => !auth.isPermission!(value)))
-        throw new TypeError('Unknown permission on tool: ' + name);
+  const catalog = bindTools(options.tools, { auth }).map(
+    ({ name, description, kind, parameters, execute, permits }) => {
       const hints = options.annotations?.[name as keyof T & string];
       const tool: Tool = {
         name,

@@ -37,6 +37,8 @@ export class RunContext {
 
   finish(result: RunResult): RunResult {
     const usage = { ...result.usage, entries: this.observation.meter.snapshot() };
-    return { ...result, usage, runId: this.originalId ?? this.runId };
+    // A confirmed write can precede admission for the answer and its ledger.
+    const trace = result.trace.length ? result.trace : this.observation.trace();
+    return { ...result, usage, trace, runId: this.originalId ?? this.runId };
   }
 }

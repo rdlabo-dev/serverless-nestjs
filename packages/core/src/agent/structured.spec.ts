@@ -7,9 +7,10 @@ async function draftTurn({
   maxTurnTokens,
   maxSteps,
   cancel,
-}: { maxTurnTokens?: number; maxSteps?: number; cancel?: AbortController } = {}) {
+  correction = 'retry',
+}: { correction?: string; maxTurnTokens?: number; maxSteps?: number; cancel?: AbortController } = {}) {
   const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-  const verdicts = ['accept', 'retry', 'accept'];
+  const verdicts = ['accept', correction, 'accept'];
   const jev: JevDecision = async ({ questions }) => {
     const key = questions.difficulty ? 'difficulty' : 'review';
     return {
@@ -65,6 +66,13 @@ it('stops after a nested draft crosses the limit and settles all its tokens', as
   expect(result.usage).toMatchObject({ totalTokens: 24, budgetStopped: true });
   expect(execute).toHaveBeenCalledOnce();
   expect(settle.mock.calls).toEqual([[result.usage]]);
+});
+
+it('never retries a terminal draft without required evidence', async () => {
+  const { result, execute, parse } = await draftTurn({ correction: 'lookup' });
+  expect(result.reply).toBe('');
+  expect(execute).toHaveBeenCalledOnce();
+  expect(parse).toHaveBeenCalledOnce();
 });
 
 it('counts the initial tool selection against the draft retry limit', async () => {

@@ -6,7 +6,8 @@ export interface AgentAuth<P, C extends object> {
   isPermission?(value: string): boolean;
   session(principal: P): {
     scope: readonly string[];
-    billingScope: readonly string[];
+    /** Defaults to scope. Supply a separate stable account when sharing a budget across owners. */
+    billingScope?: readonly string[];
     authorize(): Promise<{
       context: C;
       permissions: readonly string[];
@@ -31,7 +32,8 @@ export function bindIdentity(
   if ('scope' in identity || principal === undefined || principal === null) throw new TypeError('Supply a trusted principal instead of scope');
   const session = auth.session(principal);
   const scope = owner({ scope: session.scope });
-  const billingScope = owner({ scope: session.billingScope });
+  const account = session.billingScope;
+  const billingScope = account === undefined ? scope : owner({ scope: account });
   return {
     scope,
     billingScope,

@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
@@ -177,10 +178,18 @@ for (const kind of ['sdk', 'workers']) {
     assert.equal(result.usage.totalTokens, 14);
     assert.equal(events.filter((e) => e.type === 'review.completed').length, 1);
     assert.throws(() => result.toResponse(), /serialize/);
+    assert.throws(() => result.toResponse({ serialize: () => runInNewContext('Promise.reject(1)') }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: async () => ({ ok: true }) }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: async () => { throw Error('failed'); } }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: () => ({ n: NaN }) }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: () => ({ nested: Promise.reject(Error('failed')) }) }), /synchronously/);
+    let invoked = false;
+    for (const value of [
+      new Date(0),
+      { get data() { invoked = true; return 1; } },
+      { toJSON() { invoked = true; return 'hidden'; } },
+    ]) assert.throws(() => result.toResponse({ serialize: () => ({ value }) }), TypeError);
+    assert.equal(invoked, false);
     const wire = result.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
     assert.deepEqual(await wire.json(), { data: { available: true }, meta: { threadId: result.threadId, usage: { totalTokens: 14 } } });
     assert.equal(wire.headers.get('cache-control'), 'no-store');

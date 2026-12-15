@@ -6,7 +6,8 @@ import { createAgent, tool } from '../ai-sdk.js';
 import { MockLanguageModelV3 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { memoryBudgetStore, reservedTokens } from '../index.js';
+import { defineProvider } from '../provider.js';
+import { createAgent as createDirectAgent, memoryBudgetStore, reservedTokens } from '../index.js';
 import { openRouterJev, openRouterProvider } from '../providers/openrouter/decisions.js';
 import type { JevDecision } from '../experimental-structured.js';
 
@@ -544,6 +545,7 @@ it('mixes SDK tools and catalog reads while restricting an evidence retry to aut
   });
   const result = await assistant.ask('stock?');
   expect(result.reply).toBe('verified');
+  expect(h.seen).toEqual(['small', 'small', 'small']);
   expect(h.offered).toEqual([2, 1, 1]);
   expect(h.read).toHaveBeenCalledOnce();
   expect(other).not.toHaveBeenCalled();
@@ -738,7 +740,45 @@ it('releases the reservation on abort or catalog timeout and keeps manual prices
   }
 });
 
-it.each(['clarify', 'blocked', 'lookup'])('keeps the tier for a %s correction', async (reason) => {
+it.each(['clarify', 'blocked'] as const)('stops when lookup conflicts with %s', async (reason) => {
+  const h = setup(['guess', 'No', 'guess'], [reason, 'lookup', 'accept']);
+  const result = await managedFixture({ models: h.models, jev: h.decide }).ask('stock?');
+  expect(result.errorCode).toBe('exhausted');
+  expect(h.seen).toHaveLength(2);
+});
+
+it.each(['direct', 'sdk'])('stops %s when a required lookup has no authorized read', async (path) => {
+  const h = setup(['guessed', 'guessed'], ['lookup', 'accept']);
+  const generate = vi.fn(async () => ({
+    status: 'calls' as const,
+    calls: [{ name: 'answer_question', args: { message: 'guessed' } }],
+    tokens: 1,
+  }));
+  const agent = path === 'direct'
+    ? createDirectAgent({
+        provider: defineProvider({
+          models: 'local',
+          capabilities: { local: { tools: true, maxOutputTokens: true } },
+          decide: h.decide,
+          generate,
+        }),
+      })
+    : createAgent({ provider: { models: h.models, jev: h.decide } });
+  const result = await agent.run('stock?');
+  expect(result.finishReason).toBe('error');
+  expect(h.seen.length + generate.mock.calls.length).toBe(1);
+  expect(h.decide).toHaveBeenCalledTimes(2);
+});
+
+it('does not treat a raw SDK tool as an authorized lookup', async () => {
+  const h = setup([[call('red')], 'guessed'], ['lookup', 'accept']);
+  const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('stock?');
+  expect(result.errorCode).toBe('exhausted');
+  expect(h.seen).toEqual(['small']);
+  expect(h.read).not.toHaveBeenCalled();
+});
+
+it.each(['clarify', 'blocked'])('keeps the tier for a %s correction', async (reason) => {
   const h = setup([[call('red')], 'Which item?'], [reason, 'accept']);
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('stock?');
   expect(h.seen).toEqual(['small', 'small']);

@@ -37,6 +37,19 @@ export function turnProgress() {
   let promotions = 0;
   let awaitingReview = false;
 
+  function scope() {
+    if (access === 'answer') return 'answer';
+    if (next.status === 'repair') {
+      if (next.target === 'reads' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
+    }
+    return selected ? { required: selected } : access;
+  }
+
+  function requiresTool() {
+    const current = scope();
+    return typeof current === 'object' || current === 'lookup';
+  }
+
   return {
     selectRead(name?: string) {
       if (access === 'all' && name && name !== 'other') selected = name;
@@ -62,7 +75,7 @@ export function turnProgress() {
     },
     record(outcome: Outcome, call?: ToolCall) {
       awaitingReview = false;
-      next = nextStep(outcome, call);
+      next = nextStep(access === 'answer' && outcome === 'lookup' ? 'exhausted' : outcome, call);
       if (next.status === 'repair' && next.target === 'revise') promotions++;
       if (access !== 'answer' && next.status === 'repair') {
         if (next.target === 'reply') {
@@ -82,21 +95,19 @@ export function turnProgress() {
       return next.status === 'accepted';
     },
     // Never overwrite an earlier stop reason (notably a failed review).
-    canGenerate(remaining: number, hasCandidate = true) {
+    canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {
       if (next.status === 'stop') return false;
-      if (remaining > 0 && (hasCandidate || next.status !== 'repair')) return true;
+      // A text reply can satisfy a clarification, never a required lookup.
+      const needsCandidate = requiresTool() || (reply === 'tool' && next.status === 'repair');
+      if (remaining > 0 && (hasTool || !needsCandidate)) return true;
       next = nextStep('exhausted');
       return false;
     },
     get scope() {
-      if (access === 'answer') return 'answer';
-      if (next.status === 'repair') {
-        if (next.target === 'reply') {
-          access = 'answer';
-          selected = undefined;
-        } else if (next.target === 'reads' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
-      }
-      return selected ? { required: selected } : access;
+      return scope();
+    },
+    get requiresTool() {
+      return requiresTool();
     },
     get repair() {
       return next.status === 'repair' ? next : undefined;

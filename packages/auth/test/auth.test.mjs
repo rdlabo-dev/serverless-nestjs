@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definePermissions } from '@agent-inside/core/tools';
 import { createAuth } from '@agent-inside/auth';
+import { workspaceRoutes } from '@agent-inside/auth/client';
+import { createWorkspaceHandler } from '@agent-inside/auth/workspace';
 
 const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'paris' };
 const resource = 'https://example.com/mcp';
@@ -51,6 +53,34 @@ test('personal tokens bind the owner, resource, expiration and original grants',
   await auth.tokens.revoke(principal, id);
   assert.equal(rows.size, 0);
   await assert.rejects(auth.tokens.issue({ ...input, expiresAt: 1 }));
+});
+
+test('workspace routes include the exact metadata path advertised in the OAuth challenge', async () => {
+  for (const [path, expected] of [
+    ['/', '/.well-known/oauth-protected-resource'],
+    ['/mcp', '/.well-known/oauth-protected-resource/mcp'],
+    ['/mcp/', '/.well-known/oauth-protected-resource/mcp/'],
+  ]) {
+    const resource = 'https://example.com' + path;
+    const auth = createAuth({
+      resource,
+      oauth: { issuer: 'https://issuer.example', verify: async () => null },
+      authorize: async () => null,
+    });
+    const response = await auth.authenticate(new Request(resource));
+    assert.equal(
+      response.headers.get('www-authenticate'),
+      'Bearer resource_metadata="https://example.com' + expected + '"',
+    );
+    assert.equal(workspaceRoutes(resource).resourceMetadata, expected);
+    const handler = createWorkspaceHandler({
+      resource,
+      managementPath: '/manage',
+      consentPage: 'https://example.com/consent',
+      mcp: { authorization: 'catalog', handle: async () => new Response() },
+    });
+    assert.ok(handler.paths.includes(expected));
+  }
 });
 
 test('OAuth discovery and verifier delegation fail closed on unknown or revoked subjects', async () => {

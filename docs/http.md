@@ -99,6 +99,13 @@ principal, access version, permissions and available tools. Use a new access
 version after revoking and restoring membership. The lock key is stable across
 versions. A per-run budget defaults to the same tenant and user across scopes.
 
+With your own `AgentAuth`, use a stable owner key such as
+`scope: [user.id]`. This also identifies the default billing account. Supply
+`billingScope` only when a different account should pay. Return the current
+`accessVersion` and `credentialVersion` from `authorize` on every request.
+Change the credential version when the identity is revoked and reissued,
+even if the permissions are identical.
+
 The following examples use manual authorization.
 
 
