@@ -97,14 +97,13 @@ class Agent:
                     tools=deepcopy(self._tools), history=deepcopy(history),
                 )
                 history[-1]["verdicts"].append(response)
+            elif "approve" in request:
+                call = request["approve"]
+                response = self._approve is not None and await _invoke(
+                    self._approve, call["name"], call["args"]
+                ) is True
             elif "execute" in request:
                 batch = request["execute"]
-                first = batch[0]
-                if first["name"] in actions:
-                    if self._approve is None or await _invoke(
-                        self._approve, first["name"], deepcopy(first["args"])
-                    ) is not True:
-                        return Result(None, "confirmation_required")
                 response = await asyncio.gather(*(
                     _invoke(self._handlers[c["name"]], **c["args"]) for c in batch
                 ), return_exceptions=True)

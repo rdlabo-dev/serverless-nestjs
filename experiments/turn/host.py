@@ -7,6 +7,7 @@ from agent_inside import Agent
 
 
 async def replay(case):
+    approvals = []
     prompts, rubrics = [], []
     calls, reviewed, generations, evidence, offered = [], [], [], [], []
 
@@ -33,10 +34,14 @@ async def replay(case):
                             proposal["name"] + ":" + proposal["args"]["sku"])
             return case["reviews"][len(reviewed) - 1][1]
 
-    agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=lambda *_: True)
+    def approve(name, args):
+        approvals.append({"name": name, "args": args})
+        return case.get("approved")
+
+    agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
     result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5))
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
-    return dict(prompts=prompts, rubrics=rubrics, calls=calls, reviewed=reviewed, offered=offered, generations=generations,
+    return dict(approvals=approvals, prompts=prompts, rubrics=rubrics, calls=calls, reviewed=reviewed, offered=offered, generations=generations,
                 evidence=evidence, outcome=outcome)
 
 
