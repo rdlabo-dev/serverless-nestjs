@@ -1,0 +1,66 @@
+// Synthetic generation and charges for local replay and capturing review inputs.
+import assert from 'node:assert/strict';
+import { MockLanguageModelV3 } from 'ai/test';
+import { workersProvider } from '@agent-inside/core/cloudflare';
+
+export const ids = { routine: 'routine', reasoning: 'reasoning', advanced: 'advanced' };
+export const rates = Object.fromEntries(
+  Object.keys(ids).map((tier, i) => [tier, { input: 2 ** i, output: 2 ** (i + 1) }]),
+);
+const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+
+export function script(task, calls) {
+  const names = task.expected.ask ? [] : Object.keys(task.expected);
+  return {
+    difficulty: names.length > 1 ? 'reasoning' : 'routine',
+    read: names.length === 1 ? names[0] : 'other',
+    next() {
+      const name = names[calls.length];
+      if (name) return { name, args: { day: task.day } };
+      return { text: JSON.stringify(names.length ? Object.fromEntries(calls.map(c => [c.name, c.value])) : task.expected) };
+    },
+  };
+}
+
+export function replay({ next, difficulty = 'routine', read = 'other', review = () => 'accept' }, workers = false) {
+  function answers(input) {
+    const { questions, state } = input;
+    return questions.difficulty
+      ? { difficulty: choice(difficulty), read: choice(read) }
+      : { review: choice(review(state.proposal, input)) };
+  }
+  if (workers) return workersProvider({
+    async run(_, body) {
+      if (body.questions) {
+        return { result: { answers: answers(body), usage: { input_tokens: 1, output_tokens: 1 } } };
+      }
+      const { name = 'answer_question', args, text } = next(body);
+      assert.ok(body.tools.some(t => t.name === name), 'Unavailable tool: ' + name);
+      return {
+        status: 'completed',
+        output: [{ type: 'function_call', name, arguments: JSON.stringify(args ?? { message: text }) }],
+        usage: { total_tokens: 67 },
+      };
+    },
+  }, 'replay');
+
+  let step = 0;
+  return {
+    models: ids,
+    jev: async input => ({ answers: answers(input), tokens: 2, inputTokens: 1, outputTokens: 1, cost: 0.000001 }),
+    model: modelId => new MockLanguageModelV3({
+      modelId,
+      async doGenerate(input) {
+        const { name, args, text } = next(input);
+        return {
+          content: [name
+            ? { type: 'tool-call', toolCallId: 'c' + step++, toolName: name, input: JSON.stringify(args) }
+            : { type: 'text', text }],
+          finishReason: { unified: name ? 'tool-calls' : 'stop', raw: undefined },
+          usage: { inputTokens: { total: modelId === ids.routine ? 64 : 4 }, outputTokens: { total: 3 } },
+          warnings: [],
+        };
+      },
+    }),
+  };
+}

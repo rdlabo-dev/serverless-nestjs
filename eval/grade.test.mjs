@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from '@agent-inside/core/ai-sdk';
-import { MockLanguageModelV3 } from 'ai/test';
+import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { ToolKind } from '@agent-inside/core';
+import { z } from 'zod';
+import { replay, script } from './replay.mjs';
 import { compareReviews } from './cloudflare-review.mjs';
 import { fixture, grade, tasks } from './cases.mjs';
 test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessary clarification', () => {
@@ -49,28 +51,10 @@ for (const [id, answer, verdicts, success] of [
     const task = tasks.find(t => t.id === id);
     let attempts = 0;
     let reviews = 0;
-    const model = new MockLanguageModelV3({
-      modelId: 'local',
-      async doGenerate() {
-        const ask = ++attempts === 1 ? answer : 'week';
-        return {
-          content: [{ type: 'text', text: JSON.stringify({ ask }) }],
-          finishReason: { unified: 'stop' },
-          usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
-          warnings: [],
-        };
-      },
+    const provider = replay({
+      next: () => ({ text: JSON.stringify({ ask: ++attempts === 1 ? answer : 'week' }) }),
+      review: () => verdicts[reviews++],
     });
-    const provider = {
-      models: { routine: model, reasoning: model, advanced: model },
-      async jev({ questions }) {
-        const choice = choice => ({ type: 'choice', choice, confidence: 1 });
-        const answers = questions.difficulty
-          ? { difficulty: choice('routine') }
-          : { review: choice(verdicts[reviews++]) };
-        return { tokens: 1, answers };
-      },
-    };
     const calls = [];
     const agent = createAgent({
       provider, tools: fixture(task, calls), limits: { maxSteps: 3 },
@@ -90,3 +74,81 @@ test('review comparisons stop on a verdict the runtime cannot use', async () => 
   const review = { type: 'choice', choice: 'accept', confidence: 2 };
   await assert.rejects(compareReviews(async () => ({ answers: { review } })), /Invalid review/);
 });
+
+for (const channel of ['sdk', 'workers']) {
+  const workers = channel === 'workers';
+  test(channel + ' A05 replaces a rejected lookup before dispatch', async () => {
+    const [task] = tasks;
+    const calls = [];
+    const plan = script(task, calls);
+    let proposed = false;
+    let reviews = 0;
+    const provider = replay({
+      read: 'guests',
+      next(input) {
+        if (proposed) {
+          if (!calls.length) assert.ok(input.tools.some(t => t.name === 'active'));
+          return plan.next();
+        }
+        proposed = true;
+        return { name: 'guests', args: { day: 0 } };
+      },
+      review: () => ++reviews === 1 ? 'lookup' : 'accept',
+    }, workers);
+    const agent = createAgent({ provider, tools: fixture(task, calls), limits: { maxSteps: 3 } });
+    const turn = await agent.run(task.question);
+    assert.equal(reviews, 3);
+    assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }]);
+    assert.ok(grade(task, turn.text, calls).success);
+  });
+
+  test(channel + ' A06 answer generation fails after one committed action', async () => {
+    let writes = 0;
+    let failures = 0;
+    const provider = replay({
+      next() {
+        if (!writes) return { name: 'reserve', args: { sku: 'red' } };
+        failures++;
+        throw Error('offline');
+      },
+    }, workers);
+    const reserve = tool({
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema: z.strictObject({ sku: z.string() }),
+      approve: () => true,
+      execute() {
+        writes++;
+        return { privateId: 'never-publish' };
+      },
+    });
+    const agent = createAgent({ provider, tools: { reserve } });
+    const turn = await agent.run('reserve red', { scope: ['owner'] });
+    assert.equal(writes, 1);
+    assert.ok(failures > 0);
+    assert.deepEqual(turn.trace.filter(t => t.stage === 'tool').map(t => [t.name, t.status]), [['reserve', 'completed']]);
+    assert.ok(turn.trace.some(t => t.stage === 'generate' && t.status === 'failed'));
+    assert.doesNotMatch(JSON.stringify(turn), /never-publish/);
+  });
+
+  for (const [limits, reason] of [
+    [{ maxSteps: 2 }, 'max_steps'],
+    [{ maxSteps: 3 }, 'completed'],
+    // Classification plus two generations and reviews use 2 + 2 × (67 + 2) tokens.
+    [{ maxSteps: 3, maxTokens: 141 }, 'budget_exceeded'],
+  ]) {
+    test(channel + ' A10 retains reads with ' + JSON.stringify(limits), async () => {
+      const task = tasks.find(t => t.id === 'N005');
+      const calls = [];
+      const provider = replay({ ...script(task, calls), difficulty: 'routine' }, workers);
+      const agent = createAgent({ provider, tools: fixture(task, calls), limits });
+      const turn = await agent.run(task.question);
+      assert.equal(turn.finishReason, reason);
+      assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }, { name: 'cancelled', day: 0, value: 1 }]);
+      assert.deepEqual(turn.trace.filter(t => t.stage === 'tool' && t.status === 'completed').map(t => t.name).slice(0, 2),
+        ['active', 'cancelled']);
+      assert.equal(grade(task, turn.text, calls).success, reason === 'completed');
+      if (limits.maxTokens) assert.ok(turn.usage.totalTokens >= limits.maxTokens);
+    });
+  }
+}

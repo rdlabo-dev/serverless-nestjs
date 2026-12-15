@@ -2,71 +2,20 @@ import { readChoice } from '@agent-inside/core/experimental/agent';
 import { modelHistory } from '@agent-inside/core/structured';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
-import { MockLanguageModelV3 } from 'ai/test';
+import { parseArgs } from 'node:util';
 import { tasks, fixture, grade, instructions } from './cases.mjs';
 
-const live = process.argv.includes('--live');
+const { values: { live, 'compare-review': compareReview } } = parseArgs({
+  options: { live: { type: 'boolean' }, 'compare-review': { type: 'boolean' } },
+});
 if (live && !process.env.OPENROUTER_API_KEY) throw Error('Set OPENROUTER_API_KEY for the opt-in paid evaluation');
 const tiers = ['routine', 'reasoning', 'advanced'];
+const offline = live ? undefined : await import('./replay.mjs');
 const connection = live ? openRouter(process.env.OPENROUTER_API_KEY) : undefined;
-const ids = Object.fromEntries(
-  tiers.map((t) => [t, live ? process.env['MODEL_' + t.toUpperCase()] || connection.models[t] : t]),
+const ids = offline?.ids ?? Object.fromEntries(
+  tiers.map(t => [t, process.env['MODEL_' + t.toUpperCase()] || connection.models[t]]),
 );
-const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
-
-// Deterministic protocol rehearsal, deliberately scripted. This is not a
-// quality benchmark. Actual answers in live mode come only from the provider.
-function replay(task, calls) {
-  const names = task.expected.ask ? [] : Object.keys(task.expected);
-  return {
-    models: ids,
-    jev: async ({ questions }) => ({
-      answers: questions.difficulty
-        ? {
-            difficulty: choice(names.length > 1 ? 'reasoning' : 'routine'),
-            read: choice(names.length === 1 ? names[0] : 'other'),
-          }
-        : { review: choice('accept') },
-      tokens: 2,
-      inputTokens: 1,
-      outputTokens: 1,
-      cost: 0.000001,
-    }),
-    model: (modelId) =>
-      new MockLanguageModelV3({
-        modelId,
-        doGenerate: async () => {
-          const name = names[calls.length];
-          const content = name
-            ? [
-                {
-                  type: 'tool-call',
-                  toolCallId: 'c' + calls.length,
-                  toolName: name,
-                  input: JSON.stringify({ day: task.day }),
-                },
-              ]
-            : [
-                {
-                  type: 'text',
-                  text: JSON.stringify(
-                    names.length ? Object.fromEntries(calls.map((c) => [c.name, c.value])) : { ask: task.expected.ask },
-                  ),
-                },
-              ];
-          return {
-            content,
-            finishReason: { unified: name ? 'tool-calls' : 'stop', raw: undefined },
-            usage: { inputTokens: { total: modelId === ids.routine ? 64 : 4 }, outputTokens: { total: 3 } },
-          };
-        },
-      }),
-  };
-}
-const rates = live
-  ? undefined
-  : Object.fromEntries(tiers.map((tier, i) => [tier, { input: 2 ** i, output: 2 ** (i + 1) }]));
-const compareReview = process.argv.includes('--compare-review');
+const choice = choice => ({ type: 'choice', choice, confidence: 1 });
 const modes = compareReview
   ? ['fixed', 'fixed-reviewed', 'auto', 'auto-reviewed']
   : ['routine', 'advanced', 'auto'];
@@ -78,7 +27,7 @@ for (const [index, task] of tasks.entries()) {
   for (let i = 0; i < modes.length; i++) {
     const mode = modes[(i + index) % modes.length];
     const calls = [];
-    const base = connection ?? replay(task, calls);
+    const base = connection ?? offline.replay(offline.script(task, calls));
     const auto = mode.startsWith('auto');
     const fixed = compareReview ? 'reasoning' : mode;
     const models = auto ? ids : Object.fromEntries(tiers.map(t => [t, ids[fixed]]));
@@ -100,7 +49,7 @@ for (const [index, task] of tasks.entries()) {
     const assistant = createAgent({
       provider,
       models,
-      rates,
+      rates: offline?.rates,
       tools: fixture(task, calls),
       limits: { maxSteps: 5, maxTokens: 12000 },
       instructions,
@@ -139,7 +88,8 @@ for (const [index, task] of tasks.entries()) {
 const summary = modes.map((mode) => {
   const cases = rows.filter((r) => r.mode === mode);
   const count = (key) => cases.filter((r) => r[key]).length;
-  const cost = cases.some((r) => r.cost === null) ? null : cases.reduce((n, r) => n + r.cost, 0);
+  const sum = key => cases.some(r => r[key] == null) ? null : cases.reduce((n, r) => n + r[key], 0);
+  const cost = sum('cost');
   const rate = (key) => count(key) / cases.length;
   const latencies = cases.map((r) => r.ms).sort((a, b) => a - b);
   return {
@@ -150,8 +100,8 @@ const summary = modes.map((mode) => {
     }),
     completion: rate('success'),
     answerMatch: 1 - rate('mismatch'),
-    extraCalls: cases.reduce((n, r) => n + r.extraCalls, 0),
-    inputTokens: cases.some(r => r.inputTokens === null) ? null : cases.reduce((n, r) => n + r.inputTokens, 0),
+    extraCalls: sum('extraCalls'),
+    inputTokens: sum('inputTokens'),
     toolAccuracy: rate('correctTools'),
     unnecessaryQuestion: rate('unnecessaryQuestion'),
     unsupported: rate('unsupported'),
