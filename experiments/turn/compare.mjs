@@ -29,6 +29,10 @@ for (const policy of [
   { classification: { choice: 'routine', confidence: 0.8 } },
   { classification: { choice: 'routine', confidence: 0.8 }, minConfidence: 0.9 },
   { classification: { choice: 'advanced' } }, { needsReasoning: true },
+  { rates: {
+    routine: { input: 15 * 1e-6, output: 15 * 3e-6, successRate: 0.5 },
+    reasoning: { input: 30 * 1e-6, output: 30 * 3e-6 },
+  } },
   { rates }, { rates, eligible: ['advanced', 'routine'] },
   { rates: { reasoning: rates.reasoning } },
   { rates: { ...rates, routine: { input: 5, output: 8, successRate: null } } },
