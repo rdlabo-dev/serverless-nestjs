@@ -77,6 +77,11 @@ after the write. Supply the original budget account on resume. Declining
 and replaying a receipt make no model calls. If answer generation fails,
 use the original run ID with `recover`. Never submit the action again.
 
+After steering, a checkpoint can contain `execution.replayFrom`, the first
+index in `facts` eligible for replay (default zero). Older preview readers
+reject this field. Upgrade all readers before steering checkpointed runs.
+Finish affected runs before rolling back.
+
 ## Keep a long turn within the model window
 
 Before dropping earlier pending dialogue, the runtime can compact large

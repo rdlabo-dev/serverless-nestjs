@@ -13,6 +13,7 @@ export function validateSnapshot(value: unknown): ThreadState {
     if (!valid) throw new TypeError('Inconsistent thread snapshot');
   }
   check(length % 2 === 0);
+  if (e?.replayFrom !== undefined) check(e.replayFrom <= e.facts.length);
   for (const { turn } of history.observations ?? []) {
     check(turn < length && !seen.has(turn));
     seen.add(turn);
