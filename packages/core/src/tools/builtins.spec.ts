@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from 'vitest';
 import { currentSelection, previousRead } from './builtins.js';
-import { prepareReads } from './policies.js';
+import { prepareReads } from '../request/policies.js';
 import { formatReply } from './rendering.js';
 import { bindTools } from './registry.js';
 

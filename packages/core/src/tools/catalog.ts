@@ -1,8 +1,13 @@
 import { checkBoundTool } from './contract.js';
-import type { ToolPolicy } from '../request/options.js';
+import type { ScopedRead } from './scoped-reads.js';
 import type { GuardFields, GuardValues, ReadGuard } from './guard.js';
 import { DraftRead, FormattedRead, type ChatRead } from './rendering.js';
 import { guardReads, portableRead, type GuardedReads, type PortableRead } from './registry.js';
+
+export type ToolPolicy<C extends object, R extends object> = Pick<
+  ScopedRead<C, R>,
+  'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'
+> & { progress?: string; routing?: 'direct' | 'reference' | 'model' };
 
 type Registration<C extends object, R extends object> = ToolPolicy<C, R> &
   ({ shared: true; enabled?: never } | { shared?: false }) & {

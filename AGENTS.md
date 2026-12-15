@@ -8,6 +8,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 - Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.
 - Leave business rules and application permissions with the host.
 - Keep execution policy shared across providers. Derive state from existing facts whenever possible.
+- Resolve each decision once at its owner and pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
 
 ## Agent behavior

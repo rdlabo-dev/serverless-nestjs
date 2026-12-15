@@ -57,7 +57,7 @@ function memory(): BudgetPolicyStore {
   };
 }
 
-function validate(limit: BudgetLimit) {
+function validate(limit: BudgetLimit): BudgetLimit {
   const { metric, period, tool, reserve, limit: cap } = limit;
   if (!['day', 'month', 'lifetime'].includes(period) ||
       !['tokens', 'cost', 'tool.dispatch'].includes(metric) ||
@@ -65,7 +65,10 @@ function validate(limit: BudgetLimit) {
       (metric !== 'cost' && (!Number.isSafeInteger(reserve) || !Number.isSafeInteger(cap))) ||
       (tool !== undefined && (metric !== 'tool.dispatch' || typeof tool !== 'string' || !tool.trim())))
     throw new TypeError('Invalid budget limit');
-  return { ...limit };
+  // Snapshot exactly the values checked above, including inherited accessors.
+  return metric === 'tool.dispatch'
+    ? { metric, period, tool, reserve, limit: cap }
+    : { metric, period, reserve, limit: cap };
 }
 
 function charge(rule: BudgetLimit, usage: TurnUsage) {

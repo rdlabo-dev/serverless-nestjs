@@ -1,3 +1,4 @@
+import { readChoice } from '@agent-inside/core/experimental/agent';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
@@ -64,9 +65,8 @@ export async function compareReviews(decide) {
         if (decide) {
           const start = performance.now();
           const result = await decide(input);
-          const review = result?.answers?.review;
-          assert.ok(review?.type === 'choice' && Object.hasOwn(questions.review.criteria, review.choice),
-            'Missing review for ' + task.id);
+          const review = readChoice(result?.answers, 'review', questions.review);
+          assert.ok(review, 'Invalid review for ' + task.id);
           Object.assign(row, {
             verdict: review.choice,
             correct: (review.choice === 'accept') === valid,

@@ -176,7 +176,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     },
     total,
     canStart,
-    trace: (): TraceEntry[] => trace.map((entry) => ({ ...entry })),
+    trace: (): TraceEntry[] => observation.trace(),
     constraint(name: string) {
       trace.push({ ...observation.instant(), stage: 'constraint', name });
     },

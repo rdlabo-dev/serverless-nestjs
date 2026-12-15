@@ -9,7 +9,7 @@ import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, snapshotOptions } from '../agent/admission.js';
 import type { GuardFields } from '../tools/guard.js';
 import { bindRequestHandler, type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
-import { prepareReads, type RequestTool, type ReadRegistry } from '../tools/policies.js';
+import { prepareReads, type RequestTool, type ReadRegistry } from './policies.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
 import { immediate } from './immediate.js';
 

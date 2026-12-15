@@ -1,3 +1,5 @@
+import { resourceRoutes } from './resource-routes.js';
+
 export const WorkspaceScope = {
   Read: 'workspace.read',
   Write: 'workspace.write',
@@ -10,15 +12,15 @@ export const workspacePolicy = Object.freeze({
   labelLength: 80,
 });
 export function workspaceRoutes(resource: string) {
-  const path = new URL(resource).pathname;
+  const routes = resourceRoutes(new URL(resource));
   return {
     authorize: '/oauth/authorize',
     token: '/oauth/token',
     register: '/oauth/register',
-    resource: path,
-    issue: path.replace(/\/$/, '') + '/tokens',
+    resource: routes.resource,
+    issue: routes.issue,
     serverMetadata: '/.well-known/oauth-authorization-server',
-    resourceMetadata: '/.well-known/oauth-protected-resource' + path,
+    resourceMetadata: routes.resourceMetadata,
   };
 }
 

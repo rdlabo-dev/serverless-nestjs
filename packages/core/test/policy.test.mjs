@@ -9,6 +9,19 @@ const tokens = { metric: 'tokens', period: 'month', limit: 10, reserve: 5 };
 const cost = { metric: 'cost', period: 'day', limit: 0.3, reserve: 0.2 };
 const usage = { totalTokens: 3, cost: 0.1, calls: [] };
 
+test('budget settlement honors a metric supplied by a class getter', async () => {
+  class DailyLimit {
+    get metric() { return 'tokens'; }
+    period = 'day';
+    limit = 1;
+    reserve = 1;
+  }
+  const budget = createBudget({ limits: [new DailyLimit()] });
+  const grant = await budget.reserve(1);
+  await grant.settle({ totalTokens: 1, cost: 0, calls: [] });
+  assert.equal((await budget.reserve(1)).reply?.status, 429);
+});
+
 test('one transaction reserves every period or none, and releases at most once', async () => {
   const budget = createBudget({ limits: [tokens, cost] });
   const [grant, denied] = await Promise.all([budget.reserve(5), budget.reserve(5)]);

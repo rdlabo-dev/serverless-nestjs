@@ -1,3 +1,4 @@
+import { readChoice } from '@agent-inside/core/experimental/agent';
 import { modelHistory } from '@agent-inside/core/structured';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
@@ -91,7 +92,7 @@ for (const [index, task] of tasks.entries()) {
         if (input.questions.review) reviews.push({
           bytes: Buffer.byteLength(JSON.stringify(input)),
           proposal: input.state.proposal,
-          verdict: result?.answers?.review?.choice ?? null,
+          verdict: readChoice(result?.answers, 'review', input.questions.review)?.choice ?? null,
         });
         return result;
       },
@@ -178,7 +179,7 @@ console.log(
   JSON.stringify(
     {
       source: live ? 'openrouter' : 'scripted-replay',
-      pricing: live ? 'reported USD' : 'synthetic',
+      pricing: live ? 'USD (reported or estimated)' : 'synthetic',
       ids,
       ...(!compareReview && { calibration: history.snapshot() }),
       summary,

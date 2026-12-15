@@ -285,11 +285,12 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             exhausted: () => failure('exhausted'),
             unavailable: () => failure('unavailable'),
             async infer({ model, system, messages, tools, signal }) {
-              if (!progress.canGenerate(generation.remaining)) return { status: 'unavailable', tokens: 0 };
               if (model === undefined) throw new Error('Missing routed model');
               if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
               const correction = progress.repair?.reason;
               const offered = selection.offer(tools);
+              if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
+                return { status: 'unavailable', tokens: 0 };
               const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
               return offered.restrict(await inference.generate(model, messages, instructions, offered));
             },

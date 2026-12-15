@@ -106,9 +106,9 @@ export function finishTurn(
       finishReason: 'interrupted',
       text: interrupt.summary,
       interrupt,
-      toResponse: () => Response.json({
+      toResponse: () => projectedResponse({
         data: { text: interrupt.summary }, meta: { ...meta, interrupt },
-      }, { headers }),
+      }, headers),
     };
   }
   const { text, structured } = outcome;
@@ -122,7 +122,7 @@ export function finishTurn(
         if (typeof options?.serialize !== 'function') throw new TypeError('Select public output with serialize');
         return projectedResponse({ data: options.serialize(structured.data), meta }, headers);
       }
-      return Response.json({ data: { text, finishReason: FinishReason.Completed }, meta }, { headers });
+      return projectedResponse({ data: { text, finishReason: FinishReason.Completed }, meta }, headers);
     },
   };
 }

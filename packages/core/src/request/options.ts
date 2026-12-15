@@ -1,5 +1,5 @@
 import type { AuthorizedTurn } from './handler.js';
-import type { ScopedRead } from '../tools/scoped-reads.js';
+import type { ToolPolicy } from '../tools/catalog.js';
 
 // There is no implicit path from private tool services to public model input.
 export type RequestContext<C extends object, R extends object, Facts extends object = object> = Omit<
@@ -23,11 +23,6 @@ export type HostTurn<C extends object, R extends object, F extends object, S> = 
   Pick<AuthorizedTurn<R, F, S>, 'budget'>;
 
 export type RuntimeTurn = HostTurn<object, object, object, string>;
-
-export type ToolPolicy<C extends object, R extends object> = Pick<
-  ScopedRead<C, R>,
-  'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'
-> & { progress?: string; routing?: 'direct' | 'reference' | 'model' };
 
 /** Per-tool authorization and routing hints keyed by tool name; unknown keys fail registration. */
 export type ToolPolicies<T, C extends object, R extends object> = {

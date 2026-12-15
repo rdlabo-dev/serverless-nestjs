@@ -37,6 +37,9 @@ export class Observation {
   private target?: { remaining: number; sample: Sample; entry: Sample & TraceTiming };
   private review?: { step: Step; entry: TraceTiming };
   readonly entries: TraceEntry[] = [];
+  trace(): TraceEntry[] {
+    return this.entries.map(entry => ({ ...entry }));
+  }
   ephemeral?: { role: 'user'; content: string };
   calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;

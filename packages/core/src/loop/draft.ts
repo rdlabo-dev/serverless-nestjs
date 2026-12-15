@@ -17,6 +17,7 @@ export function draftComposer(options: {
   let drafted = false;
   async function compose<T>(input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined) {
     drafted = true;
+    progress.seal();
     input = withMemory(input);
     while (!signal?.aborted && progress.canGenerate(generation.remaining)) {
       const correction = progress.repair?.reason;

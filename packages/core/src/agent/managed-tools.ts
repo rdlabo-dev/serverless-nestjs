@@ -58,9 +58,10 @@ export function managedTools(
         names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
       );
       const allowed = Object.keys(advertised);
-      const required = (typeof scope === 'object' || scope === 'lookup') && allowed.length > 0;
+      const required = progress.requiresTool;
       return {
         tools: advertised,
+        hasTool: allowed.length > 0,
         required,
         restrict(inference: Inference) {
           if (scope === 'all' || (!required && inference.status === 'answer')) return inference;

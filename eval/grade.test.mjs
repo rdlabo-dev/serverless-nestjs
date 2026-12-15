@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { MockLanguageModelV3 } from 'ai/test';
+import { compareReviews } from './cloudflare-review.mjs';
 import { fixture, grade, tasks } from './cases.mjs';
 test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessary clarification', () => {
   const [task] = tasks;
@@ -84,3 +85,8 @@ for (const [id, answer, verdicts, success] of [
     assert.equal(grade(task, turn.text, calls).success, success);
   });
 }
+
+test('review comparisons stop on a verdict the runtime cannot use', async () => {
+  const review = { type: 'choice', choice: 'accept', confidence: 2 };
+  await assert.rejects(compareReviews(async () => ({ answers: { review } })), /Invalid review/);
+});

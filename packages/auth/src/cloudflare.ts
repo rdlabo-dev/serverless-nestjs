@@ -1,4 +1,4 @@
-import { workspaceRoutes } from './workspace-policy.js';
+import { resourceRoutes } from './resource-routes.js';
 import OAuthProvider, {
   ExternalTokenError,
   getOAuthApi,
@@ -52,7 +52,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   if (mcp.authorization !== 'manual')
     throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
-  const routes = workspaceRoutes(resource.href);
+  const routes = resourceRoutes(resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
   const required = provider.requiredScopes ?? [];
@@ -107,7 +107,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
         const issue = !!configure && url.pathname === routes.issue;
-        if (url.origin !== resource.origin || (!issue && url.pathname !== resource.pathname))
+        if (url.origin !== resource.origin || (!issue && url.pathname !== routes.resource))
           return new Response(null, { status: 404 });
         const { auth, props } = ctx as typeof ctx & { auth: OAuthResourceAuth };
         try {
