@@ -6,7 +6,10 @@ import type cases from './cases.json';
 import { inventory } from './fixture.ts';
 
 export async function replay(scenario: typeof cases[number]) {
-  const turn = new Turn(scenario.maxSteps ?? 5, ['stock'], ['reserve']);
+  const turn = new Turn(scenario.maxSteps ?? 5, JSON.stringify([
+    { name: 'stock', kind: 'read', fields: { sku: 'string' } },
+    { name: 'reserve', kind: 'action', fields: { sku: 'string' } },
+  ]));
   const { calls, stock, reserve } = inventory();
   const tools = { stock, reserve };
   const approvals = [];
