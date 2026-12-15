@@ -19,7 +19,6 @@ export function scriptedProvider() {
     text('Six bottles would remain.'),
     text('Two cases of six cover the order.'),
     call('reserve', 'red'),
-    text('Please confirm the reservation.'),
   ];
   const tiers = ['routine', 'routine', 'reasoning', 'routine'];
   const verdicts = ['arguments', 'accept', 'accept', 'accept', 'accept', 'accept', 'accept'];

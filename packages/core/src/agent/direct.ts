@@ -4,10 +4,10 @@ import { snapshot } from '../context/conversation.js';
 
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
-import { operationReceipt } from '../conversation/thread.js';
+import { operationReceipt } from '../tools/receipt.js';
 import { isRead, checkReads } from '../tools/reads.js';
 import { toolEntries, type AgentOperation } from '../tools/registry.js';
-import { modelOutput, type ReadTool } from '../tools/terminal.js';
+import { isOperation, modelOutput, type ReadTool } from '../tools/terminal.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import type { Runtime } from './conversation.js';
 import type { bindOperation } from '../tools/define.js';
@@ -67,9 +67,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
       continue;
     }
     const execute = tool.execute;
-    const action = 'confirmation' in tool && tool.confirmation === true;
-    const proposal = 'presentation' in tool && tool.presentation === true;
-    if (!execute || (!action && !proposal)) throw new TypeError('Expected a declared action or proposal: ' + tool.name);
+    if (!execute || !isOperation(tool)) throw new TypeError('Expected a declared action or proposal: ' + tool.name);
     // Writes end the turn. Never expose private handler results in HTTP or history.
     operations.push({
       name: tool.name,
@@ -86,13 +84,14 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
         const output = await modelOutput(tool, result);
         const receipt = operationReceipt(output);
         if (!receipt) return undefined;
+        if (!receipt.executed) return { message: receipt.text };
         // Only the public outcome reaches the draft. The write cannot run
         // again even when review asks for a correction or generation fails.
         const message = await context.answer(
-          'Report only the supplied operation status and public fields. Never imply a change succeeded when it was only proposed or requires confirmation.',
+          'Report only the supplied operation status and public fields.',
           { operation: tool.name, output },
         );
-        return { message: message ?? receipt };
+        return { message: message ?? receipt.text };
       },
     });
   }

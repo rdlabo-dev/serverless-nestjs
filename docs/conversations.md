@@ -94,7 +94,7 @@ Keep the `stock` read from the [first conversation](../README.md#first-conversat
 and add a second entry in the same map. The key supplies the tool name.
 `ToolKind.Read`, `ToolKind.Proposal` and `ToolKind.Action` are the same
 values as `'read'`, `'proposal'` and `'action'`. Use `ToolKind.Proposal`
-without an execution handler to return a draft.
+without an execution handler to prepare a draft. The chat reply confirms that no change was made.
 For writes, verify an authenticated confirmation against the exact arguments.
 The host owns authorization, receipt expiry and idempotency.
 

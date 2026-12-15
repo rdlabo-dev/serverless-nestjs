@@ -179,14 +179,15 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
 const project = Symbol('public action fields');
 
+export function isOperation(tool: object) {
+  return ('confirmation' in tool && tool.confirmation === true) ||
+    ('presentation' in tool && tool.presentation === true);
+}
+
 // Host-facing terminal replies can contain private results. Every model adapter must
 // cross this boundary before preparing evidence or recording observations.
 export async function modelOutput(tool: object, outcome: unknown): Promise<unknown> {
-  if (
-    !('confirmation' in tool && tool.confirmation === true) &&
-    !('presentation' in tool && tool.presentation === true)
-  )
-    return outcome;
+  if (!isOperation(tool)) return outcome;
   if (!outcome || typeof outcome !== 'object' || !('status' in outcome)) return undefined;
   const { status } = outcome;
   if (status === 'confirmation_required' || status === 'proposed') return { status };

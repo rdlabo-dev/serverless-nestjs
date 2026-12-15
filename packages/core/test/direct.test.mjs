@@ -228,7 +228,6 @@ test('Workers binds approval, execution and token settlement to one scoped reque
 test('a proposal yields only a safe public status and cancelled approval never writes', async () => {
   const { provider } = workers([
     ['draft', { sku: 'red' }],
-    ['answer_question', { message: 'Draft only.' }],
     ['reserve', { sku: 'red' }],
   ]);
   const draft = defineTool({ ...stock, name: 'draft', kind: ToolKind.Proposal });
@@ -245,7 +244,7 @@ test('a proposal yields only a safe public status and cancelled approval never w
   });
   const assistant = createAgent({ provider, tools: { draft, reserve } });
   const result = await assistant.startThread().run('draft');
-  assert.equal(result.text, 'Draft only.');
+  assert.equal(result.text, 'Proposal prepared. No action taken.');
   assert.doesNotMatch(JSON.stringify(result.text), /sku/);
   assert.equal((await assistant.startThread().run('reserve', { signal: controller.signal })).finishReason, 'cancelled');
   assert.ok(controller.signal.aborted);

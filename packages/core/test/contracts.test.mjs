@@ -238,7 +238,10 @@ function testAgentContract(name, connect) {
       assert.doesNotMatch(JSON.stringify(observed), /remainingStock|never-publish|public-operation|Reserve one/);
       assert.equal(observed.at(-1).totalTokens, turn.usage.totalTokens);
       const wire = JSON.stringify(log);
-      assert.match(wire, mode === 'denied' ? /confirmation_required/ : /completed/);
+      if (mode === 'denied') {
+        assert.equal(turn.text, 'Confirmation required. No action taken.');
+        assert.doesNotMatch(wire, /confirmation_required/);
+      } else assert.match(wire, /completed/);
       assert.equal(wire.includes('remainingStock'), mode === 'projected');
       assert.equal(wire.includes('public-operation'), mode === 'projected');
       const next = await agent.runStreamed('Check again', { ...options, threadId: turn.threadId }).result;

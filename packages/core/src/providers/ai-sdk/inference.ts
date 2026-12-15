@@ -14,17 +14,16 @@ export function sdkInference(options: {
   limits: ReadonlyMap<string, number>;
   routine: LanguageModel;
   hasAttachments: boolean;
-  hasReceipt(): boolean;
   maxOutputTokens?: number;
   signal?: AbortSignal;
 }) {
   const { ledger, generation, live, limits, signal } = options;
-  const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) => {
+  const failed = (stage: 'generate' | 'compact', model: string, optional = false) => (error: unknown) => {
     const status = signal?.aborted ? 'cancelled' : 'failed';
     const result = requestFailed(
       error,
       usage => ledger.add({ stage, model, ...usage }, status),
-      stage === 'generate' && options.hasReceipt(),
+      optional,
     );
     const { reason, tokens, usageStatus, cost, inputTokens, outputTokens } = result;
     ledger.add({
@@ -47,6 +46,7 @@ export function sdkInference(options: {
     messages: ModelMessage[],
     instructions: string | undefined,
     selection: { tools: ToolSet; required: boolean },
+    optional: boolean,
   ) {
     const { tools: advertised, required } = selection;
     const modelId = typeof model === 'string' ? model : model.modelId;
@@ -63,7 +63,7 @@ export function sdkInference(options: {
         abortSignal: signal,
         maxOutputTokens: options.maxOutputTokens,
         maxRetries: 0,
-      }).catch(failed('generate', modelId));
+      }).catch(failed('generate', modelId, optional));
       if ('reason' in result) return result;
       // Warning feature names are provider-defined. A text reviewer cannot
       // establish whether the generator actually saw the attachment.

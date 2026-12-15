@@ -43,7 +43,7 @@ version alongside the write. It must enforce the supplied idempotency key.
 
 Boolean approvals retain their existing meaning. `true` allows immediate
 execution. `false` performs no write and reports `confirmation_required`
-to the model without creating a resumable command. Never use `true` to
+in the tool trace. The runtime returns a fixed notice without another model call or a resumable command. Never use `true` to
 bypass a pending decision. Standalone and MCP calls report confirmation
 required for an object decision and cannot consume agent approvals.
 

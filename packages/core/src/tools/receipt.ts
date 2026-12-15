@@ -1,5 +1,20 @@
 import { approvalKey } from './confirmation.js';
 
+export const completedAction = 'Action completed.';
+
+// Only a committed operation may be followed by a generated explanation.
+export function operationReceipt(output: unknown) {
+  if (!output || typeof output !== 'object' || !('status' in output)) return;
+  switch (output.status) {
+    case 'confirmation_required':
+      return { executed: false, text: 'Confirmation required. No action taken.' };
+    case 'proposed':
+      return { executed: false, text: 'Proposal prepared. No action taken.' };
+    case 'completed':
+      return { executed: true, text: completedAction };
+  }
+}
+
 // The approval is private to this invocation. A checkpoint must record
 // the same key the business service will receive, before dispatch.
 // This approval path validates the original and makes its own defensive copy.

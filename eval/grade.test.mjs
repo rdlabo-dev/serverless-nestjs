@@ -102,6 +102,43 @@ for (const channel of ['sdk', 'workers']) {
     assert.ok(grade(task, turn.text, calls).success);
   });
 
+  for (const kind of [ToolKind.Action, ToolKind.Proposal]) {
+    test(channel + ' A06 ' + kind + ' cannot report an unexecuted reservation', async () => {
+      const action = kind === ToolKind.Action;
+      let generations = 0;
+      let writes = 0;
+      const provider = replay({
+        next: () => generations++ ? { text: 'Reserved red.' } : { name: 'reserve', args: {} },
+        review: () => 'accept',
+      }, workers);
+      const reserve = tool({
+        kind, description: 'Reserve', inputSchema: z.strictObject({}),
+        ...(action && { approve: () => false, execute: () => ++writes }),
+      });
+      const agent = createAgent({ provider, tools: { reserve } });
+      const turn = await agent.run('Reserve red', { scope: ['owner'] });
+      assert.equal(writes, 0);
+      assert.deepEqual(turn.trace.filter(t => t.stage === 'tool').map(t => t.status),
+        [action ? 'confirmation_required' : 'proposed']);
+      const text = action ? 'Confirmation required. No action taken.' : 'Proposal prepared. No action taken.';
+      assert.equal(turn.text, text);
+      assert.deepEqual((await turn.toResponse().json()).data, { text, finishReason: 'completed' });
+      assert.equal(generations, 1);
+
+      // The notice is not schema data or a retryable provider outage.
+      for (const maxSteps of [1, 2]) {
+        generations = 0;
+        const result = await agent.run('Reserve red', {
+          scope: ['owner'], output: z.strictObject({ sku: z.string() }), limits: { maxSteps },
+        });
+        assert.deepEqual([result.finishReason, result.errorCode, result.toResponse().status], ['error', 'exhausted', 422]);
+        assert.ok(!('output' in result));
+        assert.equal(generations, 1);
+        assert.equal(writes, 0);
+      }
+    });
+  }
+
   for (const [scenario, limits, reason, status, text] of [
     ['offline', {}, 'completed', 200, 'Action completed.'],
     ['invalid usage', {}, 'error', 503],
@@ -112,7 +149,6 @@ for (const channel of ['sdk', 'workers']) {
     ['structured', { maxSteps: 1 }, 'max_steps', 422],
     ...(!workers ? [['remote', { maxSteps: 1 }, 'max_steps', 422]] : []),
     ['read only', { maxSteps: 1 }, 'max_steps', 422],
-    ['unapproved', {}, 'completed', 200, 'Confirmation required. No action taken.'],
     ['uncertain write', {}, 'error', 500],
     ['cancel', {}, 'cancelled', 499],
     ['timeout', { timeoutMs: 1000 }, 'cancelled', 499],
@@ -123,7 +159,7 @@ for (const channel of ['sdk', 'workers']) {
       if (scenario === 'timeout') t.mock.method(AbortSignal, 'timeout', () => controller.signal);
       const inputs = [];
       const read = scenario.startsWith('read');
-      const dispatched = !['read only', 'unapproved', 'remote'].includes(scenario);
+      const dispatched = !['read only', 'remote'].includes(scenario);
       const provider = replay({
         next(input) {
           inputs.push(input);
@@ -139,7 +175,7 @@ for (const channel of ['sdk', 'workers']) {
           if (scenario === 'normal') return { text: 'Reserved red.' };
           if (scenario === 'cancel') controller.abort();
           if (scenario === 'timeout') controller.abort(new DOMException('Deadline', 'TimeoutError'));
-          if (scenario === 'offline' || scenario === 'unapproved') throw Error('offline');
+          if (scenario === 'offline') throw Error('offline');
           throw Object.assign(Error('busy'), { status: 503, usage: { total_tokens: scenario === 'invalid usage' ? Number.MAX_SAFE_INTEGER : 9, cost: 0.001 } });
         },
       }, workers);
@@ -151,7 +187,7 @@ for (const channel of ['sdk', 'workers']) {
       let writes = 0;
       const reserve = tool({
         kind: ToolKind.Action, description: 'Reserve', inputSchema,
-        approve: () => scenario !== 'unapproved',
+        approve: () => true,
         execute() {
           writes++;
           if (scenario === 'uncertain write') throw Error('unknown');

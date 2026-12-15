@@ -1,3 +1,4 @@
+import { completedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
@@ -125,7 +126,7 @@ export function executionFor(
       signal?.throwIfAborted();
       if (outcome !== 'completed' && outcome !== 'not_executed') return conflict();
       const text =
-        outcome === 'completed' ? 'Action completed.' : 'Action was not executed. Submit a new request to proceed.';
+        outcome === 'completed' ? completedAction : 'Action was not executed. Submit a new request to proceed.';
       await store.save(key, {
         ...append(recentCount, state, row?.message ?? 'Confirmed.', text),
         ...(pending && {
@@ -194,9 +195,8 @@ export function executionFor(
       if (!command || command.interruptId !== interruptId) return fail('invalid_request');
       const done = (text: string) =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { text });
-      const completed = 'Action completed.',
-        declined = 'Action declined. No action taken.';
-      if (command.state === 'completed' && approved) return done(completed);
+      const declined = 'Action declined. No action taken.';
+      if (command.state === 'completed' && approved) return done(completedAction);
       if (command.state === 'declined' && !approved) return done(declined);
       if (command.state !== 'pending') return fail('thread_conflict');
       if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
@@ -267,9 +267,9 @@ export function executionFor(
           await save('invalidated');
           return fail(signal?.aborted ? 'cancelled' : 'forbidden');
         }
-        const next = await save('completed', completed);
+        const next = await save('completed', completedAction);
         if (next.execution) return { continuation: next };
-        return done(completed);
+        return done(completedAction);
       } catch (error) {
         if (error instanceof Expired) {
           await save('expired');
