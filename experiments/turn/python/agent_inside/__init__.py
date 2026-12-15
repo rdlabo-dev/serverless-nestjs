@@ -82,7 +82,7 @@ class Agent:
                     history.append({"results": data["evidence"]})
                 offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
-                    self._provider.generate, question, tools=deepcopy(offered),
+                    self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
                     history=deepcopy(history), promoted=data["promoted"],
                 )
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
@@ -93,7 +93,7 @@ class Agent:
             elif "review" in request:
                 proposal = request["review"]
                 response = await _invoke(
-                    self._provider.review, question, deepcopy(proposal),
+                    self._provider.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(self._tools), history=deepcopy(history),
                 )
                 history[-1]["verdicts"].append(response)

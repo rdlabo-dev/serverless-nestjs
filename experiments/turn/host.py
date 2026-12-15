@@ -7,6 +7,7 @@ from agent_inside import Agent
 
 
 async def replay(case):
+    prompts, rubrics = [], []
     calls, reviewed, generations, evidence, offered = [], [], [], [], []
 
     async def stock(sku: str) -> int:
@@ -18,7 +19,8 @@ async def replay(case):
         return f"Reserved {sku}."
 
     class Provider:
-        def generate(self, question, *, history, promoted, tools):
+        def generate(self, question, *, history, promoted, tools, system):
+            prompts.append(system)
             if history and "results" in history[-1]:
                 evidence.append(history[-1]["results"])
             offered.append(list(tools))
@@ -26,6 +28,7 @@ async def replay(case):
             return case["steps"][len(generations) - 1]
 
         def review(self, question, proposal, **context):
+            rubrics.append(json.dumps(context["rubric"], ensure_ascii=False, separators=(",", ":")))
             reviewed.append(proposal["text"] if "text" in proposal else
                             proposal["name"] + ":" + proposal["args"]["sku"])
             return case["reviews"][len(reviewed) - 1][1]
@@ -33,7 +36,7 @@ async def replay(case):
     agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=lambda *_: True)
     result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5))
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
-    return dict(calls=calls, reviewed=reviewed, offered=offered, generations=generations,
+    return dict(prompts=prompts, rubrics=rubrics, calls=calls, reviewed=reviewed, offered=offered, generations=generations,
                 evidence=evidence, outcome=outcome)
 
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
+import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
 import { replay } from '../../eval/replay.mjs';
 import { inventory } from './fixture.ts';
 import cases from './cases.json' with { type: 'json' };
@@ -11,9 +12,12 @@ const inputSchema = z.strictObject({ sku: z.string() });
 async function run(scenario, workers) {
   const { calls, counts, stock, reserve } = inventory();
   const reviewed = [];
+  const prompts = [];
+  const rubrics = [];
   const offered = [];
   const provider = replay({
     next(input) {
+      if (!workers) prompts.push(input.prompt.find(m => m.role === 'system').content);
       // Workers also advertises built-in reply tools.
       offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
       const step = scenario.steps[offered.length - 1];
@@ -26,8 +30,16 @@ async function run(scenario, workers) {
       }
       return structuredClone(step);
     },
-    review(proposal) {
+    review(proposal, input) {
       const call = proposal.calls?.[0];
+      // The Workers terminal tools have their own criteria. The portable hosts return text.
+      const review = input.questions.review;
+      if (workers && call?.args.message !== undefined) {
+        const kind = call.name === 'ask_user' ? 'question' : call.name === 'explain_blocker' ? 'limitation' : 'answer';
+        assert.deepEqual(review, reviewQuestion(kind));
+      }
+      if (workers && call && !call.args.message) assert.deepEqual(review, reviewQuestion('operation', call.name === 'stock'));
+      if (!workers) rubrics.push(JSON.stringify(review));
       reviewed.push(call?.args.message ?? (call ? call.name + ':' + call.args.sku : proposal.answer));
       return scenario.reviews[reviewed.length - 1][1];
     },
@@ -55,12 +67,12 @@ async function run(scenario, workers) {
   assert.equal(models.length, offered.length);
   const generations = models.map(model => model !== models[0]);
   const outcome = turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
-  return { calls, reviewed, offered, generations, outcome };
+  return { calls, reviewed, offered, generations, outcome, prompts, rubrics };
 }
 
 export const reference = [];
 for (const scenario of cases) {
-  const sdk = await run(scenario, false);
-  assert.deepEqual(await run(scenario, true), sdk, scenario.question);
-  reference.push(sdk);
+  const { prompts, rubrics, ...sdk } = await run(scenario, false);
+  assert.deepEqual(await run(scenario, true), { ...sdk, prompts: [], rubrics: [] }, scenario.question);
+  reference.push({ ...sdk, prompts, rubrics });
 }

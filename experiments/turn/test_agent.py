@@ -33,7 +33,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return sku.upper()
 
         class Provider(Script):
-            async def generate(self, question, *, tools, history, promoted):
+            async def generate(self, question, *, tools, history, promoted, system):
                 if not history:
                     assert tools["stock"]["description"] == "Count bottles."
                     assert tools["stock"]["parameters"]["properties"]["sku"] == {"type": "string"}
