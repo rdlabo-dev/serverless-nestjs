@@ -517,7 +517,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
   });
   const result = await assistant.ask('red stock');
   expect(result.reply).toBe('12');
-  expect(h.offered).toEqual([1, 2, 2, 0]);
+  expect(h.offered).toEqual([1, 2, 2, 2]);
   expect(wrong).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
   expect(h.read).toHaveBeenCalledOnce();

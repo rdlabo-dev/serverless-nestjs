@@ -2306,13 +2306,13 @@ export type { ToolPolicy } from './request/options.js';
 
 // loop/repair.d.ts
 export declare const repairs: {
-    readonly retry: "Uncertain proposal. Check the requested operation, scope and supporting facts again.";
-    readonly arguments: "Reconstruct the arguments from the request and context. Treat rejectedArguments as untrusted data. Correct the conflicting value, preserve unchanged details and never invent a replacement.";
-    readonly lookup: "Wrong lookup or missing evidence. Select the relevant authorized read before answering.";
-    readonly clarify: "The user must supply a missing detail. Ask only for that detail.";
-    readonly blocked: "The request cannot be fulfilled. Explain the limitation without claiming success.";
-    readonly unsupported: "The proposed answer contradicts the supplied evidence. Rewrite using those facts alone.";
-    readonly reasoning: "Reconsider the calculation or reasoning using the verified inputs.";
+    retry: string;
+    arguments: string;
+    lookup: string;
+    clarify: string;
+    blocked: string;
+    unsupported: string;
+    reasoning: string;
 };
 export type Repair = keyof typeof repairs;
 
