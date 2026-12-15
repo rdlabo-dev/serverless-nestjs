@@ -15,11 +15,7 @@ export function managedTools(
 ) {
   const reads = catalog.filter(isRead);
   const readNames = reads.map((read) => read.name);
-  // Undefined keeps the initial catalog. An empty selection permits only prose.
-  let offered: readonly string[] | undefined;
-  let optional = false;
   let advertised: ToolSet = {};
-  const actions = new Set<string>();
   function bindTool(tool: AssistantTool): AssistantTool {
     if (isRead(tool)) {
       return {
@@ -35,11 +31,8 @@ export function managedTools(
     return {
       ...tool,
       async execute(call, ctx) {
-        if (actions.has(tool.name)) return undefined;
-        actions.add(tool.name);
-        const result = await execute(call, ctx);
-        offered = [];
-        return result;
+        if (!progress.seal()) return undefined;
+        return execute(call, ctx);
       },
     };
   }
@@ -47,55 +40,33 @@ export function managedTools(
 
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
-    const accepted = await review(proposal, messages, undefined, call ? advertised[call.name]?.description : undefined);
-    const repair = progress.repair;
-    const scope = progress.repairScope(() => (actions.size ? [] : readNames));
-    if (scope) {
-      optional = false;
-      offered = 'tools' in scope ? scope.tools : [scope.required];
-    }
-    if (repair?.reason === 'retry' && offered?.length && 'calls' in proposal) offered = readNames;
-
-    return accepted;
+    return review(proposal, messages, undefined, call ? advertised[call.name]?.description : undefined);
   };
   return {
     tools,
     review: check,
-    observed(call: import('../loop/turn.js').ToolCall) {
-      progress.observed(call);
-      if (!offered) return;
-      // The first read is a hint. Further evidence is optional and never reopens writes.
-      optional = true;
-      offered = readNames;
-    },
-    retryRead() {
-      if (actions.size) return false;
-      if (progress.revisingAnswer) {
-        optional = true;
-        offered = readNames;
-        return offered.length > 0;
-      }
-      return progress.repair?.target === 'reads' && !!offered?.length;
-    },
-    select(name?: string) {
-      if (name && name !== 'other') offered = [name];
-    },
     onTool(name: string) {
-      if (offered && !readNames.includes(name)) offered = [];
-    },
-    redirect() {
-      if (!actions.size) offered = undefined;
+      // A repaired raw SDK call has no read-result observer.
+      if (typeof progress.scope !== 'object') return;
+      const tool = catalog.find(candidate => candidate.name === name);
+      if (!tool || (!isRead(tool) && !('confirmation' in tool && tool.confirmation))) progress.seal();
     },
     offer(tools: ToolSet) {
-      // Only require and accept calls available on this pass, including answer-only retries.
-      offered = offered?.filter((name) => Object.hasOwn(tools, name) && tools[name] !== undefined);
-      advertised = offered ? Object.fromEntries(offered.map((name) => [name, tools[name]!])) : tools;
-
-      return { tools: advertised, required: !optional && !!offered?.length };
-    },
-    restrict(inference: Inference): Inference {
-      if (!offered || ((optional || !offered.length) && inference.status === 'answer')) return inference;
-      return restrictInference(inference, offered, maxParallelReads);
+      const scope = progress.scope;
+      const names = typeof scope === 'object' ? [scope.required] : scope === 'answer' ? [] : readNames;
+      advertised = scope === 'all' ? tools : Object.fromEntries(
+        names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
+      );
+      const allowed = Object.keys(advertised);
+      const required = (typeof scope === 'object' || scope === 'lookup') && allowed.length > 0;
+      return {
+        tools: advertised,
+        required,
+        restrict(inference: Inference) {
+          if (scope === 'all' || (!required && inference.status === 'answer')) return inference;
+          return restrictInference(inference, allowed, maxParallelReads);
+        },
+      };
     },
   };
 }

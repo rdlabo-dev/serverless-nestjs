@@ -3,7 +3,11 @@ import { createStructuredAssistant, estimateStructuredTokens } from '../experime
 import { planCompaction, resumeMemory } from '../context/index.js';
 import type { StructuredStep, StructuredTransport, JevDecision } from '../experimental-structured.js';
 
-async function draftTurn(maxTurnTokens?: number) {
+async function draftTurn({
+  maxTurnTokens,
+  maxSteps,
+  cancel,
+}: { maxTurnTokens?: number; maxSteps?: number; cancel?: AbortController } = {}) {
   const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
   const verdicts = ['accept', 'retry', 'accept'];
   const jev: JevDecision = async ({ questions }) => {
@@ -16,16 +20,21 @@ async function draftTurn(maxTurnTokens?: number) {
     };
   };
   const draft = { name: 'draft', description: 'write', parameters: {} };
-  const execute = vi.fn(async (_call: unknown, { compose }: StructuredStep) => compose([{ stock: 3 }], draft, String));
-  const transport: StructuredTransport = async ({ model, tools }) => ({
-    status: 'calls',
-    tokens: 10,
-    calls: [{ name: tools[0]!.name, args: model === 'small' ? '5' : '3' }],
-  });
+  const parse = vi.fn((args: unknown) => String(args));
+  const execute = vi.fn(async (_call: unknown, { compose }: StructuredStep) => compose([{ stock: 3 }], draft, parse));
+  const transport: StructuredTransport = async ({ model, tools }) => {
+    if (tools[0]!.name === draft.name) cancel?.abort();
+    return {
+      status: 'calls',
+      tokens: 10,
+      calls: [{ name: tools[0]!.name, args: model === 'small' ? '5' : '3' }],
+    };
+  };
   const settle = vi.fn();
   const result = await createStructuredAssistant<string>({
     models,
     maxTurnTokens,
+    maxSteps,
     transport,
     jev,
     context: {},
@@ -33,8 +42,8 @@ async function draftTurn(maxTurnTokens?: number) {
     exhausted: () => '',
     unavailable: () => '',
     settle,
-  }).ask('stock?');
-  return { result, execute, settle };
+  }).ask('stock?', cancel?.signal);
+  return { result, execute, settle, parse };
 }
 
 it('regenerates prose against the same evidence without replaying the tool', async () => {
@@ -51,10 +60,26 @@ it('regenerates prose against the same evidence without replaying the tool', asy
 });
 
 it('stops after a nested draft crosses the limit and settles all its tokens', async () => {
-  const { result, execute, settle } = await draftTurn(15);
+  const { result, execute, settle } = await draftTurn({ maxTurnTokens: 15 });
   expect(result.reply).toBe('');
   expect(result.usage).toMatchObject({ totalTokens: 24, budgetStopped: true });
   expect(execute).toHaveBeenCalledOnce();
+  expect(settle.mock.calls).toEqual([[result.usage]]);
+});
+
+it('counts the initial tool selection against the draft retry limit', async () => {
+  const { result, execute, parse } = await draftTurn({ maxSteps: 2 });
+  expect(result.reply).toBe('');
+  expect(execute).toHaveBeenCalledOnce();
+  expect(parse).toHaveBeenCalledOnce();
+  expect(result.usage.totalTokens).toBe(26);
+});
+
+it('charges a cancelled draft without passing it to the parser or reviewer', async () => {
+  const { result, parse, settle } = await draftTurn({ cancel: new AbortController() });
+  expect(result.reply).toBe('');
+  expect(parse).not.toHaveBeenCalled();
+  expect(result.usage.totalTokens).toBe(24);
   expect(settle.mock.calls).toEqual([[result.usage]]);
 });
 

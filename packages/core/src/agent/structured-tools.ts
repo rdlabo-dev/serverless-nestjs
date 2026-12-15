@@ -32,7 +32,6 @@ export function structuredTools<Context extends object, Reply>(options: {
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
   const successfulSteps = new Set<number>();
-  let readOnly = !!catalog && !!options.metadata?.read && options.metadata.read !== 'other';
   // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
     if (options.observation.control?.instructions.length) return { read: 'other' };
@@ -49,11 +48,10 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
-    // A successful follow-up clears the repair verdict, but must not reopen actions.
-    if (progress.revisingAnswer) readOnly = true;
-    if (successfulSteps.size && readOnly) {
-      tools = tools.filter((tool) => lookup in tool || replyKind(tool) !== undefined);
-    }
+    if (catalog && !repair && required && required === metadata.read && progress.scope === 'all')
+      progress.selectRead(required);
+    const scope = progress.scope;
+    if (scope === 'reads') tools = tools.filter(tool => lookup in tool || replyKind(tool) !== undefined);
     const input = [...prepared.input];
     const facts = options.observation.journal?.evidence();
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
@@ -87,19 +85,21 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (correction) input.unshift({ role: 'system', content: repairs[correction] });
     const available = catalog ?? tools;
     const reply = correction === 'clarify' ? ReplyTool.Ask : correction === 'blocked' ? ReplyTool.Blocker : undefined;
-    const scope = progress.repairScope(() => available.filter((tool) => lookup in tool || plan?.isRead(tool)), reply);
     let target: string | undefined = replyRevision;
-    if (scope && 'tools' in scope) {
-      tools = scope.tools;
+    if (scope === 'lookup') {
+      tools = available.filter(tool => lookup in tool || plan?.isRead(tool));
       required = undefined;
-    } else if (scope) {
+    } else if (scope === 'answer') {
+      tools = tools.filter(tool => replyKind(tool) !== undefined);
+      target = reply ?? replyRevision;
+    } else if (typeof scope === 'object') {
       target = scope.required;
-    } else if (catalog && evidence.length && correction && !progress.revisingAnswer) {
+    } else if (catalog && evidence.length && correction && repair?.call) {
       target ??= ReplyTool.Answer;
     }
     if (target) {
       const allowed =
-        available.find((t) => t.name === target && (rejected?.name === target || replyKind(t) !== undefined)) ??
+        available.find((t) => t.name === target && (typeof scope === 'object' || replyKind(t) !== undefined)) ??
         (repair?.target === 'reply' || replyRevision ? plan?.replyForRead(target, required) : undefined);
       if (allowed) {
         tools = [allowed];
@@ -109,7 +109,6 @@ export function structuredTools<Context extends object, Reply>(options: {
         required = undefined;
       }
     }
-    // A repair can switch a read-only route to a built-in reply.
 
     const messages = withMemory(input);
     if (tools.some(isBuiltinReply)) messages.unshift({ role: 'system', content: languageInstructions });

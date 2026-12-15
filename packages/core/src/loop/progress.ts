@@ -32,11 +32,26 @@ export function turnProgress() {
   const completed = new Set<string>();
   const rejected = new Set<string>();
   let next = nextStep('accept');
+  // Persist the execution boundary across accepted reviews. A verdict only
+  // constrains the next proposal within this boundary.
+  let access: 'all' | 'reads' | 'answer' = 'all';
+  let selected: string | undefined;
   let promotions = 0;
   let awaitingReview = false;
 
   return {
+    selectRead(name?: string) {
+      if (access === 'all' && name && name !== 'other') selected = name;
+    },
+    seal() {
+      if (access === 'answer') return false;
+      access = 'answer';
+      selected = undefined;
+      return true;
+    },
     redirect() {
+      if (access !== 'answer') access = 'all';
+      selected = undefined;
       if (next.status !== 'stop') next = nextStep('accept');
       rejected.clear();
       awaitingReview = false;
@@ -51,6 +66,20 @@ export function turnProgress() {
       awaitingReview = false;
       next = nextStep(outcome, call);
       if (next.status === 'repair' && next.target === 'revise') promotions++;
+      if (access !== 'answer' && next.status === 'repair') {
+        if (next.target === 'reply') {
+          access = 'answer';
+          selected = undefined;
+        } else if (next.target === 'reads' || (next.target === 'revise' && !call && completed.size)) {
+          access = 'reads';
+          selected = undefined;
+        } else if (next.target === 'same') {
+          selected = call?.name;
+        } else if (outcome === 'retry' && selected && call) {
+          selected = undefined;
+          access = 'reads';
+        }
+      }
       if (call && outcome === 'arguments') rejected.add(signature(call));
       return next.status === 'accepted';
     },
@@ -61,28 +90,15 @@ export function turnProgress() {
       next = nextStep('exhausted');
       return false;
     },
-    // The reviewer can narrow the next pass, never authorize a new operation.
-    // A managed reply is prose (no tools); a structured reply is a verified
-    // terminal tool selected by the adapter.
-    repairScope<T>(
-      reads: () => readonly T[],
-      reply?: string,
-    ): { tools: readonly T[] } | { required: string } | undefined {
-      if (next.status !== 'repair') return undefined;
-      switch (next.target) {
-        case 'reads':
-          return { tools: reads() };
-        case 'reply':
-          return reply ? { required: reply } : { tools: [] };
-        case 'same':
-          return next.call ? { required: next.call.name } : { tools: [] };
-        case 'revise':
-          return undefined;
+    get scope() {
+      if (access === 'answer') return 'answer';
+      if (next.status === 'repair') {
+        if (next.target === 'reply') {
+          access = 'answer';
+          selected = undefined;
+        } else if (next.target === 'reads' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
       }
-    },
-    // A rejected answer can need more evidence even when review missed the lookup.
-    get revisingAnswer() {
-      return completed.size > 0 && next.status === 'repair' && next.target === 'revise' && !next.call;
+      return selected ? { required: selected } : access;
     },
     get repair() {
       return next.status === 'repair' ? next : undefined;
@@ -100,6 +116,8 @@ export function turnProgress() {
       return completed.has(signature(call));
     },
     observed(call: ToolCall) {
+      if (selected && access !== 'answer') access = 'reads';
+      selected = undefined;
       completed.add(signature(call));
       // New evidence can change whether an earlier argument was justified.
       rejected.clear();

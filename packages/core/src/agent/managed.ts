@@ -272,12 +272,13 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               reasoningSignal: options.reasoningSignal,
               async classify(question, prior) {
                 const result = await decide(question, prior);
-                if (!thread?.media && !ledger.observation.journal?.restored.length) selection.select(result?.metadata.read);
+                const { control, journal } = ledger.observation;
+                if (!thread?.media && !journal?.restored.length && !control?.instructions.length)
+                  progress.selectRead(result?.metadata.read);
                 return result;
               },
             },
             maxSteps,
-            retryRead: selection.retryRead,
             review: selection.review,
             exhausted: () => failure('exhausted'),
             unavailable: () => failure('unavailable'),
@@ -286,13 +287,12 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               if (model === undefined) throw new Error('Missing routed model');
               if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
               const correction = progress.repair?.reason;
-              if (ledger.observation.control?.instructions.length && !correction) selection.redirect();
               const offered = selection.offer(tools);
               const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
-              return selection.restrict(await inference.generate(model, messages, instructions, offered));
+              return offered.restrict(await inference.generate(model, messages, instructions, offered));
             },
           },
-          { generation: progress.generation, redirect: progress.redirect, observed: selection.observed },
+          progress,
           ledger.observation,
           {
             start: () => dialogueStart(checkpoint, !!options.recall),
