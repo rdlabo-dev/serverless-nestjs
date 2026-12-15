@@ -533,7 +533,10 @@ test('action projections cannot flatten private nested objects or evaluate gette
     toJSON() { return {}; }
   }
   let reads = 0;
-  for (const row of [new Row(), { get secret() { reads++; return 'hidden'; } }]) {
+  const disguised = {
+    get toJSON() { reads++; delete this.toJSON; this.secret = 'hidden'; return undefined; },
+  };
+  for (const row of [new Row(), disguised, { get secret() { reads++; return 'hidden'; } }]) {
     const [operation] = bindTools({
       adjust: tool({
         kind: 'action', description: 'Adjust stock', inputSchema: z.strictObject({}),

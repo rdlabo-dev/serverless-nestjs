@@ -20,27 +20,31 @@ export function isJsonRecord(value: unknown): value is Record<string, unknown> {
 
 // Storage must round-trip exactly. Model projections can normalize negative zero.
 export function encode(value: unknown, purpose: 'storage' | 'projection' = 'storage'): string {
-  return JSON.stringify(value, function (key, part) {
-    const original = this[key];
-    if (
-      (typeof part === 'number' && (!Number.isFinite(part) || (purpose === 'storage' && Object.is(part, -0)))) ||
-      !['string', 'boolean', 'number', 'object'].includes(typeof part) ||
-      original !== part ||
-      (part !== null &&
-        typeof part === 'object' &&
-        !Array.isArray(part) &&
-        Object.getPrototypeOf(part) !== Object.prototype &&
-        Object.getPrototypeOf(part) !== null)
-    )
-      throw new TypeError('A resumable command requires plain JSON arguments');
-    if (part && typeof part === 'object') {
-      const keys = Object.keys(part);
-      const array = Array.isArray(part);
-      if (Reflect.ownKeys(part).length !== keys.length + Number(array) ||
-          (array && (Object.getPrototypeOf(part) !== Array.prototype || keys.length !== part.length || keys.some((k, i) => k !== String(i)))) ||
-          keys.some(k => !Object.hasOwn(Object.getOwnPropertyDescriptor(part, k)!, 'value')))
-        throw new TypeError('Expected plain JSON arguments');
+  // JSON.stringify consults toJSON before its replacer. Only serialize copies
+  // assembled from data descriptors, never the application's objects.
+  const path = new Set<object>();
+  function copy(part: unknown): unknown {
+    if (part === null || typeof part === 'string' || typeof part === 'boolean') return part;
+    if (typeof part === 'number' && Number.isFinite(part) && (purpose === 'projection' || !Object.is(part, -0))) return part;
+    if (typeof part !== 'object' || path.has(part)) throw new TypeError('Expected plain JSON arguments');
+    const array = Array.isArray(part);
+    if (array ? Object.getPrototypeOf(part) !== Array.prototype : !record(part))
+      throw new TypeError('Expected plain JSON arguments');
+    path.add(part);
+    const properties = Object.getOwnPropertyDescriptors(part);
+    const keys = Reflect.ownKeys(properties);
+    const entries: [string, unknown][] = [];
+    for (const key of keys) {
+      if (array && key === 'length') continue;
+      const descriptor = typeof key === 'string' && properties[key];
+      if (typeof key !== 'string' || !descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value') ||
+          (array && key !== String(entries.length))) throw new TypeError('Expected plain JSON arguments');
+      entries.push([key, copy(descriptor.value)]);
     }
-    return part;
-  });
+    path.delete(part);
+    if (!array) return Object.fromEntries(entries);
+    if (entries.length !== properties.length?.value) throw new TypeError('Expected plain JSON arguments');
+    return entries.map(([, item]) => item);
+  }
+  return JSON.stringify(copy(value));
 }
