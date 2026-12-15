@@ -41,3 +41,101 @@ test('resolves imported providers once before exposing the registration', async 
   assert.equal(calls, 1);
   await assert.rejects(check(AgentInsideModule.forRootAsync({ useFactory: async () => ({}) })), /Provide an Agent/);
 });
+
+import { InjectAgent, InjectMcpServer, getAgentToken, getMcpToken } from '../dist/index.js';
+
+const open = (imports, providers = []) => NestFactory.createApplicationContext(
+  { module: class Root {}, imports, providers }, { logger: false, abortOnError: false },
+);
+
+test('named and default services share one factory per registration and application', async () => {
+  const staff = { async run() {} };
+  let count = 0;
+  const named = AgentInsideModule.forRootAsync({
+    name: 'staff', useFactory: async () => { count++; return { agent: staff, mcp }; },
+  });
+  class Controller {
+    constructor(customer, admin, server) { Object.assign(this, { customer, admin, server }); }
+  }
+  InjectAgent()(Controller, undefined, 0);
+  InjectAgent('staff')(Controller, undefined, 1);
+  InjectMcpServer('staff')(Controller, undefined, 2);
+  for (const n of [1, 2]) {
+    const app = await open([AgentInsideModule.forRoot({ agent }), named, named], [Controller]);
+    try {
+      const c = app.get(Controller);
+      assert.equal(c.customer, agent);
+      assert.equal(c.admin, staff);
+      assert.equal(c.server, mcp);
+      assert.equal(app.get(getAgentToken('staff')), staff);
+      assert.equal(app.get(getMcpToken('staff')), mcp);
+      assert.equal(count, n);
+    } finally { await app.close(); }
+  }
+});
+
+test('rejects invalid and duplicate names, including mixed factory registrations', async () => {
+  for (const name of ['', ' other', null]) assert.throws(() => AgentInsideModule.forRoot({ name, agent }));
+  for (const name of ['staff', undefined]) {
+    const sync = AgentInsideModule.forRoot({ name, agent });
+    const asyncModule = AgentInsideModule.forRootAsync({ name, useFactory: async () => ({ mcp }) });
+    await assert.rejects(open([sync, asyncModule]), /Duplicate Agent Inside/);
+  }
+});
+
+test('a local provider can replace a named agent without changing its MCP server', async () => {
+  const fake = { async run() { return 'mock'; } };
+  class Consumer {
+    constructor(value) { this.value = value; }
+  }
+  InjectAgent('test')(Consumer, undefined, 0);
+  const app = await open([AgentInsideModule.forRoot({ name: 'test', agent, mcp })],
+    [Consumer, { provide: getAgentToken('test'), useValue: fake }]);
+  try {
+    assert.equal(app.get(Consumer).value, fake);
+    assert.equal(app.get(getMcpToken('test')), mcp);
+  } finally { await app.close(); }
+});
+
+import { Scope } from '@nestjs/common';
+
+test('request-scoped dependencies fail during bootstrap before any factory invocation', async () => {
+  let calls = 0;
+  await assert.rejects(open([AgentInsideModule.forRootAsync({
+    imports: [{
+      module: class Auth {},
+      providers: [{ provide: 'user', scope: Scope.REQUEST, useFactory: () => 'alice' }],
+      exports: ['user'],
+    }],
+    inject: ['user'],
+    useFactory() { calls++; return { agent }; },
+  })]), /singleton factory dependencies/);
+  assert.equal(calls, 0);
+});
+
+test('deep-hash distinguishes independent registrations from a shared module', async () => {
+  for (const name of ['staff', undefined]) {
+    let calls = 0;
+    const build = () => AgentInsideModule.forRootAsync({ name, useFactory() { calls++; return { agent }; } });
+    const shared = build();
+    const start = imports => NestFactory.createApplicationContext({ module: class Root {}, imports },
+      { logger: false, abortOnError: false, moduleIdGeneratorAlgorithm: 'deep-hash' });
+    const app = await start([shared, shared]);
+    await app.close();
+    assert.equal(calls, 1);
+    await assert.rejects(start([shared, build()]), /Duplicate Agent Inside/);
+    assert.ok(calls <= 2);
+  }
+});
+
+test('a test replacing the default public token does not fail factory scope validation', async () => {
+  const registration = AgentInsideModule.forRoot({ agent });
+  const replacement = { agent: { async run() { return 'stub'; } } };
+  registration.providers = registration.providers.map(p =>
+    p.provide === AGENT_INSIDE ? { provide: AGENT_INSIDE, useValue: replacement } : p);
+  const app = await open([registration]);
+  try {
+    assert.equal(app.get(AGENT_INSIDE), replacement);
+    assert.equal(app.get(getAgentToken()), replacement.agent);
+  } finally { await app.close(); }
+});

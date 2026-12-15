@@ -1,4 +1,4 @@
-import { Module, type DynamicModule, type FactoryProvider, type ModuleMetadata } from '@nestjs/common';
+import { Inject, Module, type DynamicModule, type FactoryProvider, type ModuleMetadata } from '@nestjs/common';
 
 export const AGENT_INSIDE = Symbol('AGENT_INSIDE');
 
@@ -19,33 +19,79 @@ function validate<T extends Services>(services: T): T {
   return services;
 }
 
+function token(service: 'agent' | 'mcp' | 'services', name?: string) {
+  if (name !== undefined && (typeof name !== 'string' || !name || name.trim() !== name))
+    throw new TypeError('Expected a nonempty registration name without surrounding whitespace.');
+  return Symbol.for(JSON.stringify(['@agent-inside/nestjs', service, name]));
+}
+
+export function getAgentToken(name?: string): symbol { return token('agent', name); }
+export function getMcpToken(name?: string): symbol { return token('mcp', name); }
+export function InjectAgent(name?: string): ReturnType<typeof Inject> { return Inject(getAgentToken(name)); }
+export function InjectMcpServer(name?: string): ReturnType<typeof Inject> { return Inject(getMcpToken(name)); }
+
+// Nest instantiates this module once per application context, even across imports.
+class Registrations {
+  private readonly names = new Set<string | undefined>();
+  claim(name?: string) {
+    if (this.names.has(name)) throw new TypeError('Duplicate Agent Inside registration: ' + (name ?? '(default)'));
+    this.names.add(name);
+  }
+}
+@Module({ providers: [Registrations], exports: [Registrations] })
+class RegistryModule {}
+
 @Module({})
 export class AgentInsideModule {
-  static forRoot<T extends Services>(services: T): DynamicModule {
-    return {
-      module: AgentInsideModule,
-      providers: [{ provide: AGENT_INSIDE, useValue: validate(services) }],
-      exports: [AGENT_INSIDE],
-    };
+  static forRoot<T extends Services>(services: T & { name?: string }): DynamicModule {
+    validate(services);
+    return this.forRootAsync({ name: services.name, useFactory: () => services });
   }
 
   static forRootAsync<T extends Services, Args extends unknown[]>(options: {
+    name?: string;
     imports?: ModuleMetadata['imports'];
     inject?: FactoryProvider['inject'];
     useFactory: (...args: Args) => T | Promise<T>;
   }): DynamicModule {
-    const { imports = [], inject = [], useFactory } = options;
+    const { name, imports = [], inject = [], useFactory } = options;
+    // A distinct token also distinguishes separate registrations under Nest's deep-hash strategy.
+    const registration = Symbol(crypto.randomUUID());
+    const initialized = Symbol("initialized services");
+    const services = name === undefined ? AGENT_INSIDE : token('services', name);
+    const agent = getAgentToken(name);
+    const mcp = getMcpToken(name);
     return {
       module: AgentInsideModule,
-      imports,
+      imports: [RegistryModule, ...imports],
       providers: [
         {
-          provide: AGENT_INSIDE,
-          inject,
-          useFactory: async (...args: Args) => validate(await useFactory(...args)),
+          provide: registration,
+          inject: [Registrations],
+          useFactory: (registry: Registrations) => {
+            registry.claim(name);
+            return {
+              ready: false,
+              onModuleInit() {
+                if (!this.ready) throw new TypeError('Agent Inside requires singleton factory dependencies.');
+              },
+            };
+          },
         },
+        {
+          provide: initialized,
+          inject: [registration, ...inject],
+          useFactory: async (state: { ready: boolean }, ...args: Args) => {
+            const value = validate(await useFactory(...args));
+            state.ready = true;
+            return value;
+          },
+        },
+        { provide: services, useExisting: initialized },
+        { provide: agent, inject: [services], useFactory: (value: T) => value.agent },
+        { provide: mcp, inject: [services], useFactory: (value: T) => value.mcp },
       ],
-      exports: [AGENT_INSIDE],
+      exports: name === undefined ? [services, agent, mcp] : [agent, mcp],
     };
   }
 }

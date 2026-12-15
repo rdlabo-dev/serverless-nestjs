@@ -15,10 +15,44 @@ export class AppModule {}
 ```
 
 Supply either entry point or both. The module does not install routes or require an MCP runtime.
-Use one registration per importing module. For dependency injection use
+For dependency injection use
 `forRootAsync({ imports, inject, useFactory })` with a factory returning the same shape.
 Annotate the injected value with `Awaited<ReturnType<typeof factory>>` to keep its overloads.
 Nest resolves tokens at runtime and cannot verify a manually written parameter annotation.
 
 Keep services stateless. Pass trusted chat identity on each run and authenticate each MCP request.
 See the [Lambda example](../../examples/serverless-nestjs/).
+
+## Named instances
+
+```ts
+import { Injectable, Module } from '@nestjs/common';
+import { AgentInsideModule, InjectAgent, InjectMcpServer } from '@agent-inside/nestjs';
+
+@Injectable()
+class Inventory {
+  constructor(
+    @InjectAgent('customer') readonly customerAgent: typeof customer,
+    @InjectAgent('staff') readonly staffAgent: typeof staff,
+    @InjectMcpServer('staff') readonly staffServer: typeof server,
+  ) {}
+}
+
+@Module({
+  imports: [
+    AgentInsideModule.forRoot({ name: 'customer', agent: customer }),
+    AgentInsideModule.forRootAsync({
+      name: 'staff',
+      useFactory: async () => ({ agent: staff, mcp: server }),
+    }),
+  ],
+  providers: [Inventory],
+})
+export class InventoryModule {}
+```
+
+Choose a unique name per application. Register the default once by omitting the name.
+Import the same dynamic module object in multiple places to share one registration.
+Separate registrations with the same name fail during bootstrap. Use singleton dependencies. Request-scoped dependencies fail at startup. The factory runs once per registration in each application.
+Only inject services you provide. An omitted service resolves to `undefined`.
+Use `getAgentToken(name)` and `getMcpToken(name)` in factory dependencies or test overrides.
