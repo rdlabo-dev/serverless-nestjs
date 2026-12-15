@@ -55,6 +55,7 @@ export function bindAgent(
   runtime: Runtime,
   options: {
     eligible: boolean;
+    childAction?: { name: string };
     delegates: boolean;
     requiresScope?: boolean;
     timeZone?: string;
@@ -152,6 +153,7 @@ export function bindAgent(
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
             signal?.throwIfAborted();
+            if (parent) throw error.cause;
             if (id === null || !options.execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
             const paused = await options.execution.pause(
               id,
@@ -197,6 +199,7 @@ export function bindAgent(
             const result = await (lock ? serialize(store, lock, () => execute(run)) : execute(run));
             return run.finish(result);
           } catch (error) {
+            if (parent && error instanceof Pause) throw error;
             if (error instanceof BudgetDenied) {
               const code = responseCode(error.response);
               return run.finish(finishTurn(id, undefined, { errorCode: code, denial: error.response }));
@@ -299,7 +302,10 @@ export function bindAgent(
     runStreamed: (message: AgentInput, settings?: RunOptions) =>
       controlled<RunResult>((emit, control) => run(message, settings, emit, control)),
   };
-  if (options.eligible && !options.requiresScope) children.set(agent, (message, parent, signal, limits) =>
-    open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent));
+  if (options.eligible && !options.requiresScope) children.set(agent, {
+    action: options.childAction,
+    invoke: (message, parent, signal, limits) =>
+    open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent),
+  });
   return agent;
 }

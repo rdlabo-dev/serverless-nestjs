@@ -1,6 +1,7 @@
 import { isRead } from '../tools/reads.js';
-import { delegated, type ReadAgent } from './delegation.js';
-import { readDefinition, type PortableRead } from '../tools/registry.js';
+import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
+import { resumable } from "../tools/confirmation.js";
+import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ManagedEntry } from '../providers/ai-sdk/registry.js';
@@ -107,13 +108,18 @@ type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
 type Local<O> = O extends { execution: ExecutionConfig } ? false
   : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
 type ModeOf<O> = O extends { execution: infer E extends ExecutionConfig } ? E : undefined;
+type SingleName<N extends string, All = N> = N extends unknown
+  ? [All] extends [N] ? string extends N ? false : true : false : never;
 type CatalogAgent<O, T extends Catalog, C extends object = Services<T>> =
   Local<O> extends true
     ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
       ? [keyof T] extends [never] ? Agent<C, never>
         : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
           ? T extends Record<string, PortableRead<object, unknown, false>>
-            ? ReadAgent<keyof T & string> : Agent<C, keyof T & string>
+            ? ReadAgent<keyof T & string>
+            : T extends Record<string, PortableAction<object>>
+              ? SingleName<keyof T & string> extends true ? ActionAgent<keyof T & string> : Agent<C, keyof T & string>
+              : Agent<C, keyof T & string>
           : Agent<C, keyof T & string>
       : ScopedAgent<C, keyof T & string, undefined>
     : ScopedAgent<C, keyof T & string, ModeOf<O>>;
@@ -131,7 +137,14 @@ type RegisteredModels<O> = O extends { provider: { models: Record<string, infer 
   ? { models?: Partial<Record<keyof O['provider']['models'], Id>> }
   : unknown;
 type DurableCatalog<O> = O extends { tools: infer T }
-  ? Extract<T[keyof T], { readonly [delegated]: true }> extends never ? unknown : { execution?: never }
+  ? Extract<T[keyof T], { readonly [delegated]: true }> extends never
+    ? Extract<T[keyof T], { readonly [delegated]: { action: string } }> extends never
+      ? unknown : {
+          execution: { interrupts: true; checkpoints?: false };
+          tools: { [K in keyof T]: T[K] extends { readonly [delegated]: { action: infer N } }
+            ? [N] extends [K] ? T[K] : never : T[K] };
+        }
+    : { execution?: never }
   : unknown;
 type Registration<O> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, AgentOptions> & {
   [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
@@ -192,12 +205,19 @@ function registerAgent(
     throw new TypeError('Checkpoints require an identifiable token allowance');
   const tools = Object.values(config.tools ?? {});
   const delegates = tools.some(tool => delegated in tool);
-  if (delegates && execution) throw new TypeError('Delegation requires a non-durable parent');
+  for (const tool of tools) {
+    if (!(delegated in tool)) continue;
+    if (tool[delegated] !== true) {
+      if (!services?.interrupts || services.checkpoints) throw new TypeError('Delegated actions require interrupts only');
+    } else if (execution) throw new TypeError('Delegation requires a non-durable parent');
+  }
+  const childAction = tools.length === 1 && actionDefinition in tools[0] && runtime.catalog.length === 1 &&
+    resumable.has(runtime.catalog[0]) ? runtime.catalog[0] : undefined;
   return bindAgent(runtime, {
-    delegates,
+    delegates, childAction,
     eligible: !auth && !storage && !execution && !account && !config.modelHistory &&
-      !delegates && tools.length > 0 && tools.every(tool => readDefinition in tool) &&
-      runtime.catalog.length === tools.length && runtime.catalog.every(isRead),
+      !delegates && tools.length > 0 && (!!childAction || (tools.every(tool => readDefinition in tool) &&
+      runtime.catalog.length === tools.length && runtime.catalog.every(isRead))),
     requiresScope:
       !!storage?.conversations ||
       (!!config.tools && requiresOwner in config.tools) ||

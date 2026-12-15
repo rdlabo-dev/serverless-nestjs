@@ -22,7 +22,7 @@ const history = z.strictObject({
     )
     .optional(),
 });
-const command = { interruptId: text, name: text, version: text };
+const command = { delegated: z.literal(true).optional(), interruptId: text, name: text, version: text };
 const interrupt = z.discriminatedUnion('state', [
   z.strictObject({
     ...command,

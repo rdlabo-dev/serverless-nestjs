@@ -1,3 +1,4 @@
+import { delegatedProposals } from '../tools/confirmation.js';
 import { dispatches } from '../agent/delegation.js';
 import { Meter } from '../usage/records.js';
 import { observe } from '../observe.js';
@@ -222,6 +223,7 @@ export class Observation {
       }
       this.meter.tool(name);
       signal?.throwIfAborted();
+      if (this.owner) delegatedProposals.add(call);
       if (signal) dispatches.set(call, { parent: this, signal });
       const value = await execute();
       if (before) await before;

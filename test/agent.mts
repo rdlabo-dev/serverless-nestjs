@@ -393,3 +393,14 @@ declare const optionalBudget: { budget?: typeof dailyBudget };
 asTool(createAgent({ ...childOptions, ...optionalBudget }), { description: 'Ambiguous' });
 // @ts-expect-error Delegation requires a non-durable parent.
 createAgent({ provider, tools: { delegate }, storage, execution: checkpoints });
+const writer = createAgent({ provider, tools: { reserve: tool(action) } });
+export const reserve = asTool(writer, { action: 'reserve', description: 'Reserve' });
+// @ts-expect-error A child action must be selected by name.
+asTool(writer, { action: 'cancel', description: 'Cancel' });
+// @ts-expect-error Delegated writes require a durable parent.
+createAgent({ provider, tools: { reserve } });
+createAgent({ provider, tools: { reserve }, storage, execution: { interrupts: true, version: 'v1' } });
+// @ts-expect-error Only a single action may be delegated.
+asTool(createAgent({ provider, tools: { reserve: tool(action), other: tool(action) } }), { action: 'reserve', description: 'Reserve' });
+// @ts-expect-error A parent cannot rename the persisted child command.
+createAgent({ provider, tools: { other: reserve }, storage, execution: { interrupts: true, version: 'v1' } });

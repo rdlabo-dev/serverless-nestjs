@@ -12,6 +12,8 @@ export interface InterruptDecision {
   readonly interruptId: string;
   readonly approved: boolean;
 }
+export const delegatedProposals = new WeakSet<object>();
+export const delegatedActions = new WeakSet<object>();
 export const writeBoundary = new WeakMap<
   object,
   { expiresAt: number; release(): Promise<void>; claim(key?: string): Promise<string>; complete(): Promise<void> }
@@ -27,6 +29,7 @@ export type ExecutionConfig = (
 };
 
 export interface Pending extends Interrupt {
+  delegated?: true;
   name: string;
   version: string;
   budgetScope?: string;

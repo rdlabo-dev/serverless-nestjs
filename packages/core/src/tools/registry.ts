@@ -14,6 +14,8 @@ import { bindOperation, ToolKind, type Operation } from './define.js';
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
 export const bind = Symbol('bind operation');
+export const actionDefinition = Symbol('portable action');
+export type PortableAction<C extends object> = ToolOperation<C, false> & { readonly [actionDefinition]: true };
 export const readDefinition = Symbol('portable read');
 export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<
   C,
@@ -96,7 +98,7 @@ export function portableRead<C extends object, R>(name: string, entry: PortableR
 
 export const required = Symbol('required permissions');
 
-function requirements(value: readonly string[]) {
+export function requirements(value: readonly string[]) {
   if (
     !Array.isArray(value) ||
     !value.length ||
@@ -164,6 +166,9 @@ export function tool<S extends ToolInput, Result, C extends object | undefined =
   options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean; permissions?: never },
 ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
+  options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action'; permissions?: never },
+): PortableAction<C extends object ? C : object>;
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
   options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action' | 'proposal'; permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
@@ -207,6 +212,7 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
   const { paginate: _paginate, ...definition } = options;
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
   return Object.freeze({
+    ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
     [required]: needed,
     [bind](name: string, io: SchemaView) {

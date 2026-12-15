@@ -1,3 +1,4 @@
+import { Pause } from '../tools/confirmation.js';
 import { failureReason, type FinishReason } from '../agent/turn.js';
 import { responseCode, type AgentErrorCode } from '../transport/errors.js';
 import { BudgetDenied } from '../transport/http.js';
@@ -28,6 +29,7 @@ export async function observeRun<T extends Outcome>(
   run.notify({ type: 'run.started', runId, startedAt });
   let result: T | undefined;
   let errorCode: AgentErrorCode | undefined;
+  let interrupted = false;
   try {
     result = await work(run);
     errorCode =
@@ -40,6 +42,10 @@ export async function observeRun<T extends Outcome>(
           : undefined);
     return result;
   } catch (error) {
+    if (parent && error instanceof Pause) {
+      interrupted = true;
+      throw error;
+    }
     errorCode = signal?.aborted
       ? 'cancelled'
       : error instanceof StructuredThreadError || error instanceof BudgetDenied
@@ -48,7 +54,7 @@ export async function observeRun<T extends Outcome>(
     throw error;
   } finally {
     const status =
-      result?.finishReason ??
+      interrupted ? 'interrupted' : result?.finishReason ??
       (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed');
     const end = run.notify({
       type: 'run.completed',

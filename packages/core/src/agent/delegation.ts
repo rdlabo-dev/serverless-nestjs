@@ -3,30 +3,45 @@ import type { Observation } from '../conversation/observation.js';
 import type { RunResult } from './turn.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import type { ToolCall } from '../tools/call.js';
-import { bind, required, type ToolOperation } from '../tools/registry.js';
+import { toolOutcomes } from '../tools/arguments.js';
+import { Pause, delegatedActions, resumable, reconcilers } from '../tools/confirmation.js';
+import { bind, required, requirements, type ToolOperation } from '../tools/registry.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { SchemaView } from '../tools/schema.js';
 
 declare const eligible: unique symbol;
-type Eligible = { readonly [eligible]: true };
+type Eligible<A extends string = never> = { readonly [eligible]: [A] extends [never] ? true : A };
+export type ActionAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible<N>;
+export type DelegatedAction<N extends string, P extends boolean> = ToolOperation<object, P> & { readonly [delegated]: { action: N } };
 export type ReadAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible;
 export const delegated = Symbol('agent delegation');
 export type DelegatedTool = ToolOperation<object, false> & { readonly [delegated]: true };
 type Invoke = (message: string, parent: Observation, signal: AbortSignal, limits?: InvocationLimits) => Promise<RunResult>;
-export const children = new WeakMap<object, Invoke>();
+export const children = new WeakMap<object, { invoke: Invoke; action?: { name: string } }>();
 export const dispatches = new WeakMap<ToolCall, { parent: Observation; signal: AbortSignal }>();
 
 /** Expose a history-free, public, read-only agent to another agent. */
-export function asTool(child: Eligible, options: { description: string }): DelegatedTool {
-  const invoke = children.get(child);
-  if (!invoke) throw new TypeError('Delegation requires a stateless agent with explicit public reads');
+export function asTool(child: Eligible, options: { description: string }): DelegatedTool;
+export function asTool<N extends string>(child: Eligible<N>, options: {
+  action: NoInfer<N>; description: string; permissions: readonly string[];
+}): DelegatedAction<N, true>;
+export function asTool<N extends string>(child: Eligible<N>, options: {
+  action: NoInfer<N>; description: string; permissions?: never;
+}): DelegatedAction<N, false>;
+export function asTool(child: object, options: { description: string; action?: string; permissions?: readonly string[] }): unknown {
+  const delegate = children.get(child);
+  if (!delegate || delegate.action?.name !== options.action)
+    throw new TypeError('Expected a stateless agent with public reads or one named action');
+  const { invoke, action } = delegate;
+  if (!action && options.permissions !== undefined) throw new TypeError('Expected public reads');
   const { description } = options;
   if (!description?.trim()) throw new TypeError('Describe the delegated task');
   return Object.freeze({
-    [required]: undefined,
-    [delegated]: true as const,
+    [required]: options.permissions === undefined ? undefined : requirements(options.permissions),
+    [delegated]: action ? Object.freeze({ action: action.name }) : true,
     [bind](name: string, io: SchemaView) {
       if (io !== 'model') throw new TypeError('Delegation requires a parent run');
+      if (action && name !== action.name) throw new TypeError('Use the child action name');
       const { execute, ...definition } = defineTerminalTool(name, description,
         z.strictObject({ message: z.string().trim().min(1) }),
         async ({ message }, call: ToolCall) => {
@@ -36,10 +51,35 @@ export function asTool(child: Eligible, options: { description: string }): Deleg
           signal.throwIfAborted();
           if (!parent.admitChild()) return;
           const result = await invoke(message, parent, signal, parent.limits);
-          if (result.finishReason === 'completed') return { text: result.text };
+          if (!action && result.finishReason === 'completed') return { text: result.text };
           if (result.finishReason === 'budget_exceeded') parent.budgetStopped = true;
         }, undefined, io);
-      return { ...definition, read: (call: ToolCall) => execute(call, call) };
+      const dispatch = (call: ToolCall) => execute(call, call);
+      if (!action) return { ...definition, read: dispatch };
+
+      // Only the parent owns the pending command and claim. Resume never runs the child model.
+      const operation = {
+        ...definition, confirmation: true,
+        async execute(call: ToolCall): Promise<undefined> {
+          try {
+            await dispatch(call);
+            if (dispatches.get(call)?.parent.budgetStopped) return;
+          } catch (error) {
+            if (error instanceof Pause) toolOutcomes.get(call)?.('confirmation_required');
+            throw error;
+          }
+          // Only a Pause is a valid outcome. A child answer is no evidence of a write.
+          throw new Error('Missing delegated confirmation');
+        },
+      };
+      delegatedActions.add(operation);
+      const resume = resumable.get(action)!;
+      resumable.set(operation, (command, { abortSignal }, claim) =>
+        resume(command, { context: undefined, abortSignal }, claim));
+      const reconcile = reconcilers.get(action);
+      if (reconcile) reconcilers.set(operation, ({ abortSignal, idempotencyKey }) =>
+        reconcile({ context: undefined, abortSignal, idempotencyKey }));
+      return operation;
     },
   });
 }
