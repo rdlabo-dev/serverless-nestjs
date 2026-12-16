@@ -1,5 +1,5 @@
 // Compile the portable part of a closed JSON Schema once per catalog.
-// Formats and Standard Schema transforms remain host checks.
+// Hosts must keep custom validators outside the portable schema.
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -26,25 +26,31 @@ impl Schema {
         }
     }
 
+    // A typo or a new assertion must not silently weaken validation on
+    // another host. Only annotations and scalar choices apply to all shapes.
+    fn supported(node: &Value, keys: &[&str]) -> bool {
+        const COMMON: &[&str] = &[
+            "$schema",
+            "$comment",
+            "description",
+            "title",
+            "default",
+            "examples",
+            "enum",
+            "const",
+        ];
+        node.as_object().is_some_and(|fields| {
+            fields
+                .keys()
+                .all(|key| COMMON.contains(&key.as_str()) || keys.contains(&key.as_str()))
+        })
+    }
+
     pub fn parse(node: &Value) -> Option<Self> {
         let fields = node.as_object()?;
-        if fields.keys().any(|k| {
-            matches!(
-                k.as_str(),
-                "$ref" | "oneOf" | "allOf" | "not" | "prefixItems" | "patternProperties"
-            )
-        }) {
-            return None;
-        }
         let shape = if let Some(any) = fields.get("anyOf") {
             // Sibling constraints would also apply to the non-null branch.
-            // Require the binding to put those constraints on that branch.
-            if fields.keys().any(|key| {
-                !matches!(
-                    key.as_str(),
-                    "anyOf" | "enum" | "const" | "description" | "title" | "default" | "examples"
-                )
-            }) {
+            if !Self::supported(node, &["anyOf"]) {
                 return None;
             }
             let [a, b] = any.as_array()?.as_slice() else {
@@ -83,6 +89,22 @@ impl Schema {
     }
 
     fn typed(name: &str, node: &Value) -> Option<Self> {
+        let keys: &[&str] = match name {
+            "object" => &["type", "properties", "required", "additionalProperties"],
+            "array" => &["type", "items", "minItems", "maxItems"],
+            "string" => &["type", "minLength", "maxLength"],
+            "integer" => &[
+                "type",
+                "minimum",
+                "maximum",
+                "exclusiveMinimum",
+                "exclusiveMaximum",
+            ],
+            _ => &["type"],
+        };
+        if !Self::supported(node, keys) {
+            return None;
+        }
         let shape = match name {
             "array" => Some(Self::Array(Box::new(Self::parse(&node["items"])?))),
             "object" if node["additionalProperties"] == false => {
@@ -151,5 +173,42 @@ impl Schema {
                     })
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Schema;
+    use serde_json::json;
+
+    #[test]
+    fn unsupported_constraints_fail_even_inside_nullable_and_nested_values() {
+        for node in [
+            json!({"type":"string","pattern":"^red$"}),
+            json!({"type":["string","null"],"format":"date"}),
+            json!({"type":"integer","multipleOf":2}),
+            json!({"type":"integer","minumum":0}),
+            json!({"type":"integer","maxLength":2}),
+            json!({"type":"array","items":{"type":"string"},"uniqueItems":true}),
+            json!({"type":"object","properties":{},"additionalProperties":false,"maxProperties":0}),
+            json!({"type":"string","if":{"const":"red"},"then":{"const":"blue"}}),
+            json!({"anyOf":[{"type":"string","pattern":"^x"},{"type":"null"}]}),
+        ] {
+            assert!(Schema::parse(&node).is_none(), "{node}");
+            let nested = json!({"type":"object","additionalProperties":false,
+                "properties":{"lines":{"type":"array","items":node}}});
+            assert!(Schema::parse(&nested).is_none(), "{nested}");
+        }
+    }
+
+    #[test]
+    fn zod_annotations_and_property_names_are_not_constraints() {
+        let schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema",
+            "type":"object","properties":{"pattern":{"description":"Stock label",
+            "anyOf":[{"type":"string","minLength":1},{"type":"null"}],"default":null}},
+            "required":["pattern"],"additionalProperties":false});
+        let compiled = Schema::parse(&schema).unwrap();
+        assert!(compiled.accepts(&json!({"pattern":null})));
+        assert!(!compiled.accepts(&json!({"pattern":""})));
     }
 }

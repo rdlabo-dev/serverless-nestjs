@@ -95,6 +95,8 @@ struct Journal {
 enum Phase {
     Start,
     Generate,
+    Normalize(Vec<Call>, usize, Kind),
+    Preview(Call),
     Review(Vec<Call>, usize, Kind),
     Answer(String, Option<Reply>),
     Read(Vec<Call>),
@@ -119,6 +121,7 @@ pub struct Turn {
     retried: bool,
     journaled: bool,
     operation: Option<journal::Operation>,
+    preview: Option<Value>,
     tiers: Vec<&'static str>,
     correction: Option<String>,
     rejected_step: bool,
@@ -349,6 +352,28 @@ impl Turn {
         else {
             return Ok(self.reject("invalid_call"));
         };
+        self.prepare(calls, 0, kind)
+    }
+
+    // The host transforms each proposed input once. Everything downstream,
+    // including duplicate detection, operates on the checked execution value.
+    fn prepare(
+        &mut self,
+        calls: Vec<Call>,
+        from: usize,
+        kind: Kind,
+    ) -> Result<Value, &'static str> {
+        for (i, call) in calls.iter().enumerate().skip(from) {
+            let tool = self.tool(call);
+            if kind == Kind::Action && tool.contract_version.is_some() && self.operation.is_none() {
+                return Err("missing operation");
+            }
+            if tool.needs_normalization() {
+                let request = json!({"normalize":call,"contractVersion":tool.contract_version});
+                self.phase = Phase::Normalize(calls, i, kind);
+                return Ok(request);
+            }
+        }
         if let Some(reason) = policy::rejection(
             calls.iter().any(|c| self.completed.contains(c)),
             matches!(calls.as_slice(), [a, b] if a == b),
@@ -391,12 +416,34 @@ impl Turn {
                 }
                 self.propose(serde_json::from_value(input).map_err(|_| "invalid proposal")?)?
             }
+            Phase::Normalize(mut calls, i, kind) => {
+                if !self.tool(&calls[i]).accepts_normalized(&input) {
+                    return Ok(self.reject("invalid_call"));
+                }
+                calls[i].args = input;
+                self.prepare(calls, i + 1, kind)?
+            }
+            Phase::Preview(call) => {
+                if !journal::valid_preview(&input) {
+                    return Err("invalid preview");
+                }
+                self.preview = Some(input);
+                self.approval_request(call)
+            }
             Phase::Review(calls, index, kind) => match input.as_str() {
                 Some("accept") if index + 1 < calls.len() => self.review(calls, index + 1, kind),
+                Some("accept") if kind == Kind::Proposal => {
+                    json!({"stop":"proposal","proposal":calls[0]})
+                }
                 Some("accept") if kind == Kind::Action => {
-                    let request = json!({"approve":calls[0]});
-                    self.phase = Phase::Approve(calls[0].clone());
-                    request
+                    let call = calls[0].clone();
+                    if self.tool(&call).preview {
+                        let request = json!({"preview":call});
+                        self.phase = Phase::Preview(call);
+                        request
+                    } else {
+                        self.approval_request(call)
+                    }
                 }
                 Some("accept") => {
                     self.scope = self.scope.next(Event::Accept);
@@ -418,19 +465,26 @@ impl Turn {
                 self.rejected.clear();
                 self.generate(input)
             }
-            Phase::Approve(call) => match policy::approval(input == true, self.journaled) {
-                Write::Claim => {
-                    let request = json!({"claim":self.record(&call, "claimed")});
-                    self.phase = Phase::Claim(call);
-                    request
+            Phase::Approve(call) => {
+                match policy::approval(
+                    self.matches_receipt(&call, &input, "pending"),
+                    self.journaled,
+                ) {
+                    Write::Claim => {
+                        let request = json!({"claim":self.record(&call, "claimed")});
+                        self.phase = Phase::Claim(call);
+                        request
+                    }
+                    Write::Execute => self.write(call),
+                    Write::Confirm if self.operation.is_some() && input == false => {
+                        json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
+                    }
+                    Write::Confirm => json!({"stop":"confirmation_required"}),
                 }
-                Write::Execute => self.write(call),
-                Write::Confirm if self.operation.is_some() && input == false => {
-                    json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
-                }
-                Write::Confirm => json!({"stop":"confirmation_required"}),
-            },
-            Phase::Claim(call) if input == true => self.write(call),
+            }
+            Phase::Claim(call) if self.matches_receipt(&call, &input, "claimed") => {
+                self.write(call)
+            }
             Phase::Claim(_) => json!({"stop":"thread_conflict"}),
             Phase::Reconcile => match input["status"].as_str() {
                 Some("completed") => action_receipt(&input["text"]),
@@ -496,7 +550,12 @@ impl Turn {
     fn steerable(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(..) | Phase::Read(_)
+            Phase::Generate
+                | Phase::Normalize(..)
+                | Phase::Review(..)
+                | Phase::Answer(..)
+                | Phase::Read(_)
+                | Phase::Preview(_)
         )
     }
 
@@ -642,7 +701,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     let catalog: Vec<Tool> =
         serde_json::from_str(definitions).map_err(|_| "invalid tool catalog")?;
     for (i, tool) in catalog.iter().enumerate() {
-        if tool.name.is_empty() || catalog[..i].iter().any(|prior| prior.name == tool.name) {
+        if !has_text(&tool.name) || catalog[..i].iter().any(|prior| prior.name == tool.name) {
             return Err("empty or duplicate tool name");
         }
     }
@@ -658,6 +717,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         retried: false,
         journaled: false,
         operation: None,
+        preview: None,
         tiers: Vec::new(),
         correction: None,
         rejected_step: false,
