@@ -40,8 +40,8 @@ Ordinary text agents can return `turn.toResponse()` directly. A completed
 
 Start with `createAgent({ model, tools })` for a [direct connection](providers/README.md).
 Map each operation name to a [tool](conversations.md#actions-and-existing-tools).
-Use `createAgent({ provider, tools, storage })` for a provider preset with
-persistent storage. Create the agent once and bind the current caller on each run.
+Add `storage` to persist conversations. Create the agent once and bind the
+current caller on each run.
 
 | Method                                  | Returns         | When to use it                                      |
 | --------------------------------------- | --------------- | --------------------------------------------------- |
@@ -77,7 +77,7 @@ Keep the inferred tool keys and service types.
 import { createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
 import type { Principal } from '@agent-inside/auth';
 
-const options = { provider, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+const options = { model, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
 const agent = createAgent(options);
 const request = { principal, threadId } satisfies AuthenticatedRunOptions<Principal>;
 const turn = await agent.run(message, request);

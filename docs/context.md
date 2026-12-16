@@ -28,8 +28,7 @@ stored conversations and threads.
 
 ```ts
 const agent = createAgent({
-  models,
-  jev,
+  model,
   tools,
   compaction: { turns: 12, bytes: 8192 },
 });

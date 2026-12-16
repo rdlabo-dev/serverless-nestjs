@@ -1,24 +1,59 @@
 # Agent Inside
 
-**Build an in-app AI agent with the functions you already have.**
+**Your app already has a UI for humans. Give it one for AI.**
 
-A staff member opens your inventory screen and asks, “How many red bottles
-do we have?” Agent Inside can call your stock lookup and check the answer
-against the count it returns. Your app decides which store they can see.
+Define your existing functions as tools once. Use them in an in-app assistant,
+expose selected tools to external agents over MCP, or do both. Your app
+controls access and enforces business rules.
 
-“What if we use six?” is a calculation. “Set six aside” requests a change to stock.
-You can offer the lookup alone, then add a reservation with a
-[preview and confirmation](docs/confirmation.md) in your own UI.
+**[Try it without an API key](#try-it-offline)** — Change one stock count
+and see it update in both chat and MCP.
 
-| Start here | What you can use |
+| Start with | What you'll build |
 | --- | --- |
-| [JavaScript / TypeScript](#javascript-and-typescript) | npm packages for chat, tools and MCP |
-| [Python](#python) | Build a local wheel from source and register typed functions |
-| [Try it offline](#try-it-offline) | Run chat and MCP with no API key |
+| [MCP only (Node.js)](packages/mcp/README.md#connect-a-route) | Serve a tool from your existing backend without a model API key. |
+| [JavaScript / TypeScript](#javascript-and-typescript) | Give your in-app assistant a stock lookup and ask a follow-up question. |
+| [Python](#python) | Turn a typed SQLite lookup into a tool using the Python binding. |
 
 [What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
 
+## Try it offline
+
+With Node.js 22.19+ and npm, run the [shared example](examples/shared.mjs).
+It calls the same inventory function from a scripted chat and an MCP client.
+
+```sh
+git clone https://github.com/rdlabo-dev/agent-inside.git
+cd agent-inside
+npm ci
+npm run example:shared
+```
+
+```text
+Chat: red: 12 bottles
+MCP: red: 12 bottles
+```
+
+Change the red count from `12` to `7` in [inventory.mjs](examples/support/inventory.mjs).
+Run `npm run example:shared` again. Both answers now say `7 bottles`.
+
+**Try your own function.** Pick a lookup your app already runs for a
+signed-in user. [Connect it to MCP](packages/mcp/README.md#connect-a-route)
+or [give it to an in-app assistant](#first-conversation). Keep the current
+user and store in [server-side context](docs/http.md#pass-private-context-to-a-read).
+
+[More examples](docs/examples.md) · [Python offline setup](docs/python.md)
+
 ## First conversation
+
+A staff member asks, “How many red bottles do we have?” Agent Inside can
+call your stock lookup and check the answer against the count it returns.
+An external agent can use the same stock lookup over MCP, even without an
+in-app assistant.
+
+“What if we use six?” is a calculation. “Set six aside” requests a change
+to stock. Start with the lookup alone, then add a reservation with a
+[preview and confirmation](docs/confirmation.md) in your own UI.
 
 ### JavaScript and TypeScript
 
@@ -102,8 +137,12 @@ available from source only.
 
 ## Use the same tool over MCP
 
-In the same Node.js project, run `npm install @agent-inside/mcp`.
-Pass the same `stock` tool from the conversation above to both entry points.
+For MCP alone, [connect a route in your backend](packages/mcp/README.md#connect-a-route).
+You only need the `stock` definition and its `tool`, `ToolKind` and `z` imports
+from the JavaScript example. Skip model setup and the API key.
+
+If you followed the chat example, run `npm install @agent-inside/mcp`
+and pass the same `stock` tool to the server.
 
 ```js
 import { createMcpServer } from '@agent-inside/mcp';
@@ -115,23 +154,6 @@ Authenticate each request and grant access to the tools that user may call.
 An MCP client can call `stock` directly, without a model.
 See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 [shared permissions example](examples/shared.mjs).
-
-## Try it offline
-
-With Node.js 22.19+ and npm, run the following commands.
-The chat uses scripted model responses. Both paths call the same inventory code.
-
-```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-npm ci
-npm run example
-npm run example:mcp
-```
-
-Chat prints `red: 12 bottles`. MCP lists `stock` and prints `Red bottles: 12`.
-Change the count in [inventory.mjs](examples/support/inventory.mjs) and run
-both again. [More examples](docs/examples.md) · [Python offline setup](docs/python.md)
 
 ## What we didn't build
 

@@ -5,8 +5,9 @@ inventory screen, use the same stock lookup as the screen and pass the
 current store from the authenticated session. The model can supply a SKU.
 Your server decides which store to query.
 
-| Language | First run | Next step |
+| Start with | First run | Next step |
 | --- | --- | --- |
+| MCP only (Node.js) | [Run the shared example](../README.md#try-it-offline) | [Connect your own route](../packages/mcp/README.md#connect-a-route) |
 | JavaScript / TypeScript | [Chat and MCP without an API key](../README.md#try-it-offline) | [Connect a live model](../README.md#first-conversation) |
 | Python | [Build a wheel and query SQLite](python.md) | [Connect a live model](python.md#connect-a-chat-completions-model) |
 | Rust | [Build the shared runtime](../runtime/turn/README.md#reproduce) | [Explore the bindings](../runtime/turn/BOUNDARIES.md) |

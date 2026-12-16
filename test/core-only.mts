@@ -55,7 +55,7 @@ const provider = defineProvider({
   },
 });
 
-export const agent = createAgent({ provider, tools: { stock } });
+export const agent = createAgent({ model: provider, tools: { stock } });
 const result = await agent.run('How many red bottles?');
 if (reads !== 1 || result.text !== '12 bottles') throw new Error('Expected a reviewed stock answer');
 

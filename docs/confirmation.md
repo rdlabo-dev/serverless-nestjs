@@ -93,7 +93,7 @@ another trusted layer enforces confirmation.
 
 ```ts
 const agent = createAgent({
-  provider,
+  model,
   tools: { reserve },
   storage: { conversations },
   execution: { interrupts: true, version: 'inventory-v1', ttlMs: 300_000 },

@@ -131,7 +131,7 @@ Raw `bindTools` adapters should filter using `operation.permits(permissions)`
 and pass the same `permissions` with `context` to `operation.execute`.
 The operation checks again before validation, approval or execution.
 
-Pass `tools` directly to `createAgent({ provider, tools })` or `createMcpServer({ name, version, tools })`.
+Pass `tools` directly to `createAgent({ model, tools })` or `createMcpServer({ name, version, tools })`.
 A shared map must avoid the agent's reserved names `other`, `ask_user`, `answer_question`
 and `explain_blocker`. MCP-only maps do not reserve these names.
 

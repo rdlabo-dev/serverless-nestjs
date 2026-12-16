@@ -94,7 +94,7 @@ import { createMcpServer } from '@agent-inside/mcp';
 
 const resource = 'https://shop.example/mcp';
 const auth = createAuth({ permissions, authorize, resource, storage });
-const agent = createAgent({ provider, tools, auth });
+const agent = createAgent({ model, tools, auth });
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
 ```
 
@@ -102,7 +102,7 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth }
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-const agent = createAgent({ provider, tools, auth: createAuth({ permissions, authorize }) });
+const agent = createAgent({ model, tools, auth: createAuth({ permissions, authorize }) });
 const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
 const budget = { limitTokens, accountId: tenant.id };
 const turn = await agent.run(message, { principal, threadId, budget });

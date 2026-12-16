@@ -21,7 +21,7 @@ The default in-memory account store lives as long as the agent. It retains one r
 Register your implementation of `BudgetStore` once. The server determines the account ID from the authenticated session for each request.
 
 ```ts
-const agent = createAgent({ provider, tools, storage: { usage: transactionalStore } });
+const agent = createAgent({ model, tools, storage: { usage: transactionalStore } });
 const turn = await agent.run(message, {
   scope: [tenantId, userId],
   budget: { accountId: tenantId, monthlyTokens: 500_000 },
@@ -77,7 +77,7 @@ import { modelHistory } from '@agent-inside/core/structured';
 
 const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
 const history = modelHistory();
-const agent = createAgent({ provider, tools, budget, modelHistory: history });
+const agent = createAgent({ model, tools, budget, modelHistory: history });
 ```
 
 Reuse these objects across turns within the same scope. The default store
@@ -156,7 +156,7 @@ Retries can still escalate. Reported charges never use this adjustment.
 
 ```js
 const agent = createAgent({
-  provider,
+  model,
   tools,
   budget: {
     maxTurnTokens: 8000,

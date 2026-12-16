@@ -757,7 +757,7 @@ it.each(['direct', 'sdk'])('stops %s when a required lookup has no authorized re
   }));
   const agent = path === 'direct'
     ? createDirectAgent({
-        provider: defineProvider({
+        model: defineProvider({
           models: 'local',
           capabilities: { local: { tools: true, maxOutputTokens: true } },
           decide: h.decide,
