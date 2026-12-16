@@ -1,3 +1,4 @@
+import policy from './policy.js';
 import prompts from './prompts.js';
 import type { Repair } from './repair.js';
 import type { ToolCall } from './turn.js';
@@ -17,9 +18,7 @@ export function turnProgress(restoredReads = false) {
   const completed = new Set<string>();
   const rejected = new Set<string>();
   let next = nextStep('accept');
-  // Persist the execution boundary across accepted reviews. A verdict only
-  // constrains the next proposal within this boundary.
-  let access: 'all' | 'reads' | 'answer' = 'all';
+  let access: keyof typeof policy.access = 'all';
   let selected: string | undefined;
   let promotions = 0;
   let awaitingReview = false;
@@ -32,28 +31,23 @@ export function turnProgress(restoredReads = false) {
   }
 
   function scope() {
-    if (access === 'answer') return 'answer';
-    if (next.status === 'repair') {
-      if (next.reason === 'lookup' || (next.reason === 'retry' && next.call && access === 'reads')) return 'lookup';
-    }
-    return selected ? { required: selected } : access;
-  }
-
-  function requiresTool() {
-    const current = scope();
-    return typeof current === 'object' || current === 'lookup';
+    if (access === 'required') return { required: selected! };
+    return access === 'stop' ? 'answer' : access;
   }
 
   return {
     selectRead(name?: string) {
-      if (access === 'all' && name && name !== 'other') selected = name;
+      if (access === 'all' && name && name !== 'other') {
+        selected = name;
+        access = 'required';
+      }
     },
     seal,
     redirect() {
       // Control seals steering before a write. Only a provisional review
       // boundary can be superseded here, never a completed action.
       if (next.status === 'stop') return;
-      access = 'all';
+      access = policy.access[access].redirect;
       completed.clear();
       selected = undefined;
       next = nextStep('accept');
@@ -68,27 +62,31 @@ export function turnProgress(restoredReads = false) {
     },
     record(outcome: Outcome, call?: ToolCall, read = false) {
       awaitingReview = false;
-      next = nextStep(access === 'answer' && outcome === 'lookup' ? 'exhausted' : outcome, call);
-      if (outcome === 'retry') promotions++;
-      if (call && outcome === 'arguments') rejected.add(signature(call));
-      if (next.status !== 'repair' || access === 'answer') return next.status === 'accepted';
-
-      // Restored evidence limits retries, but its calls can still replay from the journal.
-      const hasEvidence = restoredReads || completed.size > 0;
-      const retryRead = outcome === 'retry' && (selected !== undefined || (hasEvidence && (!call || read)));
-      if (outcome === 'clarify' || outcome === 'blocked') seal();
-      else if (outcome === 'arguments') selected = call?.name;
-      else if (outcome === 'lookup' || retryRead) {
-        access = 'reads';
-        selected = undefined;
+      if (outcome === 'unavailable' || outcome === 'exhausted') {
+        next = nextStep(outcome);
+        return false;
       }
-      return false;
+      const row = policy.access[access];
+      if (outcome === 'retry') {
+        promotions++;
+        // Restored evidence limits retries but remains replayable from the journal.
+        const kind = !call ? 'answer' : read ? 'read' : 'action';
+        access = row.retry[kind][restoredReads || completed.size ? 'present' : 'none'];
+      } else {
+        if (outcome === 'arguments' && call) {
+          rejected.add(signature(call));
+          selected = call.name;
+        }
+        access = row[outcome];
+      }
+      next = nextStep(access === 'stop' ? 'exhausted' : outcome, call);
+      return next.status === 'accepted';
     },
     // Never overwrite an earlier stop reason (notably a failed review).
     canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {
       if (next.status === 'stop') return false;
       // A text reply can satisfy a clarification, never a required lookup.
-      const needsCandidate = requiresTool() || (reply === 'tool' && next.status === 'repair');
+      const needsCandidate = policy.access[access].requiresTool || (reply === 'tool' && next.status === 'repair');
       if (remaining > 0 && (hasTool || !needsCandidate)) return true;
       next = nextStep('exhausted');
       return false;
@@ -97,7 +95,7 @@ export function turnProgress(restoredReads = false) {
       return scope();
     },
     get requiresTool() {
-      return requiresTool();
+      return policy.access[access].requiresTool;
     },
     get repair() {
       return next.status === 'repair' ? next : undefined;
@@ -114,11 +112,11 @@ export function turnProgress(restoredReads = false) {
     get readFeedback() {
       return completed.size ? prompts.completedRead : undefined;
     },
-    completed(call: ToolCall) {
-      return completed.has(signature(call));
+    completed(key: string) {
+      return completed.has(key);
     },
     observed(call: ToolCall) {
-      if (selected && access !== 'answer') access = 'reads';
+      access = policy.access[access].observed;
       selected = undefined;
       completed.add(signature(call));
       // New evidence can change whether an earlier argument was justified.

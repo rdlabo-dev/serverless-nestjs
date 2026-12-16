@@ -892,3 +892,22 @@ it('records provider-executed-only steps without marking them invalid under sing
   expect(reply).toBe('answered');
   expect(items.map(({ kind }) => kind)).toEqual(['call', 'output', 'answer']);
 });
+
+it('does not enable parallel reads for a NaN limit at the JS boundary', async () => {
+  const read = vi.fn(async () => 1);
+  const stock = { name: 'stock', execute: read, read };
+  await runTurn({
+    maxSteps: 1,
+    maxParallelReads: NaN,
+    context: () => undefined,
+    query: () => ({ tools: [stock] }),
+    infer: async () => ({
+      status: 'calls', tokens: 1, calls: ['red', 'white'].map(sku => ({ name: 'stock', args: { sku } })),
+    }),
+    usage: () => undefined,
+    answer: String,
+    exhausted: () => 'stop',
+    unavailable: () => 'offline',
+  });
+  expect(read).not.toHaveBeenCalled();
+});

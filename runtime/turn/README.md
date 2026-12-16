@@ -11,10 +11,20 @@ typed tools with your own provider.
 ## Next release migration
 
 The [Workers](direct.mjs) and [Python](python/agent_inside/__init__.py)
-bindings use the shared core today. Integrating the core into the published
-packages is still in progress. Current npm entry points continue to run
-TypeScript. Switch each consumer after verifying API compatibility, recovery,
-deployment and field performance.
+bindings use the shared core today. The published TypeScript bindings consume
+[turn decisions](../../packages/core/src/loop/policy.ts) and [write decisions](../../packages/core/src/tools/write-policy.ts) for tool scope,
+batch eligibility, duplicate calls, failure classification, retries, approval
+and recovery. The hosts supply native facts and perform I/O. See
+[remaining boundaries](BOUNDARIES.md#remaining-migration-work-for-the-next-release).
+
+Change the [Rust policy](src/policy.rs) and its Rust tests together. From this
+directory, regenerate the npm tables with `UPDATE_TURN_POLICY=1 cargo test --locked typescript_policy`.
+Commit the tables with the source. Ordinary Cargo tests compare the entire export.
+No Rust tools or runtime binary are required to install or build the npm packages.
+
+Test portable behavior in Rust. Keep integration tests for native values and
+observable effects such as callback order, cancellation, persisted claims and
+the public rejection names. Avoid repeating policy matrices in each binding.
 
 ## Verification only
 
@@ -50,8 +60,7 @@ free-text responses use the general answer rubric.
 
 The script checks Rust and TypeScript, compiles Wasm, builds a wheel, installs
 it offline into a separate virtual environment, and runs the comparison.
-Use a separate Cargo target directory for each checkout. No npm package loads
-this code and neither the wheel nor the Wasm module is published.
+Use a separate Cargo target directory for each checkout. Neither the wheel nor the Wasm module is published in npm.
 
 ## Replay native Rust, Swift and Kotlin
 

@@ -7,7 +7,6 @@ import { Miniflare } from 'miniflare';
 
 import { packTurns } from '../../packages/core/dist/context/history.js';
 import { compactResult } from '../../packages/core/dist/context/live-evidence.js';
-import { generationGate } from '../../packages/core/dist/loop/generation.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
 import { reference } from './baseline.mjs';
 
@@ -78,27 +77,6 @@ for (const n of [1, room, room + 1, 16384]) {
     assert.deepEqual([...generate.prior.flat(), question], packed.messages);
     step({ text: '8本です' });
     assert.ok(!('prior' in step('retry').generate));
-  });
-}
-
-// Replay safe transport failures against Core. Both attempts consume a step.
-for (const [reason, retryAfterMs, replaySafe] of [
-  ['transient', 0, true], ['rate_limit', 0, true], ['rate_limit', undefined, true],
-  ['rate_limit', 1001, true], ['authentication', 0, true], ['transient', 0, false],
-]) {
-  const gate = generationGate(3, () => true);
-  await gate.run(async () => ({ status: 'unavailable', reason, retryAfterMs }), () => false, replaySafe);
-  withTurn(3, [], step => {
-    let request = step(null);
-    let attempts = 0;
-    while (request.generate) {
-      attempts++;
-      const failure = { reason, retryAfterMs, replaySafe };
-      request = step(null, { failure, tokens: 1 });
-    }
-    assert.equal(attempts, 3 - gate.remaining);
-    assert.equal(request.totalTokens, attempts);
-    assert.equal(request.stop, 'unavailable');
   });
 }
 

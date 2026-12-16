@@ -10,13 +10,15 @@ mod failure;
 mod journal;
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]
 mod native;
+mod policy;
 mod prompts;
 mod routing;
 mod schema;
 mod snapshot;
 mod tool;
 mod usage;
-use tool::{Call, Kind, Scope, Tool};
+use policy::{Access, Batch, Event, Write};
+use tool::{Call, Kind, Tool};
 
 use prompts::PROMPTS;
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
@@ -121,7 +123,7 @@ pub struct Turn {
     correction: Option<String>,
     rejected_step: bool,
     required_reply: Option<Reply>,
-    scope: Scope,
+    scope: Access,
     rejected: Vec<Call>,
     completed: Vec<Call>,
     snapshots: snapshot::Snapshots,
@@ -183,6 +185,10 @@ impl Turn {
         Ok(())
     }
 
+    fn selected(&self) -> Option<&str> {
+        self.rejected.last().map(|call| call.name.as_str())
+    }
+
     fn generate(&mut self, evidence: Value) -> Value {
         if self.remaining == 0 {
             return json!({"stop":"max_steps"});
@@ -191,11 +197,11 @@ impl Turn {
         self.phase = Phase::Generate;
         let tools: Vec<_> = self
             .scope
-            .offered(&self.catalog)
+            .offered(&self.catalog, self.selected())
             .filter(|_| self.required_reply.is_none())
             .map(|tool| &tool.name)
             .collect();
-        let (replies, required) = self.scope.replies();
+        let (replies, required) = self.scope.replies(self.selected());
         let system = PROMPTS.system(
             self.terminal_instructions.as_deref(),
             !self.catalog.is_empty(),
@@ -206,7 +212,7 @@ impl Turn {
         );
         let required = self.required_reply.map(Reply::tool).or(required);
         let rejected = match self.scope {
-            Scope::Correct(_) => self.rejected.last().map(|call| &call.args),
+            Access::Required => self.rejected.last().map(|call| &call.args),
             _ => None,
         };
         json!({"generate":{"view":self.snapshots.view(),"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
@@ -224,44 +230,36 @@ impl Turn {
         verdict: &Value,
         rejected: Option<(&Call, Kind)>,
     ) -> Result<Value, &'static str> {
-        match verdict.as_str() {
-            Some(reason @ ("clarify" | "blocked")) => {
-                self.scope = Scope::Reply;
-                self.required_reply = Some(if reason == "clarify" {
-                    Reply::Question
-                } else {
-                    Reply::Limitation
-                });
+        let event = match verdict.as_str() {
+            Some("clarify") => {
+                self.required_reply = Some(Reply::Question);
+                Event::Clarify
+            }
+            Some("blocked") => {
+                self.required_reply = Some(Reply::Limitation);
+                Event::Blocked
             }
             Some("lookup") => {
-                if matches!(self.scope, Scope::Reply)
-                    || !self.catalog.iter().any(|t| t.kind == Kind::Read)
-                {
+                if !self.catalog.iter().any(|t| t.kind == Kind::Read) {
                     return Ok(json!({"stop":"max_steps"}));
                 }
                 self.required_reply = None;
-                self.scope = Scope::Lookup;
+                Event::Lookup
             }
             Some("arguments") => {
                 let (call, _) = rejected.ok_or("expected call")?;
-                self.scope = Scope::Correct(call.name.clone());
                 self.rejected.push(call.clone());
+                Event::Arguments
             }
             Some("retry") => {
                 self.promote();
-                if matches!(self.scope, Scope::Correct(_))
-                    || (!self.completed.is_empty()
-                        && !matches!(self.scope, Scope::Reply)
-                        && !matches!(rejected, Some((_, Kind::Action))))
-                {
-                    self.scope = if rejected.is_some() {
-                        Scope::Lookup
-                    } else {
-                        Scope::Reads
-                    };
-                }
+                Event::Retry(rejected.map(|(_, kind)| kind), !self.completed.is_empty())
             }
             _ => return Err("unsupported verdict"),
+        };
+        self.scope = self.scope.next(event);
+        if self.scope == Access::Stop {
+            return Ok(json!({"stop":"max_steps"}));
         }
         self.rejected_step = true;
         self.correction = verdict.as_str().map(str::to_owned);
@@ -301,13 +299,13 @@ impl Turn {
 
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
-            Proposal::Answer { .. } if matches!(self.scope, Scope::Lookup) => {
+            Proposal::Answer { .. } if matches!(self.scope, Access::Lookup) => {
                 return Ok(self.regenerate())
             }
             Proposal::Answer { text, .. } if !has_text(&text) => {
                 return Ok(self.reject("empty_generation"))
             }
-            Proposal::Answer { text, reply } if !matches!(self.scope, Scope::Correct(_)) => {
+            Proposal::Answer { text, reply } if !matches!(self.scope, Access::Required) => {
                 // A retry of a typed terminal reply keeps its rubric even when
                 // the provider omits the kind. Untyped SDK replies stay generic.
                 let reply = match self.correction.as_deref() {
@@ -331,18 +329,31 @@ impl Turn {
             }
             Proposal::Calls { calls } => calls,
         };
-        if calls.len() > self.max_parallel_reads {
-            return Ok(self.reject("multiple_calls"));
+        if calls.len() > 1 {
+            let over = calls.len() > self.max_parallel_reads;
+            let reads = !over
+                && calls.iter().all(|call| {
+                    self.catalog
+                        .iter()
+                        .any(|tool| tool.name == call.name && tool.kind == Kind::Read)
+                });
+            match policy::batch(over, reads) {
+                Batch::MultipleCalls => return Ok(self.reject("multiple_calls")),
+                Batch::InvalidBatch => return Err("invalid batch"),
+                Batch::Parallel => {}
+            }
         }
-        let Some(kind) = self.scope.validate(&self.catalog, &calls)? else {
+        let Some(kind) = self
+            .scope
+            .validate(&self.catalog, self.selected(), &calls)?
+        else {
             return Ok(self.reject("invalid_call"));
         };
-        if matches!(calls.as_slice(), [a, b] if a == b) {
-            return Ok(self.reject("duplicate_call"));
-        }
-        // Skip the whole batch before review if any read was already completed.
-        if calls.iter().any(|c| self.completed.contains(c)) {
-            return Ok(self.reject("completed_read"));
+        if let Some(reason) = policy::rejection(
+            calls.iter().any(|c| self.completed.contains(c)),
+            matches!(calls.as_slice(), [a, b] if a == b),
+        ) {
+            return Ok(self.reject(reason));
         }
         Ok(self.review(calls, 0, kind))
     }
@@ -350,6 +361,11 @@ impl Turn {
     #[cfg(test)]
     fn advance(&mut self, input: Value) -> Result<Value, &'static str> {
         self.advance_measured(input, None)
+    }
+
+    fn write(&mut self, call: Call) -> Value {
+        self.phase = Phase::Write;
+        json!({"execute":[call]})
     }
 
     fn advance_measured(
@@ -383,6 +399,7 @@ impl Turn {
                     request
                 }
                 Some("accept") => {
+                    self.scope = self.scope.next(Event::Accept);
                     let request = json!({"execute":calls});
                     self.phase = Phase::Read(calls);
                     request
@@ -394,28 +411,26 @@ impl Turn {
                     .as_array()
                     .is_some_and(|values| values.len() == calls.len()) =>
             {
-                if matches!(self.scope, Scope::Lookup | Scope::Correct(_)) {
-                    self.scope = Scope::Reads;
-                }
+                self.scope = self.scope.next(Event::Observed);
                 self.correction = None;
                 self.snapshots.append(&calls, &input, sizes)?;
                 self.completed.extend(calls);
                 self.rejected.clear();
                 self.generate(input)
             }
-            Phase::Approve(call) if self.journaled && input == true => {
-                let request = json!({"claim":self.record(&call, "claimed")});
-                self.phase = Phase::Claim(call);
-                request
-            }
-            Phase::Approve(call) | Phase::Claim(call) if input == true => {
-                self.phase = Phase::Write;
-                json!({"execute":[call]})
-            }
-            Phase::Approve(call) if self.operation.is_some() && input == false => {
-                json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
-            }
-            Phase::Approve(_) => json!({"stop":"confirmation_required"}),
+            Phase::Approve(call) => match policy::approval(input == true, self.journaled) {
+                Write::Claim => {
+                    let request = json!({"claim":self.record(&call, "claimed")});
+                    self.phase = Phase::Claim(call);
+                    request
+                }
+                Write::Execute => self.write(call),
+                Write::Confirm if self.operation.is_some() && input == false => {
+                    json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
+                }
+                Write::Confirm => json!({"stop":"confirmation_required"}),
+            },
+            Phase::Claim(call) if input == true => self.write(call),
             Phase::Claim(_) => json!({"stop":"thread_conflict"}),
             Phase::Reconcile => match input["status"].as_str() {
                 Some("completed") => action_receipt(&input["text"]),
@@ -449,29 +464,30 @@ impl Turn {
         if !generation || self.retried || self.remaining == 0 || failure["replaySafe"] != true {
             return json!({"stop":"unavailable"});
         }
-        let (key, value) = match failure::reason(&failure) {
-            Some("context_length_exceeded") => {
-                if !self.snapshots.shrink() {
-                    return json!({"stop":"unavailable"});
-                }
-                self.retried = true;
-                return self.generate(Value::Null);
-            }
-            Some("transient") if failure["retryAfterMs"].is_null() => ("delayMs", json!(100)),
-            Some("transient" | "rate_limit") => {
-                let Some(ms) = failure["retryAfterMs"]
-                    .as_f64()
-                    .filter(|ms| (0.0..=1000.0).contains(ms) && ms.fract() == 0.0)
-                else {
+        use failure::Recovery;
+        let delay = &failure["retryAfterMs"];
+        let recovery = failure::recovery(
+            failure::reason(&failure).unwrap_or_default(),
+            !delay.is_null(),
+        );
+        let ms = match recovery {
+            Recovery::Shrink if self.snapshots.shrink() => None,
+            Recovery::Delay(ms) => Some(ms),
+            Recovery::Wait => {
+                let Some(ms) = delay.as_f64().filter(|ms| {
+                    (0.0..=failure::MAX_DELAY as f64).contains(ms) && ms.fract() == 0.0
+                }) else {
                     return json!({"stop":"unavailable"});
                 };
-                ("delayMs", json!(ms as u64))
+                Some(ms as u64)
             }
             _ => return json!({"stop":"unavailable"}),
         };
         self.retried = true;
         let mut request = self.generate(Value::Null);
-        request["generate"][key] = value;
+        if let Some(delay) = ms {
+            request["generate"]["delayMs"] = json!(delay);
+        }
         request
     }
 
@@ -489,7 +505,7 @@ impl Turn {
             return Err("unexpected steering");
         }
         self.phase = Phase::End;
-        self.scope = Scope::All;
+        self.scope = self.scope.next(Event::Redirect);
         self.required_reply = None;
         self.correction = None;
         self.rejected_step = false;
@@ -646,7 +662,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         correction: None,
         rejected_step: false,
         required_reply: None,
-        scope: Scope::All,
+        scope: Access::All,
         rejected: vec![],
         completed: vec![],
         snapshots: Default::default(),

@@ -78,6 +78,10 @@ test('completed evidence guides retries and still permits a missing read', async
     assert.deepEqual(inputs.rust, inputs.core);
     for (const row of rows.filter(r => r.id === 'N005')) {
       assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled'], row.engine);
+      if (batch.length === 2 && batch.every(call => call === read)) {
+        const rejection = row.events.filter(e => e.stage === 'generate')[1].rejection;
+        assert.equal(rejection, row.engine === 'core' ? 'multiple_calls' : 'duplicate_call', row.engine);
+      }
       assert.equal(row.success, true, row.engine);
     }
   }
