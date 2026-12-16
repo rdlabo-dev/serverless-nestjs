@@ -70,9 +70,12 @@ incomplete run as a quality measurement.
 
 The [Workers adapter](direct.mjs) derives required string, integer and
 boolean fields from closed read schemas. It validates each call once and
-passes the normalized values to review and execution. Malformed proposals
-stop the current turn. Recovery, writes, multi-turn dialogue and streaming
-are separate offline checks or future work.
+passes the normalized values to review and execution. Invalid or duplicate proposals consume a generation and discard the
+whole batch before review or execution. Rust can request a new proposal
+within the remaining limits. The comparison records each rejection.
+On context overflow, generation keeps reduced read results for the rest of
+the turn while review retains the original evidence. Writes, multi-turn
+dialogue and streaming have separate offline checks.
 
 ## Use the installed Python wheel
 

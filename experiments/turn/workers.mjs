@@ -55,7 +55,7 @@ function fixed(base, model, events, wire) {
 
 const engines = {
   core: ({ question, signal, ...options }) => createAgent(options).run(question, { signal }),
-  rust: direct,
+  rust: (options, events) => direct({ ...options, onRejected(reason) { events.at(-1).rejection = reason; } }),
 };
 
 async function runCase(task, engine, { binding, gateway, model, limits }, wire) {
@@ -69,10 +69,10 @@ async function runCase(task, engine, { binding, gateway, model, limits }, wire) 
   const start = performance.now();
   let text, error;
   try {
-    ({ text, errorCode: error } = await engines[engine]({ question, signal, provider, tools, instructions, limits }));
+    ({ text, errorCode: error } = await engines[engine]({ question, signal, provider, tools, instructions, limits }, events));
   } catch (e) {
     if (!binding) throw e;
-    error = signal.aborted ? 'timeout' : e.code ?? e.name;
+    error = signal.aborted ? 'timeout' : typeof e === 'string' ? e : e?.code ?? e?.name ?? 'error';
   }
   const ms = Math.round(performance.now() - start);
   const judged = grade(task, text, calls);

@@ -142,6 +142,33 @@ fn reject_mixed_or_duplicate_batches_before_review() {
         turn.advance(Value::Null).unwrap();
         let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
                                     {"name":name,"args":{"qty":2,"sku":"red"}}]});
-        assert!(turn.advance(batch).is_err());
+        let next = turn.advance(batch);
+        if name == "reserve" {
+            assert!(next.is_err());
+        } else {
+            let retry = next.unwrap();
+            assert_eq!(retry["rejection"], "duplicate_call");
+            assert!(retry.get("generate").is_some());
+        }
     }
+}
+
+#[test]
+fn rejected_generation_obeys_budget_and_cannot_replace_approval() {
+    let mut turn = inventory();
+    turn.step_json(r#"{"value":null,"maxTokens":10}"#).unwrap();
+    let receipt = r#"{"value":null,"tokens":5,"rejection":"invalid_call"}"#;
+    let retry = turn.step_json(receipt).unwrap();
+    assert!(serde_json::from_str::<Value>(&retry).unwrap()["generate"].is_object());
+    let stop = serde_json::from_str::<Value>(&turn.step_json(receipt).unwrap()).unwrap();
+    assert_eq!(stop["stop"], "budget_exceeded");
+    assert_eq!(stop["totalTokens"], 10);
+
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]}))
+        .unwrap();
+    turn.advance(json!("accept")).unwrap();
+    assert!(turn.step_json(receipt).is_err());
+    assert!(turn.step_json(r#"{"value":true}"#).is_err());
 }
