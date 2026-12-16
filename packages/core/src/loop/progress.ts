@@ -1,3 +1,4 @@
+import prompts from './prompts.js';
 import type { Repair } from './repair.js';
 import type { ToolCall } from './turn.js';
 
@@ -109,6 +110,9 @@ export function turnProgress(restoredReads = false) {
     },
     repeated(call: ToolCall) {
       return rejected.has(signature(call));
+    },
+    get readFeedback() {
+      return completed.size ? prompts.completedRead : undefined;
     },
     completed(call: ToolCall) {
       return completed.has(signature(call));

@@ -59,6 +59,10 @@ export function grade(task, reply, calls) {
   let parsed;
   try {
     parsed = JSON.parse(reply);
+    // Only flat replies are valid. Count members before JSON.parse's
+    // last-key-wins behavior can hide a claim, including escaped names.
+    const members = reply.replace(/"(?:[^"\\]|\\.)*"/g, '').split(':').length - 1;
+    if (parsed && members !== Object.keys(parsed).length) parsed = null;
   } catch {
     parsed = null;
   }

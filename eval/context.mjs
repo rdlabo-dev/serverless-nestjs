@@ -1,5 +1,6 @@
 // Offline payload audit. Measure serialized SDK inputs before provider framing.
 import assert from 'node:assert/strict';
+import prompts from '../packages/core/dist/loop/prompts.js';
 import { recallTurns } from '@agent-inside/core/context';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
@@ -49,7 +50,10 @@ for (const [size, selected] of [
     selected ? ['stock'] : Object.keys(tools),
     Object.keys(tools),
   ]);
-  assert.deepEqual(systems[0], systems[1]);
+  assert.equal(systems[0].length, 1);
+  const [base] = systems[0];
+  assert.ok(!base.content.includes(prompts.completedRead));
+  assert.deepEqual(systems[1], [{ ...base, content: base.content + ' ' + prompts.completedRead }]);
   console.log(
     JSON.stringify({
       size,
