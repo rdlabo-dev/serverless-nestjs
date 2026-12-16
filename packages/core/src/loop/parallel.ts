@@ -1,8 +1,8 @@
-import type { ToolCall } from '../tools/arguments.js';
+import { trackParallelReads, type ToolCall } from '../tools/arguments.js';
 import type { Item } from './turn.js';
 
 // Only publication is ordered. I/O starts immediately for all eligible reads.
-const previous = new WeakMap<ToolCall, Promise<void>>();
+const previous = new WeakMap<ToolCall, () => Promise<void>>();
 export const precedingReads = (call: ToolCall) => previous.get(call);
 
 export async function readBatch(
@@ -11,11 +11,28 @@ export async function readBatch(
   items: Item[],
   execute: (call: ToolCall) => Promise<unknown>,
 ) {
+  const batch = trackParallelReads(calls);
+  // Do not publish evidence or checkpoint a read until every sibling has
+  // returned or failed. Failed and skipped calls also release the barrier.
+  let remaining = calls.length;
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
   let tail = Promise.resolve();
   const pending = calls.map((call) => {
     const before = tail;
-    previous.set(call, before);
-    const work = Promise.resolve().then(() => execute(call));
+    let arrived = false;
+    const arrive = () => {
+      if (arrived) return;
+      arrived = true;
+      if (--remaining === 0) release();
+    };
+    previous.set(call, async () => {
+      arrive();
+      await ready;
+      if (batch?.error) throw batch.error;
+      await before;
+    });
+    const work = Promise.resolve().then(() => execute(call)).finally(arrive);
     tail = Promise.allSettled([before, work]).then(() => {
       previous.delete(call);
     });

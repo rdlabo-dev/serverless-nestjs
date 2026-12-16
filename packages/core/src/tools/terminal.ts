@@ -4,7 +4,7 @@ import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './
 import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
-import { agentInput, callCalendar, toolOutcomes } from './arguments.js';
+import { checkReadOutput, agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
@@ -173,11 +173,16 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
   lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
   io: SchemaView = 'model',
 ): ReadTool & { name: Name } {
-  function read(args: ArgumentsOf<S>, { options, snapshot }: { options: ToolContext<unknown>; snapshot: boolean }) {
+  function read(args: ArgumentsOf<S>, { options, snapshot }: { options: ToolContext<unknown>; snapshot?: ToolCall }) {
     const value = lookup(args, options);
     if (!snapshot) return value;
     // Snapshot synchronous results before a sibling read can reuse the same object.
-    return value instanceof Promise ? value.then(wireValue) : wireValue(value);
+    const asynchronous = typeof (value as PromiseLike<unknown> | null)?.then === 'function';
+    const capture = (result: unknown) => {
+      checkReadOutput(snapshot, result, asynchronous);
+      return wireValue(result);
+    };
+    return asynchronous ? Promise.resolve(value).then(capture) : capture(value);
   }
   const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io);
   return {
@@ -191,7 +196,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     },
     read: (call, ctx) => execute(call, {
       options: executionContext(ctx),
-      snapshot: io === 'model' && agentInput(call) !== undefined,
+      snapshot: io === 'model' && agentInput(call) !== undefined ? call : undefined,
     }),
   };
 }

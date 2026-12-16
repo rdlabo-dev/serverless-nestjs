@@ -1,5 +1,9 @@
 # Developer guide
 
+[Run the offline demo](../README.md#watch-a-mistake-get-caught) to see a wrong
+lookup corrected before execution. Then [start a conversation](../README.md#first-conversation)
+in one file or [share tools with MCP](../examples/shared.mjs).
+
 ## Choose an integration
 
 - **Server-owned chat.** Use `createAgent` from the root for a custom provider or from `/ai-sdk` for AI SDK models. Keep the [conversation](conversations.md) on the server. Use [messageHistory](context.md) when your app already stores messages.
@@ -16,13 +20,7 @@ covers personal notes, shared projects and a changing expense limit.
 Choose the [packages and peers](../README.md#install-in-another-project) for your provider.
 MCP, NestJS and OpenTelemetry each require the matching version of Core.
 
-## Test a local preview
-
-Run `npm ci` and `npm run preview` at the repository root. The consumer tests install local archives and check exported files, types and matching versions. Install the resulting archives you need together in one npm command. Keep all Agent Inside packages on the same build.
-
 ## Learn the basics
-
-Start with [one conversation](../README.md#first-conversation).
 
 For a task that changes mid-run, see [steering and recovery](execution.md#correct-a-running-task).
 Use a [deterministic screen reply](screen.md) when the application can compute
@@ -66,6 +64,10 @@ to the agent. [See both execution styles and streaming](conversations.md).
 - Set a per-turn limit and use a shared transactional budget for concurrent callers. An in-flight call can exceed the stop threshold.
 - Store history privately. Return public replies to the client and keep traces on the server.
 - Exercise declined actions, unavailable reviewers, exhausted budgets and cross-account thread IDs with your own tools. Evaluate live answer quality separately from the offline walkthrough.
+
+## Test a local preview
+
+Run `npm ci` and `npm run preview` at the repository root. The consumer tests install local archives and check exported files, types and matching versions. Install the resulting archives you need together in one npm command. Keep all Agent Inside packages on the same build.
 
 ## Advanced integrations
 

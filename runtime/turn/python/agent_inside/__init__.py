@@ -1,4 +1,4 @@
-"""Local Python host for the private Rust turn experiment."""
+"""Local Python host for the shared Rust turn core."""
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
