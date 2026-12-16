@@ -199,10 +199,13 @@ See [what callers may see](docs/tools.md#ask-what-would-change) and
 - [Connect a provider](docs/providers/README.md) and [stream progress](docs/api.md#streaming).
 - [Keep conversation history](docs/context.md) and [restrict tools per user](docs/http.md#per-user-tool-permissions).
 - [Require approval for writes](docs/confirmation.md) and [set spending limits](docs/usage.md).
-- [Inspect the decision loop](docs/architecture.md) and [test recovery](docs/execution.md).
+- [Inspect the decision loop](docs/architecture.md#the-turn-loop) and [test recovery](docs/execution.md).
 
-Model review can miss mistakes. Enforce permissions and validate business
-rules in your own services, including when an approved write is committed.
+In chat, the model proposes a call, the runtime validates it and a reviewer
+checks it against the request. A read feeds the next step. A published preview
+is a read. An explicit change request can go straight to the action, which
+handles any required confirmation. MCP clients run their own loop. In both paths your
+service must check permissions and business rules at commit time.
 
 Core bundles the [shared Rust runtime](runtime/turn/) as WebAssembly.
 Swift and Kotlin exercise it in desktop replay tests. Mobile SDKs and a Capacitor
