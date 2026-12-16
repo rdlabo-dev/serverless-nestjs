@@ -37,6 +37,7 @@ fn select(input: &str) -> Option<Vec<String>> {
         }
         (None, scopes, current)
     };
+    let grant = crate::grant::Grant { current, scopes };
     let mut names = Vec::new();
     let mut visible = Vec::new();
     for tool in access["catalog"].as_array()? {
@@ -55,9 +56,7 @@ fn select(input: &str) -> Option<Vec<String>> {
             if tool.as_object()?.len() != 2 || required.is_empty() {
                 return None;
             }
-            required
-                .iter()
-                .all(|p| scopes.contains(p) && current.contains(p))
+            grant.allows_all(&required)
         };
         if permitted {
             visible.push(name.to_owned());
@@ -81,25 +80,19 @@ fn delegation(input: &str) -> Option<bool> {
     }
     let requested = ids(&data["requested"])?;
     let required = ids(&data["required"])?;
-    let grants = [
-        ids(&data["scopes"])?,
-        ids(&data["current"])?,
-        ids(&data["active"])?,
-    ];
-    let now = data["now"].as_u64()?;
-    let expires = data["expiresAt"].as_u64()?;
-    let parent = data["parentExpiresAt"].as_u64()?;
-    Some(
-        now < expires
-            && expires <= parent
-            && parent < (1 << 53)
-            && !requested.is_empty()
-            && !requested.contains(&"tokens.issue")
-            && required.iter().all(|p| requested.contains(p))
-            && grants.iter().all(|grant| {
-                grant.contains(&"tokens.issue") && requested.iter().all(|p| grant.contains(p))
-            }),
-    )
+    let grant = crate::grant::Grant {
+        scopes: ids(&data["scopes"])?,
+        current: ids(&data["current"])?,
+    };
+    Some(grant.can_delegate(
+        &ids(&data["active"])?,
+        &requested,
+        &required,
+        "tokens.issue",
+        data["now"].as_u64()?,
+        data["expiresAt"].as_u64()?,
+        data["parentExpiresAt"].as_u64()?,
+    ))
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]

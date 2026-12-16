@@ -268,6 +268,12 @@ Public
 - reservedResponseTokens
 - screenReply
 
+## @agent-inside/core/access
+
+Public
+
+- scopeGrant
+
 ## @agent-inside/core/tools
 
 Public
@@ -375,6 +381,24 @@ Public
 ## Reachable declarations
 
 ```ts
+
+// access.d.ts
+export declare function scopeGrant(input: {
+    current: readonly string[];
+    scopes: readonly string[];
+    requested?: readonly string[];
+    delegation?: {
+        active: readonly string[];
+        required: readonly string[];
+        expiresAt: number;
+        parentExpiresAt: number;
+    };
+}): {
+    permissions: string[];
+    allowsRequested: boolean;
+    canIssue: boolean;
+    canDelegate: boolean;
+};
 
 // agent/admission.d.ts
 export interface WithoutRequest {
@@ -3406,6 +3430,7 @@ interface Rule {
     name: string;
     kind: 'read' | 'action';
     permissions: readonly string[];
+    scopes?: readonly string[];
     description: string;
 }
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
@@ -3417,11 +3442,20 @@ export interface ScopedCatalog<C extends object> {
     read<D extends PortableRead<C, unknown, false, ToolInput, unknown>>(definition: D, input: ReadInput<D>, services: C, signal?: AbortSignal): Promise<ReadValue<D> | null>;
     tools: CatalogTools<C>;
     rules: readonly Rule[];
+    inspect(services: C, canApprove: boolean): readonly {
+        rule: Readonly<Rule>;
+        allowed: boolean;
+        visible: boolean;
+        approvalUnavailable: boolean;
+        missingScopes: readonly string[] | null;
+    }[];
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
 }
 export interface CatalogOptions<C extends object> {
     calendar?(services: C): CalendarOptions;
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
+    grantedScopes?(services: C): readonly string[] | null;
+    defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
     visible(rule: Readonly<Rule>, context: C): boolean;
     authorize(rule: Readonly<Rule>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }
@@ -3696,9 +3730,12 @@ type Registered<T> = T extends PortableRead<infer C, infer R, false, infer S, in
 export type ToolCatalog<T extends Record<string, ToolRegistration>> = {
     readonly [K in keyof T]: Registered<T[K]['tool']>;
 };
-export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T): ToolCatalog<T>;
+export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T & Record<keyof T, {
+    scopes?: never;
+} & ToolRegistration>): ToolCatalog<T>;
 export declare function createToolCatalog<const T extends Record<string, ToolRegistration>, C extends object>(entries: T & Record<keyof T, {
     tool: ToolOperation<C, false>;
+    scopes?: readonly string[];
 }>, options: CatalogOptions<C>): ScopedCatalog<C>;
 
 // tools/preview.d.ts
@@ -3749,6 +3786,7 @@ export declare function approvedAction<T extends object, R, I extends object = o
 };
 
 // tools/registry.d.ts
+import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { type ToolInput, type ArgumentsOf } from './input.js';
 import { pageToolResult } from './result-page.js';
@@ -3757,6 +3795,7 @@ import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
 import { bindOperation, ToolKind, type Operation } from './define.js';
+export declare const publicOutput: unique symbol;
 export declare const bind: unique symbol;
 export declare const actionDefinition: unique symbol;
 export type PortableAction<C extends object> = ToolOperation<C, false> & {
@@ -3800,6 +3839,7 @@ export interface AgentOperation<C extends object = object, Protected extends boo
 }
 export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> extends AgentOperation<C, Protected> {
     readonly [delegated]?: never;
+    readonly [publicOutput]?: StandardSchemaV1;
 }
 export type AgentTools = Record<string, AgentOperation<never>>;
 export type PortableTools = Record<string, ToolOperation<never>>;
@@ -3858,6 +3898,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     description: string;
     parameters: object;
     permissions: readonly string[] | undefined;
+    outputSchema: Record<string, unknown> | undefined;
     permits: (granted?: readonly string[]) => boolean;
     execute(args: unknown, options: Omit<ToolContext<C>, "toolCallId"> & {
         calendar?: CalendarOptions;

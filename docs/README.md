@@ -21,6 +21,10 @@ The integration guides below cover the JavaScript and TypeScript packages.
 
 [Installation and dependencies](install.md) · [Runnable examples](examples.md) · [API reference](api.md)
 
+For [delegated access](../packages/mcp/README.md#explain-what-a-connection-can-do), run
+`node examples/access.mjs` after setup. The [offline example](../examples/access.mjs)
+covers personal notes, shared projects and a changing expense limit.
+
 For the [inventory walkthrough](../README.md#javascript-and-typescript), register the lookup with `createAgent({ model, tools: { stock } })`.
 Create the agent once, then open a thread
 for each conversation. Each call to `thread.run()` returns a result with the

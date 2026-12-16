@@ -58,6 +58,18 @@ export enum Draft {
   Stop,
 }
 export interface Runtime {
+  current_permission(id: number): void;
+  granted_scope(id: number): void;
+  active_scope(id: number): void;
+  requested_scope(id: number): void;
+  required_scope(id: number): void;
+  permits(id: number): 0 | 1;
+  in_scope(id: number): 0 | 1;
+  allows_requested(): 0 | 1;
+  can_issue(issue: number): 0 | 1;
+  can_delegate(issue: number, now: number, expires: number, parent: number): 0 | 1;
+  approval_unavailable(action: boolean, can_approve: boolean): 0 | 1;
+  catalog_access(visible: boolean, unavailable: boolean, restricted: boolean, declared: boolean, missing: boolean): 0 | 1;
   route_begin(classified: boolean, routine: boolean, advanced: boolean, confidence: number, threshold: number, reasoning: boolean): number;
   route_offer(tier: number, input: number, output: number, cached: number, success: number): void;
   route_next(): number;

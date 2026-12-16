@@ -30,7 +30,8 @@ function fixture() {
   });
   return { rows, storage, authorize, auth: createAuth({ resource, storage, authorize }) };
 }
-const request = (secret, url = resource) => new Request(url, { headers: { Authorization: 'Bearer ' + secret } });
+const request = (secret, url = resource) =>
+  new Request(url, { headers: { Authorization: 'Bearer ' + secret } });
 const input = { principal, scopes: ['inventory.read'], label: 'desk', expiresAt: Date.now() + 60000 };
 
 test('personal tokens bind the owner, resource, expiration and original grants', async () => {
@@ -92,7 +93,10 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
       async verify(token, audience) {
         assert.equal(audience, resource);
         if (token === 'error') throw Error('private');
-        return token === 'ai_pat_opaque' ? { principal, credentialVersion: '1', scopes: ['inventory.read'] } : null;
+        if (token === 'expired') return { principal, credentialVersion: '1', scopes: [], expiresAt: 1 };
+        return token === 'ai_pat_opaque'
+          ? { principal, credentialVersion: '1', scopes: ['inventory.read'] }
+          : null;
       },
     },
     authorize: async () => null,
@@ -102,12 +106,19 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
     authorization_servers: [issuer],
     bearer_methods_supported: ['header'],
   });
+  assert.equal((await auth.authenticate(new Request(resource))).status, 401);
+  const malformed = await auth.authenticate(request('one two'));
+  assert.equal(malformed.status, 400);
+  assert.match(malformed.headers.get('www-authenticate'), /invalid_request/);
   const response = await auth.authenticate(request('unknown'));
   assert.equal(response.status, 401);
   assert.equal(
     response.headers.get('www-authenticate'),
     'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/mcp"',
   );
+  const expired = await auth.authenticate(request('expired'));
+  assert.equal(expired.status, 401);
+  assert.equal(expired.headers.get('www-authenticate'), response.headers.get('www-authenticate'));
   assert.equal((await auth.authenticate(request('ai_pat_opaque'))).status, 403);
   assert.equal((await auth.authenticate(request('error'))).status, 503);
 });
@@ -141,7 +152,12 @@ test('delegation requires live consent and current access, and cannot escape the
       new Request(resource + '/tokens', {
         method: 'POST',
         headers: { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' },
-        body: JSON.stringify({ label: 'read only', scopes: ['inventory.read'], expiresAt: expiresAt - 1, ...change }),
+        body: JSON.stringify({
+          label: 'read only',
+          scopes: ['inventory.read'],
+          expiresAt: expiresAt - 1,
+          ...change,
+        }),
       }),
     );
   assert.equal((await issue({}, 'invalid')).status, 401);
@@ -161,7 +177,10 @@ test('delegation requires live consent and current access, and cannot escape the
   assert.equal(result.headers.get('cache-control'), 'no-store');
   const { secret } = await result.json();
   assert.equal((await issue({}, secret)).status, 403);
-  assert.deepEqual(await auth.authenticate(request(secret)), { context: principal, permissions: ['inventory.read'] });
+  assert.deepEqual(await auth.authenticate(request(secret)), {
+    context: principal,
+    permissions: ['inventory.read'],
+  });
   accessVersion = '2';
   assert.equal((await issue()).status, 403);
   assert.equal((await auth.authenticate(request(secret))).status, 403);
@@ -204,11 +223,18 @@ test('catalog membership narrows live grants, OAuth scopes and personal token is
     authorize: async () => ({ context: {}, permissions: live, accessVersion: '1' }),
     oauth: {
       issuer: 'https://issuer.example',
-      verify: async () => ({ principal, credentialVersion: '1', scopes: ['unknown', 'inventory.read', 'cost.read'] }),
+      verify: async () => ({
+        principal,
+        credentialVersion: '1',
+        scopes: ['unknown', 'inventory.read', 'cost.read'],
+      }),
     },
   });
   assert.deepEqual(live.filter(permissions.isPermission), ['inventory.read', 'tokens.issue']);
-  assert.deepEqual((await auth.session(principal).authorize()).permissions, ['inventory.read', 'tokens.issue']);
+  assert.deepEqual((await auth.session(principal).authorize()).permissions, [
+    'inventory.read',
+    'tokens.issue',
+  ]);
   assert.deepEqual((await auth.authenticate(request('oauth'))).permissions, ['inventory.read']);
   await assert.rejects(auth.tokens.issue({ ...input, scopes: ['unknown'] }));
   const { secret } = await auth.tokens.issue(input);
@@ -221,7 +247,12 @@ test('application sessions cannot masquerade as Bearer verifiers', () => {
   const { authorize, storage } = fixture();
   const oauth = { issuer: resource, verify: async () => null };
   assert.equal('authenticate' in createAuth({ authorize }), false);
-  for (const options of [{ oauth }, { storage }, { resource }, { resource, oauth, activeScopes: async () => [] }])
+  for (const options of [
+    { oauth },
+    { storage },
+    { resource },
+    { resource, oauth, activeScopes: async () => [] },
+  ])
     assert.throws(() => createAuth({ authorize, ...options }), TypeError);
 });
 
@@ -250,7 +281,11 @@ test('registration fixes the permission vocabulary while grants stay live', asyn
       return ++reads === 1 ? { isPermission: (name) => name === 'read' } : undefined;
     },
     async authorize() {
-      return { context: {}, accessVersion: 'v1', permissions: ++calls === 1 ? ['read', 'unknown'] : ['unknown'] };
+      return {
+        context: {},
+        accessVersion: 'v1',
+        permissions: ++calls === 1 ? ['read', 'unknown'] : ['unknown'],
+      };
     },
   });
   const session = auth.session(principal);
@@ -258,4 +293,85 @@ test('registration fixes the permission vocabulary while grants stay live', asyn
   assert.deepEqual((await session.authorize()).permissions, ['read']);
   assert.deepEqual((await session.authorize()).permissions, []);
   assert.equal(reads, 1);
+});
+
+test('new personal tokens require a valid selection even under a legacy OAuth grant', async () => {
+  const ids = ['A', 'B'];
+  const { rows, storage } = fixture();
+  const permissions = ['projects.read', 'tokens.issue'];
+  const authorize = async () => ({ context: { ids }, permissions, accessVersion: '1' });
+  const restrictions = {
+    apply(ctx, value) {
+      const subset = value.split(',');
+      return subset.every((id) => ctx.ids.includes(id)) ? { ids: subset } : null;
+    },
+    contains: (parent, child) => child.split(',').every((id) => parent.split(',').includes(id)),
+  };
+  const scopes = [permissions[0]];
+  const restriction = ids[0];
+  const identity = {
+    principal,
+    clientId: 'app',
+    grantId: 'grant',
+    scopes: permissions,
+    credentialVersion: '1',
+    expiresAt: Date.now() + 600000,
+    restriction,
+  };
+  const options = {
+    resource,
+    storage,
+    authorize,
+    activeScopes: async () => permissions,
+    oauth: { issuer: 'https://id.example', verify: async () => identity },
+  };
+  const auth = createAuth({ ...options, restrictions });
+  await assert.rejects(auth.tokens.issue({ ...input, scopes }));
+  const legacy = await createAuth(options).tokens.issue({ ...input, scopes });
+  assert.deepEqual((await auth.authenticate(request(legacy.secret))).context, { ids });
+  const token = await auth.tokens.issue({ ...input, scopes, restriction });
+  const read = async (key) => (await auth.authenticate(request(key))).context;
+  assert.deepEqual(await read(token.secret), { ids: [restriction] });
+  assert.deepEqual(await read('oauth'), { ids: [restriction] });
+  const plain = createAuth(options);
+  assert.equal((await plain.authenticate(request(token.secret))).status, 403);
+  await assert.rejects(plain.tokens.issue({ ...input, scopes, restriction }));
+  await assert.rejects(auth.tokens.issue({ ...input, scopes, restriction: 'unknown' }));
+  const child = (value) =>
+    auth.issueToken(
+      new Request(resource + '/tokens', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer oauth' },
+        body: JSON.stringify({ label: 'child', expiresAt: Date.now() + 30000, scopes, restriction: value }),
+      }),
+    );
+  assert.equal((await child(ids[1])).status, 403);
+  identity.restriction = ids.join(',');
+  const issued = await child(ids[1]);
+  assert.equal(issued.status, 201);
+  assert.deepEqual(await read((await issued.json()).secret), { ids: [ids[1]] });
+  delete identity.restriction;
+  assert.deepEqual(await read('oauth'), { ids });
+  const before = rows.size;
+  assert.equal((await child()).status, 403);
+  assert.equal(rows.size, before);
+  assert.equal((await child(ids[0])).status, 201);
+});
+
+test('the typed restriction contract validates stored values and rejects unproven subsets', async () => {
+  const { defineRestrictions } = await import('@agent-inside/auth/client');
+  const contract = defineRestrictions(
+    (value) => (typeof value?.id === 'number' ? { id: value.id } : null),
+    (choices) => (Array.isArray(choices) ? choices : null),
+  );
+  const policy = contract.policy({
+    choices: (ctx) => ctx.ids,
+    apply: (ctx, selection) => (ctx.ids.includes(selection.id) ? { ids: [selection.id] } : null),
+  });
+  assert.equal(contract.choices({}), null);
+  assert.equal(contract.decode('{'), null);
+  assert.throws(() => contract.encode({ id: 'bad' }));
+  const selected = contract.encode({ id: 2 });
+  assert.deepEqual(policy.apply({ ids: [1, 2] }, selected, []), { ids: [2] });
+  assert.equal(policy.contains(selected, contract.encode({ id: 1 })), false);
 });

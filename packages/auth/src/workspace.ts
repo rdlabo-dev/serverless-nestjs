@@ -1,8 +1,16 @@
+import { scopeGrant } from '@agent-inside/core/access';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './cloudflare.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
 import { ownsToken, personalTokens } from './tokens.js';
-import { session, type Access, type Principal } from './policy.js';
+import {
+  validSelection,
+  type Restrictions,
+  storedVersion,
+  session,
+  type Access,
+  type Principal,
+} from './policy.js';
 
 import {
   WorkspaceScope,
@@ -13,7 +21,7 @@ import {
   workspaceRoutes,
 } from './workspace-policy.js';
 export { WorkspaceScope };
-const scopes = Object.values(WorkspaceScope);
+
 type Environment = { OAUTH_KV: KVNamespace; OAUTH_PROVIDER?: OAuthHelpers; principal?: Principal };
 export interface WorkspaceOptions<C extends object> {
   resource: string;
@@ -21,6 +29,13 @@ export interface WorkspaceOptions<C extends object> {
   managementPath: string;
   allowNonExpiringTokens?: boolean;
   tokenDurations?: TokenDurations;
+  /** Only the authenticated management flow may select a restriction. */
+  restrictions?: Restrictions<C> & {
+    choices(context: C, requested: readonly string[]): unknown;
+    scopes?: readonly string[];
+  };
+  /** Return the complete required scopes only for operations safe to disclose to this OAuth client. */
+  stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
   store: WorkspaceStore;
   authorize(
     principal: Principal,
@@ -31,6 +46,7 @@ export interface WorkspaceOptions<C extends object> {
       request: Request,
       context: C,
       approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>,
+      challenge?: (tool: string) => Promise<Response | undefined>,
     ) => Promise<Response>;
   };
 }
@@ -40,7 +56,13 @@ const json = (body: unknown) => Response.json(body, { headers: { 'Cache-Control'
 
 /** The host supplies a principal only on its own authenticated management route. */
 export function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>) {
-  const { store, managementPath } = options;
+  const { store, managementPath, restrictions } = options;
+  const scopes: string[] = Object.values(WorkspaceScope);
+  for (const name of restrictions?.scopes ?? []) {
+    if (!/^[A-Za-z0-9._:-]+$/.test(name) || scopes.includes(name))
+      throw new TypeError('Invalid workspace scope');
+    scopes.push(name);
+  }
   if (options.mcp.authorization !== 'catalog') throw new TypeError('Expected a workspace catalog');
   async function authorize(principal: Principal): Promise<Access<C> | null> {
     const access = await options.authorize(principal);
@@ -54,13 +76,20 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
   const actionAudience = (principal: Principal, version: string) =>
     JSON.stringify([audienceOf(principal), version]);
   const storage = tokenStore(store);
-  const tokens = personalTokens({ storage }, resource, { authorize });
+  const tokens = personalTokens({ storage }, resource, { authorize, restrictions });
   const routes = workspaceRoutes(resource);
   const authorizeEndpoint = routes.authorize;
 
   async function manage(request: Request, api: OAuthHelpers, principal: Principal) {
     const access = await session({ authorize }, principal).authorize();
     if (!access) return forbidden();
+    const choices = (requested: readonly string[]) =>
+      restrictions ? { choices: restrictions.choices(access.context, requested) } : {};
+    const mayGrant = (requested: unknown): requested is string[] =>
+      Array.isArray(requested) &&
+      requested.includes(WorkspaceScope.Read) &&
+      new Set(requested).size === requested.length &&
+      scopeGrant({ current: access.permissions, scopes, requested }).allowsRequested;
     const owner = principal.userId;
     const audience = audienceOf(principal);
     const pendingAudience = actionAudience(principal, access.credentialVersion);
@@ -76,21 +105,37 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       } while (cursor);
       return grants;
     }
-    const issuancePolicy = () => tokenOptions(access.permissions, options.allowNonExpiringTokens, options.tokenDurations);
+    const issuancePolicy = () =>
+      tokenOptions(access.permissions, options.allowNonExpiringTokens, options.tokenDurations);
     if (request.method === 'GET') {
       const [records, grants] = await Promise.all([store.list(owner, true), listGrants()]);
       return json({
         endpoint: resource,
         approvalMinutes: workspacePolicy.approvalMinutes,
         tokenOptions: issuancePolicy(),
+        ...choices(access.permissions),
         tokens: records.flatMap((r) =>
           'principal' in r &&
           ownsToken(r, principal, resource) &&
-          r.credentialVersion === access.credentialVersion
-            ? [{ id: r.id, label: r.label, expiresAt: r.expiresAt, lastUsedAt: r.lastUsedAt, scopes: r.scopes }]
+          r.credentialVersion === storedVersion(access.credentialVersion, r.restriction)
+            ? [
+                {
+                  id: r.id,
+                  label: r.label,
+                  expiresAt: r.expiresAt,
+                  lastUsedAt: r.lastUsedAt,
+                  scopes: r.scopes,
+                  restriction: r.restriction,
+                },
+              ]
             : [],
         ),
-        grants: grants.map(({ id, clientId, scope }) => ({ id, clientId, scope })),
+        grants: grants.map(({ id, clientId, scope, metadata }) => ({
+          id,
+          clientId,
+          scope,
+          restriction: metadata?.restriction,
+        })),
         pending: records.flatMap((r) =>
           'approved' in r && isPending(r)
             ? [
@@ -114,7 +159,9 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       return invalid();
     const body = await request.json<Record<string, unknown>>().catch(() => null);
     if (!body) return invalid();
-    const { action, id } = body;
+    const { action, id, restriction } = body;
+    const validRestriction = (requested: readonly string[]) =>
+      validSelection(restrictions, access.context, restriction, requested);
     if (action === 'issue') {
       const policy = issuancePolicy();
       if (!policy) return forbidden();
@@ -125,6 +172,12 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       };
       if (!validToken(form, policy)) return invalid();
       if (form.write && !policy.canWrite) return forbidden();
+      const requested = body.scopes === undefined
+        ? (form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read])
+        : body.scopes;
+      if (!mayGrant(requested) || requested.includes(WorkspaceScope.Issue) ||
+          requested.includes(WorkspaceScope.Write) !== form.write) return invalid();
+      if (!validRestriction(requested)) return invalid();
       // Reserve before minting. A lost response must never cause a second mint.
       const { requestId } = body;
       if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(requestId))
@@ -144,11 +197,11 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       )
         return new Response(null, { status: 409 });
       const days = form.lifetime;
-      const requested = form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
       return json(
         await tokens.issue({
           principal,
           scopes: requested,
+          ...(typeof restriction === 'string' && { restriction }),
           label: form.label.trim(),
           expiresAt: days === 'never' ? null : Date.now() + days * 86400000,
         }),
@@ -179,15 +232,16 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     )
       return invalid();
     if (!parsed.scope.length) parsed.scope = [WorkspaceScope.Read];
-    if (
-      !parsed.scope.includes(WorkspaceScope.Read) ||
-      !parsed.scope.every((s) => scopes.some((scope) => scope === s) && access.permissions.includes(s))
-    )
-      return forbidden();
-    if (action === 'describe') return json(await api.describeConsent(parsed));
+    if (!mayGrant(parsed.scope)) return forbidden();
+    if (action === 'describe')
+      return json({ ...(await api.describeConsent(parsed)), ...choices(parsed.scope) });
     if (action === 'deny') return json({ redirectTo: authorizationErrorRedirect(parsed, 'access_denied') });
-    if (action !== 'allow') return invalid();
-    const grant = workersGrant(principal, access.credentialVersion);
+    if (action !== 'allow' || !validRestriction(parsed.scope)) return invalid();
+    const grant = workersGrant(
+      principal,
+      access.credentialVersion,
+      typeof restriction === 'string' ? restriction : undefined,
+    );
     const { redirectTo } = await api.completeAuthorization({
       ...grant,
       metadata: { ...grant.metadata, audience },
@@ -197,63 +251,80 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     return json({ redirectTo });
   }
 
-  const provider = (ctx: ExecutionContext) => createWorkersOAuthProvider<Environment, C>({
-    resourceMetadata: { resource },
-    scopesSupported: scopes,
-    requiredScopes: [WorkspaceScope.Read],
-    authorizeEndpoint,
-    tokenEndpoint: routes.token,
-    clientRegistrationEndpoint: routes.register,
-    storage: () => storage,
-    authorize,
-    mcp: {
-      authorization: 'manual',
-      async handle(request, { context, permissions, identity }) {
-        if (!permissions.includes(WorkspaceScope.Read)) return forbidden();
-        // A refresh rotates the bearer, not the grant. PAT ids are digests, never raw bearer values.
-        const credential = 'id' in identity ? identity.id : identity.grantId;
-        const client =
-          'label' in identity && typeof identity.label === 'string' ? identity.label : identity.clientId;
-        const audience = actionAudience(identity.principal, identity.credentialVersion);
-        const approve =
-          permissions.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
-            ? actionInbox(
-                store,
-                identity.principal.userId,
-                audience,
-                client ?? 'Personal token',
-                JSON.stringify([audience, 'id' in identity ? 'pat' : 'oauth', credential]),
-              )
-            : undefined;
-        // Use dispatch time even if the token expires while the operation runs.
-        const started = Date.now();
-        const response = await options.mcp.handle(request, context, approve);
-        const personal = 'id' in identity && !('parent' in identity && identity.parent);
-        if (response.ok && personal && typeof identity.id === 'string' && store.recordTokenUse) {
-          // A bookkeeping failure must never turn a completed mutation into a retry.
-          const warn = () => console.warn('Token usage update failed');
-          try {
-            ctx.waitUntil(store.recordTokenUse(identity.id, started).catch(warn));
-          } catch {
-            warn();
+  const provider = (ctx: ExecutionContext) =>
+    createWorkersOAuthProvider<Environment, C>({
+      resourceMetadata: { resource },
+      scopesSupported: scopes,
+      requiredScopes: [WorkspaceScope.Read],
+      authorizeEndpoint,
+      tokenEndpoint: routes.token,
+      clientRegistrationEndpoint: routes.register,
+      restrictions,
+      storage: () => storage,
+      authorize,
+      mcp: {
+        authorization: 'manual',
+        async handle(request, { context, permissions, identity }) {
+          if (!permissions.includes(WorkspaceScope.Read)) return forbidden();
+          // A refresh rotates the bearer, not the grant. PAT ids are digests, never raw bearer values.
+          const credential = 'id' in identity ? identity.id : identity.grantId;
+          const client =
+            'label' in identity && typeof identity.label === 'string' ? identity.label : identity.clientId;
+          const audience = actionAudience(identity.principal, identity.credentialVersion);
+          const approve =
+            permissions.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
+              ? actionInbox(
+                  store,
+                  identity.principal.userId,
+                  audience,
+                  client ?? 'Personal token',
+                  JSON.stringify([audience, 'id' in identity ? 'pat' : 'oauth', credential]),
+                )
+              : undefined;
+          // Use dispatch time even if the token expires while the operation runs.
+          const started = Date.now();
+          const { stepUp } = options;
+          const challenge = stepUp && !('id' in identity) ? async (tool: string) => {
+            const needed = stepUp(context, tool, identity.scopes);
+            if (!needed?.length || needed.includes(WorkspaceScope.Issue) || !needed.some(name => !identity.scopes.includes(name))) return;
+            const current = await authorize(identity.principal);
+            if (!current || current.credentialVersion !== identity.credentialVersion ||
+                !scopeGrant({ current: current.permissions, scopes, requested: needed }).allowsRequested) return;
+            const requested = [...new Set([WorkspaceScope.Read, ...needed])].join(' ');
+            const metadata = new URL(routes.resourceMetadata, resource).href;
+            return new Response('Forbidden', { status: 403, headers: {
+              'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="' + requested +
+                '", resource_metadata="' + metadata + '"',
+              'Cache-Control': 'no-store',
+            } });
+          } : undefined;
+          const response = await options.mcp.handle(request, context, approve, challenge);
+          const personal = 'id' in identity && !('parent' in identity && identity.parent);
+          if (response.ok && personal && typeof identity.id === 'string' && store.recordTokenUse) {
+            // A bookkeeping failure must never turn a completed mutation into a retry.
+            const warn = () => console.warn('Token usage update failed');
+            try {
+              ctx.waitUntil(store.recordTokenUse(identity.id, started).catch(warn));
+            } catch {
+              warn();
+            }
           }
-        }
-        return response;
+          return response;
+        },
       },
-    },
-    defaultHandler: {
-      async fetch(request, env) {
-        const url = new URL(request.url);
-        if (url.pathname === managementPath && env.principal && env.OAUTH_PROVIDER)
-          return manage(request, env.OAUTH_PROVIDER, env.principal);
-        if (url.pathname !== authorizeEndpoint || request.method !== 'GET')
-          return new Response(null, { status: 404 });
-        const page = new URL(consent);
-        page.hash = encodeURIComponent(url.search);
-        return Response.redirect(page.href, 302);
+      defaultHandler: {
+        async fetch(request, env) {
+          const url = new URL(request.url);
+          if (url.pathname === managementPath && env.principal && env.OAUTH_PROVIDER)
+            return manage(request, env.OAUTH_PROVIDER, env.principal);
+          if (url.pathname !== authorizeEndpoint || request.method !== 'GET')
+            return new Response(null, { status: 404 });
+          const page = new URL(consent);
+          page.hash = encodeURIComponent(url.search);
+          return Response.redirect(page.href, 302);
+        },
       },
-    },
-  });
+    });
   return {
     fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal) {
       if (new URL(request.url).origin !== target.origin) return forbidden();

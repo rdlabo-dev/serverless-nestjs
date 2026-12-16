@@ -10,13 +10,21 @@ import type {
 } from './client.js';
 import { validToken, WorkspaceScope } from './workspace-policy.js';
 interface ListResponse extends Omit<WorkspaceConnections, 'items'> {
-  grants: { id: string; clientId: string; scope: string[] }[];
-  tokens: { id: string; label: string; expiresAt: number | null; lastUsedAt?: number; scopes: string[] }[];
+  grants: { id: string; clientId: string; scope: string[]; restriction?: string }[];
+  tokens: {
+    id: string;
+    label: string;
+    expiresAt: number | null;
+    lastUsedAt?: number;
+    scopes: string[];
+    restriction?: string;
+  }[];
 }
 function capabilities(scopes: string[]) {
   return { canWrite: scopes.includes(WorkspaceScope.Write), canIssue: scopes.includes(WorkspaceScope.Issue) };
 }
 function connections({
+  choices,
   endpoint,
   approvalMinutes,
   tokenOptions,
@@ -25,23 +33,28 @@ function connections({
   pending,
 }: ListResponse): WorkspaceConnections {
   return {
+    ...(choices !== undefined && { choices }),
     endpoint,
     approvalMinutes,
     tokenOptions,
     pending,
     items: [
-      ...grants.map(({ id, clientId, scope }) => ({
+      ...grants.map(({ id, clientId, scope, restriction }) => ({
+        ...(restriction !== undefined && { restriction }),
         kind: 'grant' as const,
         id,
         label: clientId,
+        scopes: scope,
         ...capabilities(scope),
       })),
-      ...tokens.map(({ id, label, expiresAt, lastUsedAt, scopes }) => ({
+      ...tokens.map(({ id, label, expiresAt, lastUsedAt, scopes, restriction }) => ({
+        ...(restriction !== undefined && { restriction }),
         kind: 'token' as const,
         id,
         label,
         expiresAt,
         ...(lastUsedAt !== undefined && { lastUsedAt }),
+        scopes,
         ...capabilities(scopes),
       })),
     ],
@@ -192,10 +205,20 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
         listMode = !fragment;
         if (listMode) return await refresh();
         query = decodeURIComponent(fragment.slice(1));
-        const { clientName, clientId, redirectUri, scope } = await request<
-          Omit<WorkspaceConsent, 'canIssue' | 'canWrite'> & { scope: string[] }
+        const { clientName, clientId, redirectUri, scope, choices } = await request<
+          Omit<WorkspaceConsent, 'canIssue' | 'canWrite' | 'requestedScopes'> & { scope: string[] }
         >({ action: 'describe', query });
-        if (current()) publish({ consent: { clientName, clientId, redirectUri, ...capabilities(scope) } });
+        if (current())
+          publish({
+            consent: {
+              clientName,
+              clientId,
+              redirectUri,
+              ...(choices !== undefined && { choices }),
+              requestedScopes: scope,
+              ...capabilities(scope),
+            },
+          });
       } catch {
         publish({ failed: true });
       } finally {
@@ -205,11 +228,12 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
     async refresh() {
       if (!issuing && listMode) await perform(refresh);
     },
-    async decide(allow: boolean) {
+    async decide(allow: boolean, restriction?: string) {
       if (!query || !state.consent) return;
       return perform(async () => {
         const { redirectTo } = await request<{ redirectTo: string }>({
           action: allow ? 'allow' : 'deny',
+          ...(allow && { restriction }),
           query,
         });
         query = '';
@@ -249,7 +273,9 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
                   requestId,
                   label: input.label.trim(),
                   write: input.write,
+                  scopes: input.scopes,
                   lifetime: input.lifetime,
+                  restriction: input.restriction,
                 },
                 view,
               );

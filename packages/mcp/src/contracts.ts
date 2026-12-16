@@ -7,6 +7,8 @@ export interface ServerOptions<T extends PortableTools> {
   timeZone?: string;
   /** UTF-8 bytes of a single serialized CallToolResult. Minimum 256. */
   maxResultBytes?: number;
+  /** Rolling one-second limit across tools on this server instance. Default 100. */
+  maxCallsPerSecond?: number;
   tools: T;
   annotations?: Partial<
     Record<keyof NoInfer<T> & string, { destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }>

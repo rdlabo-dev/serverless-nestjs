@@ -8,6 +8,7 @@ mod engine;
 mod events;
 mod evidence;
 mod failure;
+mod grant;
 mod journal;
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]
 mod native;

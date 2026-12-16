@@ -4,8 +4,9 @@ Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
 tenant and scope, and supplies a fresh set of services and permissions.
 
-For the shared chat and MCP example, install the packages together. For
-authentication alone, install only `@agent-inside/auth`.
+Authentication uses the matching version of Core for shared Rust access
+decisions. Install `@agent-inside/auth` with `@agent-inside/core`. For the
+shared chat and MCP example, include the MCP adapter too.
 
 ```sh
 npm install @agent-inside/auth @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
@@ -249,6 +250,12 @@ const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
 });
 ```
 
+For a restricted grant, pass the validated selection as the third argument to
+`workersGrant(principal, member.membershipId, restriction)`. The host must check
+the selection against the current membership and approved scopes before issuance.
+Omitting it creates a grant without a selection. Use only non-sensitive identifiers
+because the selection also appears in grant metadata.
+
 The provider owns discovery, code exchange, refresh and revocation. The adapter
 uses its verified identity and protected grant properties. With `storage` it
 also serves `POST /mcp/tokens` and checks the linked grant through the provider
@@ -394,6 +401,66 @@ For custom stores, keep `get` and `list(owner)` limited to live records.
 Only `list(owner, true)` may include recently expired personal tokens.
 An optional `recordTokenUse(id, at)` receives the token ID and a Unix timestamp
 in milliseconds. Preserve the latest timestamp if requests finish out of order.
+
+### Narrow a workspace connection
+
+Set `restrictions.choices(context)` to return the signed-in user's choices and
+`restrictions.apply(context, restriction, scopes)` to validate the selected
+string and return a **new, narrower** context or null. This makes the selection
+mandatory for new grants and personal tokens. Validate against current access
+both at consent and on each call. Never use a restriction to widen scopes.
+Existing credentials without a selection keep their original access.
+The client exposes `consent.requestedScopes` even without resource choices.
+Show the granted `connection.scopes` and the selection on the account page.
+These describe the original grant. Current membership can narrow access further.
+The client exposes choices on connections and consent. Pass the selection to
+`issuer.issue({ ...form, restriction })` or `client.decide(true, restriction)`.
+Refreshes and delegated tokens preserve the selection. Use identifiers only,
+as the selection also appears in the authenticated connection listing.
+
+The same policy is enforced by `createAuth`, the Workers OAuth provider and the
+workspace handler. Use `defineRestrictions(parseSelection, parseChoices)` from
+the client or root entry point to share validation between UI and server. The
+contract encodes a validated selection as JSON, decodes stored values, and
+adapts typed rules via `contract.policy({ choices, apply, contains, scopes })`.
+Treat the selection as untrusted input. Keep parsers synchronous and reject
+unknown fields. Return null to deny access. An unconfigured resource rejects
+credentials carrying restrictions.
+
+Additional workspace OAuth and personal token scopes must appear both in the policy's `scopes`
+and the current principal's permissions. The base `workspace.read` is still
+required. The application enforces the intersection of the selection and
+current scopes in `apply`. For a legacy grant without a selection, explicitly select resources when issuing a child token under a restriction policy. Otherwise omit `restriction` to inherit
+the original selection. A different selection must pass validation and
+`contains(parent, child)` must prove it is a subset. Child scopes and lifetime
+remain bounded by the grant. Keep the credential version namespace separate
+from the reserved `restricted-v1:` prefix.
+
+For personal tokens, pass the full set, for example
+`issuer.issue({ label: 'Report', lifetime: 7, write: false, scopes: ['workspace.read', 'reports.read'], restriction })`.
+Omit `scopes` for the existing read or read/write preset. The set must agree
+with `write`. Personal tokens cannot request `tokens.issue`.
+
+To offer OAuth step-up, supply `stepUp(context, tool, granted)` on the workspace.
+Return the required scopes only for operations the caller may discover and
+obtain with renewed consent. Return undefined for private tools, role denials
+and resource restrictions. For example, an inventory app may explicitly allow
+its reserve operation to be disclosed for the selected warehouse.
+
+```ts
+function stepUp(context, name) {
+  if (name !== 'reserve' || !context.canRequestReservations) return;
+  const entry = catalog.inspect(context, true).find(item => item.rule.name === name);
+  if (entry?.visible) return entry.rule.scopes;
+}
+```
+
+Here the action declares both `workspace.write` and its application scopes.
+The handler adds `workspace.read` and checks current membership. Send every
+scope required by the operation in one challenge. Never expose raw inspection
+results. A missing scope produces HTTP 403 with a Bearer
+challenge after checking current permissions. Personal tokens never trigger
+an OAuth challenge. Existing credentials retain their original selection.
 
 ## Upgrading tools
 

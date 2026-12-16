@@ -31,6 +31,9 @@ export interface TokenDurations {
   readonly defaultDays: number;
 }
 export interface TokenForm {
+  /** Complete requested scope set. When omitted, write selects the standard preset. */
+  scopes?: readonly string[];
+  restriction?: string;
   label: string;
   write: boolean;
   lifetime: TokenLifetime;
