@@ -233,3 +233,15 @@ lookups, clarification and stale approvals on TypeScript. Keep those and
 the [conformance suite](../../test/README.md) as regression checks.
 These fixed proposals cannot measure live accuracy or latency. Streaming,
 settlement, persisted conversation history and read recovery remain outside the probe.
+
+## Progress and interruption
+
+For an offline example see [stream.test.mjs](stream.test.mjs). The private
+Workers adapter accepts an optional async `selected(name)` callback. It emits
+only a tentative offered read name. Never treat progress as a completed read
+or display unreviewed answer fragments. Abort the signal to stop before
+another review or dispatch. The comparison leaves streaming off for both runs.
+
+In Python cancel the task running `Agent.run`. Pending cancellation is delivered
+between steps, including after a synchronous approval. Cancellation cannot undo
+a remote commit. Resume an interrupted write with its original journal and ID.

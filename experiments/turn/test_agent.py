@@ -24,6 +24,64 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancel_after_commit_recovers_without_a_second_write(self):
+        committed = asyncio.Event()
+        writes = []
+
+        async def reserve(sku: str):
+            writes.append(sku)
+            committed.set()
+            await asyncio.Future()  # The downstream reply never arrives.
+
+        class Journal:
+            saved = None
+
+            def load(self):
+                return self.saved
+
+            def claim(self, question, call):
+                self.saved = {"question": question, "call": call}
+                return True
+
+            def reconcile(self, call):
+                return {"status": "completed", "text": f"Reserved {writes[0]}"}
+
+        journal = Journal()
+        provider = Script({"calls": [call("reserve", sku="red")]})
+        agent = Agent(provider, actions=[reserve], approve=lambda *_: True)
+        run = asyncio.create_task(agent.run("reserve red", journal=journal))
+        await asyncio.wait_for(committed.wait(), timeout=5)
+        run.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await run
+        result = await Agent(None, actions=[reserve]).run("reserve red", journal=journal)
+        self.assertEqual(result.text, "Reserved red")
+        self.assertEqual(writes, ["red"])
+
+    async def test_cancelled_approval_cannot_claim_or_dispatch(self):
+        events = []
+
+        def reserve():
+            events.append("write")
+            return "Reserved"
+
+        class Journal:
+            def load(self):
+                return None
+
+            def claim(self, question, call):
+                events.append("claim")
+                return True
+
+        def approve(*args):
+            asyncio.current_task().cancel()
+            return True
+
+        agent = Agent(Script({"calls": [call("reserve")]}), actions=[reserve], approve=approve)
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.create_task(agent.run("reserve", journal=Journal()))
+        self.assertEqual(events, [])
+
     async def test_followup_uses_dialogue_but_reads_fresh_stock(self):
         prior = [("old", "x" * 16384), ("赤の在庫は？", "12本です")]
         question = "今は何本？"

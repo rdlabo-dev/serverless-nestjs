@@ -13,7 +13,7 @@ function invalid(code) {
   throw Object.assign(Error(code), { code });
 }
 
-export async function direct({ provider, tools, instructions, limits, question, signal }) {
+export async function direct({ provider, tools, instructions, limits, question, signal, selected }) {
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const catalog = Object.keys(tools).map(name => ({ name, kind: 'read', fields: { day: 'integer' } }));
@@ -42,8 +42,13 @@ export async function direct({ provider, tools, instructions, limits, question, 
           }
         }
         rejected = undefined;
+        // A selection is tentative. Do not expose partial arguments or answer text.
+        const announce = selected && (async name => {
+          if (!signal.aborted && g.tools.includes(name)) await selected(name);
+        });
         const result = await transport({ input, tools: offered, model: provider.models[g.tier],
-          required: g.required ?? undefined, maxParallelReads: limits.maxParallelReads, signal });
+          required: g.required ?? undefined, maxParallelReads: limits.maxParallelReads, signal }, announce);
+        signal.throwIfAborted();
         if (result.status === 'unavailable') {
           request = step(null, { ...receipt(result), failure: {
             reason: result.reason, retryAfterMs: result.retryAfterMs, replaySafe: true,
