@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { defineTool } from '@agent-inside/core/structured';
 import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
@@ -9,8 +10,42 @@ import cases from './cases.json' with { type: 'json' };
 
 const inputSchema = z.strictObject({ sku: z.string() });
 
-async function run(scenario, workers) {
+// Join SDK tool results to their actual arguments, excluding rejected calls.
+function sdkEvidence(messages) {
+  const inputs = new Map();
+  const rows = [];
+  for (const { role, content } of messages) {
+    if (role !== 'assistant' && role !== 'tool') continue;
+    for (const part of content) {
+      if (part.type === 'tool-call') inputs.set(part.toolCallId, part);
+      if (part.type !== 'tool-result' || part.output.type === 'error-text') continue;
+      const call = inputs.get(part.toolCallId);
+      assert.equal(call?.toolName, part.toolName);
+      assert.equal(part.output.type, 'json');
+      rows.push({ name: part.toolName, args: structuredClone(call.input), result: part.output.value });
+    }
+  }
+  return rows;
+}
+
+function workersEvidence(messages) {
+  return messages.flatMap(({ role, content }) =>
+    role === 'user' && content.startsWith('{') ? JSON.parse(content).evidence ?? [] : []);
+}
+
+async function run(scenario, workers, direct) {
   const { calls, counts, stock, reserve } = inventory();
+  const generationEvidence = [], reviewEvidence = [];
+  const results = scenario.evidence.flat();
+  const expectedReads = scenario.calls.filter(name => name.startsWith('stock:')).map((call, i) => ({
+    name: 'stock', args: { sku: call.slice('stock:'.length) }, result: results[i],
+  }));
+  // Use the dispatch count only for timing. Names, arguments and results come from the fixture.
+  const expectedGeneration = [], expectedReview = [];
+  function checkEvidence() {
+    assert.deepEqual(generationEvidence, expectedGeneration, scenario.question + ' generation evidence');
+    assert.deepEqual(reviewEvidence, expectedReview, scenario.question + ' review evidence');
+  }
   const approvals = [];
   const reviewed = [];
   const prompts = [];
@@ -18,6 +53,8 @@ async function run(scenario, workers) {
   const offered = [];
   const provider = replay({
     next(input) {
+      expectedGeneration.push(expectedReads.slice(0, calls.length));
+      generationEvidence.push(workers ? workersEvidence(input.input) : sdkEvidence(input.prompt));
       if (!workers) prompts.push(input.prompt.find(m => m.role === 'system').content);
       // Workers also advertises built-in reply tools.
       offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
@@ -32,6 +69,8 @@ async function run(scenario, workers) {
       return structuredClone(step);
     },
     review(proposal, input) {
+      expectedReview.push(expectedReads.slice(0, calls.length));
+      reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.messages));
       const call = proposal.calls?.[0];
       // The Workers terminal tools have their own criteria. The portable hosts return text.
       const review = input.questions.review;
@@ -44,7 +83,9 @@ async function run(scenario, workers) {
       return scenario.reviews[reviewed.length - 1][1];
     },
   }, workers);
-  const tools = {
+  const tools = direct ? {
+    stock: defineTool({ name: 'stock', description: 'Count stock', inputSchema, execute: stock }),
+  } : {
     stock: tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock }),
     reserve: tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema,
@@ -57,7 +98,29 @@ async function run(scenario, workers) {
   };
   const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
   if (scenario.maxTokens !== undefined) limits.maxTokens = scenario.maxTokens;
+  const tiers = new Map(Object.entries(provider.models).map(([tier, model]) => [model, tier]));
+  if (direct) {
+    const generations = [];
+    const observed = Object.assign(models => {
+      const client = provider(models);
+      return { ...client, transport(query, selected) {
+        assert.ok(tiers.has(query.model), query.model);
+        generations.push(tiers.get(query.model));
+        return client.transport(query, selected);
+      } };
+    }, { models: provider.models });
+    const { text, errorCode, usage } = await direct({
+      provider: observed, tools, limits, question: scenario.question, signal: new AbortController().signal,
+    });
+    checkEvidence();
+    return {
+      approvals, calls, reviewed, offered, generations, counts, generationEvidence, reviewEvidence,
+      outcome: errorCode ? { stop: errorCode } : { complete: text },
+      totalTokens: usage.totalTokens, cost: usage.cost, finishReason: errorCode ?? 'completed', text: text ?? null,
+    };
+  }
   const turn = await createAgent({ provider, tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
+  checkEvidence();
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
@@ -70,7 +133,6 @@ async function run(scenario, workers) {
   // Model IDs belong to the adapter. Compare every selected tier, including repeated promotions.
   const models = turn.usage.calls.filter(c => c.stage === 'generate').map(c => c.model);
   assert.equal(models.length, offered.length);
-  const tiers = new Map(Object.entries(provider.models).map(([tier, model]) => [model, tier]));
   const generations = models.map(model => {
     assert.ok(tiers.has(model), model);
     return tiers.get(model);
@@ -81,21 +143,29 @@ async function run(scenario, workers) {
   const outcome = pending ? { stop: 'confirmation_required' }
     : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
   const trace = { approvals, calls, reviewed, offered, generations, outcome };
+  const observed = { ...trace, generationEvidence, reviewEvidence, totalTokens: turn.usage.totalTokens, cost: turn.usage.cost,
+    finishReason: turn.finishReason, text: turn.text };
   if (workers) {
     assert.equal(turn.usage.cost, null);
-    return { trace };
+    return { trace, observed };
   }
   // Give Rust the original counts and reported prices. Withhold estimates.
   const charges = turn.usage.calls.map(({ tokens, inputTokens, outputTokens, cachedInputTokens, model, costStatus, cost }) => ({
     tokens,
     charge: { inputTokens, outputTokens, cachedInputTokens, rate: rates[model], cost: costStatus === 'reported' ? cost : undefined },
   }));
-  return { trace, charges, expected: { ...trace, prompts, rubrics, cost: turn.usage.cost } };
+  return { trace, charges, observed, expected: { ...trace, prompts, rubrics, cost: turn.usage.cost } };
+}
+
+// Keep baseline.mjs usable without building Wasm.
+export function runDirect(scenario, direct) {
+  return run(scenario, true, direct);
 }
 
 export const reference = [];
 for (const scenario of cases) {
-  const { trace, charges, expected } = await run(scenario, false);
-  assert.deepEqual((await run(scenario, true)).trace, trace, scenario.question);
-  reference.push({ scenario: { ...scenario, charges }, expected });
+  const { trace, charges, expected, observed: sdk } = await run(scenario, false);
+  const workers = await run(scenario, true);
+  assert.deepEqual(workers.trace, trace, scenario.question);
+  reference.push({ scenario: { ...scenario, charges }, expected, sdk, workers: workers.observed });
 }

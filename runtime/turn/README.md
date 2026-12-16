@@ -460,3 +460,69 @@ permission and expiry ceiling. The host validates identity, credential
 versions, request shape and current revocation state, and owns any token
 issuance. The offline test compares these decisions with Core's Auth package
 using an in-memory store.
+
+## Compare isolated npm builds
+
+Use the [build prerequisites](#reproduce), Node 22.23.3, workerd from the
+lockfile, and a Git checkout with the full history of the [TypeScript
+reference](https://github.com/rdlabo-dev/agent-inside/tree/e380600de2bc0bc595467709381374a405f1007d).
+Run from the repository root after committing the candidate locally.
+The packer builds Git archives of both revisions, so uncommitted changes to
+the packages and binding are excluded. The measurement harness comes from
+the current working tree. Package installation can contact registries.
+The test makes no model requests and publishes nothing.
+
+```sh
+out=$(mktemp -d)
+node runtime/turn/pack-baseline.mjs "$out" &&
+  node runtime/turn/cold-start.mjs "$out"
+```
+
+- `manifest.json` records package and lockfile hashes, public declarations,
+  revisions and sizes. The Rust candidate adds private entries for Wasm and
+  the read-only Workers binding. These are absent from published Core.
+  The two consumers install Core, MCP, Zod and Node types without the AI SDK.
+- `startup.json` records 30 fresh processes per engine per host. Each pair
+  alternates order. Timing begins before spawning Node or workerd and ends
+  when the parent sees the first generation request marker. It includes module
+  loading and Wasm compilation. The scripted gateway then requires one
+  `stock(red)` read and the answer `12`. Missing markers, incomplete runs
+  and incorrect reads cannot pass.
+- The provisional local limits are 600 KiB for Wasm, 300 KiB of compressed
+  Core archive growth and 50 ms for the increase in p95 on each host.
+  Compare the 29th sorted sample for Rust with the 29th for TypeScript.
+  These measure the two packaged read paths, including their different host
+  setup costs. They do not measure live model quality or prove a speedup.
+- Separately, `sh runtime/turn/build.sh` writes `runtime/turn/dist/parity.json`
+  with scripted scenario coverage and differences in execution decisions,
+  output, termination and usage. Inspect unsupported and untested operations
+  before enabling a new route. Neither report authorizes a runtime switch.
+
+## Versioned tools in the Rust replay
+
+The private step protocol accepts a name, optional description, kind and
+closed input schema (`parameters` or legacy scalar `fields`). A read can
+run after review. A proposal ends with `stop: "proposal"` and the reviewed
+call for display. It never dispatches a handler. Only actions require
+approval. If supplied, `capabilities.approval` must agree with the kind.
+Only an action can enable `capabilities.preview`.
+
+Supply `contractVersion` for previews or a host transform. A tool with
+`normalizedParameters` receives one `normalize` request per proposed call.
+The host returns its transformed arguments, including defaults. Rust checks
+that output schema before comparing duplicates or requesting review. Keep
+unsupported schemas on a compatible path selected before starting the turn.
+Increment the version whenever the meaning of a saved call changes.
+
+A versioned action requires an operation ID and trusted journal. For a
+preview, return a nonempty string `revision` and a `changes` object, such
+as `{"revision":"r1","changes":{"from":2,"to":3}}`. Show the user the
+normalized call and this diff. Return false to defer approval. Otherwise
+return the exact pending record under `approved`, with `authorized` and
+`valid` set from current permission and consent expiry checks, and the
+current revision for a preview. Repeat those checks when claiming and
+return the atomically acquired claim under `claimed` with the same facts.
+The host must enforce the revision and permission at commit time and protect
+the journal from client edits. A recovered claim requests reconciliation.
+Legacy actions retain their boolean receipts. These extensions are covered
+by a mock host and do not enable writes in the direct Workers adapter.

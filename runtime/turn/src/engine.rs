@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Read,
+    Proposal,
     Action,
 }
 
@@ -67,12 +68,22 @@ pub fn batch(over_limit: bool, reads_only: bool) -> Batch {
 
 impl<T: PartialEq> Flow<T> {
     // The host supplies post-validation identities, independent of provider IDs.
-    pub fn rejection(&self, calls: &[T]) -> Option<&'static str> {
+    pub fn rejection(
+        &self,
+        calls: &[T],
+        mut on_completed: impl FnMut(usize),
+    ) -> Option<&'static str> {
         let duplicate = calls
             .iter()
             .enumerate()
             .any(|(i, call)| calls[..i].contains(call));
-        let completed = calls.iter().any(|call| self.completed.contains(call));
+        let mut completed = false;
+        for (i, call) in calls.iter().enumerate() {
+            if self.completed.contains(call) {
+                on_completed(i);
+                completed = true;
+            }
+        }
         if duplicate {
             Some("duplicate_call")
         } else if completed {
