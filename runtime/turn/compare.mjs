@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { baseline, checkReference, referenceSha256, sha256, traceHash } from './reference.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync } from 'node:zlib';
@@ -177,6 +178,7 @@ function compare({ sdk, expected, scenario }, observed, rust) {
     status: 'replayed',
     executionMatchesSdk: !mismatches.length, mismatches,
     differencesFromSdk: adapterFields.filter(differs),
+    ...(!rust && { generationEvidence: observed.generationEvidence, reviewEvidence: observed.reviewEvidence }),
     ...(rust && {
       evidenceMatchesFixture: isDeepStrictEqual(observed.evidence, scenario.evidence),
       promptsMatchSdk: isDeepStrictEqual(observed.prompts, expected.prompts),
@@ -200,6 +202,7 @@ async function compareDirect(row) {
   };
 }
 const directRows = await Promise.all(reference.map(compareDirect));
+const candidate = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
 const scenarios = reference.map((row, i) => ({
   question: row.scenario.question,
   expectedCalls: row.scenario.calls,
@@ -214,6 +217,8 @@ const scenarios = reference.map((row, i) => ({
 }));
 writeFileSync(report, JSON.stringify({
   version: 1, source: 'cases.json', mode: 'scripted', decisions,
+  baseline, referenceSha256, candidate: candidate.stdout?.trim() || null, wasmSha256: sha256(wasm),
+  candidateTraceSha256: traceHash(reference),
   coverage: {
     sdk: 'TypeScript AI SDK reference. Calls, read results, reviews, text, termination and tokens checked against fixtures.',
     workers: 'TypeScript Workers provider. Business tools only in offered. Separate terminal rubrics and token fixtures. No reported cost.',
@@ -228,6 +233,7 @@ writeFileSync(report, JSON.stringify({
 }, null, 2) + '\n');
 
 // Fail on regressions even when a diagnostic report was written.
+checkReference(reference);
 const reads = directRows.filter(row => row.status === 'replayed');
 assert.equal(reads.length, 9);
 for (const row of reads) {

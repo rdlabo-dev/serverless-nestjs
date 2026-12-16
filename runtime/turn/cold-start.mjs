@@ -2,7 +2,7 @@
 // The remainder of each turn must still complete with exactly one approved read.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { baseline, referenceSha256, sha256 as digest } from './reference.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -13,7 +13,6 @@ if (process.argv.length !== 3) throw Error('Usage: node runtime/turn/cold-start.
 const root = resolve(process.argv[2]);
 const workerd = fileURLToPath(new URL('../../node_modules/.bin/workerd', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json')));
-const digest = data => createHash('sha256').update(data).digest('hex');
 const source = readFileSync(new URL('packed-read.mjs', import.meta.url), 'utf8');
 const rounds = 30;
 const limitMs = 50;
@@ -88,7 +87,8 @@ const report = { status: 'hold', rounds, limitMs, nodeVersion: process.version,
 const save = () => writeFileSync(join(root, 'startup.json'), JSON.stringify(report, null, 2) + '\n');
 save();
 assert.equal(manifest.node, process.version, 'Use the same Node version for packing and measuring');
-assert.equal(manifest.baseline, 'e380600de2bc0bc595467709381374a405f1007d');
+assert.equal(manifest.baseline, baseline);
+assert.equal(manifest.referenceSha256, referenceSha256);
 assert.notEqual(manifest.ts.core.sha256, manifest.rust.core.sha256);
 assert.ok(manifest.packedIncreaseBytes <= manifest.limits.packedIncreaseBytes);
 assert.ok(manifest.rust.wasm.bytes <= manifest.limits.wasmBytes);

@@ -1,7 +1,7 @@
 // Build each source revision in isolation. Never modify the publishable workspace.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { baseline, checkReference, referenceSha256, sha256 } from './reference.mjs';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { checkPackage } from '../../scripts/packages.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const baseline = 'e380600de2bc0bc595467709381374a405f1007d';
 const limits = { packedIncreaseBytes: 300 * 1024, wasmBytes: 600 * 1024 };
 const run = (cwd, command, args) => execFileSync(command, args, {
   cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 16 * 1024 * 1024,
@@ -18,7 +17,7 @@ const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const write = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
 function digest(path) {
   const data = readFileSync(path);
-  return { bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+  return { bytes: data.length, sha256: sha256(data) };
 }
 
 function addBinding(source) {
@@ -91,6 +90,9 @@ function build(out, variant, revision) {
     // Verify the checked-in public declarations before adding private probe exports.
     run(source, 'npm', ['run', 'api:check']);
     if (rust) addBinding(source);
+    else checkReference(JSON.parse(run(source, process.execPath, ['--input-type=module', '-e',
+      "import { reference } from './runtime/turn/baseline.mjs'; console.log(JSON.stringify(reference))",
+    ])));
     const packed = JSON.parse(run(source, 'npm', ['pack', '-w', 'packages/core', '-w', 'packages/mcp',
       '--ignore-scripts', '--json', '--pack-destination', packs]));
     assert.deepEqual(packed.map(pkg => pkg.name).sort(), ['@agent-inside/core', '@agent-inside/mcp']);
@@ -145,7 +147,7 @@ const ts = build(out, 'ts', baseline);
 const rust = build(out, 'rust', candidate);
 const packedIncreaseBytes = rust.core.bytes - ts.core.bytes;
 write(join(out, 'manifest.json'), {
-  baseline, candidate, node: process.version, npm: run(root, 'npm', ['--version']),
+  baseline, referenceSha256, candidate, node: process.version, npm: run(root, 'npm', ['--version']),
   limits, packedIncreaseBytes, ts, rust,
 });
 assert.ok(packedIncreaseBytes <= limits.packedIncreaseBytes, 'Core packed increase exceeds 300 KiB');
