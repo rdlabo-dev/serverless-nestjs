@@ -5,7 +5,7 @@ provider for generation and review. The shared Rust core checks proposed
 calls, decides when to retry and selects evidence for the next step.
 
 The Python binding is available from this checkout as a private wheel.
-There is no published PyPI release or bundled model client. The interface
+There is no published PyPI release. The optional Chat Completions adapter uses HTTPX. The interface
 can change during migration.
 
 ## Install from source
@@ -60,6 +60,33 @@ async def ask_stock(db, provider, question):
 
 Use async handlers for network I/O. Synchronous handlers run inline.
 Return JSON-compatible values and copy mutable buffers before returning.
+
+## Connect a Chat Completions model
+
+After installing the wheel, install the optional HTTP client with
+`python -m pip install 'httpx>=0.27,<1'`. Only the providers module needs it.
+For example, pass this provider to `ask_stock` above.
+
+```python
+import os
+from agent_inside.providers import openai_compatible
+
+provider = openai_compatible(
+    base_url="https://openrouter.ai/api/v1",
+    api_key=os.environ["OPENROUTER_API_KEY"],
+    model=os.environ["OPENROUTER_MODEL"],
+)
+```
+
+The model must support function calls and forced function selection.
+Each review uses a separate request with the runtime rubric. Set
+`reviewer="another-model-id"` to review with a different model on the same endpoint.
+See [Chat Completions](providers/chat-completions.md) for limitations and costs.
+
+Use `result.usage.input_tokens`, `output_tokens`, `total_tokens` and `cost`.
+A missing count remains unknown. The original `result.total_tokens` and
+`result.cost` remain available. The per-invocation `result.run_id` is for
+correlation only. Use the existing operation identity for write recovery.
 
 ## Implement the provider
 

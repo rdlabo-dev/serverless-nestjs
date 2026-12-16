@@ -23,7 +23,7 @@ answer, completion status and usage. [Learn about threads](conversations.md).
 | I want to                  | Start here                                                                                                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Try it without credentials | [Offline walkthrough](../README.md#try-it-offline)                                                                                                |
-| Connect my provider        | [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
+| Connect my provider        | [OpenAI-compatible Chat Completions](providers/chat-completions.md), [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
 | Add chat and MCP to NestJS | [NestJS module](../packages/nestjs/README.md) and [Lambda example](../examples/serverless-nestjs/) |
 | Return data to MCP and text to chat | [Share a read and format its reply](screen.md#register-a-catalog-once) |
 | Confirm a specific write | [Pause and resume a reviewed action](confirmation.md) |
