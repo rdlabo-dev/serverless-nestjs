@@ -32,6 +32,41 @@ it offline into a separate virtual environment, and runs the comparison.
 Use a separate Cargo target directory for each checkout. No npm package loads
 this code and neither the wheel nor the Wasm module is published.
 
+## Compare Core and Rust on Workers
+
+After the build, run `node experiments/turn/workers.mjs` locally. The default
+runs [12 synthetic tasks](../../eval/cases.mjs) on each engine, checks the
+generation inputs, tool declarations and review requests against each other,
+and grades actual read calls and answers. The scripted model returns each
+read separately. A separate test rejects the second of two simultaneous reads
+and checks that neither runs. Offline timings include local mocks only.
+
+For an **opt-in paid comparison**, supply the same trusted local QA module as
+[the review evaluation](../../eval/README.md#compare-answer-review-inputs-on-cloudflare).
+Its `connect()` returns a Workers AI session with `run` and `close`. Authenticate
+and enforce spending limits in that module. For a TypeScript module, use Node
+24 or a Node version with type stripping enabled. From the repo root:
+
+```sh
+node experiments/turn/workers.mjs --live "$QA_MODULE" "$GATEWAY" "$MODEL" > serial.json
+node experiments/turn/workers.mjs --parallel --live "$QA_MODULE" "$GATEWAY" "$MODEL" > parallel.json
+```
+
+Use a bare OpenAI model ID without the provider prefix. Each command runs 24
+turns, alternating the engine order. Each turn allows five generations,
+12,000 reported tokens and a 60-second deadline. A generation may propose
+one call by default or two with `--parallel`. Reviews remain individual.
+The fixed model and local routing decision remove classifier calls. Both
+engines use the same Workers transport, Jev reviewer and read-only tools.
+
+Compare success, extra calls, unsupported answers, day offsets, verdicts,
+p95 and cost together. With 12 tasks p95 is the maximum. Unknown usage or
+price stays null. Use the QA ledger when the gateway omits prices. A thrown
+binding error stops the run and discards its report. Never interpret an
+incomplete run as a quality measurement. The Rust adapter handles these
+ledger schemas only and stops on malformed proposals. Recovery, writes,
+multi-turn dialogue and streaming are separate offline checks or future work.
+
 ## Use the installed Python wheel
 
 Run `experiments/turn/.venv/bin/python -I experiments/turn/inventory.py` from
