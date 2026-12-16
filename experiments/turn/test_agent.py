@@ -93,6 +93,22 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await Agent(provider).run("count", max_tokens=11)
         self.assertEqual((result.text, result.total_tokens), ("12", 11))
 
+    async def test_cost_uses_reports_then_cached_rates_and_never_a_partial_sum(self):
+        rate = {"input": 3, "cachedInput": 1, "output": 5, "successRate": 0.25}
+        estimate = {"inputTokens": 4, "cachedInputTokens": 3, "outputTokens": 1, "rate": rate}
+        for charge, expected in [
+            (estimate, 0.100011),
+            ({**estimate, "cost": "0.2"}, 0.3),
+            ({**estimate, "cost": 0}, 0.1),
+            ({**estimate, "cachedInputTokens": 10}, 0.100017),
+            ({"cost": -1}, None),
+            ({}, None),
+        ]:
+            provider = Script(Metered({"text": "12"}, 5, charge),
+                              verdict=Metered("accept", 1, {"cost": 0.1}))
+            result = await Agent(provider).run("count")
+            self.assertEqual(result.cost, expected)
+
     async def test_unknown_usage_never_looks_free(self):
         provider = Script({"text": "12"})
         self.assertIsNone((await Agent(provider).run("count")).total_tokens)
