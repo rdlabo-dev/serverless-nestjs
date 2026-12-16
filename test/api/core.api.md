@@ -3732,19 +3732,9 @@ interface Grants {
         ...string[]
     ];
 }
-export interface ToolRegistration extends Grants {
-    readonly tool: Pick<ToolOperation<object, false>, typeof bind | typeof delegated | typeof required>;
-}
-type Registered<T> = T extends PortableRead<infer C, infer R, false, infer S, infer V> ? PortableRead<C, R, true, S, V> : T extends ToolOperation<infer C, false> ? ToolOperation<C, true> : never;
-export type ToolCatalog<T extends Record<string, ToolRegistration>> = {
-    readonly [K in keyof T]: Registered<T[K]['tool']>;
-} & {
-    readonly [K in keyof T as T[K] extends {
-        preview: Grants;
-    } ? `preview_${K & string}` : never]: T[K]['tool'] extends PortableAction<infer C> ? PortableRead<C, Omit<ToolPreview, 'revision'>, true> : never;
-};
-type Registration<S> = ToolRegistration & {
+type Registration<S> = Grants & {
     readonly scopes?: S;
+    readonly tool: Pick<ToolOperation<object, false>, typeof bind | typeof delegated | typeof required>;
 } & ({
     readonly preview?: never;
 } | {
@@ -3753,10 +3743,19 @@ type Registration<S> = ToolRegistration & {
         readonly scopes?: S;
     };
 });
-export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T & Record<keyof T, Registration<never>>): ToolCatalog<T>;
-export declare function createToolCatalog<const T extends Record<string, ToolRegistration>, C extends object>(entries: T & Record<keyof T, {
+export type ToolRegistration = Registration<never>;
+type Registered<T> = T extends PortableRead<infer C, infer R, false, infer S, infer V> ? PortableRead<C, R, true, S, V> : T extends ToolOperation<infer C, false> ? ToolOperation<C, true> : never;
+export type ToolCatalog<T extends Record<string, ToolRegistration>> = {
+    readonly [K in keyof T]: Registered<T[K]['tool']>;
+} & {
+    readonly [K in keyof T as T[K] extends {
+        preview: Grants;
+    } ? `preview_${K & string}` : never]: T[K]['tool'] extends PortableAction<infer C> ? PortableRead<C, Omit<ToolPreview, 'revision'>, true> : never;
+};
+export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T): ToolCatalog<T>;
+export declare function createToolCatalog<const T extends Record<string, Registration<readonly string[]>>, C extends object>(entries: T & Record<keyof T, {
     tool: ToolOperation<C, false>;
-} & Registration<readonly string[]>>, options: CatalogOptions<C>): ScopedCatalog<C>;
+}>, options: CatalogOptions<C>): ScopedCatalog<C>;
 
 // tools/preview.d.ts
 import type { ToolContext } from './terminal.js';
