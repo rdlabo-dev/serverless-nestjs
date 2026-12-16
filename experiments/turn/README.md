@@ -177,7 +177,8 @@ before disclosing or writing data.
   idempotency key in the business service.
 - On restart Rust checks the request, action and argument schema. It only
   asks `reconcile(call)` for the business outcome. A completed action needs
-  receipt text. Unknown outcomes stay blocked. A confirmed non-execution
+  nonblank receipt text on both the first run and recovery. Missing confirmation
+  stays blocked without replaying the write. A confirmed non-execution
   requires a new request with a new ID.
 
 The single-shop example assumes a trusted local database. No persistent
