@@ -6,7 +6,11 @@ import { checkReads } from '../../tools/reads.js';
 import { toolEntries, tool as portable, type AgentOperation } from '../../tools/registry.js';
 
 // Unmarked SDK definitions already have the SDK wire shape.
-export const tool = portable as typeof portable &
+export const tool = ((options: object) => {
+  if ('kind' in options) return portable(options as never);
+  checkSdkOptions(options);
+  return options;
+}) as typeof portable &
   (<Input, Output>(options: Tool<Input, Output> & SdkOptions) => Tool<Input, Output>);
 
 type SdkEntry = (Tool & SdkOptions) | AssistantToolSpec;
@@ -26,7 +30,7 @@ export function registerTools(tools: AssistantTools = {}) {
       continue;
     }
     const value = 'tool' in entry ? entry.tool : entry;
-    if (!value || typeof value !== 'object') throw new TypeError('Register operations with tool or defineTool');
+    if (!value || typeof value !== 'object') throw new TypeError('Register operations with tool()');
     checkSdkOptions(value);
     if ('parameters' in value && !('inputSchema' in value)) {
       if ('tool' in entry) throw new TypeError('Expected a validated tool with a matching name: ' + name);
@@ -35,7 +39,7 @@ export function registerTools(tools: AssistantTools = {}) {
     }
     const definition = value as Tool & SdkOptions;
     if (!providerTool(definition) && !('inputSchema' in value))
-      throw new TypeError('Expected an AI SDK tool or defineTool: ' + name);
+      throw new TypeError('Expected an AI SDK tool(): ' + name);
     // Hold one registration across turns, including approval policies on
     // inherited SDK properties. Never re-read a mutable retention wrapper.
     const { type, inputSchema, needsApproval, execute, ...options } = definition;

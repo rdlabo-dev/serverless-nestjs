@@ -1,3 +1,5 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
+import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -558,12 +560,11 @@ test('host and model reads share validated results, including asynchronous trans
 });
 
 test('output schemas require a supported execution path', async () => {
-  const { defineTool, defineTerminalTool } = await import('@agent-inside/core/structured');
   const options = {
     kind: 'read', description: 'Stock', inputSchema: z.object({}), outputSchema: z.object({}),
     execute: () => ({ secret: true }),
   };
-  assert.throws(() => defineTool({ ...options, name: 'stock' }), /outputSchema/);
+  assert.throws(() => bindOperation({ ...options, name: 'stock' }), /outputSchema/);
   const { kind, ...terminal } = options;
   assert.throws(() => defineTerminalTool({ ...terminal, name: 'stock' }), /outputSchema/);
   assert.throws(() => tool({ ...options, kind: 'action', approve: () => true }), /outputSchema/);
@@ -626,4 +627,21 @@ test('action projections cannot flatten private nested objects or evaluate gette
     assert.deepEqual(await operation.execute({}, {}), { status: 'completed' });
   }
   assert.equal(reads, 0);
+});
+
+test('structured plans reject owned maps and extracted entries before discovery', async () => {
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const options = { visible: () => false, authorize: assert.fail };
+  const empty = createToolCatalog({ ...options, register: [] });
+  const catalog = createToolCatalog({
+    ...options,
+    register: [add => add({
+      name: 'secret', kind: 'read', permission: 'view', description: 'Private',
+      inputSchema: z.object({}), execute: assert.fail,
+    })],
+  });
+  const models = { routine: 'a', reasoning: 'b', advanced: 'c' };
+  const provider = { jev: assert.fail, transport: assert.fail };
+  for (const tools of [empty.tools, catalog.tools, { secret: catalog.tools.secret }])
+    assert.throws(() => createStructuredAgent({ models, provider, tools }), /owner/);
 });

@@ -1,10 +1,11 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { immediateReply } from '@agent-inside/core/http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definePermissions, ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { defineTool, modelHistory } from '@agent-inside/core/structured';
+import { modelHistory } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -1301,7 +1302,7 @@ test('host replies retain validated edits and clarification choices', async () =
 test('standalone reads preserve native return values for synchronous and asynchronous handlers', async () => {
   for (const value of [{ date: new Date(0), missing: undefined }, { toJSON: () => ({ public: true }) }]) {
     for (const execute of [() => value, async () => value]) {
-      const read = defineTool({ name: 'stock', description: 'Read inventory', inputSchema: z.strictObject({}), execute });
+      const read = bindOperation({ kind: 'read', name: 'stock', description: 'Read inventory', inputSchema: z.strictObject({}), execute });
       assert.equal(await read.read({ name: 'stock', args: {} }), value);
     }
   }

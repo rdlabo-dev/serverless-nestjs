@@ -1,10 +1,10 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { conversationContext } from '../dist/request/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import {
   createStructuredAgent,
-  defineTerminalTool,
   memoryBudgetStore,
   reservedResponseTokens,
   ReplyTool,

@@ -2,7 +2,7 @@ import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
-import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
+import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, deferredStart, receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
@@ -92,7 +92,7 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
     if ('outputSchema' in input) throw new TypeError('Use a portable tool for outputSchema');
     if ('paginate' in input) throw new TypeError('Use a portable read for pagination');
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
-      throw new TypeError('Use defineTool with kind "action" and approve for an operation requiring confirmation');
+      throw new TypeError('Use tool() with kind "action" and approve for an operation requiring confirmation');
     if (typeof input.execute !== 'function') throw new TypeError('A terminal tool needs an execute handler');
     return defineTerminalTool(
       input.name,
@@ -143,17 +143,23 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
 export interface ToolContext<C> {
   /** Private server services. Never included in a model prompt. */
   readonly context: C;
+  /** Provider call ID, or a fresh ID for a local invocation. */
+  readonly toolCallId: string;
+  readonly abortSignal?: AbortSignal;
   /** Optional screen progress channel. Use only display-safe stage and detail values. */
   readonly progress?: (stage: string, detail?: string) => Promise<void>;
+}
+
+export interface ActionContext<C> extends ToolContext<C> {
   /** On confirmed writes, pass this key to the business API for idempotency. */
   readonly idempotencyKey?: string;
   readonly expectedVersion?: string;
-  readonly abortSignal?: AbortSignal;
 }
 
-function executionContext(ctx: unknown): ToolContext<unknown> {
+function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
   const source = ctx && typeof ctx === 'object' ? ctx : {};
   return {
+    toolCallId: id || crypto.randomUUID(),
     context: 'experimental_context' in source ? source.experimental_context : undefined,
     ...('progress' in source &&
       typeof source.progress === 'function' && { progress: source.progress as ToolContext<unknown>['progress'] }),
@@ -194,7 +200,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
       return true;
     },
     read: (call, ctx) => execute(call, {
-      options: executionContext(ctx),
+      options: executionContext(ctx, call.id),
       snapshot: io === 'model' && agentInput(call) !== undefined ? call : undefined,
     }),
   };
@@ -232,9 +238,6 @@ export async function modelOutput(tool: object, outcome: unknown): Promise<unkno
 
 // Protocol adapters can distinguish preflight errors from uncertain writes.
 export const actionStart = Symbol('action start');
-// Catalog operations reauthorize inside execute, so they signal at the actual write.
-export const deferredStart = new WeakMap<object, { notify?: () => void }>();
-
 // The model may propose arguments. Only the host can approve a mutation.
 // Authorization, confirmation receipts and idempotency keys belong to the host.
 // Keep the operation outcome even if a later projection or draft fails.
@@ -257,7 +260,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     reply?: (result: Result) => string;
     toModelOutput?: ActionProjection<Result>;
     approve(args: ArgumentsOf<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
-    execute(args: ArgumentsOf<S>, options: ToolContext<unknown>): Result | Promise<Result>;
+    execute(args: ArgumentsOf<S>, options: ActionContext<unknown>): Result | Promise<Result>;
   },
   io: SchemaView = 'model',
 ) {
@@ -279,10 +282,13 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     name,
     description,
     schema,
-    async (args, ctx: unknown) => {
-      const request = executionContext(ctx);
-      const input = receiptApprovals.has(options.approve) ? args : structuredClone(args);
-      const approved = await options.approve(input, request);
+    async (args, { ctx, id }: { ctx: unknown; id?: string }) => {
+      const request = executionContext(ctx, id);
+      // Receipt consumers bind a separate positional key to the invocation.
+      const receipt = receiptApprovals.has(options.approve);
+      const approved = receipt
+        ? await options.approve(args, request)
+        : await options.approve(structuredClone(args), { ...request });
       request.abortSignal?.throwIfAborted();
       if ((ctx as { [proposalOnly]?: boolean })?.[proposalOnly] && typeof approved !== 'object') return;
       const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
@@ -314,7 +320,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     undefined,
     io,
   );
-  const execute = tracked(tool.execute);
+  const execute = tracked((call, ctx) => tool.execute(call, { ctx, id: call.id }));
   const action = {
     ...tool,
     confirmation: true as const,
@@ -354,7 +360,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       : await parseArguments(schema, saved);
     request.abortSignal?.throwIfAborted();
     if (!parsed.success || approvalKey(parsed.data) !== approvalKey(JSON.parse(command.args))) return false;
-    const approved = await options.approve(structuredClone(parsed.data), request);
+    const approved = await options.approve(structuredClone(parsed.data), { ...request });
     if (
       !approved ||
       typeof approved !== 'object' ||

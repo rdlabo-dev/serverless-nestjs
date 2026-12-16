@@ -22,7 +22,7 @@ export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from 
 export { summarizeRun } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
-export type { ToolContext } from './tools/terminal.js';
+export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export {
   definePermissions,

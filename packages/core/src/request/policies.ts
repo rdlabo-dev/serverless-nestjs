@@ -115,7 +115,7 @@ export function prepareReads<
             ...operation,
             ...policyFields,
             async execute(call, ctx, step) {
-              const result = await operation.execute(call, { context: ctx, ...step });
+              const result = await operation.execute(call, { context: ctx, toolCallId: call.id || crypto.randomUUID(), ...step });
               return typeof result === 'string' ? reply(result) : result;
             },
           };
@@ -137,6 +137,7 @@ export function prepareReads<
             async execute(args: Record<string, unknown>, sdk: ToolExecutionOptions) {
               const checked = await prepare(args, {
                 context: toolContext<C>(sdk),
+                toolCallId: sdk.toolCallId,
                 progress: toolProgress(sdk),
                 abortSignal: sdk.abortSignal,
               });

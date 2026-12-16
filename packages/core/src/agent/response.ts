@@ -1,3 +1,7 @@
+import { needsOwner } from '../tools/collection.js';
+import { operationReceipt } from '../tools/receipt.js';
+import { required, delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
+import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
 import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
@@ -15,7 +19,7 @@ import type { Fact, Observer } from '../tools/reads.js';
 import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue } from '../conversation/store.js';
 import type { ConversationStore } from '../conversation/store.js';
 import { compactionThresholds, type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
-import type { ReadTool } from '../tools/terminal.js';
+import { isOperation, type ReadTool } from '../tools/terminal.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
@@ -71,8 +75,8 @@ export type TextPlan = Omit<
   ResponsePlan<TextReply>,
   'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'answerTools' | 'memory'
 > & {
-  /** Authorized side-effect-free reads Jev may select before generation. */
-  tools?: readonly ReadTool[];
+  /** Host-authorized operations. Only reads may be selected before generation. */
+  tools?: readonly ReadTool[] | Record<string, ToolOperation<object, false>>;
   /** Conversation memory: a packed envelope or a store scoped to the conversation. */
   memory?: Memory | ConversationStore;
   required?: never;
@@ -99,7 +103,7 @@ export interface StructuredAgent<Reply extends object> extends ThreadAccess<Repl
 }
 
 export function isTextPlan<R extends object>(plan: ResponsePlan<R> | TextPlan): plan is TextPlan {
-  if (plan.tools === undefined) return true;
+  if (!Array.isArray(plan.tools)) return true;
   if (!plan.tools.length && plan.memory && 'load' in plan.memory) return true;
   if (!plan.tools.some(isRead)) return false;
   if (!plan.tools.every(isRead)) throw new TypeError('Do not mix terminal tools and evidence reads');
@@ -138,9 +142,21 @@ function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextP
   return bindPlan(settings, store);
 }
 
+function structuredTools(tools: TextPlan['tools']): readonly ReturnType<typeof bindOperation>[] {
+  if (tools === undefined) return [];
+  if (Array.isArray(tools)) return tools;
+  const entries = { ...tools } as Record<string, ToolOperation<object, false>>;
+  if (needsOwner(entries)) throw new TypeError('Catalog tools require an owner');
+  return toolEntries(entries).map(({ entry, operation }) => {
+    if (entry[required] !== undefined) throw new TypeError('Tool permissions require auth');
+    if (entry[delegated] || !operation) throw new TypeError('Expected a standalone portable tool');
+    return operation;
+  });
+}
+
 export function textPlan(
   plan: TextPlan,
-  operations: ResponsePlan<TextReply>['tools'] = [],
+  bound?: readonly ReturnType<typeof bindOperation>[],
 ): { settings: ResponsePlan<TextReply> & { defaultSteps?: number }; store?: ConversationStore } {
   if (
     plan.required !== undefined ||
@@ -151,8 +167,35 @@ export function textPlan(
   )
     throw new TypeError('Supply an explicit tool list when configuring routes');
   const { tools } = replyTools({ maxLength: plan.maxAnswerLength });
-  const reads = plan.tools ?? [];
-  checkReads(reads);
+  const catalog = bound ?? structuredTools(plan.tools);
+  checkReads(catalog);
+  const reads: ReadTool[] = [];
+  const operations: ResponsePlan<TextReply>['tools'][number][] = [];
+  for (const tool of catalog) {
+    if (isRead(tool)) {
+      reads.push(tool);
+      continue;
+    }
+    const execute = tool.execute;
+    if (!execute || !isOperation(tool)) throw new TypeError('Expected a declared action or proposal: ' + tool.name);
+    // Writes end the turn. Never expose private handler results in HTTP or history.
+    operations.push({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+      strict: tool.strict,
+      validate: tool.validate,
+      async execute(call, context) {
+        const result = await execute(call, {
+          progress: context.progress,
+          abortSignal: context.abortSignal,
+          experimental_context: context.experimental_context,
+        });
+        const message = operationReceipt(result);
+        return message ? { message } : undefined;
+      },
+    });
+  }
   const lookups = reads.map(answerRead);
   const { memory, ...rest } = plan;
   const store = memory && 'load' in memory ? memory : undefined;
@@ -167,7 +210,7 @@ export function textPlan(
         instructions: [plan.instructions, evidenceInstructions].filter(Boolean).join(' '),
         directReads: { tools: lookups },
       }),
-      tools: plan.tools?.length === 0 ? [] : [...tools, ...lookups, ...operations],
+      tools: plan.tools !== undefined && !catalog.length ? [] : [...tools, ...lookups, ...operations],
     },
     store,
   };

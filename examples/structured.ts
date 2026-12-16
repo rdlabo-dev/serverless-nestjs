@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { createStructuredAssistant } from '@agent-inside/core/experimental/structured';
-import { defineTerminalTool } from '@agent-inside/core/structured';
-import type { AnswerStep, JevDecision, StructuredTransport } from '@agent-inside/core/experimental/structured';
+import { tool } from '@agent-inside/core';
+import { createStructuredAgent } from '@agent-inside/core/structured';
+import type { JevDecision, StructuredTransport } from '@agent-inside/core/experimental/structured';
 
 export function stockAssistant(
   models: Record<'routine' | 'reasoning' | 'advanced', string>,
@@ -9,23 +9,19 @@ export function stockAssistant(
   transport: StructuredTransport,
   readStock: (sku: string) => Promise<number>,
 ) {
-  const stock = defineTerminalTool(
-    'lookup',
-    'Look up stock by SKU.',
-    z.strictObject({ sku: z.string() }),
-    async ({ sku }, { answer }: AnswerStep) => {
-      const count = await readStock(sku);
-      return (await answer('Report the exact count.', { sku, count })) ?? String(count);
-    },
-  );
+  const lookup = tool({
+    kind: 'read',
+    description: 'Look up stock by SKU.',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
+  });
 
-  return createStructuredAssistant<string>({
+  return createStructuredAgent({
     models,
-    jev,
-    transport,
-    tools: [stock],
-    instructions: 'Check inventory using the requested SKU.',
-    unavailable: () => 'Inventory is offline.',
-    exhausted: () => 'Which SKU should I check?',
+    provider: { jev, transport },
+    tools: { lookup },
+    instructions: 'Check inventory using the requested SKU. Report the exact count.',
+    unavailable: () => ({ message: 'Inventory is offline.' }),
+    exhausted: () => ({ message: 'Which SKU should I check?' }),
   });
 }

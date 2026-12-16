@@ -1,3 +1,4 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { threadSnapshot } from '../dist/context/snapshot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -108,7 +109,6 @@ test('steering before the first generation invalidates the original read selecti
 
 test('AI SDK decisions require high confidence to resolve a constraint before generation', async () => {
   const { createStructuredAssistant } = await import('@agent-inside/core/experimental/structured');
-  const { defineTerminalTool } = await import('@agent-inside/core/structured');
   for (const confidence of [0.9, 0.89, null]) {
     const jev = aiSdkDecisions(new MockLanguageModelV3({
       doGenerate: async ({ responseFormat }) => completion({

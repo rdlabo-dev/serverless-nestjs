@@ -477,7 +477,7 @@ it('queues a streamed turn before a subsequent run on the same thread', async ()
 });
 
 it('routes a catalog read, reconsiders only reads and repairs prose without repeating the lookup', async () => {
-  const { defineTool } = await import('../structured.js');
+  const { tool: portable } = await import('../tools/registry.js');
   const h = setup(
     [[{ ...call('red'), toolName: 'wrong' }], [call('red', 'b')], '11', '12'],
     ['retry', 'accept', 'retry', 'accept'],
@@ -503,11 +503,10 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
       },
     },
     tools: {
-      wrong: defineTool({ name: 'wrong', description: 'Wrong', inputSchema: schema, execute: wrong }),
-      stock: defineTool({ name: 'stock', description: 'Stock', inputSchema: schema, execute: h.read }),
-      write: defineTool({
+      wrong: portable({ kind: 'read', description: 'Wrong', inputSchema: schema, execute: wrong }),
+      stock: portable({ kind: 'read', description: 'Stock', inputSchema: schema, execute: h.read }),
+      write: portable({
         kind: 'action',
-        name: 'write',
         description: 'Write',
         inputSchema: schema,
         approve: () => false,
@@ -527,15 +526,15 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
 });
 
 it('mixes SDK tools and catalog reads while restricting an evidence retry to authorized reads', async () => {
-  const { defineTool } = await import('../structured.js');
+  const { tool: portable } = await import('../tools/registry.js');
   const h = setup(['guessed', [call('red')], 'verified'], ['lookup', 'accept', 'accept']);
   const other = vi.fn(async () => 1);
   const assistant = managedFixture({
     models: h.models,
     jev: h.decide,
     tools: {
-      stock: defineTool({
-        name: 'stock',
+      stock: portable({
+        kind: 'read',
         description: 'Read stock',
         inputSchema: z.strictObject({ sku: z.string() }),
         execute: h.read,
@@ -697,7 +696,7 @@ it.each([false, true])(
       },
     });
     const turn = await agent.startThread().run('Reserve red');
-    expect(approve).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, abortSignal: expect.any(AbortSignal) });
+    expect(approve).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, toolCallId: 'a', abortSignal: expect.any(AbortSignal) });
     expect(write).toHaveBeenCalledTimes(approved ? 1 : 0);
     expect(turn.text).toBe(approved ? 'Action completed.' : 'Confirmation required. No action taken.');
     expect(vi.mocked(h.decide).mock.calls[0]![0].questions.read).toBeUndefined();
@@ -854,7 +853,7 @@ it('settles missing reviews without saving fallback text across HTTP and threads
 it.each(['catalog', 'wrapped', 'explicit read', 'tools'])(
   'reviews the advertised %s tool description only on calls',
   async (form) => {
-    const { defineTool } = await import('../structured.js');
+    const { tool: portable } = await import('../tools/registry.js');
     const h = setup([[call('red')], '12']);
     const description = 'Read available inventory';
     const stock = { ...h.tools.stock, description };
@@ -862,8 +861,8 @@ it.each(['catalog', 'wrapped', 'explicit read', 'tools'])(
       form === 'catalog'
         ? {
             tools: {
-              stock: defineTool({
-                name: 'stock',
+              stock: portable({
+                kind: 'read',
                 description,
                 inputSchema: z.strictObject({ sku: z.string() }),
                 execute: h.read,

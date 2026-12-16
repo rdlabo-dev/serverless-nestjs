@@ -1,8 +1,8 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { defineTool } from '@agent-inside/core/structured';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -234,11 +234,11 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
     inputSchema: z.object({}),
     execute: () => assert.fail('unexpected execution'),
   };
-  assert.throws(() => defineTool({ ...base, kind: 'action' }), /approval/);
-  assert.throws(() => defineTool({ ...base, kind: 'proposal' }), /Proposals/);
-  assert.throws(() => defineTool({ ...base, approve: () => false }), /action/);
-  assert.throws(() => defineTool({ ...base, kind: 'write' }), /action/);
-  assert.throws(() => defineTool({ ...base, constraints: [] }), /structured/);
+  assert.throws(() => bindOperation({ ...base, kind: 'action' }), /approval/);
+  assert.throws(() => bindOperation({ ...base, kind: 'proposal' }), /Proposals/);
+  assert.throws(() => bindOperation({ ...base, approve: () => false }), /action/);
+  assert.throws(() => bindOperation({ ...base, kind: 'write' }), /action/);
+  assert.throws(() => bindOperation({ ...base, constraints: [] }), /structured/);
   for (const needsApproval of [true, async () => true]) {
     const sdk = tool({
       description: base.description,
@@ -246,7 +246,7 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
       execute: base.execute,
       needsApproval,
     });
-    assert.throws(() => defineTool({ name: base.name, ...sdk }), /tools map.*action.*approve/);
+    assert.throws(() => bindOperation({ name: base.name, ...sdk }), /tools map.*action.*approve/);
     assert.throws(
       () => createAgent({ provider: openRouter('test'), tools: [{ name: base.name, ...sdk }] }),
       /tools map/,
@@ -255,9 +255,9 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
   const provider = openRouter('test');
   const raw = { ...base, kind: 'action', approve: () => false };
   for (const tools of [[raw], [base], [{ name: 'missing' }], { reserve: raw }, { reserve: { tool: raw } }]) {
-    assert.throws(() => createAgent({ provider, tools }), /defineTool/);
+    assert.throws(() => createAgent({ provider, tools }), /tool/i);
   }
-  assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /defineTool/);
+  assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /tool/i);
   assert.throws(() => createAgent({ model: 'single' }), /agent/);
   assert.throws(() => createAgent({ provider: { transport() {} } }), /structured/);
 });
@@ -272,7 +272,7 @@ test('rejects ambiguous reviewer and instruction sources before a turn', () => {
   assert.throws(() => createAgent({ models: { routine: 'r', reasoning: 'm' }, jev }), /advanced/);
   assert.throws(() => createAgent({ provider, models: { routine: {} } }), /routine/);
   assert.throws(
-    () => defineTool({ name: 'stock', description: 'Read', inputSchema: z.string(), execute: () => 1 }),
+    () => bindOperation({ kind: 'read', name: 'stock', description: 'Read', inputSchema: z.string(), execute: () => 1 }),
     /Zod object/,
   );
 });
@@ -342,8 +342,8 @@ test('invalid estimates cannot offset each other or create a free generation', a
 test('a named read in a map must actually execute before its answer', async () => {
   const { provider, calls } = fixture();
   let reads = 0;
-  const stock = defineTool({
-    name: 'stock',
+  const stock = tool({
+    kind: 'read',
     description: 'Stock',
     inputSchema: z.strictObject({ sku: z.string() }),
     execute: () => ++reads,
@@ -351,7 +351,7 @@ test('a named read in a map must actually execute before its answer', async () =
   await createAgent({ provider, tools: { stock } }).run('red?');
   assert.equal(reads, 1);
   assert.ok(calls[0].input.questions.read);
-  assert.throws(() => createAgent({ provider, tools: { renamed: stock } }), /name/);
+  assert.doesNotThrow(() => createAgent({ provider, tools: { renamed: stock } }));
 });
 
 test('one map supports approved actions, explicit reads and SDK tools without inferring read access', async () => {

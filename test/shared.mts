@@ -1,6 +1,6 @@
-import { createAgent, defineReads, formatReply, type Provider, type ToolContext } from '@agent-inside/core';
+import { createAgent, tool, defineReads, formatReply, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
-import { defineTool, defineTerminalTool, replyTools } from '@agent-inside/core/structured';
+import { replyTools } from '@agent-inside/core/structured';
 import { guardReads, definePermissions, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
@@ -44,7 +44,6 @@ createMcpServer({ name: 'inventory', version: '1', tools: catalog.shared }).hand
 
 // A consumer can publish a typed wrapper without naming private Core modules.
 export const checked = guardReads({ fields: { shop: z.string() }, check() { return undefined; } }, tools);
-export const terminal = defineTerminalTool('stock', 'Inventory', z.object({ sku: z.string() }), ({ sku }) => ({ message: sku }));
 export const replies = replyTools();
 
 export const chat = catalog.chat;
@@ -52,10 +51,10 @@ export const chatTools = chat.tools;
 export const guarded = register({
   inventory: { tool: stock, shared: true, guard: { fields: { shop: z.string() }, check({ shop }) { return shop || undefined; } } },
 });
-const definition = { name: 'inventory', description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
-export const read = defineTool({ ...definition, execute: ({ sku }) => sku });
-export const write = defineTool({ ...definition, kind: ToolKind.Action, approve: () => true, execute: () => true });
-export const proposal = defineTool({ ...definition, kind: ToolKind.Proposal });
+const definition = { description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
+export const read = tool({ ...definition, kind: ToolKind.Read, execute: ({ sku }) => sku });
+export const write = tool({ ...definition, kind: ToolKind.Action, approve: () => true, execute: () => true });
+export const proposal = tool({ ...definition, kind: ToolKind.Proposal });
 // @ts-expect-error Catalog entries are fixed at registration.
 chatTools.inventory = chatTools.local;
 

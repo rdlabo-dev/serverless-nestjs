@@ -64,7 +64,7 @@ export function guardReads(
           kind: ToolKind.Read,
           description: source.description,
           inputSchema: bound.schema,
-          async execute(args, request) {
+          async execute(args: unknown, request: ToolContext<unknown>) {
             const checked = await prepare(args as Record<string, unknown>, request.context as object, request.abortSignal);
             if ('blocked' in checked) return checked.blocked;
             return source.execute(checked.input, request as ToolContext<object>);
@@ -160,43 +160,44 @@ export type AgentTools = Record<string, AgentOperation<never>>;
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
-type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown> = Operation<S, Result, C> & (
-  | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
-  | ({ kind: 'action'; paginate?: never } & Projection<Result, Raw>)
-  | { kind: 'proposal'; paginate?: never; outputSchema?: never }
-) & {
-  kind: ToolKind;
-  description: string;
-  inputSchema: S;
-  name?: never;
-  needsApproval?: never;
-  constraints?: never;
-};
+// Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
+type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown, K extends ToolKind = ToolKind> =
+  Extract<Operation<S, Result, C>, { kind: K }> &
+  Extract<
+    | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
+    | ({ kind: 'action'; paginate?: never } & Projection<Result, Raw>)
+    | { kind: 'proposal'; paginate?: never; outputSchema?: never },
+    { kind: K }
+  > & {
+    description: string;
+    inputSchema: S;
+    name?: never;
+    readonly [bind]?: never;
+    needsApproval?: never;
+    constraints?: never;
+  };
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate?: false; permissions?: never },
+  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate?: false; permissions?: never },
 ): PortableRead<C extends object ? C : object, Output, false>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean; permissions?: never },
+  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate: boolean; permissions?: never },
 ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action'; permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, 'action'> & { permissions?: never },
 ): PortableAction<C extends object ? C : object>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action' | 'proposal'; permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);
-  if (!('kind' in options)) {
-    if ('paginate' in options) throw new TypeError('Pagination requires kind "read"');
-    if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
-    return options;
-  }
+  if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   return register(options as Explicit<ToolInput, unknown>);
 }
 
 function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[]): ToolOperation {
+  if (bind in options) throw new TypeError('Cannot redefine a registered operation');
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
@@ -218,7 +219,7 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
     return register({
       ...rest,
       inputSchema: extendInput(inputSchema, { cursor: pageCursor }, 'explicit paging'),
-      async execute(args, request) {
+      async execute(args: unknown, request: ToolContext<unknown>) {
         const { cursor, ...input } = args as Record<string, unknown>;
         return pageToolResult(await execute(input, request), typeof cursor === 'string' ? cursor : null);
       },
@@ -236,19 +237,19 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
   } satisfies ToolOperation);
 }
 
-type Protected<S extends ToolInput, Result, C, P extends string, Output = Result, Raw = unknown> = Explicit<S, Result, C, Output, Raw> & {
+type Protected<S extends ToolInput, Result, C, P extends string, Output = Result, Raw = unknown, K extends ToolKind = ToolKind> = Explicit<S, Result, C, Output, Raw, K> & {
   permissions: readonly [P, ...P[]];
 };
 
 export interface PermissionedTool<P extends string> {
   <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-    options: Protected<S, Result, C, P, Output, Raw> & { kind: typeof ToolKind.Read; paginate?: false },
+    options: Protected<S, Result, C, P, Output, Raw, 'read'> & { paginate?: false },
   ): PortableRead<C extends object ? C : object, Output, true>;
   <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-    options: Protected<S, Result, C, P, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean },
+    options: Protected<S, Result, C, P, Output, Raw, 'read'> & { paginate: boolean },
   ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, true>;
   <S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-    options: Protected<S, Result, C, P, unknown, Raw> & { kind: 'action' | 'proposal' },
+    options: Protected<S, Result, C, P, unknown, Raw, 'action' | 'proposal'>,
   ): ToolOperation<C extends object ? C : object, true>;
 }
 
@@ -284,7 +285,7 @@ function bindTool(name: string, entry: object, io: SchemaView) {
 // Preserve the map's order for declaration and classify names consistently across providers.
 export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
-    throw new TypeError('Use a tools map keyed by name with tool or defineTool');
+    throw new TypeError('Use a tools map keyed by name with tool()');
   return Object.entries(tools).map(([name, entry]) => {
     if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
       throw new TypeError('Invalid tool name or definition: ' + name);
@@ -326,7 +327,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       permits: (granted?: readonly string[]) => permits(needed, granted),
       async execute(
         args: unknown,
-        options: ToolContext<C> & {
+        options: Omit<ToolContext<C>, 'toolCallId'> & {
           calendar?: CalendarOptions;
           permissions?: readonly string[];
           onInvalidArguments?: (fields: string[]) => void;
