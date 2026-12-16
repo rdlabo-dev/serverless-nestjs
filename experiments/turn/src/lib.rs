@@ -99,7 +99,7 @@ pub struct Turn {
     retried: bool,
     journaled: bool,
     tiers: Vec<&'static str>,
-    correction: Option<&'static str>,
+    correction: Option<String>,
     scope: Scope,
     rejected: Vec<Call>,
     completed: Vec<Call>,
@@ -132,12 +132,28 @@ impl Turn {
             system.push(' ');
             system.push_str(&PROMPTS.evidence);
         }
-        if let Some(correction) = self.correction {
+        let repair = self.correction.as_ref().map(|key| &PROMPTS.repairs[key]);
+        if let Some(correction) = repair {
             system.push(' ');
             system.push_str(correction);
         }
         let tools: Vec<_> = self.offered().map(|tool| &tool.name).collect();
-        json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools}})
+        // Direct transports represent replies with terminal tools.
+        let (replies, required) = match &self.scope {
+            Scope::Lookup => (false, None),
+            Scope::Correct(name) => (false, Some(name.as_str())),
+            Scope::Reply => (
+                true,
+                match self.correction.as_deref() {
+                    Some("clarify") => Some("ask_user"),
+                    Some("blocked") => Some("explain_blocker"),
+                    _ => None,
+                },
+            ),
+            _ => (true, None),
+        };
+        json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
+            "replies":replies, "required":required, "repair":repair}})
     }
 
     fn promote(&mut self) {
@@ -178,9 +194,7 @@ impl Turn {
             }
             _ => return Err("unsupported verdict"),
         }
-        self.correction = verdict
-            .as_str()
-            .map(|reason| PROMPTS.repairs[reason].as_str());
+        self.correction = verdict.as_str().map(str::to_owned);
         Ok(self.generate(Value::Null))
     }
 
