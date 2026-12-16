@@ -246,12 +246,15 @@ test('a transient failure preserves the rejected arguments for the correction', 
   assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
 });
 
-test('review gets the value of each read even when a handler reuses its output', async () => {
-  for (const engine of ['core', 'rust']) {
+for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'copy']) {
+  test(`${engine} handles parallel reads using a shared buffer (${mode})`, async () => {
     const shared = { count: 0 };
     const stock = defineTool({
       name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-      execute({ sku }) { shared.count = sku === 'red' ? 1 : 2; return shared; },
+      execute({ sku }) {
+        shared.count = sku === 'red' ? 1 : 2;
+        return mode === 'sync' ? shared : Promise.resolve(mode === 'copy' ? { ...shared } : shared);
+      },
     });
     let evidence, first = true;
     const calls = ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
@@ -268,12 +271,18 @@ test('review gets the value of each read even when a handler reuses its output',
     }, true);
     const options = { provider, tools: { stock }, instructions: 'Compare.',
       limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 } };
-    const result = engine === 'core' ? await createAgent(options).run('Total?')
-      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
-    assert.equal(result.text, '3');
+    const run = () => engine === 'core' ? createAgent(options).run('Total?')
+      : direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    if (mode === 'async') {
+      if (engine === 'core') assert.equal((await run()).finishReason, 'error');
+      else await assert.rejects(run, /parallel reads/i);
+      assert.equal(evidence, undefined);
+      return;
+    }
+    assert.equal((await run()).text, '3');
     assert.deepEqual(evidence.map(row => row.result.count), [1, 2], engine);
-  }
-});
+  });
+}
 
 for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
   test(`${engine} preserves reviewed arguments when a handler edits its input (limit ${maxParallelReads})`, async () => {
@@ -578,4 +587,48 @@ test('a correction at the step or token cap prevents completion and remains queu
     assert.equal(result.text, undefined);
     assert.deepEqual(queue, ['Correction']);
   }
+});
+
+test('a rejected parallel buffer never reaches checkpoints or recovery evidence', async () => {
+  const { lockedStore } = await import('../../packages/core/test/action-fixture.mjs');
+  const conversations = lockedStore();
+  const saved = [];
+  const save = conversations.save;
+  conversations.save = async (key, value) => {
+    const { execution } = JSON.parse(value).state;
+    if (execution) saved.push(execution.facts);
+    await save(key, value);
+  };
+  const shared = { count: 0 };
+  const stock = defineTool({
+    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    async execute({ sku }) {
+      if (sku === 'green') return { count: 3 };
+      shared.count = sku === 'red' ? 1 : 2;
+      return shared;
+    },
+  });
+  const call = sku => ({ name: 'stock', args: { sku } });
+  const steps = [call('green'), { calls: [call('red'), call('blue')] }];
+  let recovered;
+  const provider = replay({
+    next(body) {
+      if (steps.length) return steps.shift();
+      recovered = JSON.parse(body.input.at(-1).content).evidence;
+      return { text: 'Only green is verified.' };
+    },
+  }, true);
+  const agent = createAgent({
+    provider, tools: { stock }, instructions: 'Compare.',
+    storage: { conversations }, execution: { version: '1', checkpoints: true },
+    limits: { maxSteps: 4, maxParallelReads: 2, maxTokens: 12000 },
+  });
+  const thread = agent.startThread({ scope: ['user'] });
+  assert.equal((await thread.run('Total?')).finishReason, 'error');
+  const { execution } = [...conversations.rows.values()][0];
+  assert.equal((await thread.recover(execution.runId)).finishReason, 'completed');
+  const expected = [{ ...call('green'), result: { count: 3 } }];
+  assert.deepEqual(recovered, expected);
+  assert.deepEqual(execution.facts, expected);
+  for (const facts of saved) assert.ok(facts.every(fact => fact.args.sku === 'green'));
 });

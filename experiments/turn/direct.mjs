@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { readChoice } from '@agent-inside/core/experimental/agent';
 import { initSync, Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../packages/core/dist/tools/replies.js';
-import { agentInput, dispatchCall, signature } from '../../packages/core/dist/tools/arguments.js';
+import { agentInput, dispatchCall, signature, trackParallelReads } from '../../packages/core/dist/tools/arguments.js';
 import { checkReads, isRead } from '../../packages/core/dist/tools/reads.js';
 import { observe } from '../../packages/core/dist/observe.js';
 import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
@@ -186,8 +186,9 @@ export async function direct({ provider, tools, instructions, limits, question, 
         if (!verdict) invalid('invalid_review');
         request = step(verdict, pendingCharge);
       } else if (request.execute) {
-        const rows = await Promise.all(request.execute.map(async approved => {
-          const { tool, call } = pending.lookup(approved);
+        const reads = request.execute.map(pending.lookup);
+        trackParallelReads(reads.map(({ call }) => call));
+        const rows = await Promise.all(reads.map(async ({ tool, call }) => {
           signal.throwIfAborted();
           return { name: call.name, args: call.args, result: await tool.read(call, { abortSignal: signal }) };
         }));
