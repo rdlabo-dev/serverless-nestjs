@@ -5,14 +5,10 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
-import fixtures from './cases.json' with { type: 'json' };
 import { compactResult } from '../../packages/core/dist/context/live-evidence.js';
 import { generationGate } from '../../packages/core/dist/loop/generation.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
-import { reference, charges } from './baseline.mjs';
-
-// Feed the same per-call SDK usage reports to each host, never the expected total.
-const cases = fixtures.map((fixture, i) => ({ ...fixture, charges: charges[i] }));
+import { reference } from './baseline.mjs';
 
 await build({ entryPoints: ['host.ts'], outfile: 'dist/host.js', format: 'esm', bundle: true });
 const { initSync, replay, Turn } = await import('./dist/host.js');
@@ -22,6 +18,16 @@ const module = new WebAssembly.Module(wasm);
 const runtime = initSync({ module });
 console.log({ wasmBytes: wasm.length, gzipBytes: gzipSync(wasm).length,
   initMs: performance.now() - start, memoryBytes: runtime.memory.buffer.byteLength });
+
+function withTurn(steps, tools, check) {
+  const turn = new Turn(steps, JSON.stringify(tools));
+  try {
+    check((value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata }))));
+  } finally {
+    turn.free();
+  }
+}
+
 // Compare the full retry sequence against Core, including the saturated last tier.
 const models = { routine: 'routine', reasoning: 'reasoning', advanced: 'advanced' };
 const rates = {
@@ -46,17 +52,14 @@ for (const policy of [
 ]) {
   const classify = 'classification' in policy ? async () => policy.classification : undefined;
   const route = await routeModel({ models, classify, ...policy }, 'stock', policy);
-  const turn = new Turn(4, '[]');
-  try {
-    let request = JSON.parse(turn.step(JSON.stringify({ value: policy })));
+  withTurn(4, [], step => {
+    let request = step(policy);
     for (let i = 0; i < 4; i++) {
       assert.equal(request.generate.tier, route.modelForAttempt(i), JSON.stringify(policy));
-      turn.step('{"value":{"text":"12"}}');
-      request = JSON.parse(turn.step('{"value":"retry"}'));
+      step({ text: '12' });
+      request = step('retry');
     }
-  } finally {
-    turn.free();
-  }
+  });
 }
 
 // Replay safe transport failures against Core. Both attempts consume a step.
@@ -66,21 +69,18 @@ for (const [reason, retryAfterMs, replaySafe] of [
 ]) {
   const gate = generationGate(3, () => true);
   await gate.run(async () => ({ status: 'unavailable', reason, retryAfterMs }), () => false, replaySafe);
-  const turn = new Turn(3, '[]');
-  try {
-    let request = JSON.parse(turn.step('{"value":null}'));
+  withTurn(3, [], step => {
+    let request = step(null);
     let attempts = 0;
     while (request.generate) {
       attempts++;
       const failure = { reason, retryAfterMs, replaySafe };
-      request = JSON.parse(turn.step(JSON.stringify({ value: null, failure, tokens: 1 })));
+      request = step(null, { failure, tokens: 1 });
     }
     assert.equal(attempts, 3 - gate.remaining);
     assert.equal(request.totalTokens, attempts);
     assert.equal(request.stop, 'unavailable');
-  } finally {
-    turn.free();
-  }
+  });
 }
 
 const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
@@ -88,38 +88,33 @@ for (const result of [
   12, 'x'.repeat(189), 'x'.repeat(190), ['赤'.repeat(300)],
   { count: 12, active: true, short: '🍷'.repeat(32), long: '🍷'.repeat(33), rows: ['red'.repeat(500)] },
 ]) {
-  const turn = new Turn(3, JSON.stringify([stock]));
-  try {
-    const step = (value, failure) => JSON.parse(turn.step(JSON.stringify({ value, failure })));
+  withTurn(3, [stock], step => {
     step(null);
     step({ calls: [{ name: 'stock', args: { sku: 'red' } }] });
     step('accept');
     step([result]);
-    const retry = step(null, { reason: 'context_length_exceeded', replaySafe: true, results: [[result]] });
+    const failure = { reason: 'context_length_exceeded', replaySafe: true, results: [[result]] };
+    const retry = step(null, { failure });
     const expected = compactResult(result);
     if (expected) assert.deepEqual(retry.generate.reduced, [[expected]]);
     else assert.equal(retry.stop, 'unavailable');
-  } finally {
-    turn.free();
-  }
+  });
 }
 
 // A malformed second call must not send the first one to review.
-const batch = new Turn(2, JSON.stringify([stock]));
-try {
-  batch.step('{"value":null}');
+withTurn(2, [stock], step => {
+  step(null);
   const calls = ['red', 42].map(sku => ({ name: 'stock', args: { sku } }));
-  assert.throws(() => batch.step(JSON.stringify({ value: { calls } })), /invalid arguments/);
-} finally {
-  batch.free();
-}
+  assert.throws(() => step({ calls }), /invalid arguments/);
+});
 
+const cases = reference.map(row => row.scenario);
 const node = await Promise.all(cases.map(replay));
 const python = JSON.parse(execFileSync('.venv/bin/python', ['-I', 'host.py'], { input: JSON.stringify(cases) }));
 assert.deepEqual(python, node);
 for (const [i, { totalTokens, evidence, ...trace }] of node.entries()) {
   assert.equal(totalTokens, cases[i].tokens.sdk, cases[i].question);
-  assert.deepEqual(trace, reference[i], cases[i].question);
+  assert.deepEqual(trace, reference[i].expected, cases[i].question);
   assert.deepEqual(evidence, cases[i].evidence, cases[i].question);
 }
 
