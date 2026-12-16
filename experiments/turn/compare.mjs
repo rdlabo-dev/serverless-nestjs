@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
+import { packTurns } from '../../packages/core/dist/context/history.js';
 import { compactResult } from '../../packages/core/dist/context/live-evidence.js';
 import { generationGate } from '../../packages/core/dist/loop/generation.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
@@ -59,6 +60,24 @@ for (const policy of [
       step({ text: '12' });
       request = step('retry');
     }
+  });
+}
+
+// Pack completed text pairs plus the current question, never half a pair.
+const question = '今は何本？';
+const latest = ['赤の在庫は？', '12本です'];
+const room = 16384 - Buffer.byteLength(JSON.stringify({ messages: ['', '', ...latest, question] }));
+for (const n of [1, room, room + 1, 16384]) {
+  const prior = [['x'.repeat(n), ''], latest];
+  const questions = new Set([prior[0][0], latest[0], question]);
+  const packed = packTurns([...prior.flat(), question], 16384, {
+    maxTextLength: Number.MAX_SAFE_INTEGER, startsTurn: text => questions.has(text),
+  });
+  withTurn(2, [], step => {
+    const { generate } = step(null, { dialogue: { prior, question } });
+    assert.deepEqual([...generate.prior.flat(), question], packed.messages);
+    step({ text: '8本です' });
+    assert.ok(!('prior' in step('retry').generate));
   });
 }
 
