@@ -63,6 +63,11 @@ function reviewInput(question, messages, request, tool, call) {
 }
 
 export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected }) {
+  // Wasm coerces steps to u32 and JSON maps non-finite numbers to null.
+  // Reject lossy inputs before Rust applies the turn policy.
+  if (!Number.isInteger(limits.maxSteps) || limits.maxSteps < 1 || limits.maxSteps > 0xffffffff ||
+      (limits.maxParallelReads !== undefined && !Number.isFinite(limits.maxParallelReads)) ||
+      (limits.maxTokens !== undefined && !Number.isFinite(limits.maxTokens))) invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));

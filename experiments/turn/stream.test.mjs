@@ -54,3 +54,17 @@ test('a running Workers read receives the signal and cancellation prevents anoth
   assert.equal(received, controller.signal);
   assert.equal(generations, 1);
 });
+
+test('non-finite limits cannot become absent during JSON encoding', async () => {
+  let calls = 0;
+  const provider = workersProvider({ async run() { calls++; return {}; } }, 'qa');
+  for (const key of ['maxParallelReads', 'maxTokens', 'maxSteps']) {
+    for (const value of [NaN, Infinity, -Infinity]) {
+      await assert.rejects(direct({
+        provider, tools: {}, instructions, question: 'Total?',
+        limits: { maxSteps: 1, [key]: value }, signal: new AbortController().signal,
+      }), { code: 'invalid_limit' });
+    }
+  }
+  assert.equal(calls, 0);
+});
