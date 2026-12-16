@@ -44,7 +44,10 @@ and checks that neither runs. Offline timings include local mocks only.
 For an **opt-in paid comparison**, supply the same trusted local QA module as
 [the review evaluation](../../eval/README.md#compare-answer-review-inputs-on-cloudflare).
 Its `connect()` returns a Workers AI session with `run` and `close`. Authenticate
-and enforce spending limits in that module. For a TypeScript module, use Node
+and enforce spending limits in that module. A session may implement
+`startTurn({ id, engine, maxParallelReads })` to label its local usage ledger.
+The runner awaits this hook once before each turn and never sends the labels
+to the model. For a TypeScript module, use Node
 24 or a Node version with type stripping enabled. From the repo root:
 
 ```sh
