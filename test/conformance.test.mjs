@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { definePermissions, ToolKind } from '@agent-inside/core';
+import { definePermissions, ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';
 import { connect, localAuth, principal } from '../examples/support/local-auth.mjs';
-import { actionSdk } from '../packages/core/test/action-fixture.mjs';
+import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
 import { z } from 'zod';
 const contract = JSON.parse(readFileSync(new URL('stock.v1.json', import.meta.url)));
 assert.equal(contract.schemaVersion, 1);
@@ -161,3 +161,52 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
       assert.deepEqual(calls, scenario.expectedCalls ? [input] : [], JSON.stringify(input));
     }
   });
+
+const approval = JSON.parse(readFileSync(new URL('fixtures/tool-contract/approval.v1.json', import.meta.url)));
+assert.equal(approval.schemaVersion, 1);
+for (const scenario of approval.cases) {
+  const { id, resumedPreview, expected } = scenario;
+  // The existing confirmation compares only version and summary. Replay the
+  // execution and write counts now, then assert renewed approval in PR 5.
+  const skip = ['T06', 'T07', 'T08'].includes(id) && 'Pending full preview comparison (PR 5)';
+  test(id + ' ' + scenario.scenario + ' execution and write counts', { skip }, async () => {
+    const provider = actionSdk([], approval.input, approval.tool);
+    let current = approval.initialPreview;
+    let executionCount = 0;
+    let writeCount = 0;
+    let receivedVersion, receivedInput;
+    const action = tool({
+      kind: 'action',
+      description: 'Update reservation',
+      inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
+      approve: () => ({ ...current, version: current.revision }),
+      execute(input, { expectedVersion }) {
+        executionCount++;
+        receivedVersion = expectedVersion;
+        receivedInput = input;
+        if (expectedVersion !== (scenario.versionAtWrite ?? current.revision)) return 'Conflict';
+        writeCount++;
+        return 'Updated';
+      },
+    });
+    const agent = createAgent({
+      provider,
+      tools: { [approval.tool]: action },
+      storage: { conversations: lockedStore() },
+      execution: { interrupts: true, version: '1', checkpoints: true },
+    });
+    const scope = ['restaurant', 'staff'];
+    const thread = agent.startThread({ scope });
+    const first = await thread.run('Update reservation 123');
+    assert.equal(first.finishReason, 'interrupted');
+    assert.equal(executionCount, 0);
+    current = resumedPreview;
+    await agent.resumeThread(thread.id, { scope }).resume({ interruptId: first.interrupt.interruptId, approved: true });
+    assert.equal(executionCount, expected.executionCount);
+    assert.equal(writeCount, expected.writeCount);
+    if (executionCount) {
+      assert.equal(receivedVersion, approval.initialPreview.revision);
+      assert.deepEqual(receivedInput, approval.input);
+    }
+  });
+}

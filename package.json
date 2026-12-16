@@ -17,7 +17,7 @@
     "api:check": "node scripts/api.mjs",
     "preview": "npm run build && node scripts/consumer.mjs --keep-packs",
     "test:consumer": "node scripts/consumer.mjs",
-    "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs",
+    "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs packages/core/test/presets.test.mjs",
     "example": "node examples/example.mjs",
     "playground": "node examples/playground.mjs",
     "demo": "node examples/offline.mjs",
