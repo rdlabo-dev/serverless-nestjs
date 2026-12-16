@@ -220,10 +220,11 @@ export function textPlan(
 export function responseRunner<Reply extends object>(
   settings: ResponsePlan<Reply> & { defaultSteps?: number },
   store?: ConversationStore,
+  reviewer?: StructuredPreset,
 ) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
-  const prepared = prepareStructured(plan);
+  const prepared = prepareStructured(plan, reviewer);
   const count = recentWindow(settings.recentCount);
 
   type Execution = ThreadExecution & { progress?: Progress };

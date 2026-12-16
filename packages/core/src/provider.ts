@@ -1,4 +1,4 @@
-import { modelDecisions } from './routing/model-decisions.js';
+import { automaticClassification, modelDecisions } from './routing/model-decisions.js';
 import { chatCompletions } from './providers/chat-completions.js';
 import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
 
@@ -21,6 +21,10 @@ export interface DirectProvider<Id extends string> {
 
 /** Connect a model service to the built-in reviewed tool loop. */
 export function defineProvider<const Id extends string>(options: ProviderOptions<Id>): DirectProvider<Id> {
+  return connect(options);
+}
+
+function connect<Id extends string>(options: ProviderOptions<Id>, decisionModel?: string): DirectProvider<Id> {
   const { models, capabilities, decide, generate } = options;
   if ((decide !== undefined && typeof decide !== 'function') || typeof generate !== 'function')
     throw new TypeError('Expected provider functions');
@@ -54,7 +58,12 @@ export function defineProvider<const Id extends string>(options: ProviderOptions
       const mid = limited(selected.reasoning, top);
       const low = limited(selected.routine, mid);
       const limitedModels = top && mid && low ? { routine: low, reasoning: mid, advanced: top } : undefined;
-      return { jev: decide ?? modelDecisions(generate, selected.routine), transport: generate, ...(limitedModels && { limitedModels }) };
+      return {
+        [automaticClassification]: decide === undefined,
+        jev: decide ?? modelDecisions(generate, decisionModel ?? selected.routine),
+        transport: generate,
+        ...(limitedModels && { limitedModels }),
+      };
     },
     {
       models: Object.freeze({ routine, reasoning, advanced }),
@@ -70,9 +79,9 @@ export function openAICompatible<const Id extends string>(options: {
   reviewer?: string;
 }): DirectProvider<Id> {
   const { model } = options;
-  return defineProvider<Id>({
+  return connect<Id>({
     models: model,
     capabilities: { [model]: { tools: true, maxOutputTokens: true } } as Record<Id, ModelCapabilities>,
-    ...chatCompletions(options),
-  });
+    generate: chatCompletions(options),
+  }, options.reviewer);
 }

@@ -1,4 +1,4 @@
-import { automaticDecisions } from '../routing/model-decisions.js';
+import { automaticClassification } from '../routing/model-decisions.js';
 import { reviewHistory } from '../conversation/control.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
@@ -163,17 +163,20 @@ export function prepareStructured(settings: {
   models: Record<Tier, string>;
   modelInputBytes?: ModelInputBytes;
   maxToolOutputBytes?: number;
-}) {
+}, reviewer?: StructuredPreset) {
   const limits = inputLimits(settings.modelInputBytes);
   const outputBytes = outputLimit(settings.maxToolOutputBytes);
   const { provider, models } = settings;
   const connection = typeof provider === 'function' ? provider(models) : provider;
   if (typeof connection?.jev !== 'function' || typeof connection.transport !== 'function')
     throw new TypeError('A structured provider must supply jev and transport');
+  const judge = typeof reviewer === 'function' ? reviewer(reviewer.models) : reviewer;
+  if (reviewer && typeof judge?.jev !== 'function') throw new TypeError('Expected a reviewer decision function');
   return {
     limits,
     outputBytes,
-    automatic: automaticDecisions.has(connection.jev),
+    automatic: automaticClassification in connection && connection[automaticClassification] === true,
+    reviewDecision: judge?.jev.bind(judge),
     limitedModels: connection.limitedModels,
     jev: connection.jev.bind(connection),
     transport: connection.transport.bind(connection),
@@ -232,7 +235,7 @@ export function structuredRuntime<Reply, Context extends object>(
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(question, { ...config, maxTurnTokens }, observation, signal, output);
+      } = decisions(question, { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);
