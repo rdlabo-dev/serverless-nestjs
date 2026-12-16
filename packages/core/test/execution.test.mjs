@@ -914,7 +914,7 @@ for (const kind of ['sdk', 'direct'])
       const events = [];
       const proposals = Array.from({ length: reason === 'multiple_calls' ? 2 : 1 }, (_, i) => ({
         name: reason === 'unavailable' ? 'privateName' : 'stock',
-        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' },
+        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' + i },
         id: 'id' + i,
       }));
       const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
