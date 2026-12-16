@@ -1,4 +1,4 @@
-import { publicTokenTotal } from '../usage/cost.js';
+import { usageSummary } from '../usage/cost.js';
 import { Pause } from '../tools/confirmation.js';
 import { failureReason, type FinishReason } from '../agent/turn.js';
 import { responseCode, type AgentErrorCode } from '../transport/errors.js';
@@ -57,10 +57,7 @@ export async function observeRun<T extends Outcome>(
     const status =
       interrupted ? 'interrupted' : result?.finishReason ??
       (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed');
-    const totalTokens = result
-      ? publicTokenTotal(result.usage)
-      : run.meter.snapshot().some(entry => entry.unit === 'token' && entry.status === 'unknown')
-        ? null : run.tokens;
+    const { totalTokens } = usageSummary(result?.usage ?? { totalTokens: run.tokens, entries: run.meter.snapshot() });
     const end = run.notify({
       type: 'run.completed',
       runId,

@@ -170,7 +170,10 @@ test('metering records rejected attempts and escalations without overriding pric
 test('an exception releases a reservation after charging completed steps', async () => {
   const { provider } = fixture([]);
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
-  await assert.rejects(createStructuredAgent({ models, provider, budget }).ask('fail'));
+  const events = [];
+  await assert.rejects(createStructuredAgent({ models, provider, budget, onEvent: e => events.push(e) }).ask('fail'));
+  assert.equal(events.at(-1).type, 'run.completed');
+  assert.equal(events.at(-1).totalTokens, null);
   const { outcomes, ...balance } = await budget.snapshot();
   assert.deepEqual(balance, { tokens: 1, usd: '0.001', unpriced: 1, incompleteTokens: true, holds: {} });
   assert.equal((await budget.reserve(1)).reply.status, 429);

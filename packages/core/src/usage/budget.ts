@@ -1,3 +1,4 @@
+import { settledUSD, usageSummary } from './cost.js';
 import { amount, exceeds } from './decimal.js';
 import type { TokenBudget } from '../transport/wire.js';
 export type { TokenBudget, TokenReport } from '../transport/wire.js';
@@ -140,25 +141,6 @@ export function monthlyBudget(options: MonthlyOptions) {
   return createBudget({ ...rest, limitTokens: monthlyTokens }, () => utcMonth(options.now), false);
 }
 
-// Detailed records preserve fractions lost by the numeric summary. Never
-// substitute a missing record for a known charge or trust conflicting amounts.
-export function settledUSD(usage: TurnUsage) {
-  const calls = usage.calls ?? [];
-  const details = usage.entries?.filter(entry => entry.unit === 'token');
-  if (details && details.length !== calls.length) throw new RangeError('Inconsistent cost records');
-  if (!calls.length) return amount([[usage.cost ?? 0, 1]]);
-  const total = amount(calls.map((call, i) => {
-    const cost = call.cost;
-    const exact = details?.[i]?.cost;
-    if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) throw new RangeError('Invalid cost');
-    if (exact && (exact.currency !== 'USD' || Number(exact.amount) !== cost))
-      throw new RangeError('Inconsistent cost record');
-    return [exact?.amount ?? cost ?? 0, 1];
-  }));
-  if (usage.cost !== null && Number(total) !== usage.cost) throw new RangeError('Inconsistent usage total');
-  return total;
-}
-
 function createBudget(
   options: Omit<MonthlyOptions, 'monthlyTokens'> & { limitTokens?: number },
   period: (() => string) | undefined,
@@ -248,12 +230,13 @@ function createBudget(
           if (typeof row.usd !== 'string') throw new TypeError('Expected decimal USD balance');
           const delta = turnOutcomes(usage);
           if (Object.keys(delta).length) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
-          if (!Number.isSafeInteger(row.tokens + usage.totalTokens)) throw new RangeError('Invalid token balance');
-          row.tokens += usage.totalTokens;
-          if (usage.calls?.some(call => call.usageStatus === 'unknown')) row.incompleteTokens = true;
+          const { knownTokens, totalTokens, cost } = usageSummary(usage);
+          if (!Number.isSafeInteger(row.tokens + knownTokens)) throw new RangeError('Invalid token balance');
+          row.tokens += knownTokens;
+          if (totalTokens === null) row.incompleteTokens = true;
           const updated = amount([[row.usd, 1], [settledUSD(usage), 1]]);
           if (!Number.isFinite(Number(updated))) throw new RangeError('Invalid cost');
-          if (usage.cost === null) row.unpriced++;
+          if (cost === null) row.unpriced++;
           row.usd = updated;
           delete row.holds[id];
           if (limitTokens !== undefined) {
@@ -337,8 +320,8 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
       }
       const commit = async (usage: TurnUsage) => {
         // Numeric-only stores cannot record an unknown total. Preserve the reservation.
-        const billed = usage.calls?.some(call => call.usageStatus === 'unknown')
-          ? Math.max(tokens, usage.totalTokens) : usage.totalTokens;
+        const { knownTokens, totalTokens } = usageSummary(usage);
+        const billed = totalTokens ?? Math.max(tokens, knownTokens);
         const result = hold.outcomes
           ? await store.settle(scope, period, hold.id, billed, turnOutcomes(usage))
           : await store.settle(scope, period, hold.id, billed);

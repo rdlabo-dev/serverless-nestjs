@@ -2,7 +2,7 @@ import { amount } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
 import type { TraceTiming } from '../conversation/event-types.js';
 import type { FailureReason } from '../providers/failure.js';
-import { reportedCost, validRate, tokenCount } from './cost.js';
+import { usageSummary, reportedCost, validRate, tokenCount } from './cost.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
 import type { ModelUsage, UsageStatus } from '../providers/contract.js';
@@ -78,7 +78,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   function canStart() {
     if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
     if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
-    if ((reserved || maxTurnTokens !== undefined) && samples.some(s => s.usageStatus === 'unknown'))
+    if ((reserved || maxTurnTokens !== undefined) && usageSummary({ totalTokens: tokens, calls: samples }).totalTokens === null)
       observation.budgetStopped = true;
     return !observation.budgetStopped;
   }

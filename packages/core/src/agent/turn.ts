@@ -1,4 +1,4 @@
-import { publicTokenTotal } from '../usage/cost.js';
+import { usageSummary } from '../usage/cost.js';
 import { projectedResponse, type JsonBody } from '../transport/projection.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
@@ -71,15 +71,16 @@ export function finishTurn(
     remainingTokens: budget.remainingTokens,
   };
   const calls = usage?.calls ?? [];
+  const summary = usage ? usageSummary(usage) : { totalTokens: 0, cost: 0 };
   const details = {
     runId: crypto.randomUUID(),
     threadId,
     trace,
     usage: {
-      totalTokens: usage ? publicTokenTotal(usage) : 0,
+      totalTokens: summary.totalTokens,
       inputTokens: tokenTotal(calls, 'inputTokens'),
       outputTokens: tokenTotal(calls, 'outputTokens'),
-      cost: usage ? usage.cost : 0,
+      cost: summary.cost,
       calls,
       entries: usage?.entries ?? [],
     },

@@ -43,6 +43,19 @@ it('serializes the reply and checkpoint without exposing the ledger', async () =
   expect(await response.json()).toEqual({ data: { message: '7' }, meta: { threadId: null, usage: { totalTokens: 9 }, checkpoint } });
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
 });
+it('keeps partial token counts out of JSON, SSE and completion events', async () => {
+  for (const stream of [false, true]) {
+    const { config } = plan(async (...args) => ({ ...await run(...args), usageStatus: 'unknown' }));
+    const totals: (number | null)[] = [];
+    const response = await structuredResponse('stock?', {
+      ...config, budget: undefined,
+      onEvent(event) { if (event.type === 'run.completed') totals.push(event.totalTokens); },
+    }, { stream });
+    const body = stream ? JSON.parse((await response.text()).split('event: reply\ndata: ')[1]) : await response.json();
+    expect(body.meta.usage.totalTokens).toBeNull();
+    expect(totals).toEqual([null]);
+  }
+});
 it('streams progress and one final reply using standard Web APIs', async () => {
   const { config } = plan();
   const response = await structuredResponse('stock?', config, { stream: true });
