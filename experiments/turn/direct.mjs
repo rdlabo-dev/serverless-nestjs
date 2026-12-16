@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readChoice } from '@agent-inside/core/experimental/agent';
 import { initSync, Turn } from './dist/turn_probe.js';
-import { replyKind, replyTools, languageInstructions } from '../../packages/core/dist/tools/replies.js';
+import { replyKind, replyTools } from '../../packages/core/dist/tools/replies.js';
 import { agentInput, dispatchCall, signature } from '../../packages/core/dist/tools/arguments.js';
-import { checkReads, evidenceInstructions, isRead } from '../../packages/core/dist/tools/reads.js';
+import { checkReads, isRead } from '../../packages/core/dist/tools/reads.js';
 import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
 
 initSync({ module: readFileSync(new URL('./dist/turn_probe_bg.wasm', import.meta.url)) });
@@ -51,7 +51,7 @@ async function prepare(result, offered) {
 function reviewInput(question, messages, request, tool, call) {
   const kind = replyKind(tool);
   const review = JSON.parse(request.rubric);
-  const proposal = kind === 'answer' ? { answer: request.review.text } : { calls: [structuredClone(call)] };
+  const proposal = request.reviewAsAnswer ? { answer: request.review.text } : { calls: [structuredClone(call)] };
   const state = { question, messages, proposal, description: tool.description };
   if (!kind) {
     // A transformed field may no longer have its original units.
@@ -76,7 +76,9 @@ export async function direct({ provider, tools, instructions, limits, question, 
   const evidence = [];
   let messages, pending, reduced;
   try {
-    let request = step(null, { maxTokens: limits.maxTokens, maxParallelReads: limits.maxParallelReads ?? 1 });
+    let request = step(null, {
+      terminalInstructions: instructions ?? '', maxTokens: limits.maxTokens, maxParallelReads: limits.maxParallelReads ?? 1,
+    });
     for (;;) {
       signal.throwIfAborted();
       if (request.rejection) onRejected?.(request.rejection);
@@ -85,8 +87,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
         if (g.delayMs) await delay(g.delayMs, undefined, { signal });
         const offered = [...(g.replies ? replies : []), ...g.tools.map(name => tools[name])]
           .filter(tool => !g.required || tool.name === g.required);
-        const system = [g.replies && languageInstructions, g.repair, instructions + ' ' + evidenceInstructions];
-        messages = system.filter(Boolean).map(content => ({ role: 'system', content }));
+        messages = g.system.map(content => ({ role: 'system', content }));
         const input = [...messages, { role: 'user', content: question }];
         if (g.reduced) reduced = g.reduced.flat();
         const message = data => ({ role: 'user', content: JSON.stringify(data) });

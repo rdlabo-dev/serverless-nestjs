@@ -419,3 +419,35 @@ test('offline parallel comparison proposes independent reads in one generation',
     assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
   }
 });
+
+test('Workers and Rust use the same system messages without app instructions', async () => {
+  const inputs = [];
+  for (const engine of ['core', 'rust']) {
+    const stock = defineTool({ name: 'stock', description: 'Count stock',
+      inputSchema: z.strictObject({}), execute: () => 1 });
+    const provider = replay({ next(body) {
+      inputs.push(body.input.filter(m => m.role === 'system'));
+      return { text: 'Which day?' };
+    } }, true);
+    const options = { provider, tools: { stock }, limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent(options).run('Total?');
+    else await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+  }
+  assert.equal(inputs.length, 2);
+  assert.deepEqual(inputs[1], inputs[0]);
+});
+
+test('a reply without reads uses the same proposal and instructions on both engines', async () => {
+  const requests = [];
+  for (const engine of ['core', 'rust']) {
+    const provider = replay({
+      next() { return { text: 'Yes' }; },
+      review(_, input) { requests.push(input); return 'accept'; },
+    }, true);
+    const options = { provider, tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent(options).run('Ready?');
+    else await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+  }
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], requests[0]);
+});
