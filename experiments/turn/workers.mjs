@@ -53,6 +53,33 @@ function fixed(base, model, events, wire) {
   }, { models });
 }
 
+const engines = {
+  core: ({ question, signal, ...options }) => createAgent(options).run(question, { signal }),
+  rust: direct,
+};
+
+async function runCase(task, engine, { binding, gateway, model, limits }, wire) {
+  const calls = [], events = [];
+  const base = binding ? workersProvider(binding, gateway, { deadlineMs: 60000 })
+    : replay(script(task, calls), true);
+  const provider = fixed(base, model, events, wire);
+  const tools = fixture(task, calls);
+  const question = task.context + '\n' + task.question;
+  const signal = AbortSignal.timeout(60000);
+  const start = performance.now();
+  let text, error;
+  try {
+    ({ text, errorCode: error } = await engines[engine]({ question, signal, provider, tools, instructions, limits }));
+  } catch (e) {
+    if (!binding) throw e;
+    error = signal.aborted ? 'timeout' : e.code ?? e.name;
+  }
+  const ms = Math.round(performance.now() - start);
+  const judged = grade(task, text, calls);
+  return { id: task.id, engine, ...judged, success: !error && judged.success, error,
+    tokens: sum(events, 'tokens'), cost: sum(events, 'cost'), ms, calls, events };
+}
+
 export async function compare(session, gateway, model = 'offline', maxParallelReads = 1) {
   const limits = { maxSteps: 5, maxTokens: 12000, maxParallelReads };
   // A local QA budget exception must stop the comparison even when the
@@ -70,42 +97,22 @@ export async function compare(session, gateway, model = 'offline', maxParallelRe
       }
     },
   };
+  const config = { binding, gateway, model, limits };
   const rows = [];
   for (const [index, task] of tasks.entries()) {
-    const wires = {};
+    const wires = session ? undefined : { core: [], rust: [] };
     for (const engine of index % 2 ? ['rust', 'core'] : ['core', 'rust']) {
       await session?.startTurn?.({ id: task.id, engine, maxParallelReads });
-      const calls = [], events = [];
-      const base = session ? workersProvider(binding, gateway, { deadlineMs: 60000 })
-        : replay(script(task, calls), true);
-      if (!session) wires[engine] = [];
-      const provider = fixed(base, model, events, wires[engine]);
-      const options = { provider, tools: fixture(task, calls), instructions, limits };
-      const question = task.context + '\n' + task.question;
-      const signal = AbortSignal.timeout(60000);
-      const start = performance.now();
-      let text, error;
-      try {
-        const turn = engine === 'core' ? await createAgent(options).run(question, { signal })
-          : await direct({ ...options, question, signal });
-        ({ text, errorCode: error } = turn);
-      } catch (e) {
-        if (!session) throw e;
-        error = signal.aborted ? 'timeout' : e.code ?? e.name;
-      }
+      rows.push(await runCase(task, engine, config, wires?.[engine]));
       if (failed) throw Error('QA binding failed. Check local authentication, budget and model. Discard this run.');
-      const ms = Math.round(performance.now() - start);
-      const judged = grade(task, text, calls);
-      rows.push({ id: task.id, engine, ...judged, success: !error && judged.success, error,
-        tokens: sum(events, 'tokens'), cost: sum(events, 'cost'), ms, calls, events });
     }
-    if (!session) assert.deepEqual(wires.rust, wires.core, task.id);
+    if (wires) assert.deepEqual(wires.rust, wires.core, task.id);
   }
   return rows;
 }
 
 export function summary(rows) {
-  return ['core', 'rust'].map(engine => {
+  return Object.keys(engines).map(engine => {
     const sample = rows.filter(row => row.engine === engine);
     const successes = sample.filter(row => row.success).length;
     const times = sample.map(row => row.ms).sort((a, b) => a - b);

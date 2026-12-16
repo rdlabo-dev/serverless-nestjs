@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { z } from 'zod';
+import { defineTool } from '@agent-inside/core/structured';
+import { replay } from '../../eval/replay.mjs';
+import { direct } from './direct.mjs';
 import { compare } from './workers.mjs';
 
 test('both engines use the same provider inputs and independently earn their answers', async () => {
@@ -110,4 +114,29 @@ test('local metering can distinguish engines, conditions and tasks before any pa
     async run() { return {}; },
   }, 'qa', 'test', 2);
   assert.deepEqual([...seen], rows.map(r => [r.id, r.engine, 2].join('/')));
+});
+
+test('an inventory read carries its own fields and descriptions through review', async () => {
+  const calls = [], reviews = [];
+  let validations = 0;
+  const stock = defineTool({
+    name: 'stock', description: 'Inventory by SKU',
+    inputSchema: z.strictObject({
+      sku: z.string().trim().describe('Product code'),
+      available: z.boolean().refine(() => ++validations === 1).describe('Available now'),
+    }),
+    execute(args) { calls.push(args); return 8; },
+  });
+  const args = { sku: ' red ', available: true };
+  const provider = replay({
+    next: () => calls.length ? { text: '8' } : { name: 'stock', args },
+    review(proposal, input) { reviews.push(input.state); return 'accept'; },
+  }, true);
+  const result = await direct({ provider, tools: { stock }, instructions: 'Count stock.',
+    limits: { maxSteps: 2, maxTokens: 12000 }, question: 'Red?', signal: new AbortController().signal });
+  assert.equal(result.text, '8');
+  assert.equal(validations, 1);
+  assert.deepEqual(calls, [{ sku: 'red', available: true }]);
+  assert.deepEqual(reviews[0].proposal.calls[0].args, calls[0]);
+  assert.deepEqual(reviews[0].parameters, { available: 'Available now' });
 });

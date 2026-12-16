@@ -66,9 +66,13 @@ Compare success, extra calls, unsupported answers, day offsets, verdicts,
 p95 and cost together. With 12 tasks p95 is the maximum. Unknown usage or
 price stays null. Use the QA ledger when the gateway omits prices. A thrown
 binding error stops the run and discards its report. Never interpret an
-incomplete run as a quality measurement. The Rust adapter handles these
-ledger schemas only and stops on malformed proposals. Recovery, writes,
-multi-turn dialogue and streaming are separate offline checks or future work.
+incomplete run as a quality measurement.
+
+The [Workers adapter](direct.mjs) derives required string, integer and
+boolean fields from closed read schemas. It validates each call once and
+passes the normalized values to review and execution. Malformed proposals
+stop the current turn. Recovery, writes, multi-turn dialogue and streaming
+are separate offline checks or future work.
 
 ## Use the installed Python wheel
 
@@ -220,9 +224,11 @@ totals. These are accounting checks without live inference.
 ## What can be shared?
 
 Follow a correction from [cases.json](cases.json) through [host.ts](host.ts)
-or [host.py](host.py) to [Turn::advance](src/lib.rs). Rust decides which
-tools remain available, validates the batch and decides when to retry or
-stop. The hosts translate native types, check permissions and format receipts. Try changing a retry to
+or [host.py](host.py) to [Turn::advance](src/lib.rs). The [bindings](src/bindings.rs)
+decode receipts and encode results. [Scope](src/tool.rs) selects allowed
+tools and validates a batch. The turn keeps its validated kind through
+review and approval and decides when to retry or stop. The hosts translate
+native types, check permissions and format receipts. Try changing a retry to
 blacklist the call in an isolated copy. The fourth case must fail.
 
 The first candidate for removing TypeScript code is the completed-read
