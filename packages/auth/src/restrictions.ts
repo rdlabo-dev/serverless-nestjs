@@ -48,15 +48,3 @@ export function defineRestrictions<Selection extends object, Choices>(
     },
   };
 }
-
-/** Validate a nonempty selection against live resource IDs or a parent grant. */
-export function resourceSet<Id extends string | number>(
-  available: readonly Id[],
-  requested: readonly Id[],
-): ReadonlySet<Id> | null {
-  const allowed = new Set(available);
-  const selected = new Set(requested);
-  if (!selected.size || selected.size !== requested.length) return null;
-  for (const id of selected) if (!allowed.has(id)) return null;
-  return selected;
-}

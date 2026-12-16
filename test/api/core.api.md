@@ -3400,6 +3400,7 @@ interface Rule<P> {
     name: string;
     kind: 'read' | 'action';
     permission: P;
+    scopes?: readonly string[];
     description: string;
 }
 declare const unsupported: readonly [
@@ -3448,6 +3449,13 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
     readonly [name: string]: CatalogTool<C>;
 }
 export interface ToolCatalog<C, P> {
+    inspect(services: C, canApprove: boolean): readonly {
+        rule: Readonly<Rule<P>>;
+        allowed: boolean;
+        visible: boolean;
+        approvalUnavailable: boolean;
+        missingScopes: readonly string[] | null;
+    }[];
     read<D extends CatalogRead<C, P, ToolInput, unknown>>(definition: D, input: StandardSchemaV1.InferInput<D['inputSchema']>, services: C, signal?: AbortSignal): Promise<NonNullable<ReadValue<D>> | null>;
     tools: CatalogTools<C>;
     rules: readonly Rule<P>[];
@@ -3457,6 +3465,7 @@ export declare function createToolCatalog<C extends object, P extends string>(op
     calendar?(services: C): CalendarOptions;
     register: readonly ((add: RegisterTool<C, P>) => void)[];
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
+    grantedScopes?(services: C): readonly string[] | null;
     visible(rule: Readonly<Rule<P>>, context: C): boolean;
     authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }): ToolCatalog<C, P>;

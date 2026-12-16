@@ -7,6 +7,10 @@
 - **Approval over HTTP.** Run the [shop example](../examples/approval.mjs) to see how the [client](http.md) validates an early reply and handles a confirmation request before the server resumes the write.
 - **Chat and MCP.** Start with [shared permissions](../examples/shared.mjs). The [restaurant example](../examples/restaurant/) adds separate limits for business operations and model usage.
 
+For [delegated access](../packages/mcp/README.md#explain-what-a-connection-can-do), run
+`node examples/access.mjs` after setup. The [offline example](../examples/access.mjs)
+covers personal notes, shared projects and a changing expense limit.
+
 ## Install from npm
 
 Choose the [packages and peers](../README.md#install-in-another-project) for your provider.

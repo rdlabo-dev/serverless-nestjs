@@ -101,13 +101,16 @@ function buildServer<T extends PortableTools>(
         ({ tool, permits }) =>
           permits(grants) && (!names || names.some((name: string) => name === tool.name)),
       );
+      const recovery = visible.find(entry =>
+        entry.tool.name === options.recoveryTool && entry.kind === ToolKind.Read)?.tool.name;
       return createMcpHandler(() => {
         const server = new Server({ name, version }, { capabilities: { tools: {} } });
         server.setRequestHandler('tools/list', () => ({ tools: visible.map(({ tool }) => tool) }));
         server.setRequestHandler('tools/call', async ({ params }, { mcpReq }) => {
           // Never trust a prior listing. Only this authenticated request's catalog exists here.
           const operation = visible.find(({ tool }) => tool.name === params.name);
-          if (!operation) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
+          if (!operation) throw new ProtocolError(ProtocolErrorCode.InvalidParams,
+            recovery ? 'Unknown tool. Check ' + recovery + '.' : 'Unknown tool');
           const abortSignal = AbortSignal.any([request.signal, mcpReq.signal]);
           let invalid: string[] | undefined;
           let dispatched = false;
@@ -140,6 +143,11 @@ function buildServer<T extends PortableTools>(
               ...failure('Action outcome unknown. Check the operation status before retrying.'),
               structuredContent: { status: 'outcome_unknown' },
             };
+            if (!abortSignal.aborted && recovery && recovery !== operation.tool.name)
+              return bounded({
+                ...failure('Tool execution failed. Check ' + recovery + ' before retrying.'),
+                structuredContent: { status: 'failed', recoveryTool: recovery },
+              }, maxResultBytes, false);
             return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
           }
         });

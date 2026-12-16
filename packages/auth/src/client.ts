@@ -1,4 +1,4 @@
-export { defineRestrictions, resourceSet } from './restrictions.js';
+export { defineRestrictions } from './restrictions.js';
 import { createSession } from './workspace-session.js';
 import { type TokenForm, type TokenOptions } from './workspace-policy.js';
 export {

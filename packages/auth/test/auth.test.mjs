@@ -366,13 +366,3 @@ test('the typed restriction contract validates stored values and rejects unprove
   assert.deepEqual(policy.apply({ ids: [1, 2] }, selected, []), { ids: [2] });
   assert.equal(policy.contains(selected, contract.encode({ id: 1 })), false);
 });
-
-test('resource sets validate a complete selection and delegated subsets without coercion', async () => {
-  const { resourceSet } = await import('@agent-inside/auth');
-  const { resourceSet: client } = await import('@agent-inside/auth/client');
-  const parent = resourceSet([1, 2, 3], [3, 1]);
-  assert.deepEqual([...parent], [3, 1]);
-  assert.deepEqual([...client([...parent], [1])], [1]);
-  for (const ids of [[], [1, 1], [1, 2], ['1']]) assert.equal(resourceSet([...parent], ids), null);
-  assert.deepEqual([...resourceSet(['a', 'b'], ['b'])], ['b']);
-});

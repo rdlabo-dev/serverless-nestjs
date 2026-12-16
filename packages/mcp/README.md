@@ -105,3 +105,31 @@ If an action throws after dispatch, check for `isError` and
 `structuredContent.status === 'outcome_unknown'`. Check the business operation
 before retrying, including when a connection drops without a response.
 Approval failures before dispatch do not carry this status.
+
+## Explain what a connection can do
+
+For a personal app, keep using the ordinary catalog and `tools/list`. No resource
+model or extra discovery tool is required.
+
+If a connection can delegate only part of a user's access, set
+`grantedScopes: context => context.grants` on `createToolCatalog`. Return the
+current list of effective scopes, or explicitly return `null` for a trusted
+session without delegation limits. An empty list is a restricted connection.
+On each tool define `scopes: ['projects.read', 'expenses.submit']` to require
+both. Use `scopes: []` for an operation shared with every restricted connection.
+Omitting the field keeps the tool out of restricted sessions. Existing visibility,
+target authorization and approval checks still apply.
+
+For a host-provided read such as `getAccess`, use
+`catalog.inspect(context, canApprove)` with the current membership and approval
+availability. Each decision includes the rule, host visibility, missing scopes
+(null for an undelegated operation), approval availability and final discovery
+decision. Return only the information the caller may see. Never return raw
+inspection results or treat them as authorization to perform a write.
+For example, check an expense limit in `authorize` even if the submit tool is
+visible. This check runs again after approval.
+
+Optionally set `recoveryTool: 'getAccess'` on the MCP server. Failed calls can
+then point to this read when it is visible. The hint never identifies hidden
+tools, exposes internal exceptions or recommends retrying a dispatched change
+whose outcome is unknown.

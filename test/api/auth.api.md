@@ -22,7 +22,6 @@ Public
 - TokenStore
 - createAuth
 - defineRestrictions
-- resourceSet
 
 ## @agent-inside/auth/cloudflare
 
@@ -57,7 +56,6 @@ Public
 - WorkspaceState
 - createWorkspaceClient
 - defineRestrictions
-- resourceSet
 - workspacePolicy
 - workspaceRoutes
 
@@ -109,7 +107,7 @@ export interface WorkspaceStore {
 }
 
 // client.d.ts
-export { defineRestrictions, resourceSet } from './restrictions.js';
+export { defineRestrictions } from './restrictions.js';
 import { type TokenForm, type TokenOptions } from './workspace-policy.js';
 export { WorkspaceScope, workspacePolicy, workspaceRoutes, type TokenForm, type TokenOptions, type TokenLifetime, } from './workspace-policy.js';
 interface Capabilities {
@@ -233,7 +231,7 @@ export { createWorkersWorkspace, WorkspaceScope, type WorkspaceOptions } from '.
 export type { WorkspaceStore, WorkspaceRecord, PendingAction } from './approvals.js';
 
 // index.d.ts
-export { defineRestrictions, resourceSet } from './restrictions.js';
+export { defineRestrictions } from './restrictions.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { session, type Identity, type Policy, type Principal } from './policy.js';
 export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
@@ -362,7 +360,6 @@ export declare function defineRestrictions<Selection extends object, Choices>(pa
         contains(parent: string, child: string): boolean;
     };
 };
-export declare function resourceSet<Id extends string | number>(available: readonly Id[], requested: readonly Id[]): ReadonlySet<Id> | null;
 
 // tokens.d.ts
 import { type Policy, type Principal, type Identity } from './policy.js';

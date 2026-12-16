@@ -414,9 +414,3 @@ the original selection. A different selection must pass validation and
 `contains(parent, child)` must prove it is a subset. Child scopes and lifetime
 remain bounded by the grant. Keep the credential version namespace separate
 from the reserved `restricted-v1:` prefix.
-
-Use `resourceSet(context.projectIds, selection.projectIds)` in `apply` after
-parsing IDs. It returns a read-only set or null for an empty selection,
-duplicates or any unavailable ID. Filter the current context using `set.has(id)`.
-In `contains`, use `resourceSet(parent.projectIds, child.projectIds) !== null`
-alongside your permission comparison. Numeric and string IDs remain distinct.

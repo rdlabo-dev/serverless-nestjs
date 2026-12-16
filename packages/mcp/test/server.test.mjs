@@ -627,3 +627,87 @@ test('validation runs once before paging and failed projections keep writes fina
   assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed' });
   assert.equal(writes, 1);
 });
+
+test('project grants, discovery and dynamic expense approval share one catalog', async t => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const ctx = { scopes: ['projects.read'], member: true, limit: 50 };
+  let writes = 0;
+  let approvals = 0;
+  const catalog = createToolCatalog({
+    register: [add => {
+      add({ name: 'projects', permission: 'member', scopes: ['projects.read'], kind: 'read',
+        inputSchema, description: 'List projects', async execute() { return ['a']; } });
+      add({ name: 'private', permission: 'member', kind: 'read',
+        inputSchema, description: 'Internal', async execute() { return 'secret'; } });
+      add({ name: 'expense', permission: 'member', scopes: ['projects.read', 'expenses.submit'], kind: 'action',
+        inputSchema: z.object({ amount: z.number() }), description: 'Submit',
+        async execute() { writes++; } });
+    }],
+    grantedScopes: c => c.scopes,
+    visible: (rule, c) => c.member,
+    async authorize(rule, input, c) {
+      if (input.amount > c.limit) throw new Error('private business rule');
+    },
+  });
+  const server = createMcpServer({ name: 'projects', version: '1', catalog, recoveryTool: 'projects' });
+  const approve = async () => { approvals++; ctx.limit = 0; return 'key'; };
+  const client = await connect(t, { handle: (req, c) => server.handle(req, c, approve) }, ctx);
+  const list = async () => (await client.listTools()).tools.map(tool => tool.name);
+  assert.deepEqual(await list(), ['projects']);
+  assert.deepEqual(catalog.access(ctx, approve).allowedTools, await list());
+  const expense = () => catalog.inspect(ctx, true).find(entry => entry.rule.name === 'expense');
+  assert.deepEqual(expense().missingScopes, ['expenses.submit']);
+  await assert.rejects(call(client, 'private'), /Unknown tool/);
+  await assert.rejects(call(client, 'expense', { amount: 10 }), /projects/);
+  ctx.scopes.push('expenses.submit');
+  assert.deepEqual(await list(), ['projects', 'expense']);
+  assert.equal(expense().allowed, true);
+  assert.equal(catalog.inspect(ctx, false).find(x => x.rule.name === 'expense').approvalUnavailable, true);
+  const rejected = await call(client, 'expense', { amount: 60 });
+  assert.equal(rejected.isError, true);
+  assert.equal(rejected.structuredContent.recoveryTool, 'projects');
+  assert.doesNotMatch(JSON.stringify(rejected), /private business rule/);
+  assert.equal(approvals, 0);
+  await call(client, 'expense', { amount: 10 });
+  assert.equal(approvals, 1);
+  assert.equal(writes, 0);
+  ctx.member = false;
+  assert.deepEqual(await list(), []);
+  await assert.rejects(call(client, 'private'), e => !e.message.includes('projects'));
+});
+
+test('personal notes need no resource model and normal discovery needs no extra tool', async t => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const note = { name: 'notes', kind: 'read', permission: 'read', description: 'Personal notes',
+    inputSchema: z.object({}), async execute() { return ['one']; } };
+  const policy = { visible: () => true, async authorize() {} };
+  const catalog = createToolCatalog({ ...policy, register: [add => add(note)] });
+  const client = await connect(t, createMcpServer({ name: 'notes', version: '1', catalog }), {});
+  assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['notes']);
+  assert.deepEqual(await catalog.read(note, {}, {}), ['one']);
+  assert.throws(() => createToolCatalog({ ...policy, register: [add => add({ ...note, scopes: [] })] }));
+  const scopes = ['notes.read'];
+  const shared = { ...note, scopes };
+  const restricted = createToolCatalog({
+    ...policy, grantedScopes: context => context.grants, register: [add => add(shared)],
+  });
+  scopes.length = 0;
+  assert.throws(() => restricted.access({}), /Invalid granted scopes/);
+  assert.deepEqual(restricted.access({ grants: null }).allowedTools, ['notes']);
+  const context = { grants: ['notes.read'] };
+  assert.deepEqual(await restricted.read(shared, {}, context), ['one']);
+  context.grants = [];
+  assert.deepEqual(restricted.access(context).allowedTools, []);
+  await assert.rejects(restricted.read(shared, {}, context), /not permitted/);
+});
+
+test('legacy read-only discovery does not invoke action predicates', async () => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const catalog = createToolCatalog({
+    register: [add => add({ name: 'write', kind: 'action', permission: 'write', description: 'Change',
+      inputSchema, async execute() {} })],
+    visible() { throw new Error('No approval context'); },
+    async authorize() {},
+  });
+  assert.deepEqual(catalog.access({}).allowedTools, []);
+});

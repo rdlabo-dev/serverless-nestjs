@@ -25,6 +25,7 @@ export interface ServerOptions<T extends PortableTools> {
     name: string;
     version: string;
     timeZone?: string;
+    recoveryTool?: keyof T & string;
     maxResultBytes?: number;
     tools: T;
     annotations?: Partial<Record<keyof NoInfer<T> & string, {

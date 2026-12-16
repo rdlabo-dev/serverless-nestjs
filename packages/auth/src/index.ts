@@ -1,4 +1,4 @@
-export { defineRestrictions, resourceSet } from './restrictions.js';
+export { defineRestrictions } from './restrictions.js';
 import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { grant, session, type Identity, type Policy, type Principal } from './policy.js';

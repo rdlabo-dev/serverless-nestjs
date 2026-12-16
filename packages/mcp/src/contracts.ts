@@ -5,6 +5,8 @@ export interface ServerOptions<T extends PortableTools> {
   name: string;
   version: string;
   timeZone?: string;
+  /** Suggest this visible read after a failed lookup or before dispatch. */
+  recoveryTool?: keyof T & string;
   /** UTF-8 bytes of a single serialized CallToolResult. Minimum 256. */
   maxResultBytes?: number;
   tools: T;
