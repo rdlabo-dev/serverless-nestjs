@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 # Use a separate output directory so Python and the native loader cannot
 # accidentally pick up each other's libturn_probe builds.
 out="$PWD/target/native/release"
-cargo test --locked --no-default-features --lib
+# build.sh covers the shared turn suite. This feature set also exposes the native ABI.
+cargo test --locked --no-default-features --lib native::
 cargo build --locked --release --no-default-features --target-dir target/native --lib --example native
 node native/check.mjs Rust "$out/examples/native"
 

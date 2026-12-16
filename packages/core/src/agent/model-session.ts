@@ -302,7 +302,7 @@ export function modelAssistant<T extends object>(
                   });
                 }
                 if (control) messages.push(...control.instructions);
-                return { tools: boundary.scope === 'answer' ? [] : turnTools, messages };
+                return { tools: boundary.replyOnly ? [] : turnTools, messages };
               },
               review:
                 review &&
@@ -337,7 +337,7 @@ export function modelAssistant<T extends object>(
                   ...(model !== undefined && { model }),
                   ...(options.system !== undefined && { system: options.system }),
                   messages: media ? attach(query.messages, history?.at(-1), media) : query.messages,
-                  tools: boundary.scope === 'answer' ? {} : sdkTools,
+                  tools: boundary.replyOnly ? {} : sdkTools,
                   ...(signal !== undefined && { signal }),
                   step,
                 };

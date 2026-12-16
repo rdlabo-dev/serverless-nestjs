@@ -33,13 +33,12 @@ jobs:
           test "$version" = "$(node -p "require('./packages/core/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
-      - run: npm run verify
-      - name: Test the release archives
+      - name: Verify the workspaces and retain the tested release archives
         id: preview
         env:
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          npm run preview | tee "$RUNNER_TEMP/preview.log"
+          npm run verify:built -- --keep-packs | tee "$RUNNER_TEMP/preview.log"
           packs=$(sed -n 's/^Verified tarballs in //p' "$RUNNER_TEMP/preview.log")
           test -d "$packs"
           awk -v heading="## $VERSION" '

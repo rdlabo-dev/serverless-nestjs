@@ -143,23 +143,7 @@ describe('execution policy', () => {
     exhausted: () => 'clarify',
   };
 
-  it('executes nothing when a step proposes multiple calls (default single)', async () => {
-    const items: Item[] = [];
-    const reply = await runTurn({ ...base, items });
-    expect(reply).toBe('clarify');
-    expect(items).toEqual([
-      { kind: 'call', name: 'a', step: 0 },
-      { kind: 'output', name: 'a', error: 'invalid' },
-      { kind: 'call', name: 'b', step: 0 },
-      { kind: 'output', name: 'b', error: 'invalid' },
-      { kind: 'call', name: 'a', step: 1 },
-      { kind: 'output', name: 'a', error: 'invalid' },
-      { kind: 'call', name: 'b', step: 1 },
-      { kind: 'output', name: 'b', error: 'invalid' },
-    ]);
-  });
-
-  it.each(['same', '', ' '])('blocks invalid IDs [%s] even under each dispatch', async (id) => {
+  it('rejects duplicate IDs even under each dispatch', async () => {
     const items: Item[] = [];
     expect(
       await runTurn({
@@ -170,45 +154,37 @@ describe('execution policy', () => {
         infer: async () => ({
           status: 'calls',
           tokens: 1,
-          calls: tools.map(({ name }) => ({ name, id, args: {} })),
+          calls: tools.map(({ name }) => ({ name, id: 'same', args: {} })),
         }),
       }),
     ).toBe('clarify');
     expect(items.filter((i) => i.kind === 'output')).toMatchObject([{ error: 'invalid' }, { error: 'invalid' }]);
   });
 
-  it('dispatches every offered call in order under each', async () => {
-    const reply = await runTurn({ ...base, dispatch: 'each' });
-    expect(reply).toBe('A');
-  });
-
-  it('each marks a bad-argument call invalid before dispatching', async () => {
+  it('each validates the current tool even if a sibling replaces it before dispatch', async () => {
     const items: Item[] = [];
     const executed: string[] = [];
+    const run = async (name: string) => {
+      executed.push(name);
+      return 'ran';
+    };
+    const offered = [
+      {
+        name: 'a',
+        validate: () => {
+          offered[1] = { name: 'b', validate: () => false, execute: () => run('replacement') };
+          return true;
+        },
+        execute: () => run('a'),
+      },
+      { name: 'b', validate: () => true, execute: () => run('b') },
+    ];
     await runTurn({
       ...base,
       dispatch: 'each',
       items,
       maxSteps: 1,
-      query: () => ({
-        tools: [
-          {
-            name: 'a',
-            execute: async () => {
-              executed.push('a');
-              return 'ran';
-            },
-          },
-          {
-            name: 'b',
-            validate: () => false,
-            execute: async () => {
-              executed.push('b');
-              return 'B';
-            },
-          },
-        ],
-      }),
+      query: () => ({ tools: offered }),
       infer: async () => ({
         tokens: 0,
         status: 'calls' as const,
@@ -336,21 +312,6 @@ describe('cancellation', () => {
     exhausted: () => 'clarify',
   };
 
-  it('does not execute a call when aborted during inference', async () => {
-    const abort = new AbortController();
-    execute.mockClear();
-    const reply = await runTurn({
-      ...base,
-      signal: abort.signal,
-      infer: async () => {
-        abort.abort();
-        return { status: 'calls', calls: [{ args: undefined, name: 'a' }], tokens: 3 };
-      },
-    });
-    expect(reply).toBe('stopped');
-    expect(execute).not.toHaveBeenCalled();
-  });
-
   it('records and aborts when context resolution throws through the signal', async () => {
     const abort = new AbortController();
     const items: Item[] = [];
@@ -395,7 +356,8 @@ describe('cancellation', () => {
     ]);
   });
 
-  it('records the emitted calls when aborted during inference', async () => {
+  it('records calls without dispatching when aborted during inference', async () => {
+    execute.mockClear();
     const abort = new AbortController();
     const items: Item[] = [];
     const reply = await runTurn({

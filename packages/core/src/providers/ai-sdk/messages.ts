@@ -128,12 +128,15 @@ export async function fromAiSdkResult(result: {
       }
     }
   };
-  const invalid = invalidCallIds((toolCalls ?? []).map((call) => call.toolCallId));
+  // Only remote results need ID matching here. The turn checks all IDs before local dispatch.
+  const invalid = !truncated && toolCalls?.some(call => call.providerExecuted)
+    ? invalidCallIds(toolCalls.map(call => call.toolCallId))
+    : undefined;
   const calls = (toolCalls ?? []).map((call) => {
     // A truncated response is unvalidated: nothing in it executes and
     // partial provider-executed results do not replay.
     const id = call.toolCallId;
-    const eligible = !truncated && call.providerExecuted === true && id !== undefined && !invalid.has(id);
+    const eligible = !truncated && call.providerExecuted === true && id !== undefined && !invalid?.has(id);
     const successes = eligible ? (toolResults?.filter((result) => result.toolCallId === id) ?? []) : [];
     const failures = eligible
       ? (content?.filter((part) => part.type === 'tool-error' && part.toolCallId === id) ?? [])

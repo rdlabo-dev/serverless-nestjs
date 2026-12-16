@@ -98,6 +98,7 @@ Public
 - ModelCapabilities
 - ProviderOptions
 - defineProvider
+- openAICompatible
 
 ## @agent-inside/core/presentation
 
@@ -2778,6 +2779,12 @@ export interface DirectProvider<Id extends string> {
     };
 }
 export declare function defineProvider<const Id extends string>(options: ProviderOptions<Id>): DirectProvider<Id>;
+export declare function openAICompatible<const Id extends string>(options: {
+    baseURL: string;
+    apiKey: string;
+    model: Id;
+    reviewer?: string;
+}): DirectProvider<Id>;
 
 // providers/ai-sdk/agent.d.ts
 import { type Config, type ProtectedOptions } from '../../agent/create.js';
@@ -3216,8 +3223,7 @@ export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends ob
 };
 
 // routing/jev.d.ts
-import type { ChoiceQuestion, JevDecision } from '../providers/contract.js';
-import type { Tier } from './route-model.js';
+import type { ChoiceQuestion, JevDecision, Tier } from '../providers/contract.js';
 export declare function readChoice<K extends string>(answers: unknown, key: string, definition: {
     criteria: Partial<Record<K, string>>;
 }): {

@@ -24,19 +24,19 @@ export function managedTools(
   return {
     review: check,
     offer(tools: ToolSet) {
-      const scope = progress.scope;
-      const names = typeof scope === 'object' ? [scope.required] : scope === 'answer' ? [] : readNames;
-      advertised = scope === 'all' ? tools : Object.fromEntries(
+      const selection = progress.selection;
+      const names = selection.required ? [selection.required] : selection.reads ? readNames : [];
+      advertised = selection.all ? tools : Object.fromEntries(
         names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
       );
       const allowed = Object.keys(advertised);
-      const required = progress.requiresTool;
+      const required = !selection.replies;
       return {
         tools: advertised,
         hasTool: allowed.length > 0,
         required,
         restrict(inference: Inference) {
-          if (scope === 'all' || (!required && inference.status === 'answer')) return inference;
+          if (selection.all || (!required && inference.status === 'answer')) return inference;
           return restrictInference(progress.core, inference, allowed, maxParallelReads);
         },
       };

@@ -1,7 +1,7 @@
 """Local Python host for the shared Rust turn core."""
 import asyncio
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import inspect
 import json
 import uuid
@@ -14,17 +14,32 @@ _TYPES = {str: "string", int: "integer", bool: "boolean"}
 
 
 @dataclass(frozen=True)
+class Usage:
+    input_tokens: int | None
+    output_tokens: int | None
+    total_tokens: int | None
+    cost: float | None
+
+
+@dataclass(frozen=True)
 class Result:
     text: str | None
     finish_reason: str
     total_tokens: int | None
     cost: float | None = None
+    run_id: str = field(default_factory=lambda: str(uuid.uuid4()), compare=False)
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+    @property
+    def usage(self) -> Usage:
+        return Usage(self.input_tokens, self.output_tokens, self.total_tokens, self.cost)
 
 
 @dataclass(frozen=True)
 class Metered:
     value: object
-    tokens: int
+    tokens: int | None
     charge: dict | None = None
 
 
@@ -212,11 +227,25 @@ class Agent:
                      grant, active, operation, steering):
         history = []
         request = {}
+        counts = {"inputTokens": 0, "outputTokens": 0}
+
+        def account(metadata):
+            charge = metadata.get("charge") or {}
+            for name, total in counts.items():
+                count = charge.get(name) if isinstance(charge, dict) else None
+                counts[name] = total + count if total is not None and type(count) is int and count >= 0 else None
+
+        def finish(reason):
+            return Result(request.get("complete"), reason, request["totalTokens"], request["cost"],
+                          input_tokens=counts["inputTokens"], output_tokens=counts["outputTokens"])
+
         classify = callable(routing)
         if classify:
             active["pending"] = {}
             routing = await _invoke(routing) if saved is None else None
         response, usage = _unpack(routing)
+        if usage or (isinstance(response, dict) and "classification" in response):
+            account(usage)
         if grant:
             if classify and not usage:
                 raise ValueError("A budgeted classifier must report usage")
@@ -260,6 +289,7 @@ class Agent:
                     history=_visible(history, view["generation"]), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
+                account(usage)
                 active["pending"] = usage
                 if "failure" in usage:
                     continue
@@ -289,6 +319,7 @@ class Agent:
                     tools=deepcopy(self._tools), history=_visible(history, view["review"]),
                 )
                 response, usage = _unpack(response)
+                account(usage)
                 active["pending"] = usage
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
@@ -319,8 +350,8 @@ class Agent:
                 if request.get("steerable"):
                     usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
             elif "complete" in request:
-                return Result(request["complete"], "completed", request["totalTokens"], request["cost"])
+                return finish("completed")
             else:
                 if "pending" in request and await _invoke(journal.pending, request["pending"]) is not True:
-                    return Result(None, "thread_conflict", request["totalTokens"], request["cost"])
-                return Result(None, request["stop"], request["totalTokens"], request["cost"])
+                    return finish("thread_conflict")
+                return finish(request["stop"])

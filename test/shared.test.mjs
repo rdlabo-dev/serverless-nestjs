@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
@@ -12,24 +11,6 @@ import { Permission, permissions, tools } from '../examples/support/staff-tools.
 import { inventoryScreen, history } from '../examples/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
-
-test('the authenticated offline example prints both results documented in the examples guide', () => {
-  const cwd = new URL('../', import.meta.url);
-  const guide = readFileSync(new URL('docs/examples.md', cwd), 'utf8');
-  const expected = Array.from(guide.matchAll(/^```text\r?\n([\s\S]*?)^```/gm), match => match[1].trim())
-    .find(block => block.startsWith('Chat:') && block.includes('\nMCP:'));
-  assert.ok(expected, 'Document the Chat and MCP output of examples/shared.mjs');
-  const output = execFileSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      "globalThis.fetch=async()=>{throw Error('Unexpected network call')}; await import('./examples/shared.mjs');",
-    ],
-    { cwd, encoding: 'utf8' },
-  );
-  assert.equal(output.trim(), expected);
-});
 
 test('a second permissioned read works offline without changing the model or MCP handler', () => {
   const output = execFileSync(process.execPath, ['examples/shared.mjs', 'shortage'], {

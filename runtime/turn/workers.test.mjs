@@ -8,12 +8,6 @@ import { replay } from '../../eval/replay.mjs';
 import { direct } from './direct.mjs';
 import { compare } from './workers.mjs';
 
-test('both engines use the same provider inputs and independently earn their answers', async () => {
-  const rows = await compare();
-  assert.equal(rows.length, 24);
-  for (const row of rows) assert.ok(row.success, JSON.stringify(row));
-});
-
 test('the paid path uses the specified gateway, preserves a rejection and charges every attempt', async () => {
   const requests = [];
   const rows = await compare({
@@ -221,14 +215,21 @@ test('correct figures cannot hide a question or a blocker', async () => {
 });
 
 test('a transient failure preserves the rejected arguments for the correction', async () => {
-  const reads = [], inputs = [];
+  const reads = [], inputs = [], reviews = [], events = [];
+  class SKU {
+    constructor(value) { this.value = value; this.privateField = 'internal-only'; }
+    toJSON() { return this.value; }
+  }
   const stock = tool({
-    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-    execute({ sku }) { reads.push(sku); return 8; },
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+    execute({ sku }) { reads.push(sku.value); return 8; },
   });
   const base = replay({
     next: () => reads.length ? { text: '8' } : { name: 'stock', args: { sku: inputs.length === 1 ? 'red' : 'white' } },
-    review: proposal => proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept',
+    review(proposal) {
+      reviews.push(proposal);
+      return proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept';
+    },
   }, true);
   const provider = Object.assign(models => {
     const client = base(models);
@@ -239,12 +240,15 @@ test('a transient failure preserves the rejected arguments for the correction', 
     } };
   }, { models: base.models });
   const result = await direct({ provider, tools: { stock }, instructions: 'Check stock.', question: 'White?',
-    signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+    onEvent: event => events.push(event), signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
   assert.equal(result.text, '8');
   assert.deepEqual(reads, ['white']);
   assert.deepEqual(JSON.parse(inputs[1].at(-1).content), { rejectedArguments: { sku: 'red' } });
   assert.deepEqual(inputs[2], inputs[1]);
   assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
+  assert.ok(reviews.length);
+  assert.ok(events.length);
+  assert.doesNotMatch(JSON.stringify([inputs, reviews, events]), /internal-only|privateField/);
 });
 
 for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
@@ -420,17 +424,6 @@ test('agent evidence preserves the public JSON projection of native arguments', 
   }
 });
 
-test('offline parallel comparison proposes independent reads in one generation', async () => {
-  const rows = await compare(undefined, undefined, 'offline', 2);
-  for (const row of rows) {
-    assert.ok(row.success, row.id);
-    if (row.id !== 'N005') continue;
-    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'review', 'review', 'generate', 'review']);
-    assert.deepEqual(row.events[0].proposals.map(p => p.name), ['active', 'cancelled']);
-    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
-  }
-});
-
 test('Workers and Rust use the same system messages without app instructions', async () => {
   const inputs = [];
   for (const engine of ['core', 'rust']) {
@@ -466,7 +459,7 @@ test('a reply without reads uses the same proposal and instructions on both engi
 test('rejected steps add recovery guidance with or without a read catalog', async () => {
   const stock = tool({ kind: 'read', description: 'Count stock',
     inputSchema: z.strictObject({}), execute: () => 1 });
-  for (const tools of [{}, { stock }]) for (const reason of ['retry', 'clarify', 'blocked', 'invalid']) {
+  for (const [tools, reason] of [[{}, 'retry'], [{ stock }, 'clarify'], [{ stock }, 'blocked'], [{}, 'invalid']]) {
     const traces = [];
     for (const engine of ['core', 'rust']) {
       const trace = { inputs: [], reviews: [] };

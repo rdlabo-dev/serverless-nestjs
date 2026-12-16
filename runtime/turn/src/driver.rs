@@ -2,7 +2,7 @@
 // and partial dispatch. Flow owns the shared rules for both host protocols.
 use crate::engine::{self, *};
 use crate::signals::SIGNALS;
-use crate::{Command, Draft, Outcome, Reason, Restriction, Scope, Verdict};
+use crate::{Command, Draft, Outcome, Reason, Restriction, Verdict};
 
 pub struct State {
     flow: Flow<u32>,
@@ -70,7 +70,8 @@ impl State {
         }
         if left > 0.
             && (has_tool
-                || (!self.flow.scope.requires_tool() && (text || self.outcome == Outcome::Accept)))
+                || (self.flow.scope.selection().replies
+                    && (text || self.outcome == Outcome::Accept)))
         {
             return true;
         }
@@ -320,17 +321,17 @@ impl State {
             Recovery::Delay(ms) => ms as f64,
         }
     }
-    pub fn scope(&mut self) -> Scope {
-        match self.flow.scope {
-            Access::All => Scope::All,
-            Access::Reads => Scope::Reads,
-            Access::Lookup => Scope::Lookup,
-            Access::Required => Scope::Required,
-            Access::Answer | Access::Stop => Scope::Answer,
-        }
+    pub fn offers_all(&mut self) -> bool {
+        self.flow.scope.selection().all
     }
-    pub fn required(&mut self) -> bool {
-        self.flow.scope.requires_tool()
+    pub fn offers_reads(&mut self) -> bool {
+        self.flow.scope.selection().reads
+    }
+    pub fn offers_named(&mut self) -> bool {
+        self.flow.scope.selection().named
+    }
+    pub fn offers_replies(&mut self) -> bool {
+        self.flow.scope.selection().replies
     }
     pub fn select(&mut self) -> bool {
         if self.flow.scope != Access::All {
@@ -496,7 +497,7 @@ mod tests {
         turn.redirect();
         assert!(!turn.evidence());
         assert_eq!(turn.generation(), 0);
-        assert_eq!(turn.scope(), Scope::All);
+        assert!(turn.offers_all());
     }
 
     #[test]

@@ -44,7 +44,6 @@ binding! {
     enum Restriction {Allow,Empty,Multiple,Unavailable}
     enum Reason {None,Multiple,Unavailable,Invalid}
     enum Outcome {Accept,Retry,Arguments,Lookup,Clarify,Blocked,Unavailable,Exhausted}
-    enum Scope {All,Reads,Lookup,Required,Answer}
     enum Draft {Generate,Parse,Review,Accept,Stop}
     fn start(limit: f64) -> ();
     fn budget(limit: f64, retries: f64) -> ();
@@ -73,8 +72,10 @@ binding! {
     fn remaining() -> f64;
     fn admit(retry: bool,  allowed: bool) -> bool;
     fn recover(safe: bool, reason: usize, present: bool, ms: f64) -> f64;
-    fn scope() -> Scope;
-    fn required() -> bool;
+    fn offers_all() -> bool;
+    fn offers_reads() -> bool;
+    fn offers_named() -> bool;
+    fn offers_replies() -> bool;
     fn select() -> bool;
     fn preview_matches(saved: u32, current: u32) -> bool;
     fn redirect() -> ();

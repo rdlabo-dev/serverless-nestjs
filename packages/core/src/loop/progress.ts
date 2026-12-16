@@ -1,4 +1,4 @@
-import { Outcome, Scope } from './abi.js';
+import { Outcome } from './abi.js';
 import { binding, runtime, type Binding } from './runtime.js';
 import prompts from './prompts.js';
 import type { Repair } from './repair.js';
@@ -14,11 +14,6 @@ const repairs: Partial<Record<Outcome, Repair>> = {
   [Outcome.Retry]: 'retry', [Outcome.Arguments]: 'arguments', [Outcome.Lookup]: 'lookup',
   [Outcome.Clarify]: 'clarify', [Outcome.Blocked]: 'blocked',
 };
-const scopes = {
-  [Scope.All]: 'all', [Scope.Reads]: 'reads', [Scope.Lookup]: 'lookup',
-  [Scope.Required]: 'required', [Scope.Answer]: 'answer',
-} as const;
-
 export function turnProgress(restoredReads = false) {
   const instance = runtime();
   const { core, id } = instance;
@@ -41,11 +36,17 @@ export function turnProgress(restoredReads = false) {
     canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {
       return !!core.can_generate(remaining, hasTool, reply === 'text');
     },
-    get scope() {
-      const scope = scopes[core.scope()];
-      return scope === 'required' ? { required: selected! } : scope;
+    get selection() {
+      return {
+        all: !!core.offers_all(),
+        reads: !!core.offers_reads(),
+        replies: !!core.offers_replies(),
+        required: core.offers_named() ? selected : undefined,
+      };
     },
-    get requiresTool() { return !!core.required(); },
+    get replyOnly() {
+      return !core.offers_reads() && !core.offers_named();
+    },
     get repair() {
       const reason = repairs[core.outcome()];
       return reason ? { status: 'repair', reason, call: proposal } as const : undefined;

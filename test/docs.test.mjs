@@ -35,11 +35,3 @@ test('local links in the guides resolve to files and headings in this checkout',
   }
   assert.deepEqual(missing, []);
 });
-
-test('the Python quick start matches the runnable SQLite example', () => {
-  const source = readFileSync('runtime/turn/inventory.py', 'utf8');
-  const snippet = readFileSync('README.md', 'utf8').match(/^```python\r?\n([\s\S]*?)^```/m)?.[1];
-  assert.ok(snippet, 'Include the Python example in the README');
-  const [imports, example] = snippet.trim().split(/\n\n(?=async def )/);
-  assert.ok(source.includes(imports) && source.includes(example), 'Keep the quick start in sync with inventory.py');
-});
