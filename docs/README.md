@@ -10,6 +10,8 @@ The npm packages run TypeScript. Python uses the Rust core and currently
 requires a source build. Swift and Kotlin are desktop replay targets.
 The integration guides below cover the JavaScript and TypeScript packages.
 
+[Portable tool contract and conformance status](tool-contract.md)
+
 ## JavaScript and TypeScript
 
 [Installation and dependencies](install.md) · [Runnable examples](examples.md) · [API reference](api.md)

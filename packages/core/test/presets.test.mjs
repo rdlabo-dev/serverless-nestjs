@@ -525,3 +525,45 @@ test('SDK handler mutation cannot rewrite evidence for generation or final revie
     assert.equal(response.content[0].output.value, 12);
   }
 });
+
+test('an async inventory lookup exposes only its last yield after one normalization', async () => {
+  const { provider, calls } = fixture();
+  let validations = 0;
+  const stock = tool({
+    inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => {
+      validations++;
+      return { sku: sku.toUpperCase() };
+    }),
+    async *execute(input, options) {
+      assert.equal(input.sku, 'RED');
+      assert.ok(options.toolCallId);
+      yield 'intermediate inventory';
+      yield 12;
+      return 13;
+    },
+  });
+  await createAgent({ provider, tools: { stock } }).run('Stock?');
+  assert.equal(validations, 1);
+  for (const messages of [calls.at(-2).input.messages, calls.at(-1).input.state.messages]) {
+    assert.equal(messages.at(-1).content[0].output.value, 12);
+    assert.doesNotMatch(JSON.stringify(messages), /intermediate inventory/);
+  }
+});
+
+test('empty and interrupted inventory streams never commit an intermediate value', async () => {
+  const { fromAiSdkTool } = await import('@agent-inside/core/ai-sdk');
+  const controller = new AbortController();
+  const lookup = await fromAiSdkTool('stock', tool({
+    inputSchema: z.object({ sku: z.string() }),
+    async *execute({ sku }, { abortSignal }) {
+      if (sku === 'empty') return;
+      yield 12;
+      controller.abort();
+      abortSignal.throwIfAborted();
+    },
+  }));
+  const request = { messages: [], abortSignal: controller.signal };
+  const run = (sku) => lookup.execute({ name: 'stock', args: { sku } }, request);
+  assert.equal(await run('empty'), undefined);
+  await assert.rejects(run('red'), { name: 'AbortError' });
+});
