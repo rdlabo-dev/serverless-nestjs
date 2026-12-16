@@ -73,7 +73,7 @@ export function turnGeneration(options: {
   };
 }
 
-function wait(ms: number, signal?: AbortSignal) {
+export function wait(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve) => {
     const finish = () => {
       clearTimeout(timer);
