@@ -108,7 +108,8 @@ for (const workers of [true, false]) {
         rubrics.push(questions.review);
         const name = proposal.calls?.[0].name;
         reviewed.push(name ?? 'answer');
-        return name === 'reserve' ? 'retry' : 'accept';
+        if (name === 'reserve') return 'retry';
+        return !workers && reviewed.length === 3 ? 'clarify' : 'accept';
       },
     }, workers);
     const reserve = tool({
@@ -120,11 +121,11 @@ for (const workers of [true, false]) {
     const agent = (workers ? direct : createAgent)({
       [workers ? 'model' : 'provider']: connection, tools: { reserve },
     });
-    const result = await agent.run('Go ahead', workers ? {} : { output: z.strictObject({ question: z.string() }) });
+    const result = await agent.run('Go ahead', workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } });
     assert.deepEqual(effects, []);
-    assert.deepEqual(reviewed, ['reserve', 'reserve', workers ? 'ask_user' : 'answer']);
+    assert.deepEqual(reviewed, ['reserve', 'reserve', ...(workers ? ['ask_user'] : ['answer', 'answer'])]);
     assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
-    assert.deepEqual(rubrics[2], reviewQuestion('question'));
+    for (const rubric of rubrics.slice(2)) assert.deepEqual(rubric, reviewQuestion('question'));
     assert.equal(result.finishReason, 'completed');
     assert.equal(workers ? result.text : result.output.question, question);
   });

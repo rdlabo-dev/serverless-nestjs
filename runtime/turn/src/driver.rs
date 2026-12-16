@@ -491,6 +491,9 @@ impl State {
         }
         self.outcome == Accept
     }
+    pub fn retry_question(&self) -> bool {
+        self.flow.retry_question
+    }
     pub fn repeated(&mut self, key: u32) -> bool {
         self.flow.rejected.contains(&key)
     }

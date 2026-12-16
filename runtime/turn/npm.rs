@@ -102,6 +102,7 @@ binding! {
     fn outcome() -> Outcome;
     fn record(code: u32, key: u32, call: bool, read: bool, restored: bool) -> bool;
     fn can_generate(left: f64, has_tool: bool, text: bool) -> bool;
+    fn retry_question() -> bool;
     fn repeated(key: u32) -> bool;
     fn evidence() -> bool;
     fn compact_output(bytes: usize) -> bool;

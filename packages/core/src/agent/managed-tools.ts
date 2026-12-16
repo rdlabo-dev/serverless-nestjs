@@ -20,7 +20,7 @@ export function managedTools(
   let advertised: ToolSet = {};
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
-    if ('answer' in proposal && progress.clarifyingRejectedCall)
+    if ('answer' in proposal && progress.core.retry_question())
       return review(proposal, messages, 'question');
     if (!call) return review(proposal, messages);
     return review(proposal, messages, undefined, advertised[call.name]?.description, reads.find(t => t.name === call.name)?.parameters);
