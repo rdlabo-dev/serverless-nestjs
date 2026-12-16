@@ -180,6 +180,7 @@ export function bindAgent(
               error.cause,
               error,
               observation.journal,
+              session.budgetScope,
             );
             if (paused.finishReason !== 'interrupted') return paused;
             fresh = false;

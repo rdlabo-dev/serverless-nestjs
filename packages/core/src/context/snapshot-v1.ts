@@ -84,10 +84,10 @@ const checkpoint = object({
 const command = { delegated: literal(true), interruptId: text, name: text, version: text };
 const interrupt = choice('oneOf',
   object({
-    ...command, state: literal('pending'), summary: text, expiresAt: count, budgetScope: text,
+    ...command, state: literal('pending'), summary: text, expiresAt: count, budgetScope: text, tokenScope: text,
     resourceVersion: text, input: text, args: text,
-  }, ['delegated', 'budgetScope']),
-  object({ ...command, state: literal('claimed'), budgetScope: text }, ['delegated', 'budgetScope']),
+  }, ['delegated', 'budgetScope', 'tokenScope']),
+  object({ ...command, state: literal('claimed'), budgetScope: text, tokenScope: text }, ['delegated', 'budgetScope', 'tokenScope']),
   object({ interruptId: text, state: states('completed', 'declined', 'expired', 'invalidated') }),
 );
 const execution = object({
