@@ -291,6 +291,23 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "missing token count"):
             await Agent(None).run("ready", max_tokens=1, routing={"classification": None})
 
+    async def test_zero_generations_preserves_the_python_stop_reason(self):
+        result = await Agent(None).run("ready", max_steps=0)
+        self.assertEqual(result.finish_reason, "max_steps")
+
+    async def test_invalid_limits_stop_before_classification(self):
+        def classify():
+            invoked.append(True)
+            return Metered({"classification": None}, 1, {"cost": 0.01})
+
+        for limits in ({"max_parallel_reads": 3}, {"max_parallel_reads": False},
+                       {"max_tokens": 2**53}, {"max_steps": True}, {"max_steps": 2**32}):
+            with self.subTest(limits=limits):
+                invoked = []
+                with self.assertRaises(ValueError):
+                    await Agent(None).run("ready", routing=classify, **limits)
+                self.assertEqual(invoked, [])
+
     async def test_zero_tokens_prevent_classification(self):
         account = Account()
         result = await Agent(None).run("ready", budget=account, max_tokens=0,
@@ -298,13 +315,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.finish_reason, "budget_exceeded")
         self.assertEqual(account.attempts, [])
 
-    async def test_configuration_error_before_classification_releases_hold(self):
+    async def test_configuration_error_before_classification_never_reserves(self):
         account = Account()
         with self.assertRaises(ValueError):
             await Agent(None).run("ready", max_parallel_reads=3, budget=account)
-        self.assertFalse(account.snapshot["unpriced"])
-        self.assertFalse(account.snapshot["unknownTokens"])
-        self.assertEqual(account.attempts, [])
+        self.assertIsNone(account.snapshot)
 
     async def test_classifier_failure_still_settles_reported_usage(self):
         account = Account()

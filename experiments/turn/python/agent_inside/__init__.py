@@ -110,11 +110,9 @@ async def _invoke(fn, /, *args, **kwargs):
     return await result if inspect.isawaitable(result) else result
 
 
-def _visible(history, view, *, generation=False):
+def _visible(history, plan):
     """Apply Rust's indices to adjacent proposal/results pairs in the native transcript."""
     rows = []
-    hidden = set(view["hidden"])
-    reduced = view["reduced"] if generation else {}
     offset = 0
     for row in history:
         if "results" not in row:
@@ -122,14 +120,14 @@ def _visible(history, view, *, generation=False):
             continue
         proposal = rows.pop()
         group = row["results"]
-        indices = [i for i in range(len(group)) if offset + i not in hidden]
+        indices = [i for i in range(len(group)) if str(offset + i) in plan]
         if indices:
             rows.append({"proposal": {"calls": [proposal["proposal"]["calls"][i] for i in indices]},
                          "verdicts": [proposal["verdicts"][i] for i in indices]})
             values = []
             for i in indices:
-                key = str(offset + i)
-                values.append(reduced.get(key, view["omitted"].get(key, group[i])))
+                replacement = plan[str(offset + i)]
+                values.append(group[i] if replacement is None else replacement)
             rows.append({"results": values})
         offset += len(group)
     return deepcopy(rows)
@@ -159,9 +157,10 @@ class Agent:
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
                   max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None) -> Result:
-        if max_tokens is not None and (type(max_tokens) is not int or not 0 <= max_tokens < 2**53):
-            raise ValueError("invalid token limit")
-        turn = Turn(max_steps, self._catalog)
+        limits = {"maxSteps": max_steps, "maxTokens": max_tokens, "maxParallelReads": max_parallel_reads}
+        if any(value is not None and type(value) is not int for value in limits.values()):
+            raise ValueError("invalid_limit")
+        turn = Turn.configured(_wire(limits), self._catalog)
         if on_event is not None:
             turn.watch()
 
@@ -182,7 +181,7 @@ class Agent:
                 # A synchronous observer can also cancel the current task.
                 await asyncio.sleep(0)
 
-        if callable(routing) and (max_tokens == 0 or max_steps == 0):
+        if callable(routing) and not turn.can_classify():
             routing = None
         saved = await _invoke(journal.load) if journal is not None else None
         grant = None
@@ -200,8 +199,8 @@ class Agent:
                 return Result(None, "budget_exceeded", 0, 0)
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
-            return await self._drive(turn, publish, question, max_tokens, routing, journal, saved, prior,
-                                     max_parallel_reads, grant, active, operation, steering)
+            return await self._drive(turn, publish, question, routing, journal, saved, prior,
+                                     grant, active, operation, steering)
         except BaseException as error:
             await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
             raise
@@ -209,8 +208,8 @@ class Agent:
             if grant:
                 await asyncio.shield(update(pending=active.get("pending")))
 
-    async def _drive(self, turn, publish, question, max_tokens, routing, journal, saved, prior,
-                     max_parallel_reads, grant, active, operation, steering):
+    async def _drive(self, turn, publish, question, routing, journal, saved, prior,
+                     grant, active, operation, steering):
         history = []
         request = {}
         classify = callable(routing)
@@ -223,8 +222,6 @@ class Agent:
                 raise ValueError("A budgeted classifier must report usage")
             active["pending"] = usage.copy() if usage else None
             usage["grant"] = grant
-        if max_parallel_reads is not None:
-            usage["maxParallelReads"] = max_parallel_reads
         if prior:
             usage["dialogue"] = {"question": question, "prior": prior}
         if operation is not None:
@@ -235,14 +232,14 @@ class Agent:
             # Deliver pending cancellation before claiming or dispatching work,
             # even when the preceding callback was synchronous.
             await asyncio.sleep(0)
-            receipt = {"value": response, "maxTokens": max_tokens, **usage}
+            receipt = {"value": response, **usage}
             if request.get("steerable") and steering is not None and "failure" not in usage:
                 receipt["steer"] = steering.peek()
             encoded = _wire(receipt)
             active.clear()
             request = json.loads(turn.step(encoded))
             await publish(request.get("events", ()))
-            usage, max_tokens = {}, None
+            usage = {}
             if "generate" in request:
                 data = request["generate"]
                 if "redirect" in data:
@@ -260,7 +257,7 @@ class Agent:
                 active["pending"] = {}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
-                    history=_visible(history, view, generation=True), tier=data["tier"],
+                    history=_visible(history, view["generation"]), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
                 active["pending"] = usage
@@ -289,7 +286,7 @@ class Agent:
                 active["pending"] = {}
                 response = await _invoke(
                     self._provider.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
-                    tools=deepcopy(self._tools), history=_visible(history, view),
+                    tools=deepcopy(self._tools), history=_visible(history, view["review"]),
                 )
                 response, usage = _unpack(response)
                 active["pending"] = usage

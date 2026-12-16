@@ -68,6 +68,10 @@ impl Turn {
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl Turn {
+    #[wasm_bindgen(js_name = canClassify)]
+    pub fn can_classify_js(&self) -> bool {
+        self.can_classify()
+    }
     pub fn watch(&mut self) {
         if matches!(self.phase, Phase::Start) {
             self.events = Some(Default::default());
@@ -79,6 +83,17 @@ impl Turn {
     pub fn finish(&mut self, cancelled: bool) -> String {
         self.interrupt(cancelled)
     }
+    #[wasm_bindgen(js_name = configured)]
+    pub fn configured_js(limits: &str, definitions: &str) -> Result<Self, String> {
+        let turn = Self::configured(limits, definitions)?;
+        // Workers requires at least one generation. Python also permits
+        // zero generations, e.g. when recovering a claimed operation.
+        if turn.remaining == 0 {
+            return Err("invalid_limit".into());
+        }
+        Ok(turn)
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
         super::start(steps, definitions).map_err(String::from)
@@ -94,6 +109,10 @@ impl Turn {
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymethods]
 impl Turn {
+    #[pyo3(name = "can_classify")]
+    fn can_classify_py(&self) -> bool {
+        self.can_classify()
+    }
     fn watch(&mut self) {
         if matches!(self.phase, Phase::Start) {
             self.events = Some(Default::default());
@@ -105,6 +124,12 @@ impl Turn {
     fn finish(&mut self, cancelled: bool) -> String {
         self.interrupt(cancelled)
     }
+    #[staticmethod]
+    #[pyo3(name = "configured")]
+    fn configured_py(limits: &str, definitions: &str) -> PyResult<Self> {
+        Self::configured(limits, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
     #[new]
     fn new(steps: u32, definitions: &str) -> PyResult<Self> {
         super::start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)

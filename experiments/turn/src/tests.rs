@@ -342,7 +342,9 @@ fn restarted_page_hides_only_older_pages_of_its_query() {
             .advance(json!([{"text":text,"nextCursor":null,"restarted":restarted}]))
             .unwrap();
     }
-    assert_eq!(next["generate"]["view"]["hidden"], json!([0]));
+    for stage in ["generation", "review"] {
+        assert_eq!(next["generate"]["view"][stage], json!({"1":null,"2":null}));
+    }
 }
 
 #[test]
@@ -404,4 +406,78 @@ fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
         step(&mut winner, json!({"value":true}))["execute"],
         json!([action])
     );
+}
+
+#[test]
+fn generation_and_review_have_independent_projection_plans() {
+    let mut t = inventory();
+    t.advance(Value::Null).unwrap();
+    let mut next = Value::Null;
+    for (sku, output) in [("red", "x".repeat(17000)), ("blue", "y".repeat(400))] {
+        t.advance(json!({"calls":[{"name":"stock","args":{"sku":sku}}]}))
+            .unwrap();
+        t.advance(json!("accept")).unwrap();
+        next = t.advance(json!([output])).unwrap();
+    }
+    let view = &next["generate"]["view"];
+    assert_eq!(view["review"]["0"]["originalBytes"], 17002);
+    assert_eq!(view["generation"], view["review"]);
+    let retry = t.failure(json!({"reason":"context_length_exceeded","replaySafe":true}));
+    let retry = &retry["generate"]["view"];
+    assert_eq!(retry["generation"]["1"]["originalBytes"], 402);
+    assert_eq!(retry["generation"]["0"], view["review"]["0"]);
+    assert_eq!(retry["review"], view["review"]);
+    assert_eq!(retry["review"].get("1"), Some(&Value::Null));
+}
+
+#[test]
+fn configured_limits_are_applied_before_the_first_request() {
+    let mut t =
+        Turn::configured(r#"{"maxSteps":3,"maxTokens":5,"maxParallelReads":1}"#, "[]").unwrap();
+    let next: Value = serde_json::from_str(&t.step_json(r#"{"value":null}"#).unwrap()).unwrap();
+    assert_eq!(next["generate"]["maxParallelReads"], 1);
+    let stop = t
+        .step_json(r#"{"value":{"text":"ok"},"tokens":5}"#)
+        .unwrap();
+    assert!(stop.contains("budget_exceeded"));
+    for limits in [
+        r#"{"maxSteps":4294967296}"#,
+        r#"{"maxSteps":1,"maxTokens":9007199254740992}"#,
+        r#"{"maxSteps":1,"maxParallelReads":3}"#,
+    ] {
+        assert_eq!(Turn::configured(limits, "[]").err(), Some("invalid_limit"));
+    }
+}
+
+#[test]
+fn a_start_receipt_cannot_expand_the_configured_read_limit() {
+    let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
+    let mut turn = Turn::configured(r#"{"maxSteps":3,"maxParallelReads":1}"#, catalog).unwrap();
+    let request = turn
+        .step_json(r#"{"value":null,"maxParallelReads":2}"#)
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&request).unwrap()["generate"]["maxParallelReads"],
+        1
+    );
+    let pair = json!({"value":{"calls":[
+        {"name":"stock","args":{"sku":"red"}},
+        {"name":"stock","args":{"sku":"blue"}}
+    ]}});
+    let result = turn.step_json(&pair.to_string()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&result).unwrap()["rejection"],
+        "multiple_calls"
+    );
+}
+
+#[test]
+fn classification_needs_a_generation_and_token_capacity() {
+    for (steps, tokens, allowed) in [(0, 1, false), (1, 0, false), (1, 1, true)] {
+        let mut turn = start(steps, "[]").unwrap();
+        turn.set_limits(Some(tokens), None).unwrap();
+        assert_eq!(turn.can_classify(), allowed);
+        turn.step_json(r#"{"value":null}"#).unwrap();
+        assert!(!turn.can_classify());
+    }
 }

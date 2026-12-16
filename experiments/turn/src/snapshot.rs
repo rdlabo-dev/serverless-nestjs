@@ -65,35 +65,39 @@ impl Snapshots {
 
     // Match Core's structured output budget. The notice and framing do not
     // count against it. Compression affects generation only, not review.
-    pub fn view(&self) -> Value {
+    // Each visible dispatch index maps to its replacement, or null to keep
+    // the original host value. Hidden pages are absent from both plans.
+    fn project(&self) -> (Value, bool) {
         let mut remaining = 16384;
-        let mut hidden = vec![];
-        let mut omitted = serde_json::Map::new();
-        let mut reduced = serde_json::Map::new();
+        let mut review = serde_json::Map::new();
+        let mut generation = serde_json::Map::new();
+        let mut shrunk = false;
         for (i, row) in self.rows.iter().enumerate().rev() {
             if row.hidden {
-                hidden.push(i);
-            } else if row.bytes > remaining {
-                omitted.insert(
-                    i.to_string(),
-                    json!({"completed":true,"outputOmitted":true,"originalBytes":row.bytes}),
-                );
+                continue;
+            }
+            let replacement = if row.bytes > remaining {
+                json!({"completed":true,"outputOmitted":true,"originalBytes":row.bytes})
             } else {
                 remaining -= row.bytes;
-                if i < self.compressed {
-                    if let Some(summary) = &row.reduced {
-                        reduced.insert(i.to_string(), summary.clone());
-                    }
-                }
-            }
+                Value::Null
+            };
+            let reduced = (replacement.is_null() && i < self.compressed)
+                .then_some(row.reduced.as_ref())
+                .flatten();
+            shrunk |= reduced.is_some();
+            generation.insert(i.to_string(), reduced.unwrap_or(&replacement).clone());
+            review.insert(i.to_string(), replacement);
         }
-        json!({"hidden":hidden,"omitted":omitted,"reduced":reduced})
+        (json!({"generation": generation,"review":review}), shrunk)
+    }
+
+    pub fn view(&self) -> Value {
+        self.project().0
     }
 
     pub fn shrink(&mut self) -> bool {
         self.compressed = self.rows.len();
-        self.view()["reduced"]
-            .as_object()
-            .is_some_and(|m| !m.is_empty())
+        self.project().1
     }
 }

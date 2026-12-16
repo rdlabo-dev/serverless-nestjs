@@ -146,3 +146,19 @@ test('Rust drops stale notices in the next generation and seals a cancelled stre
     turn.free();
   }
 });
+
+test('invalid limits prevent even a metered classifier from starting', async () => {
+  let calls = 0;
+  const routing = () => { calls++; return { value: null, tokens: 1, cost: 0.01 }; };
+  for (const overrides of [
+    { maxParallelReads: 3 }, { maxParallelReads: false }, { maxTokens: 2 ** 53 },
+    { maxSteps: true }, { maxSteps: 2 ** 32 }, { maxSteps: 0 }, { maxSteps: 1.25 }, { maxTokens: null },
+  ]) {
+    await assert.rejects(direct({
+      provider: workersProvider({ async run() { throw Error('unexpected generation'); } }, 'qa'),
+      tools: {}, question: 'Ready?', routing,
+      limits: { maxSteps: 1, ...overrides }, signal: new AbortController().signal,
+    }), { code: 'invalid_limit' });
+  }
+  assert.equal(calls, 0);
+});
