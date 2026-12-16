@@ -10,8 +10,9 @@ controlling what happens.
 
 **More capability, less to learn, less to do.**
 
-Before changing a journey or public API, ask what people can accomplish
-and what they no longer need to learn or do. Check both sides.
+When writing or reviewing **every PR**, ask what people can accomplish
+and what they need to learn or do before and after the change. Check both
+sides.
 
 - For the person using the app, reuse reliable, authorized context. Ask
   when ambiguity matters. Keep required decisions and approvals visible.
@@ -40,6 +41,9 @@ operation may be available through its UI, an in-app agent or MCP.
 ## Engineering guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
+Include the [impact assessment](CONTRIBUTING.md#review-every-pull-request)
+in the PR. Reviewers must verify it against the diff and question avoidable
+work. If neither workflow changes, a one-line reason suffices.
 
 - Keep a turn easy to follow from the user request to the result. A contributor should be able to find where a tool is authorized, executed and stopped without tracing a second implementation.
 - Keep Core and its public API small. Add a concept, export or tuning option only for a concrete need the existing API cannot meet. Explain the gap.
@@ -59,7 +63,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 
 ### Evaluation
 
-- Start behavior changes with a [user journey](eval/user-journeys.md). Record the expected outcome, forbidden effects and evidence. For UX or API changes, compare the steps and knowledge required before and after.
+- Start behavior changes with a [user journey](eval/user-journeys.md). Record the expected outcome, forbidden effects and evidence.
 - Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons. Unexpected writes or disclosure fail the case regardless of average scores.
 - Separate scripted replay from live measurements. Use synthetic fixtures and keep paid calls opt-in.
 - Compare quality, latency and cost together for routing changes. Establish a measured baseline before setting thresholds.
