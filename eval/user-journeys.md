@@ -122,6 +122,16 @@ changes which details can be shared. Do not count renamed cases as new coverage.
 - Report goals met out of goals attempted, by scenario and entry point.
   Score a correct clarification, refusal or handoff only when explicitly
   expected. A safe stop on a task that should succeed is still a missed goal.
+- For changes to the user experience or public API, show the same task
+  before and after. What can people do now? What did they have to know,
+  provide or repeat? Separate required decisions from avoidable questions.
+  For example, use the authorized plan on file when it uniquely identifies
+  the subscription. Ask which plan if two match. Keep approval for cancellation.
+- For developer effort, compare the smallest working examples with the same
+  permissions. Check which concepts, setup steps and custom glue are needed
+  to expose an existing function as a tool and reuse it through another entry
+  point. Count any work shifted to prompts or app code. Keep this comparison
+  in the PR. No new scoring framework is needed.
 - Count unnecessary prompts, model calls and elapsed time across all runs
   for one goal. Separate human wait from processing time. Count each charge
   once across retries and recovery. Keep unknown usage unknown.
