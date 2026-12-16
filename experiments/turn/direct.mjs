@@ -60,25 +60,44 @@ function reviewInput(question, messages, request, tool, call) {
   return { state, questions: { review } };
 }
 
-export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [] }) {
+export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget }) {
   // Wasm coerces steps to u32 and JSON maps non-finite numbers to null.
   // Reject lossy inputs before Rust applies the turn policy.
   if (!Number.isInteger(limits.maxSteps) || limits.maxSteps < 1 || limits.maxSteps > 0xffffffff ||
-      (limits.maxParallelReads !== undefined && !Number.isFinite(limits.maxParallelReads)) ||
-      (limits.maxTokens !== undefined && !Number.isFinite(limits.maxTokens))) invalid('invalid_limit');
+      (limits.maxParallelReads !== undefined && ![1, 2].includes(limits.maxParallelReads)) ||
+      (limits.maxTokens !== undefined && (!Number.isSafeInteger(limits.maxTokens) || limits.maxTokens < 0))) invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));
   let request;
+  const id = budget && crypto.randomUUID();
+  let grant, pendingCharge;
+  const update = data => budget.update(account =>
+    JSON.parse(turn.budget(JSON.stringify({ account, id, ...data }))));
   const step = (value, metadata) => {
     const steer = request?.steerable && !metadata?.failure ? steering?.peek() : undefined;
-    return JSON.parse(turn.step(JSON.stringify({ value, ...metadata, steer })));
+    const input = JSON.stringify({ value, ...metadata, steer });
+    pendingCharge = undefined;
+    return JSON.parse(turn.step(input));
   };
-  const receipt = ({ tokens, cost }) => ({ tokens, charge: { cost } });
+  const receipt = ({ tokens, cost, inputTokens, outputTokens, cachedInputTokens, usageStatus } = {}) => ({
+    tokens: budget && usageStatus === 'unknown' ? undefined : tokens,
+    charge: { cost, inputTokens, outputTokens, cachedInputTokens },
+  });
   const evidence = [];
   let messages, pending, history = [];
   try {
-    request = step(null, {
+    if (budget) {
+      const reservation = await update({ policy: budget.policy });
+      if (!reservation.granted) return { errorCode: 'budget_exceeded' };
+      grant = { tokens: reservation.tokens, cost: reservation.cost };
+    }
+    signal.throwIfAborted();
+    pendingCharge = {};
+    const route = typeof routing === 'function' ? await routing(signal) : { value: routing ?? null };
+    pendingCharge = typeof routing === 'function' ? receipt(route) : undefined;
+    request = step(route.value, {
+      grant, ...pendingCharge,
       dialogue: prior.length ? { question, prior } : undefined,
       terminalInstructions: instructions ?? '', maxTokens: limits.maxTokens, maxParallelReads: limits.maxParallelReads ?? 1,
     });
@@ -119,24 +138,28 @@ export async function direct({ provider, tools, instructions, limits, question, 
         const announce = selected && (async name => {
           if (!signal.aborted && g.tools.includes(name)) await selected(name);
         });
+        pendingCharge = {};
         const result = await transport({ input, tools: offered, model: provider.models[g.tier],
           required: g.required ?? undefined, maxParallelReads: g.maxParallelReads, signal }, announce);
+        pendingCharge = receipt(result);
         signal.throwIfAborted();
         if (result.status === 'unavailable') {
-          request = step(null, { ...receipt(result), failure: {
+          request = step(null, { ...pendingCharge, failure: {
             reason: result.reason, retryAfterMs: result.retryAfterMs, replaySafe: true,
           } });
           continue;
         }
         pending = await prepare(result, offered);
-        request = step(pending.proposal ?? null, { ...receipt(result), rejection: pending.rejection });
+        request = step(pending.proposal ?? null, { ...pendingCharge, rejection: pending.rejection });
       } else if (request.review) {
         const { tool, call } = pending.lookup(request.review);
         const input = reviewInput(question, messages, request, tool, call);
+        pendingCharge = {};
         const result = await jev(input, signal);
+        pendingCharge = receipt(result);
         const verdict = readChoice(result?.answers, 'review', input.questions.review)?.choice;
         if (!verdict) invalid('invalid_review');
-        request = step(verdict, receipt(result));
+        request = step(verdict, pendingCharge);
       } else if (request.execute) {
         const rows = await Promise.all(request.execute.map(async approved => {
           const { tool, call } = pending.lookup(approved);
@@ -151,6 +174,10 @@ export async function direct({ provider, tools, instructions, limits, question, 
       }
     }
   } finally {
-    turn.free();
+    try {
+      if (grant) await update({ pending: pendingCharge });
+    } finally {
+      turn.free();
+    }
   }
 }

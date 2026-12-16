@@ -14,4 +14,4 @@ python3 -m venv .venv
 .venv/bin/python -I inventory.py
 .venv/bin/python -I recovery.py
 node compare.mjs
-node --test grading.test.mjs rejection.test.mjs workers.test.mjs stream.test.mjs access.test.mjs
+node --test budget.test.mjs grading.test.mjs rejection.test.mjs workers.test.mjs stream.test.mjs access.test.mjs

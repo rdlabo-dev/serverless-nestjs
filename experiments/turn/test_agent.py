@@ -24,6 +24,17 @@ def call(name, **args):
     return {"name": name, "args": args}
 
 
+class Account:
+    policy = {"tokenLimit": 100, "costLimit": 1, "reserveTokens": 100, "reserveCost": 0.5}
+    snapshot = None
+
+    def update(self, change):
+        result = change(self.snapshot)
+        self.snapshot = result["account"]
+        self.attempts = result.get("attempts")
+        return result
+
+
 class Steering(list):
     def peek(self):
         return self[0] if self else None
@@ -275,6 +286,89 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal.claims, 2)
         self.assertEqual(writes, ["red"])
         self.assertEqual(approvals, [("reserve", "red")] * 2)
+
+    async def test_unmetered_classification_cannot_bypass_a_limit(self):
+        with self.assertRaisesRegex(ValueError, "missing token count"):
+            await Agent(None).run("ready", max_tokens=1, routing={"classification": None})
+
+    async def test_configuration_error_before_classification_releases_hold(self):
+        account = Account()
+        with self.assertRaises(ValueError):
+            await Agent(None).run("ready", max_parallel_reads=3, budget=account)
+        self.assertFalse(account.snapshot["unpriced"])
+        self.assertFalse(account.snapshot["unknownTokens"])
+        self.assertEqual(account.attempts, [])
+
+    async def test_classifier_failure_still_settles_reported_usage(self):
+        account = Account()
+        def classify():
+            return Metered(ProviderFailure("transient"), 7, {"cost": 0.03})
+        result = await Agent(None).run("ready", budget=account, routing=classify)
+        self.assertEqual(result.finish_reason, "unavailable")
+        self.assertEqual(account.snapshot["tokens"], 7)
+        self.assertEqual(account.snapshot["usd"], "0.03")
+        self.assertEqual([a["stage"] for a in account.attempts], ["classify"])
+
+    async def test_account_prices_classification_failed_generation_retry_and_review(self):
+        account = Account()
+        def classify():
+            return Metered({"classification": {"choice": "advanced"},
+                            "rates": {"advanced": {"input": 1, "output": 2}}}, 1, {"cost": 0.01})
+
+        provider = Script(Metered(ProviderFailure("transient", 0, True), 2, {"cost": 0.02}),
+                          Metered({"text": "done"}, 5, {"inputTokens": 3, "outputTokens": 2}),
+                          verdict=Metered("accept", 3, {"cost": 0.03}))
+        result = await Agent(provider).run("ready", budget=account, routing=classify)
+        self.assertEqual((result.text, result.total_tokens, result.cost), ("done", 11, 0.060007))
+        self.assertEqual([a["stage"] for a in account.attempts], ["classify", "advanced", "advanced", "review"])
+        self.assertEqual(account.snapshot["tokens"], 11)
+        self.assertEqual(account.snapshot["holds"], {})
+        self.assertEqual(account.snapshot["usd"], "0.060007")
+        denied = await Agent(None).run("again", budget=account, routing=lambda: self.fail("over budget"))
+        self.assertEqual(denied.finish_reason, "budget_exceeded")
+
+    async def test_cancelled_unknown_review_keeps_known_generation_charge(self):
+        account = Account()
+        class Provider(Script):
+            async def review(self, *args, **kwargs):
+                raise asyncio.CancelledError()
+
+        provider = Provider(Metered({"text": "done"}, 5, {"cost": 0.1}))
+        with self.assertRaises(asyncio.CancelledError):
+            await Agent(provider).run("ready", budget=account)
+        self.assertEqual(account.snapshot["tokens"], 5)
+        self.assertTrue(account.snapshot["unknownTokens"])
+        self.assertTrue(account.snapshot["unpriced"])
+        self.assertEqual(account.snapshot["holds"], {})
+
+    async def test_recovery_does_not_reserve_or_reclassify(self):
+        class Journal:
+            def load(self):
+                return {"question": "reserve", "call": call("reserve")}
+
+            def reconcile(self, proposal):
+                return {"status": "completed", "text": "saved"}
+
+        def reserve():
+            self.fail("duplicate write")
+
+        account = Account()
+        agent = Agent(None, actions=[reserve])
+        result = await agent.run("reserve", journal=Journal(), budget=account,
+                                 routing=lambda: self.fail("unexpected classifier"))
+        self.assertEqual(result.text, "saved")
+        self.assertIsNone(account.snapshot)
+
+    async def test_reserved_dollars_stop_a_write_before_approval(self):
+        account = Account()
+        def write():
+            self.fail("unexpected write")
+        provider = Script(Metered({"calls": [call("write")]}, 3, {"cost": 0.2}),
+                          verdict=Metered("accept", 4, {"cost": 0.3}))
+        agent = Agent(provider, actions=[write], approve=lambda *_: self.fail("unexpected approval"))
+        result = await agent.run("write", budget=account)
+        self.assertEqual(result.finish_reason, "budget_exceeded")
+        self.assertEqual(account.snapshot["tokens"], 7)
 
     async def test_serial_turn_rejects_a_pair_and_accepts_a_single_retry(self):
         reads = []

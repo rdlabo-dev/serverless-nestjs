@@ -10,6 +10,12 @@ impl Turn {
         // Serde also decodes structs from arrays. In particular, [true,null,null]
         // must never count as an explicit approval. Parse directly to retain
         // duplicate-field rejection.
+        let attempts = self.usage.attempts.len();
+        let stage = self.stage();
+        let provider = matches!(
+            self.phase,
+            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
+        );
         let result = if response.trim_start().starts_with('{') {
             serde_json::from_str(response)
                 .map_err(|_| "invalid receipt")
@@ -29,6 +35,22 @@ impl Turn {
                 Ok(request.to_string())
             }
             Err(error) => {
+                if self.usage.attempts.len() == attempts {
+                    // A bad token count must not erase a known provider charge.
+                    // A static start request, in contrast, performed no inference.
+                    let raw =
+                        serde_json::from_str::<serde_json::Value>(response).unwrap_or_default();
+                    let classified = stage == "classify"
+                        && (raw.get("tokens").is_some()
+                            || raw.get("charge").is_some()
+                            || raw["value"].get("classification").is_some());
+                    if provider || classified {
+                        let tokens = raw["tokens"]
+                            .as_u64()
+                            .filter(|n| *n <= super::usage::MAX - self.usage.known_tokens);
+                        self.usage.record(stage, tokens, &raw["charge"])?;
+                    }
+                }
                 self.phase = Phase::End;
                 Err(error)
             }
@@ -43,6 +65,9 @@ impl Turn {
     pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
         start(steps, definitions).map_err(String::from)
     }
+    pub fn budget(&self, data: &str) -> Result<String, String> {
+        self.transact(data).map_err(String::from)
+    }
     pub fn step(&mut self, response: &str) -> Result<String, String> {
         self.step_json(response).map_err(String::from)
     }
@@ -54,6 +79,10 @@ impl Turn {
     #[new]
     fn new(steps: u32, definitions: &str) -> PyResult<Self> {
         start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+    fn budget(&self, data: &str) -> PyResult<String> {
+        self.transact(data)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
     fn step(&mut self, response: &str) -> PyResult<String> {
         self.step_json(response)

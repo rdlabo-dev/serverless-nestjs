@@ -2,6 +2,7 @@
 // The host must authorize a write after review and before calling its handler.
 mod access;
 mod bindings;
+mod budget;
 mod dialogue;
 mod evidence;
 mod journal;
@@ -61,6 +62,7 @@ struct Receipt {
     value: Value,
     tokens: Option<u64>,
     max_tokens: Option<u64>,
+    grant: Option<Value>,
     max_parallel_reads: Option<usize>,
     terminal_instructions: Option<String>,
     #[serde(default)]
@@ -461,9 +463,43 @@ impl Turn {
         Ok(next)
     }
 
+    fn stage(&self) -> &'static str {
+        match self.phase {
+            Phase::Start => "classify",
+            Phase::Generate => self.tiers[0],
+            _ => "review",
+        }
+    }
+
     fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
+        }
+        if let Some(limit) = receipt.max_tokens {
+            if !matches!(self.phase, Phase::Start) {
+                return Err("invalid token limit");
+            }
+            self.usage.limit(limit)?;
+        }
+
+        // A start receipt may only carry configuration. Charge an actual
+        // classifier before any later configuration error can stop the turn.
+        let classified = matches!(self.phase, Phase::Start)
+            && (receipt.value.get("classification").is_some()
+                || receipt.tokens.is_some()
+                || !receipt.failure.is_null()
+                || !receipt.charge.is_null());
+        if matches!(self.phase, Phase::Start) {
+            self.usage.rates = receipt.value["rates"].clone();
+            if let Some(grant) = receipt.grant.as_ref() {
+                self.usage.grant(grant)?;
+            }
+            if classified {
+                self.usage
+                    .add("classify", receipt.tokens, &receipt.charge)?;
+            }
+        } else if receipt.grant.is_some() {
+            return Err("unexpected grant");
         }
         if receipt.dialogue.is_some() && !matches!(self.phase, Phase::Start) {
             return Err("unexpected dialogue");
@@ -483,13 +519,6 @@ impl Turn {
             }
             self.max_parallel_reads = limit;
         }
-        if let Some(limit) = receipt.max_tokens {
-            if !matches!(self.phase, Phase::Start) {
-                return Err("invalid token limit");
-            }
-            self.usage.limit(limit)?;
-        }
-
         let provider = matches!(
             self.phase,
             Phase::Generate | Phase::Review(..) | Phase::Answer(..)
@@ -501,15 +530,12 @@ impl Turn {
         {
             return Err("invalid rejection receipt");
         }
-        if !receipt.failure.is_null() && (!provider || !receipt.value.is_null()) {
+        if !receipt.failure.is_null() && (!(provider || classified) || !receipt.value.is_null()) {
             return Err("invalid failure receipt");
         }
-        let classified = matches!(self.phase, Phase::Start)
-            && (receipt.value.get("classification").is_some()
-                || receipt.tokens.is_some()
-                || !receipt.charge.is_null());
-        if provider || classified {
-            self.usage.add(receipt.tokens, &receipt.charge)?;
+        if provider {
+            self.usage
+                .add(self.stage(), receipt.tokens, &receipt.charge)?;
         }
 
         if let Some(id) = receipt.operation {
