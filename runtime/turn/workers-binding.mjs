@@ -7,12 +7,23 @@ import { wait } from '../../packages/core/dist/loop/generation.js';
 import { readChoice } from '../../packages/core/dist/routing/jev.js';
 import { Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../packages/core/dist/tools/replies.js';
-import { agentInput, dispatchCall, signature, trackParallelReads } from '../../packages/core/dist/tools/arguments.js';
+import { reviewParameters, dispatchCall, signature, trackParallelReads } from '../../packages/core/dist/tools/arguments.js';
 import { needsOwner } from '../../packages/core/dist/tools/collection.js';
 import { agentPermissions, toolEntries } from '../../packages/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../packages/core/dist/tools/reads.js';
 import { observe } from '../../packages/core/dist/observe.js';
 import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
+
+// Keep the Rust diagnostic available alongside the public turn event.
+function rejectionReason(detail) {
+  switch (detail) {
+    case 'mixed_reply':
+    case 'duplicate_call': return 'multiple_calls';
+    case 'completed_read':
+    case 'invalid_call': return 'invalid_arguments';
+    default: return detail;
+  }
+}
 
 function invalid(code) {
   throw Object.assign(Error(code), { code });
@@ -34,15 +45,17 @@ function bindOperations(definitions, journal) {
 
 async function prepare(result, offered) {
   if (!result.calls?.length) return { rejection: result.rejection ?? 'empty_generation' };
+  const tools = result.calls.map(call => offered.find(tool => tool.name === call.name));
+  if (tools.some(tool => !tool)) return { rejection: 'unavailable' };
+  if (tools.length > 1 && tools.some(tool => replyKind(tool))) return { rejection: 'mixed_reply' };
   if (invalidCallIds(result.calls.map(call => call.id)).size) return { rejection: 'invalid_call' };
   // Reuse the exact validated call for review and dispatch, including
   // provider IDs. Only normalized names and arguments cross into Rust.
   const pending = [];
-  for (const source of result.calls) {
-    const tool = offered.find(t => t.name === source.name);
+  for (const [index, source] of result.calls.entries()) {
+    const tool = tools[index];
     const call = dispatchCall(source, 'agent');
-    if (!tool || !await tool.validate(call)) return { rejection: 'invalid_call' };
-    if (replyKind(tool) && result.calls.length !== 1) return { rejection: 'mixed_reply' };
+    if (!await tool.validate(call)) return { rejection: 'invalid_call' };
     pending.push({ tool, call });
   }
   const first = pending[0];
@@ -59,12 +72,7 @@ function reviewInput(question, messages, request, tool, call) {
   const review = JSON.parse(request.rubric);
   const proposal = request.reviewAsAnswer ? { answer: request.review.text } : { calls: [structuredClone(call)] };
   const state = { question, messages, proposal, description: tool.description };
-  if (!kind) {
-    // A transformed field may no longer have its original units.
-    const fields = Object.entries(tool.parameters.properties)
-      .filter(([key, field]) => typeof field.description === 'string' && agentInput(call)[key] === call.args[key]);
-    if (fields.length) state.parameters = Object.fromEntries(fields.map(([key, field]) => [key, field.description]));
-  }
+  if (!kind) Object.assign(state, reviewParameters(tool.parameters, call));
   return { state, questions: { review } };
 }
 
@@ -150,7 +158,7 @@ export async function direct({ provider, tools: definitions, instructions, limit
     });
     for (;;) {
       signal.throwIfAborted();
-      if (request.rejection) onRejected?.(request.rejection);
+      if (request.rejection) onRejected?.(rejectionReason(request.rejection), request.rejection);
       if (request.generate) {
         const g = request.generate;
         if (g.redirect) {

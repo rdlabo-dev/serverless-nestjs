@@ -119,11 +119,12 @@ test('an inventory read carries its own fields and descriptions through review',
     kind: 'read', description: 'Inventory by SKU',
     inputSchema: z.strictObject({
       sku: z.string().trim().describe('Product code'),
+      filter: z.strictObject({ aisle: z.int() }).describe('Warehouse filter'),
       available: z.boolean().refine(() => ++validations === 1).describe('Available now'),
     }),
     execute(args) { calls.push(args); return 8; },
   });
-  const args = { sku: ' red ', available: true };
+  const args = { sku: ' red ', available: true, filter: { aisle: 2 } };
   const provider = replay({
     next: () => calls.length ? { text: '8' } : { name: 'stock', args },
     review(proposal, input) { reviews.push(input.state); return 'accept'; },
@@ -132,9 +133,9 @@ test('an inventory read carries its own fields and descriptions through review',
     limits: { maxSteps: 2, maxTokens: 12000 }, question: 'Red?', signal: new AbortController().signal });
   assert.equal(result.text, '8');
   assert.equal(validations, 1);
-  assert.deepEqual(calls, [{ sku: 'red', available: true }]);
+  assert.deepEqual(calls, [{ sku: 'red', available: true, filter: { aisle: 2 } }]);
   assert.deepEqual(reviews[0].proposal.calls[0].args, calls[0]);
-  assert.deepEqual(reviews[0].parameters, { available: 'Available now' });
+  assert.deepEqual({ ...reviews[0].parameters }, { available: 'Available now', filter: 'Warehouse filter' });
 });
 
 test('a rejected batch can be corrected without reviewing or executing any part of it', async () => {
@@ -157,8 +158,8 @@ test('a rejected batch can be corrected without reviewing or executing any part 
     assert.equal(row.tokens, 56);
     assert.deepEqual(row.events.map(e => e.stage), ['generate', 'generate', 'generate', 'generate', 'review', 'review', 'generate', 'review']);
     assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
-    if (row.engine === 'rust') assert.deepEqual(row.events.slice(0, 3).map(e => e.rejection),
-      ['invalid_call', 'duplicate_call', 'invalid_call']);
+    assert.deepEqual(row.events.slice(0, 3).map(e => e.rejection),
+      ['invalid_arguments', 'multiple_calls', 'invalid_arguments']);
   }
 });
 
@@ -505,9 +506,9 @@ test('optional filters, nullable dates and nested enum arrays survive correction
     review(proposal) { if (proposal.calls) reviewed.push(proposal.calls[0].args); return 'accept'; },
   }, true);
   const result = await direct({ provider, tools: { count }, question: 'Total?', limits: { maxSteps: 3, maxParallelReads: 2 },
-    signal: new AbortController().signal, onRejected: reason => rejected.push(reason) });
+    signal: new AbortController().signal, onRejected: (reason, detail) => rejected.push([reason, detail]) });
   assert.equal(result.text, '2');
-  assert.deepEqual(rejected, ['invalid_call']);
+  assert.deepEqual(rejected, [['invalid_arguments', 'invalid_call']]);
   assert.deepEqual(seen, [first.args, { filters: [{ state: 'pending', day: 0 }], note: 'lunch' }]);
   assert.deepEqual(reviewed, seen);
 });

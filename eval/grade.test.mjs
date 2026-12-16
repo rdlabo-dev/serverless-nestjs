@@ -364,3 +364,26 @@ test('a later value cannot hide a conflicting count or clarification', () => {
     assert.equal(result.malformed, true);
   }
 });
+
+for (const channel of ['sdk', 'workers']) {
+  test(channel + ' final review can interpret business days and party counts without the tool schema', async () => {
+    const task = tasks.find(t => t.id === 'N008');
+    const calls = [];
+    const reviews = [];
+    const provider = replay({
+      ...script(task, calls),
+      review(_proposal, input) {
+        reviews.push(input.state);
+        return 'accept';
+      },
+    }, channel === 'workers');
+    const agent = createAgent({ provider, tools: fixture(task, calls), instructions });
+    const turn = await agent.run(task.context + '\n' + task.question);
+    assert.ok(grade(task, turn.text, calls).success);
+    assert.equal(reviews.length, 2);
+    const final = reviews.at(-1);
+    assert.equal(final.parameters, undefined);
+    assert.ok(final.question.includes(reviews[0].parameters.day));
+    assert.match(final.question, /one active reservation per party/i);
+  });
+}

@@ -22,7 +22,7 @@ mod tiers;
 mod tool;
 mod usage;
 use engine::{Access, Batch, Event, Flow, Recovery, Reviewed};
-use policy::Write;
+use policy::{Resolution, Write};
 use tool::{Call, Kind, Tool};
 
 use prompts::PROMPTS;
@@ -498,10 +498,10 @@ impl Turn {
                 self.write(call)
             }
             Phase::Claim(_) => json!({"stop":"thread_conflict"}),
-            Phase::Reconcile => match input["status"].as_str() {
-                Some("completed") => action_receipt(&input["text"]),
-                Some("not_executed") => json!({"stop":"not_executed"}),
-                _ => json!({"stop":"thread_conflict"}),
+            Phase::Reconcile => match policy::reconcile(input["status"].as_str()) {
+                Resolution::Completed => action_receipt(&input["text"]),
+                Resolution::Invalidated => json!({"stop":"not_executed"}),
+                Resolution::Conflict => json!({"stop":"thread_conflict"}),
             },
             // A confirmed conditional-write rejection requires a fresh operation.
             // A timeout or uncertain response cannot make this claim reusable.

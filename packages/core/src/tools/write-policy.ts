@@ -10,6 +10,11 @@ export default {
       "journaled": "confirm"
     }
   },
+  "reconcile": {
+    "completed": "completed",
+    "not_executed": "invalidated",
+    "unknown": "conflict"
+  },
   "recover": {
     "claimed": "reconcile",
     "completed": "acknowledge",

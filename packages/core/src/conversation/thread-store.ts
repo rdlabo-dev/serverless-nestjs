@@ -19,20 +19,16 @@ export function pendingApproval(receipt: ThreadState['interrupt']): receipt is P
   return recovery(receipt?.state) === 'approve';
 }
 
+export function needsReconciliation(state: ThreadState) {
+  return recovery(state.interrupt?.state) === 'reconcile' || recovery(state.execution?.write?.state) === 'reconcile';
+}
+
 export function blocksNewRun(state?: ThreadState) {
-  const execution = state?.execution;
-  if (
-    execution &&
-    (recovery(execution.write?.state) === 'reconcile' ||
-      !Number.isSafeInteger(execution.expiresAt) ||
-      execution.expiresAt > Date.now())
-  )
-    return true;
-  const interrupt = state?.interrupt;
-  if (recovery(interrupt?.state) === 'reconcile') return true;
-  return (
-    pendingApproval(interrupt) && (!Number.isSafeInteger(interrupt.expiresAt) || interrupt.expiresAt > Date.now())
-  );
+  if (!state) return false;
+  if (needsReconciliation(state)) return true;
+  const { execution, interrupt } = state;
+  const active = (expiresAt: number) => !Number.isSafeInteger(expiresAt) || expiresAt > Date.now();
+  return (!!execution && active(execution.expiresAt)) || (pendingApproval(interrupt) && active(interrupt.expiresAt));
 }
 
 /** Preserve the complete opaque key. A thread ID alone never authorizes access. */

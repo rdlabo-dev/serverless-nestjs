@@ -402,10 +402,24 @@ fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
         step(&mut resumed, json!({"value":false}))["stop"],
         "thread_conflict"
     );
-    assert_eq!(
-        step(&mut inventory(), start_request(claim))["reconcile"],
-        action
-    );
+    for (status, field, expected) in [
+        ("completed", "complete", "Reserved"),
+        ("not_executed", "stop", "not_executed"),
+        ("unknown", "stop", "thread_conflict"),
+        ("constructor", "stop", "thread_conflict"),
+    ] {
+        let mut recovered = inventory();
+        assert_eq!(
+            step(&mut recovered, start_request(claim.clone()))["reconcile"],
+            action
+        );
+        let reply = step(
+            &mut recovered,
+            json!({"value":{"status":status,"text":"Reserved"}}),
+        );
+        assert_eq!(reply[field], expected);
+        assert!(reply.get("execute").is_none() && reply.get("generate").is_none());
+    }
     let mut winner = inventory();
     step(&mut winner, start_request(pending));
     step(&mut winner, json!({"value":true}));
