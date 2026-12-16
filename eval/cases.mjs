@@ -94,23 +94,18 @@ export const instructions =
   'Otherwise look up each requested figure once. Return a JSON object with only the requested fields, even for a single number. ' +
   'Use integers for active, guests, pending and cancelled, for example {"active":2}.';
 
-// Workers returns text in a terminal tool's message field. Describe the
-// machine-readable ledger format there for every task, before generation.
-// The original proposal still goes through review and independent grading.
-const countField = '"(active|guests|pending|cancelled)":(0|[1-9][0-9]*)';
+// Keep the provider's strict schemas intact. Give both engines the same
+// output instructions at the point where the model chooses a reply.
 export function ledgerReplies(tools) {
   return tools.map(tool => {
-    const ask = tool.name === 'ask_user';
-    if (!ask && tool.name !== 'answer_question') return tool;
-    const parameters = structuredClone(tool.parameters);
-    const { message, options, clarification } = parameters.properties;
-    if (ask) {
-      message.enum = ['{"ask":"date"}', '{"ask":"week"}'];
-      options.maxItems = 0;
-      clarification.enum = ['none'];
-    } else {
-      message.pattern = '^[{]' + countField + '(,' + countField + '){0,3}[}]$';
-    }
-    return { ...tool, parameters };
+    if (tool.name === 'answer_question') return {
+      ...tool,
+      description: 'Report the requested counts from evidence. Put only a JSON object in message, even for one count, e.g. {"active":2}. Never return a bare number.',
+    };
+    if (tool.name === 'ask_user') return {
+      ...tool,
+      description: 'Before any lookup, if the date or week is ambiguous, set message to exactly {"ask":"date"} or {"ask":"week"}. Set options to [] and clarification to "none".',
+    };
+    return tool;
   });
 }

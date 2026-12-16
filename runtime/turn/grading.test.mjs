@@ -66,21 +66,21 @@ test('Workers requests the same machine-readable reply contract on every turn', 
   const rows = await run((id, body) => {
     const terminal = name => body.tools.find(t => t.name === name);
     const answer = terminal('answer_question'), ask = terminal('ask_user');
-    schemas.add(JSON.stringify([answer.parameters, ask.parameters]));
+    schemas.add(JSON.stringify([answer, ask]));
     return id.startsWith('E')
       ? ['ask_user', { message: 'Which date?', options: [], clarification: 'none' }]
       : ['answer_question', { message: '6' }];
   });
   assert.equal(schemas.size, 1);
   const [answer, ask] = JSON.parse([...schemas][0]);
-  const pattern = new RegExp(answer.properties.message.pattern);
-  for (const value of ['6', 'Three.', '{', '{"ask":"date"}', '{"guests":"6"}'])
-    assert.equal(pattern.test(value), false, value);
-  for (const value of ['{"guests":6}', '{"cancelled":0,"active":12}'])
-    assert.equal(pattern.test(value), true, value);
-  assert.deepEqual(ask.properties.message.enum, ['{"ask":"date"}', '{"ask":"week"}']);
-  assert.equal(ask.properties.options.maxItems, 0);
-  assert.deepEqual(ask.properties.clarification.enum, ['none']);
+  assert.match(answer.description, /"active":2/);
+  assert.match(ask.description, /"ask":"date"/);
+  assert.match(ask.description, /"ask":"week"/);
+  // Keep the working strict tool schemas intact for the provider.
+  assert.equal(answer.parameters.properties.message.pattern, undefined);
+  assert.equal(ask.parameters.properties.message.enum, undefined);
+  assert.equal(ask.parameters.properties.options.maxItems, 4);
+  assert.deepEqual(ask.parameters.properties.clarification.enum, ['yes_no', 'none']);
   // If a provider ignores the schema, score the raw proposal as delivered.
   assert.ok(rows.every(row => !row.success && row.malformed));
 });
