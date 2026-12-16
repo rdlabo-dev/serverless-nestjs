@@ -127,7 +127,10 @@ approval policy with a Core action.
 
 Return a separate value for each concurrent read. If an async handler reuses a mutable
 buffer, copy its contents before resolving. Another handler can overwrite the
-buffer before the runtime receives the result.
+buffer before the runtime receives the result. For parallel model reads, Core
+rejects reuse of the same top-level result object when either read is asynchronous.
+This check cannot detect shared nested buffers. Copy those too, for example
+with `return structuredClone(buffer)` before resolving.
 
 Return plain JSON from reads. Dates become UTC ISO strings in model feedback
 and saved history. Project objects with custom `toJSON` methods into public

@@ -233,7 +233,7 @@ export class Observation {
       if (this.owner) delegatedProposals.add(call);
       if (signal) dispatches.set(call, { parent: this, signal });
       const value = await execute();
-      if (before) await before;
+      if (before) await before();
       if (journal) await journal.read(call, value, this.tokens);
       end(value === undefined ? (signal?.aborted ? 'cancelled' : 'rejected') : 'completed');
       return value;

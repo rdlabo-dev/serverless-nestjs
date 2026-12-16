@@ -127,7 +127,7 @@ export function structuredTools<Context extends object, Reply>(options: {
                 const result = await tool.execute(call, ctx);
                 if (result === undefined) return undefined;
                 const before = precedingReads(call);
-                if (before) await before;
+                if (before) await before();
                 const fact = { name: call.name, args: call.args, result };
                 evidence.push(fact);
                 (ctx as Observer)[observations]?.push(fact);
