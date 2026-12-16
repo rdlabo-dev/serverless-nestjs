@@ -1163,3 +1163,21 @@ it('charges explicitly recalled observations only once against the history budge
   await assistant.ask('parcel?', { history: { messages, observations }, recent: messages });
   expect(JSON.stringify(h.prompts[0]).split(result)).toHaveLength(2);
 });
+
+it('retains prototype validators and their receiver when binding reads', async () => {
+  const h = setup([[call('red')]]);
+  const validate = vi.fn(() => false);
+  class Stock {
+    name = 'stock';
+    description = 'Check inventory';
+    strict = true;
+    parameters = { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'], additionalProperties: false };
+    #validate = validate;
+    validate() { return this.#validate(); }
+    async read() { return h.read({ sku: 'red' }); }
+  }
+  const agent = createAgent({ models: h.models, jev: h.decide, tools: { stock: new Stock() }, limits: { maxSteps: 1 } });
+  await agent.run('Check stock', { scope: ['shop'] });
+  expect(h.read).not.toHaveBeenCalled();
+  expect(validate).toHaveBeenCalledOnce();
+});

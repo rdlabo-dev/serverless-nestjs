@@ -36,7 +36,8 @@ impl Turn {
             if saved != self.record(&call, state) {
                 return conflict;
             }
-            let recovery = super::policy::recover(state);
+            // This journal stores pending calls and claims only. It has no durable completion receipt.
+            let recovery = super::policy::recover(state, false);
             if recovery == "approve" {
                 if self.usage.exhausted() {
                     return json!({"stop":"budget_exceeded"});

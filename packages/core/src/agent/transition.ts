@@ -1,17 +1,11 @@
-import writePolicy from '../tools/write-policy.js';
 import { Journal, matchesCheckpoint, type Policy } from '../conversation/checkpoint.js';
-import { blocksNewRun, type StateStore, type ThreadState } from '../conversation/thread-store.js';
+import { blocksNewRun, pendingApproval, recovery, type StateStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
 import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
 import { finishTurn, type RunResult } from './turn.js';
-
-function recovery(state: keyof typeof writePolicy.recover | undefined) {
-  return typeof state === 'string' && Object.hasOwn(writePolicy.recover, state)
-    ? writePolicy.recover[state] : 'conflict';
-}
 
 export type RunCommand =
   | ReturnType<typeof import('./input.js').start>
@@ -59,7 +53,7 @@ export async function prepareTurn(
       !matchesCheckpoint(policy, row, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
       row.expiresAt <= Date.now() ||
-      state.interrupt?.state === 'pending'
+      pendingApproval(state.interrupt)
     )
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (!(await restoreMedia(row))) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });

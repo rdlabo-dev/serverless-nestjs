@@ -112,12 +112,8 @@ export function turnProgress(restoredReads = false) {
     get readFeedback() {
       return completed.size ? prompts.completedRead : undefined;
     },
-    // Native validators may transform arguments. Compare the actual dispatch value.
-    validate(tool: { validate?(call: ToolCall): boolean | Promise<boolean> }) {
-      return async (call: ToolCall) => {
-        if ((await tool.validate?.(call)) === false) return false;
-        return !policy.rejection[completed.has(signature(call)) ? 'completed' : 'fresh'].distinct;
-      };
+    completed(key: string) {
+      return completed.has(key);
     },
     observed(call: ToolCall) {
       access = policy.access[access].observed;

@@ -1,3 +1,4 @@
+import writePolicy from '../tools/write-policy.js';
 import { threadSnapshot } from '../context/snapshot.js';
 import type { Conversation } from '../context/conversation.js';
 import type { Pending } from '../tools/confirmation.js';
@@ -9,19 +10,28 @@ export interface ThreadState extends Conversation {
   interrupt?: (Pending & { state: 'pending' }) | Receipt;
 }
 
+export function recovery(state: keyof typeof writePolicy.recover | undefined) {
+  return typeof state === 'string' && Object.hasOwn(writePolicy.recover, state)
+    ? writePolicy.recover[state] : 'conflict';
+}
+
+export function pendingApproval(receipt: ThreadState['interrupt']): receipt is Pending & { state: 'pending' } {
+  return recovery(receipt?.state) === 'approve';
+}
+
 export function blocksNewRun(state?: ThreadState) {
   const execution = state?.execution;
   if (
     execution &&
-    (execution.write?.state === 'claimed' ||
+    (recovery(execution.write?.state) === 'reconcile' ||
       !Number.isSafeInteger(execution.expiresAt) ||
       execution.expiresAt > Date.now())
   )
     return true;
   const interrupt = state?.interrupt;
-  if (interrupt?.state === 'claimed') return true;
+  if (recovery(interrupt?.state) === 'reconcile') return true;
   return (
-    interrupt?.state === 'pending' && (!Number.isSafeInteger(interrupt.expiresAt) || interrupt.expiresAt > Date.now())
+    pendingApproval(interrupt) && (!Number.isSafeInteger(interrupt.expiresAt) || interrupt.expiresAt > Date.now())
   );
 }
 

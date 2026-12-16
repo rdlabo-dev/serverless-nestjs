@@ -23,8 +23,8 @@ it('spends the sole recovery on generation, not a later step', async () => {
   expect(infer).toHaveBeenCalledTimes(3);
   expect(gate.remaining).toBe(3);
 });
-it('does not schedule a timer for non-finite JS delays', async () => {
-  for (const retryAfterMs of [NaN, Infinity]) {
+it('does not schedule a timer for unsafe or out-of-range JS delays', async () => {
+  for (const retryAfterMs of [NaN, Infinity, -1, 1001]) {
     const infer = vi.fn(async () => ({ ...transient, retryAfterMs }));
     await generationGate(3, () => true).run(infer, () => false);
     expect(infer).toHaveBeenCalledOnce();

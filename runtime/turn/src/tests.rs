@@ -377,6 +377,12 @@ fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
     let pending = step(&mut turn, json!({"value":false}))["pending"].clone();
     assert_eq!(pending["call"], action);
     assert_eq!(pending["operation"], "order-1");
+    let mut unverified = pending.clone();
+    unverified["state"] = json!("completed");
+    assert_eq!(
+        step(&mut inventory(), start_request(unverified))["stop"],
+        "thread_conflict"
+    );
     let mut other = pending.clone();
     other["operation"] = json!("other");
     assert_eq!(

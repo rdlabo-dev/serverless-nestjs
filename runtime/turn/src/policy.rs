@@ -92,11 +92,11 @@ pub fn rejection(completed: bool, duplicate: bool) -> Option<&'static str> {
     }
 }
 
-pub fn recover(saved: &str) -> &'static str {
+pub fn recover(saved: &str, has_receipt: bool) -> &'static str {
     match saved {
         "pending" => "approve",
         "claimed" => "reconcile",
-        "completed" => "acknowledge",
+        "completed" if has_receipt => "acknowledge",
         _ => "conflict",
     }
 }
@@ -162,7 +162,7 @@ mod export {
             json!({
                 "approval": table(&["approved","pending"], |state| table(&["journaled","direct"], |mode|
                     json!(approval(state=="approved", mode=="journaled")))),
-                "recover": table(&["pending","claimed","completed","declined","expired","invalidated"], |state| json!(recover(state))),
+                "recover": table(&["pending","claimed","completed","declined","expired","invalidated"], |state| json!(recover(state, true))),
             }),
         );
     }
