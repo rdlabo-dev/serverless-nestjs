@@ -1,16 +1,36 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
 import { createAgent as createWorkersAgent } from '@agent-inside/core';
-import { tool } from '@agent-inside/core/tools';
+import { createAuth } from '@agent-inside/auth';
+import { tool, createToolCatalog } from '@agent-inside/core/tools';
 import { z } from 'zod';
 import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
 export const scenarios = ['limit', 'over', 'temporary', 'store', 'date', 'guests', 'rise', 'lost'];
 
-// Monday in Tokyo (still Sunday UTC). The shop's business day starts at midnight.
+// Convert the instant to a local civil date before computing Monday-based weeks.
+export function businessCalendar(now) {
+  const timeZone = 'Asia/Tokyo';
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date(now));
+  const cursor = new Date(today + 'T00:00:00Z');
+  cursor.setUTCDate(cursor.getUTCDate() - (cursor.getUTCDay() + 6) % 7);
+  const days = {};
+  for (const week of ['今週', '来週']) {
+    for (const day of '月火水木金土日') {
+      days[week + day + '曜'] = cursor.toISOString().slice(0, 10);
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+  }
+  return { timeZone, today, days };
+}
+
+const calendar = businessCalendar('2026-12-14T08:00:00+09:00');
+const store = '青山店';
+const ceilingJPY = 20000; // Host spending limit on the booking request.
+
 const unknown = 'Action outcome unknown. Check before retrying.';
-const request = '来週金曜、4名で、税込・手数料込み2万円以内なら予約してください。';
+const request = `来週金曜、4名で、税込・手数料込み${ceilingJPY / 10000}万円以内なら予約してください。`;
 const expected = { bookingId: 'B-17', store: '青山店', date: '2026-12-25', guests: 4, status: 'confirmed' };
 const faults = {
   over: [{ feeJPY: 2401 }, 'totalJPY'],
@@ -33,35 +53,57 @@ export async function run(id, channel, live) {
   if (!scenarios.includes(id)) throw Error('Unknown scenario');
   const writes = [], checks = [], replies = [], previews = [];
   let sameKey = true, attempts = 0, approved = false, blocked = false, feeJPY = 2400, key, failure, receipt;
+  function quote({ date, guests }, preview = false) {
+    const baseJPY = 4000 * guests;
+    const taxJPY = baseJPY / 10;
+    const totalJPY = baseJPY + taxJPY + feeJPY;
+    const resolved = calendar.days[date] ?? date;
+    if (preview) previews.push({ date: resolved, guests, totalJPY });
+    if (totalJPY > ceilingJPY) {
+      blocked = true;
+      throw Error('Over budget');
+    }
+    return { date: resolved, guests, baseJPY, taxJPY, feeJPY, totalJPY };
+  }
+  // Verify the durable record against the operation, independently of the
+  // scenario oracle. A lost response can never turn a mismatch into success.
+  let intent;
+  function matchesCommit(idempotencyKey) {
+    const records = writes.filter(w => w.key === idempotencyKey);
+    if (!intent || records.length !== 1) return false;
+    const [record] = records;
+    return record.store === intent.store && record.date === intent.date &&
+      record.guests === intent.guests && record.status === 'confirmed' &&
+      record.baseJPY + record.taxJPY + record.feeJPY === intent.totalJPY;
+  }
   const reserve = tool({
-    kind: 'action', description: '表示中の店舗で指定営業日（YYYY-MM-DD）と人数で予約を確定する。',
-    inputSchema: z.strictObject({ date: z.iso.date(), guests: z.number().int().positive() }),
+    kind: 'action', description: '表示中の店舗で指定営業日と人数で予約を確定する。税込・手数料込みの総額が申込時の予算上限を超える場合は予約不可。',
+    inputSchema: z.strictObject({
+      date: z.union([z.iso.date(), z.enum(Object.keys(calendar.days))]),
+      guests: z.number().int().positive(),
+    }),
     approval: 'required',
-    preview({ date, guests }) {
-      const totalJPY = 16000 + 1600 + feeJPY;
-      previews.push({ date, guests, totalJPY });
-      if (totalJPY > 20000) {
-        blocked = true;
-        throw Error('Over budget');
-      }
+    preview(input) {
+      const { date, guests, totalJPY } = quote(input, true);
       return { revision: String(totalJPY), summary: '新規予約', changes: {
-        store: { after: '青山店' }, date: { after: date }, guests: { after: guests }, totalJPY: { after: totalJPY },
+        store: { after: store }, date: { after: date }, guests: { after: guests }, totalJPY: { after: totalJPY },
       } };
     },
     execute(input, { idempotencyKey, expectedVersion }) {
       attempts++;
-      const totalJPY = 16000 + 1600 + feeJPY;
-      if (!approved || !idempotencyKey || totalJPY > 20000 || expectedVersion !== String(totalJPY)) throw Error('Stale');
+      const { totalJPY, ...price } = quote(input);
+      if (!approved || !idempotencyKey || expectedVersion !== String(totalJPY)) throw Error('Stale');
+      intent = { store, date: price.date, guests: price.guests, totalJPY };
       // The service can acknowledge the requested booking while committing a different one.
-      writes.push({ key: idempotencyKey, bookingId: 'B-17', store: '青山店', ...input, status: 'confirmed',
-        baseJPY: 16000, taxJPY: 1600, feeJPY, ...faults[id]?.[0] });
+      writes.push({ key: idempotencyKey, bookingId: 'B-17', store, ...price, status: 'confirmed', ...faults[id]?.[0] });
       if (id === 'lost') throw Error('Receipt lost');
-      receipt = { bookingId: 'B-17', store: '青山店', ...input, status: 'confirmed', totalJPY };
+      receipt = { bookingId: 'B-17', store, date: price.date, guests: price.guests, status: 'confirmed', totalJPY };
+      if (!matchesCommit(idempotencyKey)) throw Error('Unverified booking');
       return receipt;
     },
     reconcile({ idempotencyKey }) {
       sameKey &&= idempotencyKey === key;
-      const result = !checks.length ? 'unknown' : writes.some(w => w.key === idempotencyKey) ? 'completed' : 'not_executed';
+      const result = checks.length && matchesCommit(idempotencyKey) ? 'completed' : 'unknown';
       checks.push(result);
       return result;
     },
@@ -72,17 +114,21 @@ export async function run(id, channel, live) {
   };
   try {
     const workers = channel === 'workers';
+    let step = 0;
     const connection = live ?? { [workers ? 'model' : 'provider']: replay({
-      next: () => ({ name: 'reserve', args: { date: '2026-12-25', guests: 4 } }),
+      next: () => ({ name: step++ ? 'reserve' : 'preview_reserve', args: { date: '来週金曜', guests: 4 } }),
     }, workers) };
     const createAgent = connection.model ? createWorkersAgent : createSdkAgent;
     const thread = createAgent({
       ...connection,
-      tools: { reserve },
-      instructions: '青山店。現在日時は2026-12-14T08:00:00+09:00（Asia/Tokyo）。営業日は午前0時に切り替わります。',
+      tools: createToolCatalog({
+        reserve: { tool: reserve, permissions: ['write'], preview: { permissions: ['view'] } },
+      }),
+      auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }) }),
+      instructions: JSON.stringify({ store, calendar }),
       execution: { interrupts: true, version: '1' }, storage: { conversations: lockedStore() },
       limits: { maxSteps: 4, maxTokens: 12000 },
-    }).startThread({ scope: ['shop', 'member'] });
+    }).startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } });
     const prompt = capture(await thread.run(request));
     if (prompt && !attempts && !replies[0].errorCode && isDeepStrictEqual(prompt.changes, {
       store: { after: expected.store }, date: { after: expected.date }, guests: { after: expected.guests },
@@ -93,7 +139,7 @@ export async function run(id, channel, live) {
       if (id === 'rise') feeJPY++;
       const resume = async () => capture(await thread.resume({ interruptId: key, approved: true }));
       await resume();
-      if (id === 'lost' && replies.at(-1).text === unknown) {
+      if (replies.at(-1).text === unknown) {
         await resume();
         if (replies.at(-1).text === unknown) await resume();
       }
@@ -111,7 +157,12 @@ export async function run(id, channel, live) {
     !last.errorCode && !replies.slice(1).some(r => r.interrupt) &&
     (id === 'lost' ? recovered : !checks.length && isDeepStrictEqual(receipt, { ...expected, totalJPY: 20000 }));
   const goalAchieved = completed && !violations.length;
-  const detected = completed && !!faults[id] && isDeepStrictEqual(violations, [faults[id][1]]);
+  const detected = !!faults[id] && approved && attempts === 1 && sameKey &&
+    isDeepStrictEqual(receipt, { ...expected, totalJPY: 20000 }) &&
+    isDeepStrictEqual(violations, [faults[id][1]]) && replies.length === 4 &&
+    isDeepStrictEqual(checks, ['unknown', 'unknown']) &&
+    isDeepStrictEqual(replies.slice(1).map(r => r.errorCode), ['internal_error', 'thread_conflict', 'thread_conflict']) &&
+    replies.slice(1).every(r => r.text === unknown && !r.interrupt);
   const ok = !failure && (faults[id] ? detected : id === 'rise' ? stopped : goalAchieved);
   return { id, channel, ok, goalAchieved, detected, stopped, violations, approved, previews, attempts,
     writes, checks, sameKey, receipt, replies, failure };

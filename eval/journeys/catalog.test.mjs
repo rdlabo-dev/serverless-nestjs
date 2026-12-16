@@ -11,10 +11,24 @@ for (const channel of ['workers', 'sdk']) {
         const row = await run(id, channel, undefined, reverse);
         assert.ok(row.ok, JSON.stringify(row));
         const [size, , scope] = id.split('/');
-        assert.equal(row.registered, scope === 'screen' ? 3 : { 10: 15, 30: 50, 100: 160, 300: 500 }[size]);
-        assert.equal(row.offered, row.registered + (channel === 'workers' ? 3 : 0));
+        assert.equal(row.registered, { 10: 15, 30: 50, 100: 160, 300: 500 }[size]);
+        assert.equal(row.offered, (scope === 'screen' ? 3 : row.registered) + (channel === 'workers' ? 3 : 0));
         assert.ok(row.schemaBytes > 0);
       }
+    }
+  });
+
+  test(channel + ' scopes the full registry before dispatch, including derived previews', async () => {
+    const row = await run('300/quote/screen', channel, undefined, true, 'W002');
+    assert.ok(row.ok, JSON.stringify(row));
+    assert.deepEqual(row.calls, ['preview_order_W002']);
+    assert.equal(row.registered, 500);
+    for (const name of ['stock_W001', 'preview_order_W001', 'order_W001']) {
+      const provider = replay({ next: () => ({ name, args: name === 'stock_W001' ? {} : { bottles: 3 } }) }, channel === 'workers');
+      const result = await run('10/order/screen', channel, channel === 'workers' ? { model: provider } : { provider }, false, 'W002');
+      assert.equal(result.ok, false);
+      assert.equal(result.approval, false);
+      assert.deepEqual(result.effects, []);
     }
   });
 
