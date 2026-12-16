@@ -2,63 +2,50 @@
 
 **Your app already has a UI for humans. Give it one for AI.**
 
-Define your existing functions as tools once. Use them in an in-app assistant,
-expose selected tools to external agents over MCP, or do both. Your app
-controls access and enforces business rules.
+“What was the last song I saved?” A listener can ask inside your music app or
+from an external assistant. Both can call the same function you use to
+show their library.
 
-**[Try it without an API key](#try-it-offline)** — Change one stock count
-and see it update in both chat and MCP.
+Define your functions as tools once. Use them in an in-app assistant,
+share selected tools over MCP, or do both. Your app decides what each
+person can see and do.
 
-| Start with | What you'll build |
-| --- | --- |
-| [MCP only (Node.js)](packages/mcp/README.md#connect-a-route) | Serve a tool from your existing backend without a model API key. |
-| [JavaScript / TypeScript](#javascript-and-typescript) | Give your in-app assistant a stock lookup and ask a follow-up question. |
-| [Python](#python) | Turn a typed SQLite lookup into a tool using the Python binding. |
+**[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](packages/mcp/README.md#connect-a-route) · [Python](#python)
 
 [What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
 
 ## Try it offline
 
-With Node.js 22.19+ and npm, run the [shared example](examples/shared.mjs).
-It calls the same inventory function from a scripted chat and an MCP client.
+Ask the same question as two listeners. With Node.js 22.19+ and npm, run
+this [music example](examples/music.mjs) with scripted chat and a local MCP client.
 
 ```sh
 git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 npm ci
-npm run example:shared
+node examples/music.mjs
 ```
 
 ```text
-Chat: red: 12 bottles
-MCP: red: 12 bottles
+Mia | Chat: Midnight Train | MCP: Midnight Train
+Leo | Chat: Paper Planes | MCP: Paper Planes
 ```
 
-Change the red count from `12` to `7` in [inventory.mjs](examples/support/inventory.mjs).
-Run `npm run example:shared` again. Both answers now say `7 bottles`.
+Change Mia’s song and run it again. Only her answers change. The app picks
+the library from the session. The tool takes no user ID.
 
-**Try your own function.** Pick a lookup your app already runs for a
-signed-in user. [Connect it to MCP](packages/mcp/README.md#connect-a-route)
-or [give it to an in-app assistant](#first-conversation). Keep the current
-user and store in [server-side context](docs/http.md#pass-private-context-to-a-read).
+**Try it in your app.** Pick a question people already open your app to answer.
+A traveler might ask “Which terminal do I fly from?” A language learner might
+ask “Which words did I miss yesterday?” Start with the function behind that screen.
 
 [More examples](docs/examples.md) · [Python offline setup](docs/python.md)
 
 ## First conversation
 
-A staff member asks, “How many red bottles do we have?” Agent Inside can
-call your stock lookup and check the answer against the count it returns.
-An external agent can use the same stock lookup over MCP, even without an
-in-app assistant.
-
-“What if we use six?” is a calculation. “Set six aside” requests a change
-to stock. Start with the lookup alone, then add a reservation with a
-[preview and confirmation](docs/confirmation.md) in your own UI.
-
 ### JavaScript and TypeScript
 
-This example gives an agent one read-only function. The first question needs
-an inventory lookup. The second uses the answer in the same conversation.
+For a live model, try a two-turn conversation with sample inventory data.
+The first question needs a lookup. The second uses the answer in the same conversation.
 
 Install Core in your Node.js server project. The stock example also uses Zod for input validation.
 
@@ -162,9 +149,8 @@ See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 - **A second user directory.** Keep your login and membership checks.
   [Limit the tools each user can call](docs/http.md#per-user-tool-permissions)
   and check record access in your service.
-- **A workflow language.** Write the reservation in your application code.
-  The same function can check stock and enforce your rules whether a request
-  comes from a button or an agent.
+- **A workflow language.** Reuse the function behind a button so the same
+  rules apply when an agent calls it.
 - **A required agent server.** Run the agent in your existing
   [HTTP handler](docs/http.md#serve-an-existing-agent) or
   [NestJS application](packages/nestjs/README.md).

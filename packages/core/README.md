@@ -1,8 +1,8 @@
 # @agent-inside/core
 
 Add an agent to an existing JavaScript or TypeScript app. Start with a
-function your server already uses. Your service decides which records the
-signed-in user can read and checks permissions again before any write.
+function your server already uses, like finding a listener’s last saved song.
+[Try it in chat and over MCP](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#try-it-offline) without an API key.
 
 ## First lookup with OpenRouter
 
@@ -13,8 +13,7 @@ Chat Completions adapter and Zod to validate the lookup input.
 npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-**Running this example sends paid requests to OpenRouter.** To try it without
-a key, use the [offline examples](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#try-it-offline).
+**Running this example sends paid requests to OpenRouter.**
 
 Choose a model and endpoint that support forced function selection and
 `parallel_tool_calls`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on
