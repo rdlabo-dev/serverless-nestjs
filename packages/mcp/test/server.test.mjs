@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createToolCatalog, definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
@@ -805,4 +807,77 @@ test('a changed MCP preview while the host consumes a receipt requires a new app
   assert.doesNotMatch(JSON.stringify(result), /private/);
   assert.equal(consumed, 1);
   assert.equal(writes, 0);
+});
+
+test('direct reservation writes recheck bearer access and survive a lost response without a second dispatch', async t => {
+  const { tool: name, input, initialPreview } = JSON.parse(
+    readFileSync(new URL('../../../test/fixtures/tool-contract/approval.v1.json', import.meta.url)),
+  );
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec('CREATE TABLE reservations (id TEXT PRIMARY KEY, guests INTEGER, revision TEXT, receipt TEXT UNIQUE)');
+  db.prepare('INSERT INTO reservations VALUES (?, ?, ?, NULL)').run(
+    input.reservationId, initialPreview.changes.guests.before, initialPreview.revision,
+  );
+  const requests = t.mock.method(globalThis, 'fetch', () => { throw Error('Unexpected network call'); });
+  const writes = [];
+  let receipt, denial, finalCheck;
+  const update = tool({
+    kind: 'action', description: 'Update reservation',
+    inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
+    approval: 'required',
+    preview() {
+      // The second preview follows consumption, just before the last authorization check.
+      if (!receipt) finalCheck = true;
+      return initialPreview;
+    },
+    execute({ reservationId, guests }, { expectedVersion, idempotencyKey }) {
+      writes.push(idempotencyKey);
+      db.prepare("UPDATE reservations SET guests=?, revision='v2', receipt=? WHERE id=? AND revision=? AND receipt IS NULL")
+        .run(guests, idempotencyKey, reservationId, expectedVersion);
+      throw Error('Lost response after commit');
+    },
+  });
+  const server = createMcpServer({
+    name: 'restaurant', version: '1',
+    tools: createToolCatalog({ [name]: { tool: update, permissions: ['write'] } }),
+    auth: {
+      async authenticate() {
+        if (finalCheck && denial) return denial;
+        return {
+          context: {}, permissions: ['write'],
+          async consumeApproval(operation, args, preview) {
+            if (operation !== name || !isDeepStrictEqual(args, input) || !isDeepStrictEqual(preview, initialPreview)) return;
+            const key = receipt;
+            receipt = undefined;
+            return key;
+          },
+        };
+      },
+    },
+  });
+  const client = await connect(t, server);
+  const run = () => call(client, name, input);
+  for (const invalid of [
+    { context: {}, permissions: [] },
+    { permissions: ['write'] },
+    { context: {}, permissions: ['write'], allowedTools: [] },
+  ]) {
+    denial = invalid;
+    finalCheck = false;
+    receipt = 'revoked';
+    const result = await run();
+    assert.equal(receipt, undefined);
+    assert.deepEqual(writes, []);
+    assert.equal(result.isError, true);
+    assert.doesNotMatch(JSON.stringify(result), /outcome_unknown/);
+  }
+  denial = undefined;
+  receipt = 'approved';
+  const results = await Promise.all([run(), run()]);
+  assert.deepEqual(results.map(result => result.structuredContent.status).sort(), ['confirmation_required', 'outcome_unknown']);
+  assert.deepEqual((await run()).structuredContent, { status: 'confirmation_required' });
+  assert.deepEqual(writes, ['approved']);
+  assert.equal(db.prepare('SELECT guests FROM reservations WHERE receipt=?').get('approved')?.guests, input.guests);
+  assert.equal(requests.mock.callCount(), 0);
 });

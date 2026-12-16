@@ -252,7 +252,7 @@ fn closed_shapes_apply_to_approval_recovery_and_reject_unsupported_catalogs() {
         json!({"type":"array"}),
         json!({"anyOf":[{"type":"integer"},{"type":"null"}],"minimum":1}),
         json!({"type":"string","enum":[false]}),
-        json!({"anyOf":[{"type":"string"},{"type":"integer"}]}),
+        json!({"anyOf":[]}),
     ] {
         assert!(start(2, &catalog(invalid)).is_err());
     }
@@ -267,6 +267,7 @@ fn closed_shapes_apply_to_approval_recovery_and_reject_unsupported_catalogs() {
             json!({"question":"Reserve", "call":{"name":"reserve","args":{"lines":[item]}}});
         let request = turn.recover(Journal {
             question: "Reserve".into(),
+            budget_scope: None,
             saved,
         });
         assert_eq!(request, json!({"stop":"thread_conflict"}));
@@ -412,6 +413,37 @@ fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
         step(&mut winner, json!({"value":true}))["execute"],
         json!([action])
     );
+}
+
+#[test]
+fn budget_scope_binds_pending_and_claimed_operations() {
+    let begin = |saved: Value, scope: Option<&str>| {
+        let mut journal = json!({"question":"Reserve","saved":saved});
+        if let Some(scope) = scope {
+            journal["budgetScope"] = json!(scope);
+        }
+        json!({"value":null, "journal":journal, "operation":"order-1"})
+    };
+    let step = |turn: &mut Turn, receipt: Value| -> Value {
+        serde_json::from_str(&turn.step_json(&receipt.to_string()).unwrap()).unwrap()
+    };
+    let mut turn = inventory();
+    step(&mut turn, begin(Value::Null, Some("shop")));
+    let call = json!({"name":"reserve","args":{"sku":"red"}});
+    step(&mut turn, json!({"value":{"calls":[call]}}));
+    step(&mut turn, json!({"value":"accept"}));
+    let pending = step(&mut turn, json!({"value":false}))["pending"].clone();
+    let mut resumed = inventory();
+    let request = step(&mut resumed, begin(pending.clone(), Some("shop")));
+    assert_eq!(request["approve"], call);
+    let claim = step(&mut resumed, json!({"value":true}))["claim"].clone();
+    for saved in [pending, claim] {
+        assert_eq!(saved["budgetScope"], "shop");
+        for scope in [None, Some("other")] {
+            let result = step(&mut inventory(), begin(saved.clone(), scope));
+            assert_eq!(result["stop"], "thread_conflict");
+        }
+    }
 }
 
 #[test]
