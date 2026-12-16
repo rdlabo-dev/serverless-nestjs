@@ -4,14 +4,9 @@ import { jsonSchema, tool } from 'ai';
 import type { JSONValue, LanguageModel, ModelMessage, generateText } from 'ai';
 import { invalidCallIds } from '../../loop/turn.js';
 import type { Inference, Item } from '../../loop/turn.js';
-import type { Sample } from '../../usage/accounting.js';
+import type { ModelUsage } from '../contract.js';
 
-export type GenerationUsage = Pick<
-  Sample,
-  'tokens' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cost' | 'usageStatus'
-> & {
-  model: string;
-};
+export type GenerationUsage = ModelUsage & { model: string };
 
 /** Normalize AI SDK usage fields into a metered `Sample` shape. */
 export function aiSdkUsage(
@@ -38,7 +33,7 @@ export function aiSdkUsage(
       usageStatus: 'unknown' as const,
     }),
     inputTokens: missing ? undefined : usage.inputTokens,
-    ...(usage.inputTokenDetails?.cacheReadTokens && { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }),
+    ...(usage.inputTokenDetails?.cacheReadTokens !== undefined && { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }),
     outputTokens: missing ? undefined : usage.outputTokens,
     cost,
   };

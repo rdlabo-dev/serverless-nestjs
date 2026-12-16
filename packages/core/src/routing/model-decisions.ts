@@ -1,3 +1,4 @@
+import { modelUsage } from '../providers/contract.js';
 import type { Declaration, JevDecision, StructuredTransport } from '../providers/contract.js';
 import { needsConfidence } from './questions.js';
 
@@ -29,8 +30,7 @@ export function modelDecisions(generate: StructuredTransport, reviewer: string):
         { role: 'user', content: JSON.stringify({ questions, state }) },
       ],
     });
-    const { tokens, inputTokens, outputTokens, usageStatus, cost } = result;
-    const usage = { model: reviewer, tokens, inputTokens, outputTokens, cost, usageStatus };
+    const usage = { model: reviewer, ...modelUsage(result) };
     if (result.status === 'unavailable') return {
       ...usage, answers: undefined, failure: result.reason ?? 'unavailable', retryAfterMs: result.retryAfterMs,
     };

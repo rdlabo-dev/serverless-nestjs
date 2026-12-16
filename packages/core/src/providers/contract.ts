@@ -5,6 +5,20 @@ export type Tier = 'routine' | 'reasoning' | 'advanced';
 
 export type UsageStatus = 'reported' | 'estimated' | 'unknown';
 
+export interface ModelUsage {
+  tokens: number;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  cost?: number;
+  usageStatus?: UsageStatus;
+}
+
+// Copy only accounting fields. Provider payloads can contain private inputs and answers.
+export function modelUsage({ tokens, inputTokens, cachedInputTokens, outputTokens, cost, usageStatus }: ModelUsage): ModelUsage {
+  return { tokens, inputTokens, cachedInputTokens, outputTokens, cost, usageStatus };
+}
+
 /** A multiple-choice question with an explicit set of allowed answers. */
 export interface ChoiceQuestion<Key extends string = string> {
   type: 'choice';
@@ -29,17 +43,12 @@ export interface DecisionInput {
 }
 
 export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<
-  | {
+  | (ModelUsage & {
       answers: unknown;
       failure?: FailureReason;
       retryAfterMs?: number;
-      tokens: number;
-      usageStatus?: UsageStatus;
-      cost?: number;
-      inputTokens?: number;
-      outputTokens?: number;
       model?: string;
-    }
+    })
   | undefined
 >;
 
@@ -50,15 +59,15 @@ export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promis
 //   recorded as output items.
 // - 'answer': a final answer emitted outside a tool call.
 // - 'unavailable': the provider produced no output at all.
-export type Inference =
-  | { status: 'unavailable'; tokens: number; reason?: FailureReason; retryAfterMs?: number }
-  | { status: 'answer'; tokens: number; answer: unknown }
+export type Inference = ModelUsage & (
+  | { status: 'unavailable'; reason?: FailureReason; retryAfterMs?: number }
+  | { status: 'answer'; answer: unknown }
   | {
       status: 'calls';
-      tokens: number;
       calls: ToolCall[];
       rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
-    };
+    }
+);
 
 export interface Declaration {
   name: string;
@@ -76,12 +85,4 @@ export interface StructuredQuery {
 export type StructuredTransport = (
   query: StructuredQuery & { model: string; signal?: AbortSignal; maxOutputTokens?: number; maxParallelReads?: number },
   selected?: (name: string) => Promise<void>,
-) => Promise<
-  Inference & {
-    usageStatus?: UsageStatus;
-    inputTokens?: number;
-    cachedInputTokens?: number;
-    outputTokens?: number;
-    cost?: number;
-  }
->;
+) => Promise<Inference>;

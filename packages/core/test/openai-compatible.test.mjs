@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openAICompatible } from '@agent-inside/core/provider';
 
 const tool = { name: 'stock', description: 'inventory', parameters: { type: 'object' } };
-const usage = { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10, cost: '0.01' };
+const usage = { prompt_tokens: 8, prompt_tokens_details: { cached_tokens: 3 }, completion_tokens: 2, total_tokens: 10, cost: '0.01' };
 function response(name, args, finish_reason = 'tool_calls') {
   const message = { tool_calls: [{ type: 'function', id: 'call1', function: { name, arguments: args } }] };
   return Response.json({ choices: [{ finish_reason, message }], usage });
@@ -28,6 +28,7 @@ test('compatible generation and independent review share the existing provider c
   const review = await jev({ state: {}, questions: { review: { type: 'choice', instructions: 'Review', criteria: { accept: 'correct' } } } });
   assert.equal(review.answers.review.choice, 'accept');
   assert.equal(review.tokens, 10);
+  assert.equal(review.cachedInputTokens, 3);
   assert.equal(requests[1].model, 'judge');
 });
 test('never dispatch truncated, malformed or unexpected calls', async t => {
@@ -107,13 +108,14 @@ test('single model skips difficulty prediction but independently reviews the ans
 
 test('review failure keeps the rate limit and partial usage', async t => {
   const p = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ usage: { prompt_tokens: 7, cost: .01 } },
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ usage: { prompt_tokens: 7, prompt_tokens_details: { cached_tokens: 2 }, cost: .01 } },
     { status: 429, headers: { 'Retry-After': '1' } }));
   const result = await p(p.models).jev({ state: {}, questions: { review: { criteria: { accept: 'ok' } } } });
   assert.equal(result.failure, 'rate_limit');
   assert.equal(result.retryAfterMs, 1000);
   assert.equal(result.usageStatus, 'unknown');
   assert.equal(result.tokens, 7);
+  assert.equal(result.cachedInputTokens, 2);
   assert.equal(result.cost, .01);
 });
 

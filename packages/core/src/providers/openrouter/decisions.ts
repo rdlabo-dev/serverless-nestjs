@@ -1,4 +1,4 @@
-import { FailedDecision } from '../failure.js';
+import { cachedTokens, FailedDecision } from '../failure.js';
 import { reportedCost } from '../../usage/cost.js';
 import type { DecisionInput, JevDecision } from '../../routing/jev.js';
 
@@ -25,6 +25,7 @@ export function openRouterJev(
       return new FailedDecision(result, model);
     return {
       answers,
+      cachedInputTokens: cachedTokens(usage),
       tokens: usage.inputTokens + usage.outputTokens,
       model,
       inputTokens: usage.inputTokens,

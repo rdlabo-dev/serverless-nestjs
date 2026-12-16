@@ -373,6 +373,7 @@ it('reads generation cost from OpenRouter without treating an absent cost as zer
   expect(aiSdkUsage('test', { totalUsage, providerMetadata })).toEqual({
     model: 'test',
     inputTokens: 4,
+    cachedInputTokens: 0,
     outputTokens: 3,
     tokens: 7,
     cost: 0.04,
