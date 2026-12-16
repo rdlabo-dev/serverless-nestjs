@@ -35,6 +35,7 @@ export function structuredInference(
         stage,
         ...(result.usageStatus && { usageStatus: result.usageStatus }),
         ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
+        ...(result.status === 'unavailable' && result.retryAfterMs !== undefined && { retryAfterMs: result.retryAfterMs }),
         model: args[0].model,
         tokens,
         inputTokens,

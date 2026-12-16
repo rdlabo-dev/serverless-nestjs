@@ -5,6 +5,7 @@ import type { TokenBudget, TokenGrant, TurnAccounting } from './budget.js';
 type Ledger = ReturnType<typeof usageLedger>;
 
 export function applyGrant(ledger: Ledger, grant: TokenGrant, budget: unknown) {
+  ledger.requireMetering();
   ledger.observation.admitTool = toolAdmission(grant, budget);
   if (grant.grantedTokens !== undefined) ledger.limit(grant.grantedTokens);
 }

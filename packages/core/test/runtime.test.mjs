@@ -171,7 +171,8 @@ test('an exception releases a reservation after charging completed steps', async
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
   await assert.rejects(createStructuredAgent({ models, provider, budget }).ask('fail'));
   const { outcomes, ...balance } = await budget.snapshot();
-  assert.deepEqual(balance, { tokens: 1, usd: '0.001', unpriced: 1, holds: {} });
+  assert.deepEqual(balance, { tokens: 1, usd: '0.001', unpriced: 1, incompleteTokens: true, holds: {} });
+  assert.equal((await budget.reserve(1)).reply.status, 429);
   assert.equal(outcomes['["routine","small"]'].attempts, 0);
 });
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {

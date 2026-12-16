@@ -9,12 +9,12 @@ This example sends paid requests when you run it.
 import { createAgent } from '@agent-inside/core';
 import { openAICompatible } from '@agent-inside/core/provider';
 
-const provider = openAICompatible({
+const model = openAICompatible({
   baseURL: 'https://openrouter.ai/api/v1',
   apiKey: process.env.OPENROUTER_API_KEY!,
   model: process.env.OPENROUTER_MODEL!,
 });
-const agent = createAgent({ provider });
+const agent = createAgent({ model });
 const result = await agent.run('Explain inventory turnover in one sentence.');
 console.log(result.finishReason, result.text, result.usage.totalTokens);
 ```
@@ -36,3 +36,22 @@ It requires no AI SDK or OpenRouter client. For Python, follow the
   totals unknown. This adapter does not download a pricing catalog.
 - Keep the check for the agent finish reason. An individual model response
   with `finish_reason: "tool_calls"` is an intermediate step.
+
+
+## Choose a reviewer
+
+Use `createAgent({ model, reviewer })` to connect two direct models. Each may
+use its own API root, model identifier and credentials. Only choose a trusted
+review endpoint that may receive the question, conversation and evidence.
+The existing `createAgent({ provider })` form still supports tier overrides.
+
+For built-in decisions a single effective model skips difficulty prediction
+when there are no additional routing questions. A simple answer now takes
+two requests, generation and review. Read selection, constraints, explicit
+classification and multi-model routing retain their classifiers.
+Review still runs independently. A missing verdict never becomes acceptance.
+
+For server-side diagnostics inspect `result.usage.calls` by stage.
+A failure can include `failure` and `retryAfterMs`. A delay is informational
+and does not authorize retrying a whole turn. Check the terminal status
+before displaying a response.

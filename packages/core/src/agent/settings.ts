@@ -24,6 +24,7 @@ export const registrationKeys = [
   'timeZone',
   'auth',
   'provider',
+  'reviewer',
   'models',
   'tools',
   'jev',

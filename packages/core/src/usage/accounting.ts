@@ -17,6 +17,7 @@ export interface Sample {
   difficulty?: Tier;
   /** Provider failure, without transport details. */
   failure?: FailureReason;
+  retryAfterMs?: number;
   /** Review outcome for proposed work. */
   verdict?: 'accept' | Repair;
   /** Unknown means no reliable token count, even when the numeric placeholder is zero. */
@@ -79,12 +80,15 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   if (maxTurnTokens !== undefined && (!Number.isSafeInteger(maxTurnTokens) || maxTurnTokens < 0))
     throw new RangeError('maxTurnTokens must be a nonnegative integer');
   let tokens = 0;
+  let reserved = false;
 
   // Admission only. Always account for the complete response that crossed
   // the threshold, including work completed during cancellation.
   function canStart() {
     if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
     if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
+    if ((reserved || maxTurnTokens !== undefined) && samples.some(s => s.usageStatus === 'unknown'))
+      observation.budgetStopped = true;
     return !observation.budgetStopped;
   }
   let difficulty: Tier | undefined;
@@ -103,6 +107,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     sample = { ...sample };
     for (const field of ['inputTokens', 'outputTokens', 'cachedInputTokens'] as const)
       if (tokenCount(sample[field]) === undefined) delete sample[field];
+    if (tokenCount(sample.retryAfterMs) === undefined) delete sample.retryAfterMs;
     if (typeof sample.model !== 'string') delete sample.model;
     if (sample.usageStatus !== undefined && !['reported', 'estimated', 'unknown'].includes(sample.usageStatus))
       sample.usageStatus = 'unknown';
@@ -170,6 +175,10 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   return {
     add,
     observation,
+    // An estimated reservation requires metering without imposing a per-turn ceiling.
+    requireMetering() {
+      reserved = true;
+    },
     limit(tokens: number) {
       if (!Number.isSafeInteger(tokens) || tokens < 0) throw new InvalidGrant('Invalid turn grant');
       maxTurnTokens = Math.min(tokens, maxTurnTokens ?? Infinity);

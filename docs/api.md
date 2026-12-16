@@ -149,7 +149,7 @@ objects see [structured replies](structured.md).
 | `runId`        | Server-side execution ID. Use it for [checkpoint recovery](execution.md). |
 | `output`       | Validated result on a completed [typed run](invocation.md#get-a-typed-result) only |
 | `threadId`     | ID attempted by this run. A failed first turn creates no saved conversation.                            |
-| `usage`        | This run's `totalTokens`, `cost` in USD or null if unknown, and per-inference `calls`                   |
+| `usage`        | This run's `totalTokens` and USD `cost` (each nullable independently), plus per-inference `calls`                   |
 | `budget`       | Optional post-settlement `limitTokens`, `usedTokens` and `remainingTokens`                              |
 | `trace`        | Server-side routing decisions, calls, reviews and tool activity                                         |
 | `errorCode`    | Machine-readable code on a failed turn. [Translate it in your app](http.md#translate-assistant-errors). |

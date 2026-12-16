@@ -38,3 +38,11 @@ export function optionalPrice<T>(
     Promise.resolve().then(load).then(finish, stop);
   });
 }
+
+// The settlement ledger may carry a lower bound that must not be published as a total.
+export function publicTokenTotal(usage: {
+  totalTokens: number | null;
+  calls?: readonly { usageStatus?: string }[];
+}) {
+  return usage.calls?.some(call => call.usageStatus === 'unknown') ? null : usage.totalTokens;
+}

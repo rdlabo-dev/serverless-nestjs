@@ -1,3 +1,4 @@
+import { publicTokenTotal } from '../usage/cost.js';
 import { projectedResponse, type JsonBody } from '../transport/projection.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
@@ -14,7 +15,8 @@ export const FinishReason = Object.freeze({
 } as const);
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
-export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'> & {
+export type Usage = Pick<TurnUsage, 'cost' | 'calls'> & {
+  totalTokens: number | null;
   entries: readonly import('../usage/records.js').UsageRecord[];
   /** Null if any call omitted its input count. */
   inputTokens: number | null;
@@ -74,7 +76,7 @@ export function finishTurn(
     threadId,
     trace,
     usage: {
-      totalTokens: usage?.totalTokens ?? 0,
+      totalTokens: usage ? publicTokenTotal(usage) : 0,
       inputTokens: tokenTotal(calls, 'inputTokens'),
       outputTokens: tokenTotal(calls, 'outputTokens'),
       cost: usage ? usage.cost : 0,

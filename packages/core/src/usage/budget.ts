@@ -18,6 +18,7 @@ export interface MonthlyAccount {
   usd: string;
   /** Settled turns whose cost could not be priced. */
   unpriced: number;
+  incompleteTokens?: boolean;
   /** Open reservations by hold id. */
   holds: Record<string, { tokens: number; usd: number; createdAt: number; expiresAt: number }>;
 }
@@ -220,6 +221,7 @@ function createBudget(
       const key = accountKey();
       const id = crypto.randomUUID();
       const grant = await account(key, (row, createdAt) => {
+        if (limitTokens !== undefined && row.incompleteTokens) return 0;
         const holds = Object.values(row.holds);
         const pendingTokens = holds.reduce((sum, hold) => sum + hold.tokens, row.tokens);
         const remaining = limitTokens === undefined ? Infinity : limitTokens - pendingTokens;
@@ -248,12 +250,16 @@ function createBudget(
           if (Object.keys(delta).length) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
           if (!Number.isSafeInteger(row.tokens + usage.totalTokens)) throw new RangeError('Invalid token balance');
           row.tokens += usage.totalTokens;
+          if (usage.calls?.some(call => call.usageStatus === 'unknown')) row.incompleteTokens = true;
           const updated = amount([[row.usd, 1], [settledUSD(usage), 1]]);
           if (!Number.isFinite(Number(updated))) throw new RangeError('Invalid cost');
           if (usage.cost === null) row.unpriced++;
           row.usd = updated;
           delete row.holds[id];
-          if (limitTokens !== undefined) return balance(limitTokens, row.tokens);
+          if (limitTokens !== undefined) {
+            const settled = balance(limitTokens, row.tokens);
+            return row.incompleteTokens ? { ...settled, remainingTokens: 0 } : settled;
+          }
         });
       }
       let pending: ReturnType<typeof commit> | undefined;
@@ -330,9 +336,12 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
         return { reply };
       }
       const commit = async (usage: TurnUsage) => {
+        // Numeric-only stores cannot record an unknown total. Preserve the reservation.
+        const billed = usage.calls?.some(call => call.usageStatus === 'unknown')
+          ? Math.max(tokens, usage.totalTokens) : usage.totalTokens;
         const result = hold.outcomes
-          ? await store.settle(scope, period, hold.id, usage.totalTokens, turnOutcomes(usage))
-          : await store.settle(scope, period, hold.id, usage.totalTokens);
+          ? await store.settle(scope, period, hold.id, billed, turnOutcomes(usage))
+          : await store.settle(scope, period, hold.id, billed);
         if (result) return balance(limitTokens, result.usedTokens);
       };
       let pending: ReturnType<typeof commit> | undefined;

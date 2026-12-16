@@ -125,6 +125,12 @@ impl Turn {
         self.interrupt(cancelled)
     }
     #[staticmethod]
+    fn failure_reason(data: &str) -> Option<String> {
+        let failure = serde_json::from_str(data).ok()?;
+        super::failure::reason(&failure).map(str::to_owned)
+    }
+
+    #[staticmethod]
     #[pyo3(name = "configured")]
     fn configured_py(limits: &str, definitions: &str) -> PyResult<Self> {
         Self::configured(limits, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
