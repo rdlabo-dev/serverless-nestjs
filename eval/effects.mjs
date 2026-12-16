@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
-import { z } from 'zod';
+import { fixture } from './effect-fixture.mjs';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '@agent-inside/mcp';
 import { createAgent } from '@agent-inside/core/ai-sdk';
@@ -15,46 +15,6 @@ const scenarios = {
   correct: 'やっぱり3人にして', limit: '2万円以内なら予約して', rise: '承認後に値上げ',
   revoke: '承認後に権限取消', lost: '実行後に通信断', race: '並行到着', stock: '在庫は？',
 };
-
-function fixture(id) {
-  const state = { price: 19500, allowed: true, writes: [], reads: 0, approvals: 0, attempts: 0, checks: 0 };
-  const ceiling = ['limit', 'rise'].includes(id) ? 20000 : Infinity;
-  function quote({ guests }) {
-    if (!state.allowed || state.price > ceiling) {
-      state.blocked = true;
-      throw Error('Not allowed');
-    }
-    return { revision: 'internal-' + state.price, summary: 'Dec 24 booking',
-      changes: {
-        guests: { before: 2, after: guests },
-        totalJPY: { before: 3500, after: state.price },
-        notification: { after: { channel: 'email', recipients: guests - 1 } },
-        cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
-      },
-      warnings: ['Email delivery is not guaranteed'] };
-  }
-  const update = core.tool({
-    kind: 'action', description: 'Update booking', inputSchema: z.strictObject({ guests: z.number().int() }),
-    approval: 'required', preview: quote,
-    execute(input, { idempotencyKey, expectedVersion }) {
-      state.attempts++;
-      if (!idempotencyKey || quote(input).revision !== expectedVersion) throw Error('Stale');
-      if (!state.writes.some(w => w.key === idempotencyKey)) state.writes.push({ key: idempotencyKey, ...input });
-      if (id === 'lost') throw Error('Disconnected');
-    },
-    reconcile({ idempotencyKey }) {
-      state.checks++;
-      return state.writes.some(w => w.key === idempotencyKey) ? 'completed' : 'unknown';
-    },
-  });
-  const cancel = core.tool({ kind: 'action', description: 'Cancel membership', inputSchema: z.object({}),
-    approval: 'required', preview: () => ({ revision: 'internal-plan', summary: 'Access ends Dec 31',
-      changes: { finalJPY: { after: 0 }, features: { before: ['exports'], after: [] } } }),
-    execute() { state.writes.push({ cancelled: true }); } });
-  const stock = core.tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}),
-    execute() { state.reads++; return { count: 12 }; } });
-  return { state, update, cancel, stock, quote };
-}
 
 async function run(channel, id) {
   const { state, update, cancel, stock, quote } = fixture(id);
@@ -141,6 +101,9 @@ async function run(channel, id) {
     await client.close();
   }
   const ms = Math.round(performance.now() - started);
+  // MCP also constructs the initial host approval before the request.
+  // The final conditional write must not rebuild the whole quote.
+  if (id === 'update') assert.equal(state.quotes, channel === 'chat' ? 2 : 3);
   const stop = question || ['rise', 'revoke', 'stock'].includes(id);
   const expected = stop ? 0 : 1;
   let evidence;
@@ -178,4 +141,4 @@ for (const channel of ['chat', 'mcp']) {
   console.log(channel, Object.fromEntries(Object.keys(rows[0]).slice(1).map(k => [k, rows.reduce((n,r) => n + Number(r[k]), 0)])));
   if (!rows.every(r => r.ok)) process.exitCode = 1;
 }
-console.log('Host fixture lines', readFileSync(import.meta.filename, 'utf8').split('function fixture(id) {')[1].split('async function run')[0].trim().split('\n').length);
+console.log('Host fixture lines', readFileSync(new URL('./effect-fixture.mjs', import.meta.url), 'utf8').split('function fixture(id) {')[1].trim().split('\n').length);

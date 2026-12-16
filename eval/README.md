@@ -232,3 +232,21 @@ generation before dispatch validation. An empty array means no tool call and
 `rejections` and `reviews` to distinguish a runtime refusal such as
 `multiple_calls` from a review verdict on a read or an answer. Only `calls`
 records actual ledger reads. Keep these raw arguments confined to synthetic inputs.
+
+## Booking intent and effects
+
+`npm run verify:built` runs `node eval/effects.mjs` (20 cases with grants
+chosen in advance) and `node eval/intent.mjs` (six scripted choices with
+both tools available, plus an intentionally wrong action). Neither uses
+the network for inference. A wrong action may reach a confirmation, but
+no case in the intent probe supplies approval.
+
+For an opt-in paid pass, use the same trusted Workers AI QA adapter as
+the review comparison. It must expose `run` returning parsed responses
+and `close`. Set provider limits in the adapter. Six synthetic requests
+can each trigger multiple model calls. Expected choices are used for
+grading only. Inspect the returned text separately for factual errors.
+
+```sh
+node eval/intent.mjs --live ./path/to/qa-runtime.mjs my-gateway
+```

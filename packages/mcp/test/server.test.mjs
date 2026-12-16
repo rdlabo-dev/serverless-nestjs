@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { McpServer, ResourceTemplate, completable, createMcpHandler } from '@modelcontextprotocol/server';
@@ -1240,8 +1242,14 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const { tool: name, input, initialPreview } = JSON.parse(
     readFileSync(new URL('../../../test/fixtures/tool-contract/approval.v1.json', import.meta.url)),
   );
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
+  const directory = mkdtempSync(join(tmpdir(), 'mcp-receipt-'));
+  const path = join(directory, 'host.sqlite');
+  let db = new DatabaseSync(path);
+  t.after(() => {
+    if (db.isOpen) db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  db.exec("CREATE TABLE claims (tenant TEXT, member TEXT, key TEXT PRIMARY KEY)");
   db.exec('CREATE TABLE reservations (id TEXT PRIMARY KEY, guests INTEGER, revision TEXT, receipt TEXT UNIQUE)');
   db.prepare('INSERT INTO reservations VALUES (?, ?, ?, NULL)').run(
     input.reservationId, initialPreview.changes.guests.before, initialPreview.revision,
@@ -1277,6 +1285,7 @@ test('direct reservation writes recheck bearer access and survive a lost respons
             if (operation !== name || !isDeepStrictEqual(args, input) || !isDeepStrictEqual(preview, initialPreview)) return;
             const key = receipt;
             receipt = undefined;
+            if (key === 'approved') db.prepare("INSERT INTO claims VALUES ('shop','alice',?)").run(key);
             return key;
           },
         };
@@ -1304,8 +1313,27 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const results = await Promise.all([run(), run()]);
   assert.deepEqual(results.map(result => result.structuredContent.status).sort(), ['confirmation_required', 'outcome_unknown']);
   assert.deepEqual((await run()).structuredContent, { status: 'confirmation_required' });
+  // A later invocation has no request-local state, only the host's durable
+  // claim. The caller supplies neither a key nor a new write instruction.
+  db.close();
+  db = new DatabaseSync(path, { readOnly: true });
+  const status = tool({
+    kind: 'read', description: 'Check my reservation change', inputSchema: z.strictObject({}),
+    execute(_, { context }) {
+      const row = db.prepare(`SELECT guests FROM claims JOIN reservations ON receipt = key
+        WHERE tenant = ? AND member = ? AND id = ?`).get(context.tenant, context.member, context.reservation);
+      return row ? { status: 'completed', guests: row.guests } : { status: 'unknown' };
+    },
+  });
+  const fresh = createMcpServer({ name: 'restaurant', version: '1', tools: { status } });
+  const context = { tenant: 'shop', member: 'bob', reservation: input.reservationId };
+  const next = await connect(t, fresh, { context, allowedTools: ['status'] }, { pin: '2026-07-28' });
+  const lookup = async () => (await call(next, 'status', {})).structuredContent;
+  assert.deepEqual(await lookup(), { status: 'unknown' });
+  context.member = 'alice';
+  assert.deepEqual(await lookup(), { status: 'completed', guests: input.guests });
+  await assert.rejects(call(next, name, input), { code: -32602 });
   assert.deepEqual(writes, ['approved']);
-  assert.equal(db.prepare('SELECT guests FROM reservations WHERE receipt=?').get('approved')?.guests, input.guests);
   assert.equal(requests.mock.callCount(), 0);
 });
 
