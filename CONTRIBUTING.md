@@ -19,6 +19,21 @@ Keep credentials, customer data and paid calls out of tests.
 - Check public imports and types in a consumer example. Run `npm run api:update` and review the resulting [declarations](test/api/) for intentional API changes. Update the [guide](docs/README.md) and runnable examples when behavior changes.
 - Run `npm run verify` for types, build, public API tests, internal tests and offline evaluation. Report live measurements separately if available.
 
+## Review every pull request
+
+For both app users and developers, what can they accomplish, and what
+must they learn or do? Include the answer in the PR, even for internal
+changes. A sentence explaining why both workflows stay the same is enough
+when there is no impact.
+
+When either workflow changes, show the same task before and after with
+a short reproduction or example. Explain any added work and why a simpler
+approach would fall short. Reviewers should check the diff against that
+example, including work shifted to app code, configuration or prompts.
+
+List checks run. Flag changes to public types, storage keys, wire formats
+or billing behavior explicitly.
+
 ## Try the package in another project
 
 Run `npm run preview` after `npm ci`. It checks the packed exports, declaration
@@ -46,7 +61,3 @@ for your app. The workspace and npm registry are unchanged.
    Investigate mismatches before publishing a new version.
 5. Confirm all five npm latest tags, test a fresh install and check the public
    release notes and tag on GitHub.
-
-In a pull request, describe the developer workflow affected, include a
-small reproduction and list checks run. Flag changes to public types,
-storage keys, wire formats or billing behavior explicitly.
