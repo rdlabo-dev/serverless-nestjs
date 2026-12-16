@@ -160,6 +160,21 @@ claim scopes, so drain outstanding writes under their original configuration
 before upgrading. If the original scope is uncertain, check the business
 receipt directly. Never retry the write to reconstruct a receipt.
 
+## Rolling upgrades
+
+Keep the original runtime and tool contract with each unfinished operation.
+Record their versions alongside the private snapshot under the same lock.
+Route a resume, claim lookup or cancellation to that worker, even during
+rollback. If it is unavailable, leave the record intact and reconcile with
+the business service. Never turn a routing failure into an empty thread.
+
+New pending approvals carry `previewVersion: 1`. Older strict readers reject
+this field. Deploy the readers before sending new operations to the new
+writer. This reader accepts earlier full previews. It stops before charging
+a dispatch when a legacy record contains only a revision. A revision is
+opaque, so its contents alone cannot identify the writer. Keep the original
+route until all pending approvals and claims on that route have drained.
+
 ## Durable attachments
 
 To resume a run that includes attachments, enable checkpoints and provide

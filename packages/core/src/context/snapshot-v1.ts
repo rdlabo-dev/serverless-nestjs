@@ -85,8 +85,8 @@ const command = { delegated: literal(true), interruptId: text, name: text, versi
 const interrupt = choice('oneOf',
   object({
     ...command, state: literal('pending'), summary: text, expiresAt: count, budgetScope: text, tokenScope: text,
-    resourceVersion: text, input: text, args: text,
-  }, ['delegated', 'budgetScope', 'tokenScope']),
+    previewVersion: literal(1), resourceVersion: text, input: text, args: text,
+  }, ['delegated', 'budgetScope', 'tokenScope', 'previewVersion']),
   object({ ...command, state: literal('claimed'), budgetScope: text, tokenScope: text }, ['delegated', 'budgetScope', 'tokenScope']),
   object({ interruptId: text, state: states('completed', 'declined', 'expired', 'invalidated') }),
 );
