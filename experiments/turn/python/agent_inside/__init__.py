@@ -180,6 +180,8 @@ class Agent:
                 # Omitted TypedDict keys have no default and must stay absent.
                 for call in response.get("calls", []):
                     if call["name"] in self._tools:
+                        # deepcopy preserves aliases within one batch.
+                        call["args"] = call["args"].copy()
                         params = self._tools[call["name"]]["parameters"]
                         for key in params["properties"].keys() - set(params["required"]):
                             call["args"].setdefault(key, None)

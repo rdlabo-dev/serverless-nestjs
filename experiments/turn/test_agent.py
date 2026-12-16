@@ -25,6 +25,26 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signature_defaults_do_not_leak_across_shared_argument_dicts(self):
+        seen = []
+
+        def stock(venue: str | None = None):
+            seen.append(venue)
+            return 3
+
+        def openings(venue: str | None):
+            seen.append(venue)
+            return 2
+
+        args = {}
+        calls = [{"name": name, "args": args} for name in ("stock", "openings")]
+        provider = Script({"calls": calls}, {"text": "Which venue?"})
+        result = await Agent(provider, tools=[stock, openings]).run("Compare")
+        self.assertEqual(result.text, "Which venue?")
+        self.assertEqual(provider.reviews, [{"text": "Which venue?"}])
+        self.assertEqual(seen, [])
+        self.assertEqual(args, {})
+
     async def test_default_none_is_one_dispatch_identity(self):
         seen = []
 
