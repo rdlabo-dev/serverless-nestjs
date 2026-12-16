@@ -1,7 +1,12 @@
 # Install JavaScript and TypeScript packages
 
-Install only the packages you use. MCP, NestJS and OpenTelemetry require the
-same exact version of Core. For a direct Chat Completions connection or a custom provider, start with Core alone.
+These examples use the 0.2.0 API. If your registry still serves 0.1.0,
+[run the offline examples from the checkout](../README.md#try-it-offline).
+For an existing deployment, follow the [upgrade order](tool-migration.md#upgrade-order-from-010).
+
+Install only the packages you use. Auth, MCP, NestJS and OpenTelemetry
+require the same exact version of Core. For a direct Chat Completions
+connection or a custom provider, start with Core alone.
 
 ```sh
 npm install @agent-inside/core
