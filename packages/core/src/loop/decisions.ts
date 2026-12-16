@@ -154,7 +154,7 @@ export function decisions(
       if (progress.stopped) return false;
       if (call && progress.repeated(call))
         return clarifyRead?.(call.name) ? progress.record('clarify', call) : progress.record('exhausted');
-      if (output && kind === 'answer') {
+      if (output && ('answer' in proposal || kind === 'answer')) {
         const args = call?.args;
         const candidate =
           'answer' in proposal

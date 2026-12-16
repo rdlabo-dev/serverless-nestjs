@@ -102,7 +102,7 @@ for (const workers of [true, false]) {
           return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
         return workers
           ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
-          : { text: question };
+          : { text: JSON.stringify({ question }) };
       },
       review(proposal, { questions }) {
         rubrics.push(questions.review);
@@ -120,11 +120,12 @@ for (const workers of [true, false]) {
     const agent = (workers ? direct : createAgent)({
       [workers ? 'model' : 'provider']: connection, tools: { reserve },
     });
-    const result = await agent.run('Go ahead');
+    const result = await agent.run('Go ahead', workers ? {} : { output: z.strictObject({ question: z.string() }) });
     assert.deepEqual(effects, []);
     assert.deepEqual(reviewed, ['reserve', 'reserve', workers ? 'ask_user' : 'answer']);
     assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
     assert.deepEqual(rubrics[2], reviewQuestion('question'));
-    assert.equal(result.text, question);
+    assert.equal(result.finishReason, 'completed');
+    assert.equal(workers ? result.text : result.output.question, question);
   });
 }
