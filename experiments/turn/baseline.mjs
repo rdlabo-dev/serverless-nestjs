@@ -35,12 +35,11 @@ async function run(scenario, workers) {
       const call = proposal.calls?.[0];
       // The Workers terminal tools have their own criteria. The portable hosts return text.
       const review = input.questions.review;
-      if (workers && call?.args.message !== undefined) {
-        const kind = call.name === 'ask_user' ? 'question' : call.name === 'explain_blocker' ? 'limitation' : 'answer';
-        assert.deepEqual(review, reviewQuestion(kind));
-      }
-      if (workers && call && !call.args.message) assert.deepEqual(review, reviewQuestion('operation', call.name === 'stock'));
       if (!workers) rubrics.push(JSON.stringify(review));
+      else if (call) {
+        const kind = { ask_user: 'question', explain_blocker: 'limitation', answer_question: 'answer' };
+        assert.deepEqual(review, reviewQuestion(kind[call.name] ?? 'operation', call.name === 'stock'));
+      }
       reviewed.push(call?.args.message ?? (call ? call.name + ':' + call.args.sku : proposal.answer));
       return scenario.reviews[reviewed.length - 1][1];
     },
@@ -56,7 +55,8 @@ async function run(scenario, workers) {
       execute: reserve, reply: receipt => receipt,
     }),
   };
-  const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2, ...(scenario.maxTokens !== undefined && { maxTokens: scenario.maxTokens }) };
+  const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
+  if (scenario.maxTokens !== undefined) limits.maxTokens = scenario.maxTokens;
   const turn = await createAgent({ provider, tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
@@ -80,24 +80,22 @@ async function run(scenario, workers) {
   assert.equal(pending, scenario.approved === false);
   const outcome = pending ? { stop: 'confirmation_required' }
     : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
-  if (!workers) {
-    // Replay raw counts and reported prices. Never feed the estimate back into Rust.
-    charges.push(turn.usage.calls.map(c => ({
-      tokens: c.tokens,
-      charge: {
-        cost: c.costStatus === 'reported' ? c.cost : undefined,
-        inputTokens: c.inputTokens, outputTokens: c.outputTokens,
-        cachedInputTokens: c.cachedInputTokens, rate: rates[c.model],
-      },
-    })));
+  const trace = { approvals, calls, reviewed, offered, generations, outcome };
+  if (workers) {
+    assert.equal(turn.usage.cost, null);
+    return { trace };
   }
-  return { approvals, calls, reviewed, offered, generations, outcome, prompts, rubrics, cost: turn.usage.cost };
+  // Give Rust the original counts and reported prices. Withhold estimates.
+  const charges = turn.usage.calls.map(({ tokens, inputTokens, outputTokens, cachedInputTokens, model, costStatus, cost }) => ({
+    tokens,
+    charge: { inputTokens, outputTokens, cachedInputTokens, rate: rates[model], cost: costStatus === 'reported' ? cost : undefined },
+  }));
+  return { trace, charges, expected: { ...trace, prompts, rubrics, cost: turn.usage.cost } };
 }
 
 export const reference = [];
-export const charges = [];
 for (const scenario of cases) {
-  const { prompts, rubrics, cost, ...sdk } = await run(scenario, false);
-  assert.deepEqual(await run(scenario, true), { ...sdk, prompts: [], rubrics: [], cost: null }, scenario.question);
-  reference.push({ ...sdk, prompts, rubrics, cost });
+  const { trace, charges, expected } = await run(scenario, false);
+  assert.deepEqual((await run(scenario, true)).trace, trace, scenario.question);
+  reference.push({ scenario: { ...scenario, charges }, expected });
 }
