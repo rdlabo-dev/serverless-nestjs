@@ -86,3 +86,18 @@ test('completed evidence guides retries and still permits a missing read', async
     }
   }
 });
+
+test('unavailable tools and mixed replies take precedence over argument errors in either order', async () => {
+  const missing = { ...read, name: 'missing' };
+  const invalid = { ...read, arguments: '{"day":42}' };
+  const answer = { ...read, name: 'answer_question', arguments: '{"message":"{}"}' };
+  for (const batch of [[missing], [read, missing], [answer, missing], [invalid, missing], [read, answer], [invalid, answer]]) {
+    const reason = batch.includes(missing) ? 'unavailable' : 'multiple_calls';
+    for (const calls of [batch, batch.toReversed()]) {
+      for (const row of await repeat(calls, 2)) {
+        assert.deepEqual(row.calls, []);
+        assert.deepEqual(row.events.map(event => event.rejection), Array(5).fill(reason), row.engine);
+      }
+    }
+  }
+});

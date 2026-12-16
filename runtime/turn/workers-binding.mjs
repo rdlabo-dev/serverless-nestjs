@@ -17,6 +17,7 @@ import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
 // Keep the Rust diagnostic available alongside the public turn event.
 function rejectionReason(detail) {
   switch (detail) {
+    case 'mixed_reply':
     case 'duplicate_call': return 'multiple_calls';
     case 'completed_read':
     case 'invalid_call': return 'invalid_arguments';
@@ -44,15 +45,17 @@ function bindOperations(definitions, journal) {
 
 async function prepare(result, offered) {
   if (!result.calls?.length) return { rejection: result.rejection ?? 'empty_generation' };
+  const tools = result.calls.map(call => offered.find(tool => tool.name === call.name));
+  if (tools.some(tool => !tool)) return { rejection: 'unavailable' };
+  if (tools.length > 1 && tools.some(tool => replyKind(tool))) return { rejection: 'mixed_reply' };
   if (invalidCallIds(result.calls.map(call => call.id)).size) return { rejection: 'invalid_call' };
   // Reuse the exact validated call for review and dispatch, including
   // provider IDs. Only normalized names and arguments cross into Rust.
   const pending = [];
-  for (const source of result.calls) {
-    const tool = offered.find(t => t.name === source.name);
+  for (const [index, source] of result.calls.entries()) {
+    const tool = tools[index];
     const call = dispatchCall(source, 'agent');
-    if (!tool || !await tool.validate(call)) return { rejection: 'invalid_call' };
-    if (replyKind(tool) && result.calls.length !== 1) return { rejection: 'mixed_reply' };
+    if (!await tool.validate(call)) return { rejection: 'invalid_call' };
     pending.push({ tool, call });
   }
   const first = pending[0];
