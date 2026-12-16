@@ -1,3 +1,4 @@
+import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
@@ -172,8 +173,27 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
   lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
   io: SchemaView = 'model',
 ): ReadTool & { name: Name } {
-  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, undefined, io);
-  return { ...definition, read: (call, ctx) => execute(call, executionContext(ctx)) };
+  function read(args: ArgumentsOf<S>, { options, snapshot }: { options: ToolContext<unknown>; snapshot: boolean }) {
+    const value = lookup(args, options);
+    if (!snapshot) return value;
+    // Snapshot synchronous results before a sibling read can reuse the same object.
+    return value instanceof Promise ? value.then(wireValue) : wireValue(value);
+  }
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io);
+  return {
+    ...definition,
+    async validate(call, invalid) {
+      if (!(await definition.validate(call, invalid))) return false;
+      // The parser cache keeps the native value for the handler. Detach the
+      // reviewed record before the handler can change evidence or replay keys.
+      if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
+      return true;
+    },
+    read: (call, ctx) => execute(call, {
+      options: executionContext(ctx),
+      snapshot: io === 'model' && agentInput(call) !== undefined,
+    }),
+  };
 }
 
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;

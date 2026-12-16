@@ -82,6 +82,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       input.push(render(visible));
     }
     if (rejected) input.push({ role: 'user', content: JSON.stringify({ rejectedArguments: rejected.args }) });
+    if (progress.readFeedback) input.unshift({ role: 'system', content: progress.readFeedback });
     if (correction) input.unshift({ role: 'system', content: repairs[correction] });
     const available = catalog ?? tools;
     const reply = correction === 'clarify' ? ReplyTool.Ask : correction === 'blocked' ? ReplyTool.Blocker : undefined;

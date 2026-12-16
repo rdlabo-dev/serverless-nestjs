@@ -4,10 +4,12 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 
 ## Design
 
+- Keep a turn easy to follow from the user request to the result. A contributor should be able to find where a tool is authorized, executed and stopped without tracing a second implementation.
 - Keep Core and its public API small. Before adding a concept, export or tuning option, identify a consumer requirement and explain why existing APIs cannot meet it.
 - Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.
 - Leave business rules and application permissions with the host.
-- Keep execution policy shared across providers. Derive state from existing facts whenever possible.
+- Share execution policy across providers and language bindings. Derive state from existing facts whenever possible.
+- For the Rust experiment, follow the [ownership boundaries](experiments/turn/BOUNDARIES.md). Keep portable decisions in Rust and keep native I/O in the bindings.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
 
@@ -24,13 +26,13 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 - Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons.
 - Separate scripted replay from live measurements. Use synthetic fixtures and keep paid calls opt-in.
 - Compare quality, latency and cost together for routing changes. Establish a measured baseline before setting thresholds.
-- Prefer the simplest implementation that preserves measured quality.
+- Prefer the simplest implementation that preserves measured quality, including in evaluation code. Require a concrete improvement before adding complexity.
 - Before adding a heuristic, test whether removing an existing one solves the problem.
-- Keep heuristics only when evaluations demonstrate a measurable benefit.
+- Do not hide missing evidence or unreliable behavior behind heuristics. Report the limitation and measure any proposed fix.
 
 ## Agent experience
 
-- Optimize for completing the user's task with minimal intervention.
+- Keep setup simple for developers and complete the user's task with minimal intervention. Preserve working journeys when changing runtimes.
 - Let the model choose the next step within authorized capabilities.
 - Apply new user input before continuing an outdated plan.
 - Preserve completed side effects across retries and corrections.

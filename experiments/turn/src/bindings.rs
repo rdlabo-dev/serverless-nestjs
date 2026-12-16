@@ -1,0 +1,153 @@
+use super::{Phase, Turn};
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
+use pyo3::prelude::*;
+use serde_json::json;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
+impl Turn {
+    pub fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
+        // Serde also decodes structs from arrays. In particular, [true,null,null]
+        // must never count as an explicit approval. Parse directly to retain
+        // duplicate-field rejection.
+        let attempts = self.usage.attempts.len();
+        let stage = self.stage();
+        let provider = matches!(
+            self.phase,
+            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
+        );
+        let mut failed = false;
+        let result = if response.trim_start().starts_with('{') {
+            serde_json::from_str(response)
+                .map_err(|_| "invalid receipt")
+                .and_then(|receipt: super::Receipt| {
+                    failed = !receipt.failure.is_null();
+                    self.receive(receipt)
+                })
+        } else {
+            Err("invalid receipt")
+        };
+        match result {
+            Ok(mut request) => {
+                if matches!(self.phase, Phase::End) {
+                    request["totalTokens"] = json!(self.usage.tokens);
+                    request["cost"] = json!(self.usage.cost());
+                }
+                if self.steerable() {
+                    request["steerable"] = json!(true);
+                }
+                if let Some(events) = &mut self.events {
+                    events.transition(&mut request, failed);
+                }
+                Ok(request.to_string())
+            }
+            Err(error) => {
+                if self.usage.attempts.len() == attempts {
+                    // A bad token count must not erase a known provider charge.
+                    // A static start request, in contrast, performed no inference.
+                    let raw =
+                        serde_json::from_str::<serde_json::Value>(response).unwrap_or_default();
+                    let classified = stage == "classify"
+                        && (raw.get("tokens").is_some()
+                            || raw.get("charge").is_some()
+                            || raw["value"].get("classification").is_some());
+                    if provider || classified {
+                        let tokens = raw["tokens"]
+                            .as_u64()
+                            .filter(|n| *n <= super::usage::MAX - self.usage.known_tokens);
+                        self.usage.record(stage, tokens, &raw["charge"])?;
+                    }
+                }
+                self.phase = Phase::End;
+                Err(error)
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl Turn {
+    #[wasm_bindgen(js_name = canClassify)]
+    pub fn can_classify_js(&self) -> bool {
+        self.can_classify()
+    }
+    pub fn watch(&mut self) {
+        if matches!(self.phase, Phase::Start) {
+            self.events = Some(Default::default());
+        }
+    }
+    pub fn selection(&mut self, step: f64, name: &str) -> Option<String> {
+        self.notice(step, name)
+    }
+    pub fn finish(&mut self, cancelled: bool) -> String {
+        self.interrupt(cancelled)
+    }
+    #[wasm_bindgen(js_name = configured)]
+    pub fn configured_js(limits: &str, definitions: &str) -> Result<Self, String> {
+        let turn = Self::configured(limits, definitions)?;
+        // Workers requires at least one generation. Python also permits
+        // zero generations, e.g. when recovering a claimed operation.
+        if turn.remaining == 0 {
+            return Err("invalid_limit".into());
+        }
+        Ok(turn)
+    }
+
+    #[wasm_bindgen(constructor)]
+    pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
+        super::start(steps, definitions).map_err(String::from)
+    }
+    pub fn budget(&self, data: &str) -> Result<String, String> {
+        self.transact(data).map_err(String::from)
+    }
+    pub fn step(&mut self, response: &str) -> Result<String, String> {
+        self.step_json(response).map_err(String::from)
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
+#[pymethods]
+impl Turn {
+    #[pyo3(name = "can_classify")]
+    fn can_classify_py(&self) -> bool {
+        self.can_classify()
+    }
+    fn watch(&mut self) {
+        if matches!(self.phase, Phase::Start) {
+            self.events = Some(Default::default());
+        }
+    }
+    fn selection(&mut self, step: f64, name: &str) -> Option<String> {
+        self.notice(step, name)
+    }
+    fn finish(&mut self, cancelled: bool) -> String {
+        self.interrupt(cancelled)
+    }
+    #[staticmethod]
+    #[pyo3(name = "configured")]
+    fn configured_py(limits: &str, definitions: &str) -> PyResult<Self> {
+        Self::configured(limits, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
+    #[new]
+    fn new(steps: u32, definitions: &str) -> PyResult<Self> {
+        super::start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+    fn budget(&self, data: &str) -> PyResult<String> {
+        self.transact(data)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+    fn step(&mut self, response: &str) -> PyResult<String> {
+        self.step_json(response)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
+#[pymodule]
+fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(crate::access::visible_tools, module)?)?;
+    module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
+    module.add_class::<Turn>()
+}

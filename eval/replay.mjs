@@ -9,14 +9,15 @@ export const rates = Object.fromEntries(
 );
 const choice = choice => ({ type: 'choice', choice, confidence: 1 });
 
-export function script(task, calls) {
+export function script(task, calls, maxParallelReads = 1) {
   const names = task.expected.ask ? [] : Object.keys(task.expected);
   return {
     difficulty: names.length > 1 ? 'reasoning' : 'routine',
     read: names.length === 1 ? names[0] : 'other',
     next() {
-      const name = names[calls.length];
-      if (name) return { name, args: { day: task.day } };
+      const batch = names.slice(calls.length, calls.length + maxParallelReads)
+        .map(name => ({ name, args: { day: task.day } }));
+      if (batch.length) return batch.length === 1 ? batch[0] : { calls: batch };
       return { text: JSON.stringify(names.length ? Object.fromEntries(calls.map(c => [c.name, c.value])) : task.expected) };
     },
   };

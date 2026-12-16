@@ -291,7 +291,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               const offered = selection.offer(tools);
               if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
                 return { status: 'unavailable', tokens: 0 };
-              const instructions = correction ? [system, repairs[correction]].filter(Boolean).join(' ') : system;
+              const instructions = [system, correction && repairs[correction], progress.readFeedback].filter(Boolean).join(' ');
               return offered.restrict(await inference.generate(model, messages, instructions, offered));
             },
           },
