@@ -6,6 +6,7 @@ use crate::{Command, Draft, Outcome, Reason, Restriction, Verdict};
 
 pub struct State {
     flow: Flow<u32>,
+    route: crate::tiers::Route,
     steps: u64,
     limit: u64,
     composing: bool,
@@ -27,6 +28,7 @@ impl State {
     pub fn new() -> Self {
         Self {
             flow: Flow::new(0, 0),
+            route: Default::default(),
             steps: 0,
             limit: 0,
             composing: false,
@@ -43,6 +45,25 @@ impl State {
             legacy: None,
             dispatched: vec![],
         }
+    }
+    pub fn route_begin(
+        &mut self,
+        classified: bool,
+        routine: bool,
+        advanced: bool,
+        confidence: f64,
+        threshold: f64,
+        reasoning: bool,
+    ) -> u32 {
+        self.route.begin(
+            classified, routine, advanced, confidence, threshold, reasoning,
+        ) as u32
+    }
+    pub fn route_offer(&mut self, tier: usize, input: f64, output: f64, cached: f64, success: f64) {
+        self.route.offer(tier, input, output, cached, success)
+    }
+    pub fn route_next(&mut self) -> u32 {
+        self.route.next().map_or(u32::MAX, |index| index as u32)
     }
     pub fn next(&mut self, aborted: bool) -> Command {
         if aborted {

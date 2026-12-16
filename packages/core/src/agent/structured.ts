@@ -27,7 +27,7 @@ import type { Memory } from '../context/compaction.js';
 import { decisions } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
-import { routeModel } from '../routing/route-model.js';
+import { routeForTurn } from '../routing/route-model.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
 import type { TurnTool } from '../loop/turn.js';
@@ -300,7 +300,8 @@ export function structuredRuntime<Reply, Context extends object>(
         const singleModel = new Set(Object.values(options.models)).size === 1;
         const skipClassification = prepared?.automatic && singleModel && !config.classification &&
           !Object.keys(classification.options.questions).length;
-        const route = await routeModel(
+        const route = await routeForTurn(
+          progress.core,
           {
             models: options.models,
             rates: options.rates,
