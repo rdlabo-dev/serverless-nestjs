@@ -257,6 +257,8 @@ function buildServer<T extends PortableTools>(
           },
         });
         abortSignal.throwIfAborted();
+        if (action && value && typeof value === 'object' && 'status' in value && value.status === 'not_executed')
+          return failure('Action was not executed. Submit a new request to proceed.');
         // The client may request a recheck. Only the host can consume an approval.
         const envelope = mcpReq.envelope as Record<string, ClientCapabilities> | undefined;
         if (!responses && action &&

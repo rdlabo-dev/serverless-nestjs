@@ -251,6 +251,7 @@ export async function modelOutput(tool: object, outcome: unknown): Promise<unkno
 export const consumeApproval = Symbol('host approval');
 type HostApproval = (name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>;
 export const actionStart = Symbol('action start');
+type DispatchObserver = { [actionStart]?: (key?: string) => void };
 // The model may propose arguments. Only the host can approve a mutation.
 // Authorization, confirmation receipts and idempotency keys belong to the host.
 // Keep the operation outcome even if a later projection or draft fails.
@@ -357,10 +358,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const invocation = receipt ? request : { ...request };
       if (key) Object.assign(invocation, { idempotencyKey: key });
       if (preview) Object.assign(invocation, { expectedVersion: preview.revision });
-      const notify = (ctx as { [actionStart]?: () => void } | undefined)?.[actionStart];
+      // The scoped executor consumes its receipt before reporting dispatch.
+      const businessKey = key ?? receiptKeys.get(request);
+      const notify = () => (ctx as DispatchObserver | undefined)?.[actionStart]?.(businessKey);
       const deferred = deferredStart.get(request);
       if (deferred) deferred.notify = notify;
-      else notify?.();
+      else notify();
       request.abortSignal?.throwIfAborted();
       const result = await options.execute(preview ? structuredClone(args) : args, invocation);
       if ((preview || deferred) && conflict(result)) {
@@ -401,9 +404,9 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       let started = false;
       const context = observer ? {
         ...(ctx as object),
-        [actionStart]: () => {
+        [actionStart]: (key?: string) => {
           started = true;
-          (ctx as { [actionStart]?: () => void } | undefined)?.[actionStart]?.();
+          (ctx as DispatchObserver | undefined)?.[actionStart]?.(key);
         },
         [proposalOnly]: delegatedProposals.has(call),
         [forceApproval]: observer.requireApproval,

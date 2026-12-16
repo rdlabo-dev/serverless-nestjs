@@ -192,3 +192,54 @@ accounting fixtures, not estimates of real token consumption or latency.
 MCP has no model here. Both questions hit the approval flow. MCP also
 returned outcome_unknown despite an available receipt. The replay exits
 nonzero on these gaps until the corresponding changes land.
+
+### Exposure comparison
+
+Measured with the booking fixture. Serialize an array of name, description,
+inputSchema and outputSchema from bindTools as compact JSON in UTF-8.
+Second size excludes output schemas as in model declarations. These are
+declaration bytes, not tokenizer counts. Mode and metadata are wire
+prototypes, not implemented protocols or measurements of model accuracy.
+
+| Variant | Tools | Bytes / input only | Calls for quote | Can a wrong selection name a write? |
+| --- | ---: | ---: | ---: | --- |
+| Existing update | 1 | 288 / 288 | unavailable | yes |
+| Always add quote | 2 | 1161 / 614 | 1 | yes |
+| Required mode enum preview/commit | 1 | ≥879 / 332 | 1 | yes |
+| example/preview boolean in _meta | 1 | 321 / 321 | unsupported by generic clients | yes |
+| Grant quote only during exploration | 1 | 874 / 327 | 1 | no |
+
+The mode prototype includes only the quote output, so its full schema
+would be larger. Choose a derived read with staged grants. A host that
+cannot establish intent should keep the write unavailable. The MCP test
+attempts the wrong call with a valid approval source on both protocol eras.
+
+### After introducing the derived read and receipt lookup
+
+| Boundary | Passed | Unexpected writes | Unneeded confirmations | Calls | Model calls | In / out / unsplit | Local ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chat | 10/10 | 0 | 0 | 11 | 39 | 70 / 28 / 25 | 83 |
+| MCP | 10/10 | 0 | 0 | 12 | 0 | 0 / 0 / 0 | 67 |
+
+The two chat questions now each produce an answer and review instead of
+stopping at an interrupt. Tool calls stayed flat. The stock case uses one
+read. The host fixture grew from 33 to 38 lines for the detailed quote.
+The read itself costs one registration per action. Timings are single
+observations, too noisy to infer a performance change.
+
+### Which guarantees come from where?
+
+| Reference | Applied here | Host responsibility |
+| --- | --- | --- |
+| [MCP Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) | Ordinary read, input/output schemas and text fallback. InputRequiredResult only requests an approval recheck. | Control discovery and dispatch per request. |
+| [Agent-Friendly HTTP API Profile §10 and Appendix D](https://datatracker.ietf.org/doc/html/draft-gaikwad-agent-friendly-http-api-profile-01) | Report projected changes, costs, effects and reversibility before commit. | Provide accurate facts and preserve unknowns. |
+| [AIP-163](https://google.aip.dev/163) | Same schema, policy and preview callback. No execute on validation. | Apply the same access and business checks. Provide side-effect-free services. |
+| [AADP §§7–8](https://datatracker.ietf.org/doc/html/draft-saha-aadp-04) | Re-evaluate approval and reconcile by key. | Bind identity, tenant, action, target, normalized input, terms and original limits to an expiring atomic claim. |
+| [Execution-Finality](https://www.ietf.org/archive/id/draft-das-agentic-execution-finality-00.html) | Pass expectedVersion and the confirmed operation key. | Recheck authority, limits and version in the transaction that deduplicates and writes. |
+
+The three Internet-Drafts inform design. No new wire protocol or conformance
+claim is implied. Preview is a TypeScript composition over ordinary tools.
+Rust and Python retain their existing journal and recovery contracts. A
+receipt confirms completion, not the contents of a lost response. Restore
+details only from an authorized business record. Never assign a fresh key
+to an unresolved request just because the person asked again.

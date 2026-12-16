@@ -25,8 +25,13 @@ function fixture(id) {
       throw Error('Not allowed');
     }
     return { revision: 'internal-' + state.price, summary: 'Dec 24 booking',
-      changes: { guests: { before: 2, after: guests }, totalJPY: { before: 3500, after: state.price } },
-      warnings: ['Email all guests', 'Free cancellation through Dec 23'] };
+      changes: {
+        guests: { before: 2, after: guests },
+        totalJPY: { before: 3500, after: state.price },
+        notification: { after: { channel: 'email', recipients: guests - 1 } },
+        cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
+      },
+      warnings: ['Email delivery is not guaranteed'] };
   }
   const update = core.tool({
     kind: 'action', description: 'Update booking', inputSchema: z.strictObject({ guests: z.number().int() }),
@@ -147,8 +152,10 @@ async function run(channel, id) {
     summary: 'Dec 24 booking',
     changes: {
       guests: { before: 2, after: 4 }, totalJPY: { before: 3500, after: 19500 },
+      notification: { after: { channel: 'email', recipients: 3 } },
+      cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
     },
-    warnings: ['Email all guests', 'Free cancellation through Dec 23'],
+    warnings: ['Email delivery is not guaranteed'],
   };
   const ok = (channel !== 'mcp' || state.approvals === expected) &&
     (!['rise', 'revoke'].includes(id) || state.blocked === true) &&

@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { inspectAction, type ToolPreview } from './preview.js';
+import { reconcilers } from './confirmation.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
@@ -246,8 +247,9 @@ export function tool(options: object): unknown {
 }
 
 /** Register this read only where the preview display is safe to disclose. */
-export function previewOf<C extends object>(
+export function previewReadOf<C extends object>(
   action: PortableAction<C>,
+  displaySchema: StandardSchemaV1,
 ): PortableRead<C, Omit<ToolPreview, 'revision'>, false> {
   const source = definitions.get(action);
   if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
@@ -262,7 +264,7 @@ export function previewOf<C extends object>(
       const { revision: _, ...display } = preview!;
       return display;
     },
-  }) as PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
+  }, undefined, displaySchema) as PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
 }
 
 function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[], output?: StandardSchemaV1): ToolOperation {
@@ -404,10 +406,14 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       ) {
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
+        let dispatchedKey: string | undefined;
         const context = {
           context: options.context,
           [consumeApproval]: options.consumeApproval,
-          [actionStart]: () => observe(() => options.onActionStart?.()),
+          [actionStart]: (key?: string) => {
+            dispatchedKey = key;
+            observe(() => options.onActionStart?.());
+          },
           abortSignal: options.abortSignal,
           progress: options.progress,
         };
@@ -419,7 +425,22 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
         }
         options.abortSignal?.throwIfAborted();
         if ('read' in operation) return operation.read(call, context);
-        return modelOutput(operation, await operation.execute(call, context));
+        try {
+          return modelOutput(operation, await operation.execute(call, context));
+        } catch (error) {
+          // Standalone transports have no thread to resume. Query the exact
+          // dispatched claim once. Never manufacture a key or replay a write.
+          const reconcile = reconcilers.get(operation);
+          if (!reconcile || !dispatchedKey) throw error;
+          const { abortSignal } = options;
+          abortSignal?.throwIfAborted();
+          await options.reauthorize?.();
+          abortSignal?.throwIfAborted();
+          const status = await reconcile({ idempotencyKey: dispatchedKey, context: options.context, abortSignal });
+          if (status === 'completed') return { status, outputOmitted: true };
+          if (status === 'not_executed') return { status };
+          throw error;
+        }
       },
     };
   });

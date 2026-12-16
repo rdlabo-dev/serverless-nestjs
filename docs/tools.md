@@ -287,6 +287,11 @@ For a user who can edit just one of several shops, use these checks.
    `approvedAction` because the catalog already consumes the receipt.
 4. After approval, the runtime checks access again before dispatch. Use
    `execute(input, { context, idempotencyKey })` to apply the approved change.
+5. During recovery the catalog rechecks visibility and grants inside
+   `scope`. The original input may no longer be available. The host's
+   `reconcile` must look up the key in the authenticated tenant and check
+   the current user's access to that receipt. The original target check in
+   `authorize` does not grant access to a receipt.
 
 Enforce ownership, revisions and idempotency in the business transaction.
 Select public fields for standalone and MCP calls with `toModelOutput`.
@@ -398,3 +403,21 @@ or calls execute, including when approval is optional. Treat those display
 fields as public to each recipient. Omit the read wherever that is unsafe.
 Supply read-only services to the policy and preview. A callback is application
 code and the library cannot prevent it from sending mail or charging a card.
+
+Use `summary` for the target. Put facts that affect a decision into
+`changes`. Each entry has a `before`, an `after`, or both. A nested value
+keeps a deadline together with its time zone and fee. Use `warnings` for
+uncertainty, such as delivery that cannot be guaranteed. Omit unknown
+values rather than estimating them as zero. For example:
+
+```js
+const changes = {
+  guests: { before: 2, after: 4 },
+  totalJPY: { before: 3500, after: 19500 },
+  notification: { after: { channel: 'email', recipients: 3 } },
+  cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
+}
+```
+
+The extra charge is 16,000 JPY. Compare a spending limit with the total
+19,500 JPY in the host, even if the model reports a different number.
