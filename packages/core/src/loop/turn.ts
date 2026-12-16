@@ -1,8 +1,9 @@
+import policy from './policy.js';
 import type { Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
 import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
-import { isRead, lookup } from '../tools/reads.js';
+import { completedRead, isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
 import { dispatchCall, type ToolCall } from '../tools/arguments.js';
 
@@ -184,13 +185,13 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent', options.calendar)) };
     // 'single' counts every proposed call — provider-executed calls are the
     // exception: they were never proposed for local dispatch.
-    const parallel =
-      result.calls.length > 1 &&
-      result.calls.length <= (options.maxParallelReads ?? 1) &&
-      result.calls.every((call) => {
-        const tool = query.tools.find((t) => t.name === call.name);
-        return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
-      });
+    const withinLimit = result.calls.length <= (options.maxParallelReads ?? 1);
+    const readsOnly = result.calls.length > 1 && withinLimit && result.calls.every((call) => {
+      const tool = query.tools.find((t) => t.name === call.name);
+      return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
+    });
+    const parallel = result.calls.length > 1 &&
+      policy.batch[withinLimit ? 'within' : 'over'][readsOnly ? 'reads' : 'mixed'] === 'parallel';
     const singleViolation =
       !parallel &&
       (options.dispatch ?? 'single') === 'single' &&
@@ -199,7 +200,8 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     // dispatch never runs one call before the rest of the response has been
     // classified.
     const ambiguous = invalidCallIds(result.calls.map((call) => call.id));
-    const verdicts = await Promise.all(
+    const keys = new Set<string>();
+    const checks = await Promise.all(
       result.calls.map(async (call) => {
         if (call.id !== undefined && ambiguous.has(call.id)) return 'invalid' as const;
         if (call.providerExecuted === true) {
@@ -213,7 +215,15 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
           return 'not_offered' as const;
         }
         try {
-          return (await tool.validate?.(call)) === false ? ('invalid' as const) : ('execute' as const);
+          if ((await tool.validate?.(call)) === false) return 'invalid' as const;
+          // Compare the transformed value a tool would receive, independent of provider IDs.
+          if (parallel || completedRead in tool) {
+            const key = signature(call);
+            keys.add(key);
+            if (completedRead in tool && typeof tool[completedRead] === 'function' && tool[completedRead](key))
+              return 'completed' as const;
+          }
+          return 'execute' as const;
         } catch (error) {
           if (canceled()) {
             return 'skipped' as const;
@@ -222,6 +232,10 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         }
       }),
     );
+    // All signatures are now available, including repeated reads from earlier steps.
+    const duplicate = parallel && checks.every(v => v === 'execute' || v === 'completed') && keys.size < checks.length;
+    const rejection = policy.rejection[checks.includes('completed') ? 'completed' : 'fresh'][duplicate ? 'duplicate' : 'distinct'];
+    const verdicts = checks.map(v => v === 'completed' ? (rejection ? 'invalid' : 'execute') : v);
     // context() resolves at most once per step — the host callback is not
     // re-invoked for a second executable call or a terminal finalize.
     let context: Context | undefined;
@@ -273,12 +287,9 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       result.calls.some((call) => !call.providerExecuted && !query.tools.some((tool) => tool.name === call.name))
     )
       options.onRejected?.('unavailable');
+    else if (rejection === 'duplicate_call') options.onRejected?.('multiple_calls');
     else if (verdicts.includes('invalid')) options.onRejected?.('invalid_arguments');
-    if (
-      parallel &&
-      (verdicts.some((v) => v !== 'execute') || new Set(result.calls.map(signature)).size !== result.calls.length)
-    ) {
-      if (verdicts.every((v) => v === 'execute')) options.onRejected?.('multiple_calls');
+    if (parallel && (rejection || verdicts.some(v => v !== 'execute'))) {
       recordRest(0);
       continue;
     }

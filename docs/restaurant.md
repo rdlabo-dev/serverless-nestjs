@@ -60,5 +60,5 @@ because a selected booking and an action card carry application-specific
 meaning. For a chat that needs only text and conversation history, start
 with the [inventory server](../examples/server.mjs).
 
-This example describes the code paths. The [offline demo](../README.md#watch-a-mistake-get-caught)
+This example describes the code paths. The [offline demo](examples.md#inspect-a-correction)
 shows a scripted correction and cannot predict live review accuracy.

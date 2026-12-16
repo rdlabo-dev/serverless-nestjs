@@ -1,5 +1,5 @@
 import { Journal, matchesCheckpoint, type Policy } from '../conversation/checkpoint.js';
-import { blocksNewRun, type StateStore, type ThreadState } from '../conversation/thread-store.js';
+import { blocksNewRun, pendingApproval, recovery, type StateStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
@@ -40,7 +40,7 @@ export async function prepareTurn(
     command.kind !== 'start' &&
     state &&
     execution &&
-    (state.interrupt?.state === 'claimed' || state.execution?.write?.state === 'claimed')
+    (recovery(state.interrupt?.state) === 'reconcile' || recovery(state.execution?.write?.state) === 'reconcile')
   ) {
     const target = command.kind === 'resume' ? command.decision : { runId: command.runId };
     return execution.reconcile(id, key, state, target, allowedTools, context, observation, signal, budgetScope);
@@ -53,12 +53,12 @@ export async function prepareTurn(
       !matchesCheckpoint(policy, row, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
       row.expiresAt <= Date.now() ||
-      state.interrupt?.state === 'pending'
+      pendingApproval(state.interrupt)
     )
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (!(await restoreMedia(row))) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (row.write) {
-      if (row.write.state !== 'completed' || !policy?.writes.has(row.write.name) ||
+      if (recovery(row.write.state) !== 'acknowledge' || !policy?.writes.has(row.write.name) ||
           (allowedTools && !allowedTools.includes(row.write.name)))
         return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
       observation.receipt = completedAction;

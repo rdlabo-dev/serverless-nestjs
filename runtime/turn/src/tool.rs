@@ -67,46 +67,49 @@ pub struct Call {
     pub args: Value,
 }
 
-pub enum Scope {
-    All,
-    Reads,
-    Lookup,
-    Correct(String),
-    Reply,
-}
+use crate::policy::Access;
 
-impl Scope {
-    pub fn offered<'a>(&'a self, catalog: &'a [Tool]) -> impl Iterator<Item = &'a Tool> {
-        catalog.iter().filter(|tool| match self {
+impl Access {
+    pub fn offered<'a>(
+        &'a self,
+        catalog: &'a [Tool],
+        required: Option<&'a str>,
+    ) -> impl Iterator<Item = &'a Tool> {
+        catalog.iter().filter(move |tool| match self {
             Self::All => true,
             Self::Reads | Self::Lookup => tool.kind == Kind::Read,
-            Self::Correct(name) => tool.name == *name,
-            Self::Reply => false,
+            Self::Required => required == Some(tool.name.as_str()),
+            Self::Answer | Self::Stop => false,
         })
     }
 
     // Direct transports represent replies with terminal tools.
-    pub fn replies(&self) -> (bool, Option<&str>) {
-        match self {
-            Self::Lookup => (false, None),
-            Self::Correct(name) => (false, Some(name)),
-            _ => (true, None),
-        }
+    pub fn replies(self, required: Option<&str>) -> (bool, Option<&str>) {
+        (
+            !self.requires_tool(),
+            if self == Self::Required {
+                required
+            } else {
+                None
+            },
+        )
     }
 
     // A batch is either a single action or one or two reads. Retain its
     // validated kind through review so approval never needs a second lookup.
     // An unavailable capability closes the turn. An argument mismatch can
     // be corrected, but invalidates every call in the same batch.
-    pub fn validate(&self, catalog: &[Tool], calls: &[Call]) -> Result<Option<Kind>, &'static str> {
+    pub fn validate(
+        &self,
+        catalog: &[Tool],
+        required: Option<&str>,
+        calls: &[Call],
+    ) -> Result<Option<Kind>, &'static str> {
         let check = |call: &Call| {
             let tool = self
-                .offered(catalog)
+                .offered(catalog, required)
                 .find(|tool| tool.name == call.name)
                 .ok_or("unavailable tool")?;
-            if calls.len() > 1 && tool.kind != Kind::Read {
-                return Err("invalid batch");
-            }
             Ok(tool.accepts(&call.args).then_some(tool.kind))
         };
         match calls {

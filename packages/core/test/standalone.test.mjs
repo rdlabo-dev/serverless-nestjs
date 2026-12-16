@@ -109,8 +109,10 @@ test('the documented offline demo exercises the real loop without network access
     { cwd: new URL('../../../', import.meta.url), encoding: 'utf8' },
   );
   const { readFile } = await import('node:fs/promises');
-  const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
-  const firstTurn = readme.split(/^#+ Watch a mistake get caught$/m)[1].split('```text\n')[1].split('```')[0].trim();
+  const guide = await readFile(new URL('../../../docs/examples.md', import.meta.url), 'utf8');
+  const firstTurn = Array.from(guide.matchAll(/^```text\r?\n([\s\S]*?)^```/gm), match => match[1].trim())
+    .find(block => block.includes('Inventory reads: red'));
+  assert.ok(firstTurn, 'Document the first turn and its inventory reads in the examples guide');
   assert.ok(output.includes(firstTurn));
   assert.match(output, /Inventory reads: red/);
   assert.match(output, /Writes before confirmation: 0/);
@@ -121,7 +123,9 @@ test('the documented restart example restores an offline conversation', async ()
   const { readFile } = await import('node:fs/promises');
   const { execFileSync } = await import('node:child_process');
   const docs = await readFile(new URL('../../../docs/conversations.md', import.meta.url), 'utf8');
-  const source = docs.split('### Persist a conversation')[1].split('```js\n')[1].split('```')[0];
+  const source = Array.from(docs.matchAll(/^```js\r?\n([\s\S]*?)^```/gm), match => match[1])
+    .find(block => block.includes('./examples/file-threads.mjs'));
+  assert.ok(source, 'Document the restart example with file-backed conversations');
   const result = execFileSync(process.execPath, ['--input-type=module', '-e', source], {
     cwd: new URL('../../../', import.meta.url),
     encoding: 'utf8',

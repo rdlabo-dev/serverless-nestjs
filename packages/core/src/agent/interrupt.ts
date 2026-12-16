@@ -1,7 +1,7 @@
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
-import type { StateStore, ThreadState, Receipt } from '../conversation/thread-store.js';
+import { pendingApproval, recovery, type StateStore, type ThreadState, type Receipt } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import {
@@ -207,9 +207,9 @@ export function executionFor(
       const done = (text: string) =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { text });
       const declined = 'Action declined. No action taken.';
-      if (command.state === 'completed' && approved) return done(completedAction);
+      if (recovery(command.state) === 'acknowledge' && approved) return done(completedAction);
       if (command.state === 'declined' && !approved) return done(declined);
-      if (command.state !== 'pending') return fail('thread_conflict');
+      if (!pendingApproval(command)) return fail('thread_conflict');
       if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
       observation.admitTool = policy && (name => policy.admit(name));
       let resolved = false;

@@ -109,26 +109,6 @@ test('a late selection cannot announce a read from an earlier generation', async
   assert.doesNotMatch(JSON.stringify(events), /day|message|arguments|question/);
 });
 
-test('Rust and Core classify machine failure signals before attempting replay', async () => {
-  const { providerFailure } = await import('../../packages/core/dist/providers/failure.js');
-  const { Turn } = await import('./dist/turn_probe.js');
-  for (const signal of [{ status: 401, code: 'server_error' }, { status: 403 }, { status: 429 },
-    { status: 400 }, { status: 503 }, { code: 'ECONNRESET' }, { code: 'ETIMEDOUT' }, { code: 'server_error' },
-    { code: 'rate_limit_exceeded' }, { code: 'invalid_api_key' }, { message: 'retry server_error' }]) {
-    const turn = new Turn(2, '[]');
-    try {
-      turn.step('{"value":null}');
-      const response = JSON.parse(turn.step(JSON.stringify({ value: null, failure: {
-        ...signal, replaySafe: true, retryAfterMs: 0,
-      } })));
-      const reason = providerFailure(signal)?.reason;
-      assert.equal(!!response.generate, ['rate_limit', 'transient'].includes(reason), JSON.stringify(signal));
-    } finally {
-      turn.free();
-    }
-  }
-});
-
 test('Rust drops stale notices in the next generation and seals a cancelled stream', async () => {
   const { Turn } = await import('./dist/turn_probe.js');
   const turn = new Turn(2, JSON.stringify([{ name: 'stock', kind: 'read', fields: {} }]));

@@ -6,13 +6,13 @@ for the protocol and `@agent-inside/core/tools` for input validation, approval a
 It runs without an AI SDK, agent, provider or conversation store.
 
 ```sh
-npm install @agent-inside/core@0.1.0 @agent-inside/mcp@0.1.0 'zod@^4.5.4'
+npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 ```
 
 ## Share a read with a screen
 
 Return only fields the external client may see, for example `{ stock: 12 }`.
-Register the original read with MCP. Use [`draftReply`](../../docs/tools.md) in
+Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tools.md) in
 the screen configuration to draft a reply from those fields. Returning
 `fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
 
@@ -41,7 +41,7 @@ const tools = {
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
-For built-in authentication, use [Agent Inside Auth](../auth/README.md).
+For built-in authentication, use [Agent Inside Auth](https://github.com/rdlabo-dev/agent-inside/blob/main/packages/auth/README.md).
 Use `definePermissions(Permission).tool` to declare the permissions required
 by every tool in the authenticated catalog.
 With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
@@ -88,7 +88,7 @@ app.all('/mcp', requireMcpAuth, (c) => {
   Execution errors stay private. Pass the tool's `abortSignal` to cancellable work.
   Cancellation cannot undo a completed write.
 
-Run [the offline example](../../examples/mcp.mjs) with `npm run example:mcp` from the repository root.
+Run [the offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/mcp.mjs) with `npm run example:mcp` from the repository root.
 The client is a development dependency used for examples and tests.
 
 ## Bound tool results

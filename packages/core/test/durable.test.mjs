@@ -459,3 +459,18 @@ for (const completed of [true, false]) {
     assert.equal(writes, 1);
   });
 }
+
+test('recovery does not coerce a malformed write state to completed', async () => {
+  const { prepareTurn } = await import('../dist/agent/transition.js');
+  const execution = {
+    checkpoints: { version: 'v1', writes: new Set(['reserve']) },
+    finishWrite: () => assert.fail('invalid receipt was acknowledged'),
+  };
+  const row = {
+    runId: 'id', version: 'v1', expiresAt: Date.now() + 60000, message: 'reserve',
+    write: { name: 'reserve', state: ['completed'] },
+  };
+  const result = await prepareTurn('thread', { kind: 'recover', runId: 'id' },
+    { key: 'key', state: { execution: row } }, {}, execution, {}, async () => true);
+  assert.equal(result.errorCode, 'thread_conflict');
+});

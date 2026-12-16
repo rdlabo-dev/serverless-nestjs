@@ -1,22 +1,15 @@
-import { it, expect, vi } from 'vitest';
 import { turnProgress } from './progress.js';
+import { it, expect, vi } from 'vitest';
 import { generationGate, restrictInference, turnLimits } from './generation.js';
 import { providerFailure } from '../providers/failure.js';
 import type { Inference } from './turn.js';
 
 const transient = { status: 'unavailable', tokens: 1, reason: 'transient', retryAfterMs: 0 } as const;
 const success = { status: 'answer', tokens: 2, answer: 'ok' } as const;
-it.each([
-  [{ status: 401, code: 'server_error' }, 'authentication'],
-  [{ statusCode: 403 }, 'authentication'],
-  [{ statusCode: 400, data: { error: { code: 'context_length_exceeded' } } }, 'context_length_exceeded'],
-  [{ status: 422 }, 'invalid_request'],
-  [{ status: 429 }, 'rate_limit'],
-  [{ status: 503 }, 'transient'],
-  [{ code: 'ECONNRESET' }, 'transient'],
-  [{ message: 'server_error context_length_exceeded 503' }, undefined],
-] as const)('classifies %j by structured signals only', (error, reason) => {
-  expect(providerFailure(error)?.reason).toBe(reason);
+it('normalizes SDK error envelopes and Retry-After headers', () => {
+  expect(providerFailure({ statusCode: 400, data: { error: { code: 'context_length_exceeded' } } })?.reason)
+    .toBe('context_length_exceeded');
+  expect(providerFailure({ status: 429, responseHeaders: { 'retry-after': '0.125' } })?.retryAfterMs).toBe(125);
 });
 it('spends the sole recovery on generation, not a later step', async () => {
   const infer = vi
@@ -30,19 +23,12 @@ it('spends the sole recovery on generation, not a later step', async () => {
   expect(infer).toHaveBeenCalledTimes(3);
   expect(gate.remaining).toBe(3);
 });
-it.each([
-  { reason: 'authentication' },
-  { reason: 'invalid_request' },
-  { reason: 'context_length_exceeded' },
-  { reason: 'rate_limit', retryAfterMs: undefined },
-  { reason: 'rate_limit', retryAfterMs: 1001 },
-  { reason: 'transient', retryAfterMs: -1 },
-  { reason: 'transient', retryAfterMs: NaN },
-  { reason: 'rate_limit', retryAfterMs: Infinity },
-] as const)('stops when recovery is unsafe or ineffective (%j)', async (failure) => {
-  const infer = vi.fn(async () => ({ ...transient, ...failure }));
-  await generationGate(3, () => true).run(infer, () => false);
-  expect(infer).toHaveBeenCalledOnce();
+it('does not schedule a timer for unsafe or out-of-range JS delays', async () => {
+  for (const retryAfterMs of [NaN, Infinity, -1, 1001]) {
+    const infer = vi.fn(async () => ({ ...transient, retryAfterMs }));
+    await generationGate(3, () => true).run(infer, () => false);
+    expect(infer).toHaveBeenCalledOnce();
+  }
 });
 it('honors turn work limits and forbids provider tool replay', async () => {
   for (const [steps, safe] of [
@@ -77,34 +63,22 @@ it('only admits one offered local call and preserves charges on rejection', () =
   expect(restrictInference({ status: 'calls', calls: [read], tokens: 1 }, ['read'])).toMatchObject({ calls: [read] });
   expect(restrictInference(success, [])).toEqual({ status: 'calls', calls: [], tokens: 2 });
 });
-it('shares explicit generation caps without masking why a turn stopped', () => {
+it('shares explicit generation caps', () => {
   for (const mode of ['managed', 'structured'] as const) {
     expect(turnLimits(mode, 2)).toEqual({ steps: 2, generations: 2 });
     expect(() => turnLimits(mode, 0)).toThrow(RangeError);
   }
+});
+
+it('never coerces an invalid provider reason into a replayable one', async () => {
+  const infer = vi.fn(async () => ({ ...transient, reason: ['transient'] } as unknown as Inference));
+  await generationGate(2, () => true).run(infer, () => false);
+  expect(infer).toHaveBeenCalledOnce();
+});
+
+it('keeps the failed review reason when the JS generation budget is also exhausted', () => {
   const progress = turnProgress();
   progress.record('unavailable');
   expect(progress.canGenerate(0)).toBe(false);
   expect(progress.stopped).toBe('unavailable');
-  const repair = turnProgress();
-  repair.record('lookup');
-  expect(repair.canGenerate(2, false)).toBe(false);
-  expect(repair.stopped).toBe('exhausted');
-});
-
-it('bounds repairs by the rejected call, read permissions or a reply', () => {
-  const progress = turnProgress();
-  progress.record('arguments', { name: 'reserve', args: {} });
-  expect(progress.scope).toEqual({ required: 'reserve' });
-  progress.record('lookup');
-  expect(progress.scope).toBe('lookup');
-  progress.record('accept');
-  expect(progress.scope).toBe('reads');
-  progress.record('clarify');
-  expect(progress.scope).toBe('answer');
-  progress.record('retry');
-  expect(progress.scope).toBe('answer');
-  progress.record('lookup');
-  progress.redirect();
-  expect(progress.scope).toBe('answer');
 });

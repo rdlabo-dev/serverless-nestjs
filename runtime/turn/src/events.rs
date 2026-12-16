@@ -65,19 +65,20 @@ impl Events {
 
 impl Turn {
     pub(super) fn notice(&mut self, id: f64, name: &str) -> Option<String> {
-        let events = self.events.as_mut()?;
+        let events = self.events.as_ref()?;
         if !matches!(self.phase, Phase::Generate)
             || self.required_reply.is_some()
             || events.pending.first()?["stepId"].as_f64()? != id
             || !self
                 .scope
-                .offered(&self.catalog)
+                .offered(&self.catalog, self.selected())
                 .any(|tool| tool.kind == Kind::Read && tool.name == name)
         {
             return None;
         }
         Some(
-            events
+            self.events
+                .as_mut()?
                 .stamp(json!({"type":"tool.selected","name":name,"stepId":id}))
                 .to_string(),
         )

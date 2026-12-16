@@ -1,3 +1,4 @@
+import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
 import type { Inference } from './turn.js';
@@ -101,19 +102,15 @@ export function generationGate(steps: number, canStart: () => boolean, signal?: 
       steps--;
       let result = await infer();
       while (result.status === 'unavailable' && result.reason && replaySafe && retries > 0 && admitted()) {
-        switch (result.reason) {
-          case 'context_length_exceeded':
-            if (!shrink()) return result;
-            break;
-          case 'rate_limit':
-          case 'transient': {
-            const delay = result.retryAfterMs ?? (result.reason === 'transient' ? 100 : undefined);
-            if (delay === undefined || !Number.isSafeInteger(delay) || delay < 0 || delay > 1000) return result;
-            if (delay) await wait(delay, signal);
-            break;
-          }
-          default:
-            return result;
+        if (typeof result.reason !== 'string' || !Object.hasOwn(policy.retry, result.reason)) return result;
+        const rule = policy.retry[result.reason][result.retryAfterMs == null ? 'none' : 'present'];
+        if (rule === 'stop') return result;
+        if (rule === 'shrink') {
+          if (!shrink()) return result;
+        } else {
+          const delay = rule === 'wait' ? result.retryAfterMs : rule.delay;
+          if (delay === undefined || !Number.isSafeInteger(delay) || delay < 0 || delay > policy.maxDelay) return result;
+          if (delay) await wait(delay, signal);
         }
         if (!admitted()) return result;
         retries--;

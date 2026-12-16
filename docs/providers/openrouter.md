@@ -6,30 +6,10 @@ The [AI SDK provider](https://github.com/OpenRouterTeam/ai-sdk-provider)
 handles answer generation. The [Decisions client](https://openrouter.ai/typesafe/jev-1.14)
 uses Jev for routing and review. Configure both on the server.
 
-Install Core and the AI SDK 6 clients.
-
-```sh
-npm install @agent-inside/core@0.1.0 'ai@^6.0.191' 'zod@^4.5.4' @openrouter/ai-sdk-provider@2.9.1 @openrouter/sdk@1.4.25
-```
-
-Run this module beside `inventory.mjs` with `OPENROUTER_API_KEY` set.
-It calls external services and can incur charges.
-
-```js
-import { createAgent } from '@agent-inside/core/ai-sdk';
-import { openRouter } from '@agent-inside/core/openrouter';
-import { tools } from './inventory.mjs';
-
-const key = process.env.OPENROUTER_API_KEY;
-if (!key) throw new Error('Set OPENROUTER_API_KEY');
-
-const agent = createAgent({ provider: openRouter(key), tools });
-
-const thread = agent.startThread();
-const first = await thread.run('Use stock to check SKU red.');
-const next = await thread.run('Compare the previous count with the current count.');
-console.log(first.text, next.text, next.usage);
-```
+Follow the [single-file conversation](../../README.md#first-conversation)
+to install all dependencies and run a stock lookup. It uses
+`OPENROUTER_API_KEY` on the server and sends paid requests.
+Read `first.usage` and `next.usage` to inspect each turn.
 
 The default tiers are `openai/gpt-4o-mini`, `openai/gpt-4o` and
 `openai/gpt-5`. Jev considers the question and recent turns. Each call

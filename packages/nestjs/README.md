@@ -1,15 +1,16 @@
 # @agent-inside/nestjs
 
-Register existing instances in a NestJS 12 module. Import the module where the controller lives.
+Register an existing [agent](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#first-conversation), MCP server or both in your NestJS 12 application. Import the module where the controller lives.
 
 ```sh
-npm install @agent-inside/core@0.1.0 @agent-inside/nestjs@0.1.0 '@nestjs/common@^12.0.0'
+npm install @agent-inside/core @agent-inside/nestjs '@nestjs/common@^12.0.0'
 ```
 
 ```ts
 import { Inject, Module } from '@nestjs/common';
 import { AGENT_INSIDE, AgentInsideModule } from '@agent-inside/nestjs';
 
+// Supply the instances your application created.
 const services = { agent, mcp };
 
 @Module({ imports: [AgentInsideModule.forRoot(services)] })
@@ -26,7 +27,7 @@ Annotate the injected value with `Awaited<ReturnType<typeof factory>>` to keep i
 Nest resolves tokens at runtime and cannot verify a manually written parameter annotation.
 
 Keep services stateless. Pass trusted chat identity on each run and authenticate each MCP request.
-See the [Lambda example](../../examples/serverless-nestjs/).
+See the [Lambda example](https://github.com/rdlabo-dev/agent-inside/tree/main/examples/serverless-nestjs/).
 
 ## Named instances
 
