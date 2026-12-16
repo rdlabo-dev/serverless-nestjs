@@ -41,13 +41,13 @@ test('stream announces an offered tool only, then cancellation prevents review a
 
 test('a running Workers read receives the signal and cancellation prevents another generation', async () => {
   const controller = new AbortController();
-  const { defineTool } = await import('@agent-inside/core/structured');
+  const { tool } = await import('@agent-inside/core');
   const { z } = await import('zod');
   const { replay } = await import('../../eval/replay.mjs');
   const events = [];
   let received, generations = 0;
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({}),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({}),
     execute(_, { abortSignal }) {
       received = abortSignal;
       controller.abort();

@@ -20,6 +20,9 @@ export function operationReceipt(output: unknown): string | undefined {
   }
 }
 
+// Catalog operations reauthorize inside execute, so they signal at the actual write.
+export const deferredStart = new WeakMap<object, { notify?: () => void }>();
+
 // The approval is private to this invocation. A checkpoint must record
 // the same key the business service will receive, before dispatch.
 // This approval path validates the original and makes its own defensive copy.
@@ -37,7 +40,10 @@ export function approvedAction<T extends object, R, I extends object = object>(
       pending.delete(invocation);
       receiptKeys.delete(invocation);
       const snapshot = approvalKey(input);
-      const key = await consume(structuredClone(input), invocation);
+      const approval = { ...invocation };
+      const key = await consume(structuredClone(input), approval);
+      const start = deferredStart.get(approval);
+      if (start) deferredStart.set(invocation, start);
       if (typeof key !== 'string' || !key.trim()) return false;
       receiptKeys.set(invocation, key);
       pending.set(invocation, { input: snapshot, key });

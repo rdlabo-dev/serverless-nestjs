@@ -133,7 +133,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   }
   const history = options.modelHistory ?? options.storage?.modelHistory;
   if (options.sdkTools !== undefined)
-    throw new TypeError('Register all tools in the tools map with tool or defineTool');
+    throw new TypeError('Register all tools in the tools map with tool()');
   checkNoRequest(options);
   checkBudget(options.budget, 'turn');
   const { catalog, sdkTools, names } = registerTools(options.tools);

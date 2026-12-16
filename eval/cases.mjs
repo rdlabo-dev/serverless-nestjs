@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { defineTool } from '@agent-inside/core/structured';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 
 // Never send QA expectations, annotations or the fixture ledger to the model.
@@ -40,8 +40,8 @@ export function fixture(task, record) {
       cancelled: 'Number of cancelled reservations',
     }).map(([name, description]) => [
       name,
-      defineTool({
-        name,
+      tool({
+        kind: 'read',
         description,
         inputSchema: z.strictObject({
           day: z.number().int().min(-1).max(1).describe('Business day offset. Use -1 for the previous day, 0 for the current day and 1 for the next day.'),

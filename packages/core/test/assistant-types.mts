@@ -4,17 +4,17 @@ declare const provider: StructuredProvider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
 import { createAgent as connect, type AgentOptions } from '@agent-inside/core/ai-sdk';
-import { defineTool as tool } from '@agent-inside/core/structured';
+import { tool } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { openRouter } from '@agent-inside/core/openrouter';
-const base = { name: 'reserve', description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
+const base = { description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
 const action = tool({
   ...base,
   kind: 'action',
   approve: ({ sku }) => sku === 'red',
   execute: ({ sku }) => sku.toUpperCase(),
 });
-const proposal = tool({ ...base, name: 'draft', kind: 'proposal' });
+const proposal = tool({ ...base, kind: 'proposal' });
 const config = { provider: openRouter('test'), tools: { reserve: action, draft: proposal } } satisfies AgentOptions;
 const agent: Agent<object, 'reserve' | 'draft'> = connect(config);
 const response: string = (await agent.startThread().run('reserve one')).text;
@@ -317,6 +317,8 @@ const missingService = createAuth({ authorize: async () => ({ permissions: [], a
 // @ts-expect-error The policy must supply every service required by the catalog.
 connect({ provider: selectedProvider, tools: { confidential }, auth: missingService });
 
+// @ts-expect-error Spreading a registered tool cannot discard its access policy.
+tool({ ...confidential, kind: ToolKind.Read, description: 'Read', inputSchema: base.inputSchema, execute: () => 1 });
 const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read'], execute: () => 1 };
 // @ts-expect-error Plain tools cannot bypass the application's catalog.
 operation(restricted);
@@ -526,7 +528,7 @@ import { tool as sdkDefinition } from '@agent-inside/core/ai-sdk';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
 sdkDefinition({ ...pageConfig, execute: () => 1 });
 
-import { defineTerminalTool } from '@agent-inside/core/structured';
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 const pagedTerminal = { ...pageConfig, name: 'stock', execute: () => 1 };
 // @ts-expect-error Only portable reads support automatic pagination.
 tool(pagedTerminal);

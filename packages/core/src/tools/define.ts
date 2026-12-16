@@ -2,7 +2,7 @@ import type { Confirmation } from './confirmation.js';
 import { checkNoPermissions } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
-import { type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
+import { type ActionContext, type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
 
 export const ToolKind = Object.freeze({
   Read: 'read',
@@ -13,12 +13,12 @@ export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
 
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown> =
-  | { kind?: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
+  | { kind: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
   | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
   | {
       kind: typeof ToolKind.Action;
       approve: Handle<S, boolean | Confirmation, C>;
-      execute: Handle<S, T, C>;
+      execute: (args: ArgumentsOf<S>, options: ActionContext<C>) => T | Promise<T>;
       reconcile?: import('./confirmation.js').Reconcile<C>;
       /** Public chat receipt after successful execution. */
       reply?: (result: T) => string;
@@ -33,7 +33,7 @@ function checkToolOptions(options: object) {
   if ('needsApproval' in options)
     throw new TypeError('Pass AI SDK tools through the tools map or use kind "action" with approve');
   if ('constraints' in options)
-    throw new TypeError('Use defineTerminalTool from @agent-inside/core/structured for guarded terminal tools');
+    throw new TypeError('Use structured reply controls for constraints');
 }
 
 // Only reads may be selected directly by the classifier. Proposals never
@@ -48,21 +48,6 @@ type Definition<S extends ToolInput, Name extends string> = {
   needsApproval?: never;
   constraints?: never;
 };
-
-export function defineTool<S extends ToolInput, Name extends string, Result>(
-  options: Definition<S, Name> & Extract<Operation<S, Result>, { kind?: typeof ToolKind.Read }>,
-): ReturnType<typeof defineRead<S, Name, Result>>;
-export function defineTool<S extends ToolInput, Name extends string, Result>(
-  options: Definition<S, Name> & Extract<Operation<S, Result>, { kind: typeof ToolKind.Action }>,
-): ReturnType<typeof defineAction<S, Name, Result>>;
-export function defineTool<S extends ToolInput, Name extends string>(
-  options: Definition<S, Name> & Extract<Operation<S, never>, { kind: typeof ToolKind.Proposal }>,
-): ReturnType<typeof defineProposal<S, Name>>;
-export function defineTool<S extends ToolInput, Name extends string, Result>(
-  options: Definition<S, Name> & Operation<S, Result>,
-) {
-  return bindOperation(options);
-}
 
 export function bindOperation<S extends ToolInput, Name extends string, Result>(
   options: Definition<S, Name> & Operation<S, Result>,
@@ -87,7 +72,7 @@ export function bindOperation<S extends ToolInput, Name extends string, Result>(
     if (typeof options.approve !== 'function') throw new TypeError('Actions require approval');
     return defineAction(name, description, inputSchema, options, io);
   }
-  if ((options.kind !== undefined && options.kind !== ToolKind.Read) || 'approve' in options)
+  if (options.kind !== ToolKind.Read || 'approve' in options)
     throw new TypeError('Use kind "action" for a tool that requires approval');
   return defineRead(name, description, inputSchema, options.execute, io);
 }

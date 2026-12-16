@@ -267,7 +267,7 @@ export function executionFor(
       try {
         const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
           observation.receipt = unexecutedAction;
-          const accepted = await handler(command, { context, abortSignal: signal }, async () => {
+          const accepted = await handler(command, { context, toolCallId: crypto.randomUUID(), abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
             if (Date.now() >= command.expiresAt) throw new Expired();

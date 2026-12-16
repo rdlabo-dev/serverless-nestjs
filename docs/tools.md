@@ -96,7 +96,7 @@ These are unpermissioned reads. Keep private history in chat and use
 
 Use `@agent-inside/core/tools` for shared business operations. It loads Zod
 without the AI SDK, providers or agent loop. Use `tool` for a named map.
-For a structured list, import `defineTool` from `@agent-inside/core/structured` and supply the name in the declaration.
+Use the same tools map with `createStructuredAgent`. The map key supplies the name.
 Both use the same schema and confirmation checks.
 
 ```ts

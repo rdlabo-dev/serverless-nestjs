@@ -19,7 +19,9 @@ export async function checkWorker(cwd) {
             return { result: { usage: {input_tokens:1, output_tokens:1}, answers: { [key]: { type: 'choice', choice, confidence: 1 } } } };
           }
           return { status: "completed", usage:{total_tokens:7}, output: [
-            {type: 'function_call', name: 'stock', arguments: JSON.stringify({ sku: 'red' })}
+            input.input.at(-1).content.includes('"count":12')
+              ? {type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: 'red: 12' })}
+              : {type: 'function_call', name: 'stock', arguments: JSON.stringify({ sku: 'red' })}
           ] };
         }};
         export default { fetch(request) {

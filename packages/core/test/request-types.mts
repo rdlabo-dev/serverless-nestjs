@@ -37,8 +37,8 @@ const result = await formatted.answer.execute({ name: ReplyTool.Answer, args: { 
 result?.text.toUpperCase();
 
 import { z } from 'zod';
-const lookup = defineTool({
-  name: 'stock',
+const lookup = tool({
+  kind: 'read',
   description: 'Read stock',
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: ({ sku }) => ({ sku, count: 12 }),
@@ -46,7 +46,7 @@ const lookup = defineTool({
 const shop = createStructuredAgent({
   provider,
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
-  tools: [lookup],
+  tools: { stock: lookup },
 });
 const stock = (await shop.ask('stock?')).reply;
 if (!(stock instanceof Response)) {
@@ -56,7 +56,8 @@ if (!(stock instanceof Response)) {
 }
 
 import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
-import { defineTool, defineTerminalTool } from '@agent-inside/core/structured';
+import { tool } from '@agent-inside/core';
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { handleAssistant } from '@agent-inside/core/experimental/structured';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
 const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), () => ({
@@ -152,15 +153,14 @@ customBody.plan({});
 
 const actionOptions = {
   kind: 'action' as const,
-  name: 'reserve',
   description: 'Reserve',
   inputSchema: z.object({}),
   approve: () => false,
   execute: () => 1,
 };
-defineTool(actionOptions);
+tool(actionOptions);
 // @ts-expect-error A terminal tool cannot silently discard an approval policy supplied via a variable.
-defineTerminalTool(actionOptions);
+defineTerminalTool({ ...actionOptions, name: 'reserve' });
 
 const withAuth = { provider: preset, auth: {}, schema: z.object({ message: z.string() }), tools: () => new Response() };
 // @ts-expect-error Auth belongs to createAgent, even when supplied via a variable.

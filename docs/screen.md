@@ -198,38 +198,27 @@ Use [the structured example](../examples/structured.ts) with Zod 4 and a direct
 transport. The structured entry loads no AI SDK and needs no Workers binding.
 
 ```ts
-const stock = defineTerminalTool(
-  'lookup',
-  'Look up stock by SKU.',
-  z.strictObject({ sku: z.string() }),
-  async ({ sku }, { answer }: AnswerStep) => {
-    const count = await readStock(sku);
-    return (await answer('Report the exact count.', { sku, count })) ?? String(count);
-  },
-);
+import { tool } from '@agent-inside/core';
+import { createStructuredAgent } from '@agent-inside/core/structured';
 
-const assistant = createStructuredAssistant<string>({
+const lookup = tool({
+  kind: 'read',
+  description: 'Look up stock by SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
+});
+
+const assistant = createStructuredAgent({
+  provider,
   models,
-  jev,
-  transport,
-  tools: [stock],
-  instructions: 'Check inventory using the requested SKU.',
-  unavailable: () => 'Inventory is offline.',
-  exhausted: () => 'Which SKU should I check?',
+  tools: { lookup },
+  instructions: 'Check inventory using the requested SKU and report the exact count.',
 });
 const { reply, usage } = await assistant.ask('How many bottles of R12 are left?');
 ```
 
-A structured tool can return a typed result directly. To preserve an
-application-specific fallback, return `fromEvidence(facts, { instructions,
-fallback, format })`. Only the facts go into the draft prompt alongside
-the dialogue and instructions. The optional `format(message)` maps an
-accepted draft to your UI. Returning undefined from the formatter selects
-the fallback. The lower-level `answer(instructions, facts)` remains available.
-The runtime creates the draft schema, parses the message and checks it with Jev.
-A rejected draft reuses the same evidence. If drafting fails, the tool can
-return a deterministic fallback. Returning undefined after drafting ends the
-turn with `exhausted()` and prevents replaying the read.
+The read supplies evidence for the structured reply. Keep application-specific
+formatting in the host when the UI needs a deterministic representation.
 
 The restaurant app adds policies for its staff workflow.
 

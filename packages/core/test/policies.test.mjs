@@ -1,9 +1,9 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { fromAiSdkTool } from '@agent-inside/core/ai-sdk';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { defineTool } from '@agent-inside/core/structured';
 import { createModelAssistant, runTurn } from '@agent-inside/core/experimental/agent';
 import { createStructuredAgent } from '@agent-inside/core/structured';
 import { handleAssistant } from '@agent-inside/core/experimental/structured';
@@ -83,8 +83,8 @@ test('named session tools run reads and enforce action approval', async () => {
     approvals = 0,
     writes = 0;
   const tools = [
-    defineTool({ name: 'stock', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads }),
-    defineTool({
+    bindOperation({ kind: 'read', name: 'stock', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads }),
+    bindOperation({
       ...raw,
       name: 'reserve',
       approve: () => {
@@ -100,7 +100,7 @@ test('named session tools run reads and enforce action approval', async () => {
       : { status: 'answer', tokens: 1, answer: 'done' };
   await createModelAssistant({ tools, infer }).open().send('reserve');
   assert.deepEqual({ reads, approvals, writes }, { reads: 1, approvals: 1, writes: 0 });
-  await assert.rejects(fromAiSdkTool('reserve', raw), /defineTool/);
+  await assert.rejects(fromAiSdkTool('reserve', raw), /tool/i);
 });
 
 test('only explicit admission allows an HTTP request to prepare a turn', async () => {
@@ -144,7 +144,7 @@ test('managed and structured grants settle once even if the cap is invalid', asy
 test('approval metadata cannot be discarded by a dynamic step or an SDK wrapper', async () => {
   await assert.rejects(
     runTurn({ maxSteps: 1, query: () => ({ tools: [{ name: 'reserve', ...raw }] }), infer: unexpected }),
-    /defineTool/,
+    /tool/i,
   );
   let writes = 0;
   const sdk = tool({ inputSchema: raw.inputSchema, needsApproval: true, execute: () => ++writes });

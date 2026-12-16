@@ -9,7 +9,7 @@ export function checkNoPermissions(options: object) {
 export function checkSdkOptions(tool: object) {
   checkNoPermissions(tool);
   if ('kind' in tool || 'paginate' in tool || 'approve' in tool || 'constraints' in tool)
-    throw new TypeError('Register operations with tool or defineTool');
+    throw new TypeError('Register operations with tool()');
 }
 
 export function checkBoundTool(tool: object) {

@@ -1,3 +1,5 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
+import { bindOperation } from '../dist/tools/define.js';
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,7 +7,6 @@ import { createAuth } from '@agent-inside/auth';
 import { ToolKind } from '@agent-inside/core';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { definePermissions, bindTools } from '@agent-inside/core/tools';
-import { defineTool, defineTerminalTool } from '@agent-inside/core/structured';
 import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider } from '../../../examples/support/local-provider.mjs';
 import { z } from 'zod';
@@ -181,7 +182,7 @@ test('low-level builders never discard permission declarations', () => {
     inputSchema: z.object({}),
     execute: () => 5,
   };
-  assert.throws(() => defineTool({ ...restricted, kind: ToolKind.Read }), /permissions/);
+  assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /permissions/);
   assert.throws(() => defineTerminalTool(restricted), /permissions/);
   const action = { ...restricted, approve: () => true };
   assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /permissions/);
@@ -331,5 +332,11 @@ test('a custom session owns the validity of a numeric principal', async () => {
 
 test('structured definitions reject unsupported paging on registration', () => {
   const options = { name: 'stock', description: 'Stock', inputSchema: z.object({}), paginate: true, execute: () => 1 };
-  for (const register of [defineTool, defineTerminalTool]) assert.throws(() => register(options), /pagination/);
+  for (const register of [bindOperation, defineTerminalTool]) assert.throws(() => register(options), /pagination/);
+});
+
+test('spreading a protected operation into a new definition cannot strip permissions', () => {
+  const read = { kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 12 };
+  const guarded = definePermissions({ Stock: 'stock' }).tool({ ...read, permissions: ['stock'] });
+  assert.throws(() => tool({ ...guarded, ...read }), TypeError);
 });

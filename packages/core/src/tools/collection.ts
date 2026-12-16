@@ -3,10 +3,14 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { bindTools, tool, type ToolOperation } from './registry.js';
-import { approvedAction } from './receipt.js';
-import { deferredStart, type ToolContext } from './terminal.js';
+import { approvedAction, deferredStart } from './receipt.js';
+import type { ToolContext } from './terminal.js';
 
 export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
+export function needsOwner(tools: object) {
+  return requiresOwner in tools || Object.values(tools).some(entry => entry && typeof entry === 'object' && requiresOwner in entry);
+}
+
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
   readonly [requiresOwner]: true;
 }
