@@ -104,8 +104,18 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.strictObject({ sku: z.string(), quantity: z.number().int().positive() }),
-  approve: (args) => receipts.consumeIfConfirmed(user, args),
-  execute: (args) => inventory.reserveOnce(user, requestId, args),
+  approval: 'required',
+  async preview({ sku, quantity }) {
+    const stock = await inventory.find(user, sku);
+    if (!stock || quantity > stock.available) throw new Error('Insufficient stock');
+    return {
+      revision: stock.version,
+      summary: `Reserve ${quantity} bottles of ${sku}?`,
+      changes: { available: { before: stock.available, after: stock.available - quantity } },
+    };
+  },
+  execute: (args, { idempotencyKey, expectedVersion }) =>
+    inventory.reserveOnce(user, args, { idempotencyKey, expectedVersion }),
   reply: result => `Reserved. ${result.quantity} bottles remain.`,
 });
 const agent = createAgent({ provider, tools: { stock, reserve } });
@@ -115,9 +125,9 @@ An Action ends the turn. After `execute` succeeds, the runtime returns
 `Action completed.` or the string from `reply(result)`. Select only public
 data for this text. No model call follows the Action.
 
-Return `false` from `approve` to skip execution and return
-`Confirmation required. No action taken.` To [pause for confirmation](confirmation.md),
-return a summary and version and enable `execution.interrupts` with a locking store.
+The example above returns `Confirmation required. No action taken.`
+until you [enable interrupts with a locking store](confirmation.md).
+On approval the runtime checks the preview again before executing the write.
 Use [structured terminal tools](structured.md) for typed application replies.
 
 Define application tools with `tool` from `@agent-inside/core`. The adapter

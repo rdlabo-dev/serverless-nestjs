@@ -89,9 +89,10 @@ test('confirmation is separate from review, and action results stay private', as
     const reserve = tool({
       ...stock,
       kind: ToolKind.Action,
-      approve: () => {
+      approval: allowed ? 'not_required' : 'required',
+      preview: () => {
         approvals++;
-        return allowed;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
       execute: () => {
         writes++;
@@ -202,9 +203,10 @@ test('Workers binds approval, execution and token settlement to one scoped reque
   const reserve = tool({
     ...stock,
     kind: ToolKind.Action,
-    approve: (_, options) => {
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    approval: (_, options) => {
       seen.push(options.context);
-      return options.context.allowed;
+      return options.context.allowed ? 'not_required' : 'required';
     },
     execute: (_, options) => seen.push(options.context),
   });
@@ -236,9 +238,10 @@ test('a proposal yields only a safe public status and cancelled approval never w
   const reserve = tool({
     ...stock,
     kind: ToolKind.Action,
-    approve: () => {
+    approval: 'required',
+    preview: () => {
       controller.abort();
-      return true;
+      return { revision: '1', summary: 'Reserve', changes: {} };
     },
     execute: () => ++writes,
   });
@@ -293,9 +296,10 @@ test('Workers filters reads and actions before routing and preserves only reply 
     reserve: tool({
       ...hidden,
       kind: ToolKind.Action,
-      approve: () => {
+      approval: 'not_required',
+      preview: () => {
         executions++;
-        return true;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
     }),
   };

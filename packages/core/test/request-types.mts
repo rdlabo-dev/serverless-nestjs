@@ -155,7 +155,7 @@ const actionOptions = {
   kind: 'action' as const,
   description: 'Reserve',
   inputSchema: z.object({}),
-  approve: () => false,
+  approval: 'required' as const, preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: () => 1,
 };
 tool(actionOptions);

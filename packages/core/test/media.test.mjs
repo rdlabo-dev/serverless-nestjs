@@ -146,7 +146,8 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema: z.object({ sku: z.string() }),
-      approve: () => mode === 'reconcile' || mode === 'recover' || ({ summary: 'Confirm reserve', version: 'v1' }),
+      approval: mode === 'reconcile' || mode === 'recover' ? 'not_required' : 'required',
+      preview: () => ({ summary: 'Confirm reserve', revision: 'v1', changes: {} }),
       execute: () => {
         writes++;
         if (mode === 'reconcile') throw Error('lost receipt');
@@ -225,10 +226,10 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
     }
     const reserve = tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-      approve: () => {
-        if (phase === 'immediate write') return true;
+      approval: phase === 'immediate write' ? 'not_required' : 'required',
+      preview: () => {
         if (phase === 'proposal') t.mock.timers.tick(61000);
-        return { summary: 'Reserve', version: 'v1' };
+        return { summary: 'Reserve', revision: 'v1', changes: {} };
       },
       execute: () => { writes++; t.mock.timers.tick(61000); return { ok: true }; },
     });
@@ -296,7 +297,8 @@ for (const [Model, warning, write] of [
       tools: {
         reserve: tool({
           kind: 'action', description: 'Reserve', inputSchema: z.object({}),
-          approve: () => { approvals++; return true; },
+          approval: () => { approvals++; return 'not_required'; },
+          preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
           execute: () => { writes++; },
         }),
       },

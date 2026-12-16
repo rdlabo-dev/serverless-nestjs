@@ -82,7 +82,8 @@ function setup({ recentCount, checkpoints = false, approval = true, onEvent, rec
     kind: ToolKind.Action,
     inputSchema: z.object({ sku: z.string() }),
     description: 'Reserve',
-    approve: () => (approval ? { summary: 'Reserve red', version: 'v1' } : true),
+    approval: approval ? 'required' : 'not_required',
+    preview: () => ({ summary: 'Reserve red', revision: 'v1', changes: {} }),
     execute: execute ?? (() => ({ ok: true })),
     ...(reconcile && { reconcile }),
   });
@@ -166,7 +167,7 @@ test('old approval cannot resolve a newer request and duplicate submissions do n
         kind: ToolKind.Action,
         inputSchema: z.object({ sku: z.string() }),
         description: 'Reserve',
-        approve: () => ({ summary: 'Reserve red', version: 'v1' }),
+        approval: 'required', preview: () => ({ summary: 'Reserve red', revision: 'v1', changes: {} }),
         execute: () => ++writes,
       }),
     },
@@ -371,7 +372,7 @@ test('a v1 pending action survives a change in schema field order', async () => 
   function connect(shape) {
     const reserve = tool({
       kind: 'action', description: 'Reserve', inputSchema: z.object(shape),
-      approve: () => ({ summary: 'Reserve red', version: '1' }),
+      approval: 'required', preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
       execute: input => writes.push(input),
     });
     return createAgent({

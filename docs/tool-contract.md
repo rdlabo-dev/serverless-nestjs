@@ -30,7 +30,7 @@ and translate messages. They cannot authorize a call.
 A preview is read-only and contains a nonblank revision, a nonblank summary,
 a changes object keyed by field and optional warnings (an array of strings).
 Each change has before, after or both, with JSON values. Reject lossy JSON,
-nonfinite numbers and oversized previews. The proposed limit is 16 KiB of
+nonfinite numbers and oversized previews. The limit is 16 KiB of
 compact UTF-8 JSON per preview. Preview data never replaces execution input.
 
 Keep preview metadata out of the tool schema. When a model decision is
@@ -67,11 +67,8 @@ exercise validation and dispatch across Workers, OpenRouter, AI SDK and MCP.
 The SDK tests cover argument mutation, normalization and stream completion.
 
 The [approval cases](../test/fixtures/tool-contract/approval.v1.json) distinguish
-handler invocations from successful conditional writes. The current npm replay
-checks counts for revision changes (T05), key reordering (T19) and a host
-version conflict (T24). It does not yet assert a renewed approval prompt.
-The current TypeScript callback checks version and summary. T06–T08 are
-skipped until fresh changes and warnings participate in approval matching.
-Native Rust recovery currently restores the saved preview. The npm Wasm
-driver and native journal have different entry points. The release requires
-the same cases, including requiresNewApproval, on both paths and in Python.
+handler invocations from successful conditional writes. Replay them in the
+TypeScript agent, native Rust journal and Python binding. Check that changed
+revisions, fees, targets and warnings require another decision (T05–T08),
+object key order alone leaves approval valid (T19) and a conditional write
+conflict prompts for a new approval without committing a change (T24).

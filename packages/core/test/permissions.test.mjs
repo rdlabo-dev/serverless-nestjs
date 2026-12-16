@@ -189,7 +189,7 @@ test('low-level builders never discard permission declarations', () => {
   };
   assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /permissions/);
   assert.throws(() => defineTerminalTool(restricted), /permissions/);
-  const action = { ...restricted, approve: () => true };
+  const action = { ...restricted, approval: 'not_required' };
   assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /permissions/);
 });
 
@@ -359,10 +359,11 @@ for (const when of ['generation', 'approval', 'resume']) {
     const auth = createAuth({ authorize: async () => ({ ...policy, permissions: granted ? ['write'] : [] }) });
     const reserve = tool({
       kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-      approve() {
+      approval: when === 'resume' ? 'required' : 'not_required',
+      preview() {
         approvals++;
         if (when === 'approval' || approvals === 2) granted = false;
-        return when === 'resume' ? { summary: 'Reserve red', version: '1' } : true;
+        return { summary: 'Reserve red', revision: '1', changes: {} };
       },
       execute() { writes++; return 'written'; },
     });
@@ -431,5 +432,38 @@ test('a grant revoked while checking a shared input guard stops the underlying r
   const result = await createAgent({ provider, auth, tools: guarded }).run('red', { principal });
   assert.equal(granted, false);
   assert.equal(reads, 0);
+  assert.equal(result.errorCode, 'forbidden');
+});
+
+test('revocation during preview prevents model review and dispatch', async () => {
+  const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
+  let active = true;
+  const seen = [];
+  const agent = createAgent({
+    provider: actionSdk([]),
+    auth: createAuth({ authorize: async () => active ? policy : null }),
+    tools: createToolCatalog({
+      reserve: {
+        permissions: ['inventory.read'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+          approval: 'required',
+          preview() {
+            active = false;
+            return { revision: '1', summary: 'Private', changes: {} };
+          },
+          execute() { seen.push('execute'); },
+        }),
+      },
+    }),
+    storage: { conversations: lockedStore() },
+    execution: {
+      interrupts: true, version: '1',
+      async reviewPreview(display) { seen.push(display); return 'continue'; },
+    },
+  });
+  const result = await agent.startThread({ principal }).run('Reserve red');
+  assert.equal(active, false);
+  assert.deepEqual(seen, []);
   assert.equal(result.errorCode, 'forbidden');
 });

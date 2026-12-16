@@ -263,9 +263,10 @@ For a user who can edit just one of several shops, use these checks.
    denial. Return nothing on success. Any returned value, including a boolean,
    fails the check. The optional `scope(services, work)` can route those reads to the
    primary database.
-3. For an action, check the target in `authorize`. Keep the tool's `approve`
-   check read-only. It must return `true` both before and after host approval.
-   The host must also supply an approval callback through
+3. For an action, check the target in `authorize`. Use `approval: 'not_required'`
+   when the host manages the entire confirmation flow. A tool requiring its own
+   confirmation cannot be unlocked by the catalog callback.
+   The host must supply an approval callback through
    `catalog.access(services, approve)`. Only return a key after verifying a
    trusted approval for this operation and its validated arguments.
 4. After approval, the runtime checks access again before dispatch. Use

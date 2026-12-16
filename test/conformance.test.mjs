@@ -168,10 +168,7 @@ const approval = JSON.parse(readFileSync(new URL('fixtures/tool-contract/approva
 assert.equal(approval.schemaVersion, 1);
 for (const scenario of approval.cases) {
   const { id, resumedPreview, expected } = scenario;
-  // The existing confirmation compares only version and summary. Replay the
-  // execution and write counts now, then assert renewed approval in PR 5.
-  const skip = ['T06', 'T07', 'T08'].includes(id) && 'Pending full preview comparison (PR 5)';
-  test(id + ' ' + scenario.scenario + ' execution and write counts', { skip }, async () => {
+  test(id + ' ' + scenario.scenario + ' approval and write counts', async () => {
     const provider = actionSdk([], approval.input, approval.tool);
     let current = approval.initialPreview;
     let executionCount = 0;
@@ -181,12 +178,16 @@ for (const scenario of approval.cases) {
       kind: 'action',
       description: 'Update reservation',
       inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
-      approve: () => ({ ...current, version: current.revision }),
+      approval: 'required',
+      preview: () => current,
       execute(input, { expectedVersion }) {
         executionCount++;
         receivedVersion = expectedVersion;
         receivedInput = input;
-        if (expectedVersion !== (scenario.versionAtWrite ?? current.revision)) return 'Conflict';
+        if (expectedVersion !== (scenario.versionAtWrite ?? current.revision)) {
+          current = { ...current, revision: scenario.versionAtWrite };
+          return { status: 'version_conflict' };
+        }
         writeCount++;
         return 'Updated';
       },
@@ -199,16 +200,131 @@ for (const scenario of approval.cases) {
     });
     const scope = ['restaurant', 'staff'];
     const thread = agent.startThread({ scope });
+    function checkInterrupt(interrupt) {
+      assert.equal(interrupt.summary, current.summary);
+      assert.deepEqual(interrupt.changes, current.changes);
+      assert.deepEqual(interrupt.warnings, current.warnings);
+      assert.ok(!('revision' in interrupt || 'idempotencyKey' in interrupt));
+    }
     const first = await thread.run('Update reservation 123');
     assert.equal(first.finishReason, 'interrupted');
+    checkInterrupt(first.interrupt);
     assert.equal(executionCount, 0);
     current = resumedPreview;
-    await agent.resumeThread(thread.id, { scope }).resume({ interruptId: first.interrupt.interruptId, approved: true });
+    const resumed = agent.resumeThread(thread.id, { scope });
+    const decision = { interruptId: first.interrupt.interruptId, approved: true };
+    const second = await resumed.resume(decision);
+    if (expected.requiresNewApproval) {
+      assert.equal(second.finishReason, 'interrupted');
+      checkInterrupt(second.interrupt);
+      assert.notEqual(second.interrupt.interruptId, decision.interruptId);
+      assert.equal((await resumed.resume(decision)).finishReason, 'error');
+    } else {
+      assert.equal(second.finishReason, 'completed');
+    }
     assert.equal(executionCount, expected.executionCount);
     assert.equal(writeCount, expected.writeCount);
     if (executionCount) {
       assert.equal(receivedVersion, approval.initialPreview.revision);
       assert.deepEqual(receivedInput, approval.input);
     }
+    if (expected.requiresNewApproval) {
+      const renewed = await resumed.resume({ interruptId: second.interrupt.interruptId, approved: true });
+      assert.equal(renewed.finishReason, 'completed');
+      assert.equal(executionCount, expected.executionCount + 1);
+      assert.equal(writeCount, 1);
+      assert.equal(receivedVersion, current.revision);
+      assert.deepEqual(receivedInput, approval.input);
+    }
+  });
+}
+
+for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
+  test('preview review ' + mode + ' cannot grant human approval', async () => {
+    const seen = [];
+    const controller = new AbortController();
+    let writes = 0;
+    const agent = createAgent({
+      provider: actionSdk([], approval.input, approval.tool),
+      tools: { [approval.tool]: tool({
+        kind: 'action', description: 'Update reservation',
+        inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
+        approval: mode === 'stricter' ? 'not_required' : 'required',
+        preview: () => {
+          if (mode === 'cancel') controller.abort();
+          return approval.initialPreview;
+        },
+        execute() { writes++; return 'Updated'; },
+      }) },
+      storage: { conversations: lockedStore() },
+      execution: {
+        version: '1', interrupts: true, requireApproval: mode === 'stricter',
+        async reviewPreview(display) {
+          seen.push(structuredClone(display));
+          return mode === 'stop' ? 'stop' : 'continue';
+        },
+      },
+    });
+    const thread = agent.startThread({ scope: ['restaurant', 'staff'] });
+    const first = await thread.run('Update reservation', { signal: controller.signal });
+    const { revision, ...display } = approval.initialPreview;
+    assert.deepEqual(seen, mode === 'cancel' ? [] : [display]);
+    assert.equal(writes, 0);
+    if (mode === 'continue' || mode === 'stricter') {
+      assert.equal(first.finishReason, 'interrupted');
+      const result = await thread.resume({ interruptId: first.interrupt.interruptId, approved: true });
+      assert.equal(result.finishReason, 'completed');
+      assert.equal(writes, 1);
+    } else assert.equal(first.interrupt, undefined);
+  });
+}
+
+for (const mode of ['stop', 'conflict', 'failed_refresh']) {
+  test('renewal after ' + mode + ' reviews the new target or retires the claim', async () => {
+    let revision = '1';
+    const seen = [], calls = [];
+    const agent = createAgent({
+      provider: actionSdk([], approval.input, approval.tool),
+      tools: { [approval.tool]: tool({
+        kind: 'action', description: 'Update reservation',
+        inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
+        approval: mode === 'conflict' ? 'not_required' : 'required',
+        preview: () => {
+          if (revision === '2' && mode === 'failed_refresh') throw new Error('offline');
+          return { revision, summary: 'Update ' + revision, changes: {} };
+        },
+        execute(_, { expectedVersion }) {
+          calls.push(expectedVersion);
+          revision = '2';
+          return { status: 'version_conflict' };
+        },
+      }) },
+      storage: { conversations: lockedStore() },
+      execution: {
+        version: '1', interrupts: true, checkpoints: true,
+        async reviewPreview({ summary }) {
+          seen.push(summary);
+          return mode === 'stop' && summary === 'Update 2' ? 'stop' : 'continue';
+        },
+      },
+    });
+    const thread = agent.startThread({ scope: ['restaurant', 'staff'] });
+    const first = await thread.run('Update reservation');
+    assert.equal(first.finishReason, 'interrupted');
+    if (mode === 'conflict') {
+      assert.equal(first.interrupt.summary, 'Update 2');
+    } else {
+      if (mode === 'stop') revision = '2';
+      const decision = { interruptId: first.interrupt.interruptId, approved: true };
+      const second = await thread.resume(decision);
+      assert.equal(second.finishReason, 'error');
+      assert.equal((await thread.resume(decision)).errorCode, 'thread_conflict');
+      if (mode === 'failed_refresh') {
+        revision = '3';
+        assert.notEqual((await thread.run('Update reservation')).errorCode, 'thread_conflict');
+      }
+    }
+    assert.deepEqual(seen, mode === 'failed_refresh' ? ['Update 1'] : ['Update 1', 'Update 2']);
+    assert.deepEqual(calls, mode === 'stop' ? [] : ['1']);
   });
 }
