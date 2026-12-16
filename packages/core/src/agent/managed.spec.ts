@@ -1158,3 +1158,15 @@ it('rejects raw validators and handlers that bypass portable registration', () =
   expect(() => createAgent({ models: h.models, jev: h.decide, tools: { stock: new Stock() } })).toThrow(/tool/i);
   expect(h.decide).not.toHaveBeenCalled();
 });
+
+it('allows a missing read after a draft repair without repeating the first lookup', async () => {
+  const h = setup(
+    [[call('red')], '11', [call('red', 'b')], '12', [call('blue', 'c')], '24'],
+    ['accept', 'retry', 'lookup', 'accept', 'accept'],
+  );
+  const assistant = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, maxSteps: 7 });
+  const result = await assistant.ask('total red and blue stock');
+  expect(result.reply).toBe('24');
+  expect(h.read.mock.calls.map(([args]) => args.sku)).toEqual(['red', 'blue']);
+  expect(h.offered).toEqual([['stock'], ['stock'], ['stock'], [], ['stock'], ['stock']]);
+});

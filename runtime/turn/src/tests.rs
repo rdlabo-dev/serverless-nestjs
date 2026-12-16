@@ -890,6 +890,9 @@ fn draft_repair_stops_repeating_a_completed_read_but_lookup_stays_required() {
         if draft {
             let reviewed = turn.advance(json!({"text":"12"})).unwrap();
             assert_eq!(reviewed["review"]["text"], "12");
+            let lookup = turn.advance(json!("lookup")).unwrap();
+            assert_eq!(lookup["generate"]["tools"], json!(["stock"]));
+            assert_eq!(lookup["generate"]["replies"], false);
         }
     }
 }

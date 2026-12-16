@@ -314,6 +314,8 @@ mod selection_tests {
         for (scope, expected) in [
             (Access::All, vec!["read", "write", "draft"]),
             (Access::Reads, vec!["read"]),
+            (Access::Revising, vec!["read"]),
+            (Access::Draft, vec![]),
             (Access::Lookup, vec!["read"]),
             (Access::Required, vec!["draft"]),
             (Access::Answer, vec![]),

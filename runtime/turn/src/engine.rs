@@ -15,6 +15,8 @@ pub fn preview_matches<T: PartialEq>(saved: T, current: T) -> bool {
 pub enum Access {
     All,
     Reads,
+    Revising,
+    Draft,
     Lookup,
     Required,
     Answer,
@@ -54,10 +56,12 @@ impl Access {
             (_, Event::Lookup) => Lookup,
             (_, Event::Arguments) => Required,
             (Required | Lookup, Event::Observed) | (Lookup, Event::Accept) => Reads,
-            (Required | Lookup | Reads, Retry(Some(_), _)) | (_, Retry(Some(Kind::Read), true)) => {
-                Lookup
-            }
-            (Required | Lookup, Retry(None, _)) | (_, Retry(None, true)) => Reads,
+            (Required | Lookup | Reads | Revising, Retry(Some(_), _))
+            | (_, Retry(Some(Kind::Read), true)) => Lookup,
+            (Draft, Retry(None, _)) => Draft,
+            (_, Retry(None, true)) => Revising,
+            (Revising, Event::Observed | Event::Accept) => Reads,
+            (Required | Lookup, Retry(None, _)) => Reads,
             _ => self,
         }
     }
@@ -66,9 +70,9 @@ impl Access {
         use Access::*;
         Selection {
             all: self == All,
-            reads: matches!(self, All | Reads | Lookup),
+            reads: matches!(self, All | Reads | Revising | Lookup),
             named: self == Required,
-            replies: matches!(self, All | Reads | Answer),
+            replies: matches!(self, All | Reads | Revising | Draft | Answer),
         }
     }
 }
@@ -124,7 +128,6 @@ pub struct Flow<T> {
     pub scope: Access,
     pub completed: Vec<T>,
     pub rejected: Vec<T>,
-    revising_answer: bool,
 }
 
 pub enum Recovery {
@@ -141,7 +144,6 @@ impl<T> Flow<T> {
             scope: Access::All,
             completed: vec![],
             rejected: vec![],
-            revising_answer: false,
         }
     }
     // A second request may have spent the retry while the host was waiting.
@@ -156,7 +158,6 @@ impl<T> Flow<T> {
         true
     }
     pub fn transition(&mut self, event: Event) -> bool {
-        self.revising_answer = matches!(event, Event::Retry(None, true));
         self.scope = self.scope.next(event);
         self.scope != Access::Stop
     }
@@ -164,12 +165,8 @@ impl<T> Flow<T> {
     // one completed read, spend the next generation on the reply. Never
     // satisfy an explicit lookup request or discard a mixed batch this way.
     pub fn recover_read(&mut self, reason: Option<&str>, count: usize) {
-        if self.revising_answer
-            && self.scope == Access::Reads
-            && reason == Some("completed_read")
-            && count == 1
-        {
-            self.scope = Access::Answer;
+        if self.scope == Access::Revising && reason == Some("completed_read") && count == 1 {
+            self.scope = Access::Draft;
         }
     }
     pub fn redirect(&mut self) {
