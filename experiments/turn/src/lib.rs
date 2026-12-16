@@ -6,6 +6,7 @@ mod dialogue;
 mod evidence;
 mod prompts;
 mod routing;
+mod schema;
 mod tool;
 mod usage;
 use tool::{Call, Kind, Scope, Tool};
@@ -275,7 +276,9 @@ impl Turn {
         if calls.len() > self.max_parallel_reads {
             return Ok(self.reject("multiple_calls"));
         }
-        let kind = self.scope.validate(&self.catalog, &calls)?;
+        let Some(kind) = self.scope.validate(&self.catalog, &calls)? else {
+            return Ok(self.reject("invalid_call"));
+        };
         if matches!(calls.as_slice(), [a, b] if a == b) {
             return Ok(self.reject("duplicate_call"));
         }

@@ -74,9 +74,13 @@ price stays null. Use the QA ledger when the gateway omits prices. A thrown
 binding error stops the run and discards its report. Never interpret an
 incomplete run as a quality measurement.
 
-The [Workers adapter](direct.mjs) derives required string, integer and
-boolean fields from closed read schemas. It validates each call once and
-passes the normalized values to review and execution. Invalid or duplicate proposals consume a generation and discard the
+The [Workers adapter](direct.mjs) passes registered read schemas to Rust.
+The portable subset covers closed nested objects with required and optional
+keys, arrays, null, nullable types, scalar enums, strings, booleans and safe
+integers. Rust also checks integral bounds, item counts and string lengths
+in Unicode code points. Host validators still own formats and transforms. Their
+public JSON result must fit the portable shape. Each native validator runs
+once and the same normalized call reaches review and execution. Invalid or duplicate proposals consume a generation and discard the
 whole batch before review or execution. Rust can request a new proposal
 within the remaining limits. The comparison records each rejection.
 On context overflow, generation keeps reduced read results for the rest of
@@ -103,10 +107,14 @@ async def compare(db, provider):
     return await agent.run("赤と白の在庫をそれぞれ教えて")
 ```
 
-The private wheel supports synchronous and async functions. Required keyword
-arguments can be str, bool or integers in the JavaScript safe range. Type
-hints and docstrings produce the provider schema. Rust checks required fields,
-extra keys and scalar types on every call before any proposal reaches review.
+The private wheel supports synchronous and async functions. Use keyword
+arguments typed with `str`, `bool`, safe `int`, homogeneous `Literal`, `list[T]`,
+or nonrecursive `TypedDict` with optional `NotRequired` keys. A parameter
+annotated `T | None` accepts null but remains required unless its default
+is `None`. Type hints and docstrings supply the provider schema. Rust checks
+the entire batch against the same shape before review. Invalid JSON argument
+shapes consume a generation and can be corrected. Nonportable native values,
+unavailable tools and mixed write batches still raise errors.
 Set `max_parallel_reads=1` on a Python run to require serial reads. The
 Python default remains two and the Workers default is one. Rust enforces
 the limit even when a provider returns a larger batch. Each rejected

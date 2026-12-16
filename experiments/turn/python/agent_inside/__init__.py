@@ -4,7 +4,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 import inspect
 import json
-from typing import get_type_hints
+from types import UnionType
+from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
 from ._turn import Turn
 
@@ -45,20 +46,56 @@ def _unpack(result):
     return result, metadata
 
 
+def _object(fields, required):
+    return {"type": "object", "properties": fields, "required": required, "additionalProperties": False}
+
+
+def _schema(hint, parents=()):
+    if hint in _TYPES:
+        return {"type": _TYPES[hint]}
+    origin, args = get_origin(hint), get_args(hint)
+    if origin is list and len(args) == 1:
+        return {"type": "array", "items": _schema(args[0], parents)}
+    if origin is Literal and args and type(args[0]) in _TYPES and all(type(v) is type(args[0]) for v in args):
+        return {"type": _TYPES[type(args[0])], "enum": list(args)}
+    if origin in (Union, UnionType) and len(args) == 2 and type(None) in args:
+        inner = next(arg for arg in args if arg is not type(None))
+        return {"anyOf": [_schema(inner, parents), {"type": "null"}]}
+    if is_typeddict(hint) and hint not in parents:
+        fields, required = {}, []
+        for name, field in get_type_hints(hint, include_extras=True).items():
+            marker = get_origin(field)
+            if marker is Required or (marker is not NotRequired and name in hint.__required_keys__):
+                required.append(name)
+            if marker in (Required, NotRequired):
+                field, = get_args(field)
+            fields[name] = _schema(field, (*parents, hint))
+        return _object(fields, required)
+    raise TypeError(f"Unsupported tool parameter: {hint!r}")
+
+
 def _describe(fn, kind):
     hints = get_type_hints(fn)
-    fields = {}
+    fields, required = {}, []
     for name, param in inspect.signature(fn).parameters.items():
-        if (param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)
-                or param.default is not param.empty or hints.get(name) not in _TYPES):
-            raise TypeError(f"{fn.__name__}.{name} must be a required str, int or bool keyword")
-        fields[name] = {"type": _TYPES[hints[name]]}
-    return {
-        "kind": kind,
-        "description": inspect.getdoc(fn) or "",
-        "parameters": {"type": "object", "properties": fields,
-                       "required": list(fields), "additionalProperties": False},
-    }
+        hint = hints.get(name)
+        if param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
+            raise TypeError(f"{fn.__name__}.{name} must be a keyword")
+        if param.default is param.empty:
+            required.append(name)
+        elif param.default is not None or type(None) not in get_args(hint):
+            raise TypeError(f"{fn.__name__}.{name} only supports a nullable None default")
+        fields[name] = _schema(hint)
+    return {"kind": kind, "description": inspect.getdoc(fn) or "", "parameters": _object(fields, required)}
+
+
+def _portable(value):
+    # JSON erases distinctions such as IntEnum versus int and tuple versus list.
+    if type(value) is list:
+        return all(_portable(item) for item in value)
+    if type(value) is dict:
+        return all(type(k) is str and _portable(v) for k, v in value.items())
+    return value is None or type(value) in _TYPES
 
 
 async def _invoke(fn, /, *args, **kwargs):
@@ -84,7 +121,7 @@ class Agent:
 
         self._catalog = json.dumps([
             {"name": name, "kind": tool["kind"],
-             "fields": {key: field["type"] for key, field in tool["parameters"]["properties"].items()}}
+             "parameters": tool["parameters"]}
             for name, tool in self._tools.items()
         ])
 
@@ -134,12 +171,18 @@ class Agent:
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
                 for call in response.get("calls", []):
-                    # JSON erases native distinctions such as IntEnum versus int.
                     args = call.get("args") if type(call) is dict else None
                     if (type(args) is not dict or type(call.get("name")) is not str
-                            or any(type(k) is not str or type(v) not in _TYPES for k, v in args.items())):
-                        raise ValueError("Expected a named call with native scalar arguments")
+                            or not _portable(args)):
+                        raise ValueError("Expected a named call with portable arguments")
                 response = deepcopy(response)
+                # Materialize Python signature defaults before Rust compares calls.
+                # Omitted TypedDict keys have no default and must stay absent.
+                for call in response.get("calls", []):
+                    if call["name"] in self._tools:
+                        params = self._tools[call["name"]]["parameters"]
+                        for key in params["properties"].keys() - set(params["required"]):
+                            call["args"].setdefault(key, None)
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]

@@ -482,3 +482,28 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
     assert.deepEqual(traces[1], traces[0], reason);
   }
 });
+
+test('optional filters, nullable dates and nested enum arrays survive correction', async () => {
+  const seen = [], reviewed = [], rejected = [];
+  const count = defineTool({
+    name: 'count', description: 'Count reservations',
+    inputSchema: z.strictObject({
+      filters: z.array(z.strictObject({ state: z.enum(['active', 'pending']), day: z.number().int().nullable() })),
+      note: z.string().trim().optional(),
+    }),
+    execute(args) { seen.push(args); return 1; },
+  });
+  const first = { name: 'count', args: { filters: [{ state: 'active', day: null }] } };
+  const second = state => ({ name: 'count', args: { filters: [{ state, day: 0 }], note: ' lunch ' } });
+  const steps = [{ calls: [first, second('other')] }, { calls: [first, second('pending')] }, { text: '2' }];
+  const provider = replay({
+    next: () => steps.shift(),
+    review(proposal) { if (proposal.calls) reviewed.push(proposal.calls[0].args); return 'accept'; },
+  }, true);
+  const result = await direct({ provider, tools: { count }, question: 'Total?', limits: { maxSteps: 3, maxParallelReads: 2 },
+    signal: new AbortController().signal, onRejected: reason => rejected.push(reason) });
+  assert.equal(result.text, '2');
+  assert.deepEqual(rejected, ['invalid_call']);
+  assert.deepEqual(seen, [first.args, { filters: [{ state: 'pending', day: 0 }], note: 'lunch' }]);
+  assert.deepEqual(reviewed, seen);
+});

@@ -1,6 +1,7 @@
 import asyncio
 from enum import IntEnum
 import unittest
+from typing import Literal, NotRequired, TypedDict
 
 from agent_inside import Agent, Metered, ProviderFailure
 
@@ -24,6 +25,82 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_none_is_one_dispatch_identity(self):
+        seen = []
+
+        def count(venue: str | None = None):
+            seen.append(venue)
+            return 3
+
+        empty, explicit = call("count"), call("count", venue=None)
+        provider = Script({"calls": [empty]}, {"calls": [explicit]}, {"text": "3"})
+        result = await Agent(provider, tools=[count]).run("Total?")
+        self.assertEqual(result.text, "3")
+        self.assertEqual(seen, [None])
+        self.assertEqual(provider.reviews, [explicit, {"text": "3"}])
+        self.assertEqual(empty["args"], {})
+
+    async def test_correct_a_nested_filter_batch_before_review(self):
+        class Filter(TypedDict):
+            state: Literal["active", "pending"]
+            day: int | None
+            note: NotRequired[str]
+
+        seen = []
+
+        def count(filters: list[Filter], *, venue: str | None = None):
+            seen.append((filters, venue))
+            return 1
+
+        active = call("count", filters=[{"state": "active", "day": None}])
+        pending = call("count", filters=[{"state": "pending", "day": 0, "note": "lunch"}], venue="east")
+        invalid = [{"state": "other", "day": 0}, {"state": "pending"}, {"state": "pending", "day": True},
+                   {"state": "active", "day": 1, "extra": 3}, {"state": "pending", "day": None, "note": None}]
+        provider = Script(*({"calls": [active, call("count", filters=[row])]} for row in invalid),
+                          {"calls": [active, pending]}, {"text": "2"})
+        result = await Agent(provider, tools=[count]).run("Total?", max_steps=len(invalid) + 2)
+        self.assertEqual(result.text, "2")
+        self.assertEqual(seen, [(active["args"]["filters"], None), (pending["args"]["filters"], "east")])
+        normalized = call("count", filters=active["args"]["filters"], venue=None)
+        self.assertEqual(provider.reviews, [normalized, pending, {"text": "2"}])
+
+    async def test_a_nested_write_needs_the_exact_reviewed_arguments(self):
+        class Line(TypedDict):
+            sku: Literal["red", "blue"]
+            qty: int
+
+        approved, written = [], []
+
+        def reserve(lines: list[Line]):
+            written.append(lines)
+            return "Reserved."
+
+        def approve(name, args):
+            approved.append(args)
+            return True
+
+        valid = call("reserve", lines=[{"sku": "red", "qty": 1}])
+        invalid = call("reserve", lines=[{"sku": "red", "qty": 2**53}])
+        provider = Script({"calls": [invalid]}, {"calls": [valid]})
+        result = await Agent(provider, actions=[reserve], approve=approve).run("Reserve")
+        self.assertEqual(result.text, "Reserved.")
+        self.assertEqual(provider.reviews, [valid])
+        self.assertEqual(approved, [valid["args"]])
+        self.assertEqual(written, [valid["args"]["lines"]])
+
+        # Native tuples and nested enum subclasses must not become valid
+        # lists and integers merely by crossing the JSON boundary.
+        class Qty(IntEnum):
+            ONE = 1
+
+        for lines in [tuple(valid["args"]["lines"]), [{"sku": "red", "qty": Qty.ONE}]]:
+            provider = Script({"calls": [call("reserve", lines=lines)]})
+            with self.assertRaises(ValueError):
+                await Agent(provider, actions=[reserve], approve=approve).run("Reserve")
+            self.assertEqual(provider.reviews, [])
+        self.assertEqual(len(approved), 1)
+        self.assertEqual(len(written), 1)
+
     async def test_serial_turn_rejects_a_pair_and_accepts_a_single_retry(self):
         reads = []
 
@@ -242,14 +319,19 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         class Quantity(IntEnum):
             SECOND = 2
 
-        for invalid in [call("count", qty=Quantity.SECOND), call("count", qty=b"2"),
-                        call("missing"), call("count"), call("count", qty=True),
-                        call("count", qty="2"), call("count", qty=2, extra=0),
-                        call("count", qty=2**53), call("count", qty=-(2**53)),
+        for invalid in [call("count", qty=Quantity.SECOND), call("count", qty=b"2"), call("missing"),
                         call("count", qty=1.0), {**call("count", qty=2), "extra": 0}]:
             provider = Script({"calls": [call("count", qty=1), invalid]})
             with self.assertRaises(ValueError):
                 await Agent(provider, tools=[count]).run("count")
+            self.assertEqual(provider.reviews, [])
+            self.assertEqual(calls, [])
+
+        for invalid in [call("count"), call("count", qty=True), call("count", qty="2"),
+                        call("count", qty=2, extra=0), call("count", qty=2**53), call("count", qty=-(2**53))]:
+            provider = Script({"calls": [call("count", qty=1), invalid]})
+            result = await Agent(provider, tools=[count]).run("count", max_steps=1)
+            self.assertEqual(result.finish_reason, "exhausted")
             self.assertEqual(provider.reviews, [])
             self.assertEqual(calls, [])
 
