@@ -14,7 +14,7 @@ import type { Entry, PackedTurns } from '../context/history.js';
 import { jsonBytes } from '../context/outputs.js';
 import { recallTurns } from '../context/recall.js';
 import type { ContextPolicy } from '../context/recall.js';
-import { routeModel } from '../routing/route-model.js';
+import { routeForTurn } from '../routing/route-model.js';
 import type { RoutingPolicy } from '../routing/route-model.js';
 import { packTurns, unpackTurns } from '../context/history.js';
 import { openSession } from '../conversation/session.js';
@@ -325,7 +325,7 @@ export function modelAssistant<T extends object>(
               }),
               infer: async (query, step) => {
                 if (options.routing && !modelForAttempt) {
-                  const route = await routeModel(options.routing, text ?? '', {
+                  const route = await routeForTurn(boundary.core, options.routing, text ?? '', {
                     hasPriorContext: session.entries.length > (text === undefined ? 0 : 1),
                   });
                   modelForAttempt = route.modelForAttempt;

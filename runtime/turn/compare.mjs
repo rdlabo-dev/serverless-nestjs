@@ -43,6 +43,7 @@ const rates = {
 };
 for (const policy of [
   {}, { classification: {} }, { classification: null },
+  { classification: { choice: 'routine', confidence: '1' } },
   { classification: { choice: 'routine', confidence: 0.8 } },
   { classification: { choice: 'routine', confidence: 0.8 }, minConfidence: 0.9 },
   { classification: { choice: 'advanced' } }, { needsReasoning: true },

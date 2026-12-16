@@ -58,6 +58,9 @@ export enum Draft {
   Stop,
 }
 export interface Runtime {
+  route_begin(classified: boolean, routine: boolean, advanced: boolean, confidence: number, threshold: number, reasoning: boolean): number;
+  route_offer(tier: number, input: number, output: number, cached: number, success: number): void;
+  route_next(): number;
   start(limit: number): void;
   budget(limit: number, retries: number): void;
   compose(): void;

@@ -17,6 +17,7 @@ mod routing;
 mod schema;
 mod signals;
 mod snapshot;
+mod tiers;
 mod tool;
 mod usage;
 use engine::{Access, Batch, Event, Flow, Recovery, Reviewed};

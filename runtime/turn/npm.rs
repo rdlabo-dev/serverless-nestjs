@@ -4,6 +4,8 @@
 mod engine;
 #[path = "src/signals.rs"]
 mod signals;
+#[path = "src/tiers.rs"]
+mod tiers;
 use std::cell::RefCell;
 
 // Emit both sides of the numeric ABI from the same declarations.
@@ -45,6 +47,9 @@ binding! {
     enum Reason {None,Multiple,Unavailable,Invalid}
     enum Outcome {Accept,Retry,Arguments,Lookup,Clarify,Blocked,Unavailable,Exhausted}
     enum Draft {Generate,Parse,Review,Accept,Stop}
+    fn route_begin(classified: bool, routine: bool, advanced: bool, confidence: f64, threshold: f64, reasoning: bool) -> u32;
+    fn route_offer(tier: usize, input: f64, output: f64, cached: f64, success: f64) -> ();
+    fn route_next() -> u32;
     fn start(limit: f64) -> ();
     fn budget(limit: f64, retries: f64) -> ();
     fn compose() -> ();
