@@ -3,7 +3,7 @@ import { threadSnapshot } from '../context/snapshot.js';
 import type { Conversation } from '../context/conversation.js';
 import type { Pending } from '../tools/confirmation.js';
 export type Receipt =
-  | { interruptId: string; state: 'claimed'; delegated?: true; name: string; version: string }
+  | { interruptId: string; state: 'claimed'; budgetScope?: string; delegated?: true; name: string; version: string }
   | { interruptId: string; state: 'completed' | 'declined' | 'expired' | 'invalidated' };
 export interface ThreadState extends Conversation {
   execution?: import('./checkpoint.js').ExecutionCheckpoint;

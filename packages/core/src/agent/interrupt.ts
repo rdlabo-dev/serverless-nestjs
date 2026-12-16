@@ -133,6 +133,7 @@ export function executionFor(
         receipt &&
         (!pending ||
           !matches(pending) ||
+          pending.budgetScope !== policy?.scope ||
           (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
       )
         return conflict();
@@ -240,7 +241,11 @@ export function executionFor(
             : undefined,
           interrupt:
             status === 'claimed'
-              ? { interruptId, state: status, name: command.name, version, ...(command.delegated && { delegated: true }) }
+              ? {
+                  interruptId, state: status, name: command.name, version,
+                  ...(command.delegated && { delegated: true }),
+                  ...(command.budgetScope !== undefined && { budgetScope: command.budgetScope }),
+                }
               : { interruptId, state: status },
         };
         await store.save(key, next);

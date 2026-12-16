@@ -225,6 +225,10 @@
                 "state": {
                   "type": "string",
                   "const": "claimed"
+                },
+                "budgetScope": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "required": [

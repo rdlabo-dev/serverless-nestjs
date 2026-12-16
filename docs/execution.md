@@ -152,6 +152,13 @@ substitute null. Treat the complete snapshot as private, including any
 verbatim user statements in the checkpoint. On deletion, remove derived
 memory as well as source rows.
 
+When using interrupts without checkpoints, keep the approval budget scope
+on the claim until reconciliation. Older readers reject scoped claims.
+Upgrade readers before writing these claims. Earlier writers omitted the
+scope on claims, so drain outstanding writes under their original configuration
+before upgrading. If the original scope is uncertain, check the business
+receipt directly. Never retry the write to reconstruct a receipt.
+
 ## Durable attachments
 
 To resume a run that includes attachments, enable checkpoints and provide
