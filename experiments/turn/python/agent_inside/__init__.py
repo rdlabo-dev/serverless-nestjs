@@ -91,6 +91,7 @@ class Agent:
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
+        reduced = {}
         response, usage = _unpack(routing)
         if journal is not None:
             usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
@@ -104,13 +105,21 @@ class Agent:
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
+                if "reduced" in data:
+                    indices = (i for i, row in enumerate(history) if "results" in row)
+                    reduced = dict(zip(indices, data["reduced"], strict=True))
+                messages = history.copy()
+                for i, results in reduced.items():
+                    messages[i] = {"results": results}
                 offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
-                    history=deepcopy(history), tier=data["tier"],
+                    history=deepcopy(messages), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
                 if "failure" in usage:
+                    if usage["failure"]["reason"] == "context_length_exceeded":
+                        usage["failure"]["results"] = [row["results"] for row in history if "results" in row]
                     continue
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")

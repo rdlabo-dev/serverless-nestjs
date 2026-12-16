@@ -6,6 +6,7 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 import fixtures from './cases.json' with { type: 'json' };
+import { compactResult } from '../../packages/core/dist/context/live-evidence.js';
 import { generationGate } from '../../packages/core/dist/loop/generation.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
 import { reference, charges } from './baseline.mjs';
@@ -82,8 +83,28 @@ for (const [reason, retryAfterMs, replaySafe] of [
   }
 }
 
-// A malformed second call must not send the first one to review.
 const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
+for (const result of [
+  12, 'x'.repeat(189), 'x'.repeat(190), ['赤'.repeat(300)],
+  { count: 12, active: true, short: '🍷'.repeat(32), long: '🍷'.repeat(33), rows: ['red'.repeat(500)] },
+]) {
+  const turn = new Turn(3, JSON.stringify([stock]));
+  try {
+    const step = (value, failure) => JSON.parse(turn.step(JSON.stringify({ value, failure })));
+    step(null);
+    step({ calls: [{ name: 'stock', args: { sku: 'red' } }] });
+    step('accept');
+    step([result]);
+    const retry = step(null, { reason: 'context_length_exceeded', replaySafe: true, results: [[result]] });
+    const expected = compactResult(result);
+    if (expected) assert.deepEqual(retry.generate.reduced, [[expected]]);
+    else assert.equal(retry.stop, 'unavailable');
+  } finally {
+    turn.free();
+  }
+}
+
+// A malformed second call must not send the first one to review.
 const batch = new Turn(2, JSON.stringify([stock]));
 try {
   batch.step('{"value":null}');
