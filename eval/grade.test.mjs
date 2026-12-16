@@ -378,7 +378,7 @@ for (const channel of ['sdk', 'workers']) {
       },
     }, channel === 'workers');
     const agent = createAgent({ provider, tools: fixture(task, calls), instructions });
-    const turn = await agent.run(task.context + '\\n' + task.question);
+    const turn = await agent.run(task.context + '\n' + task.question);
     assert.ok(grade(task, turn.text, calls).success);
     assert.equal(reviews.length, 2);
     const final = reviews.at(-1);
