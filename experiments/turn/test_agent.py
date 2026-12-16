@@ -98,6 +98,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         estimate = {"inputTokens": 4, "cachedInputTokens": 3, "outputTokens": 1, "rate": rate}
         for charge, expected in [
             (estimate, 0.100011),
+            ({**estimate, "inputTokens": 4.0, "outputTokens": 1.0}, 0.100011),
+            ({**estimate, "cachedInputTokens": 3.0}, 0.100011),
+            ({**estimate, "cachedInputTokens": 3.5}, 0.100017),
+            ({**estimate, "inputTokens": 4.5}, None),
             ({**estimate, "cost": "0.2"}, 0.3),
             ({**estimate, "cost": 0}, 0.1),
             ({**estimate, "cachedInputTokens": 10}, 0.100017),

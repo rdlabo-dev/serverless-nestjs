@@ -71,7 +71,13 @@ fn price(charge: &Value) -> Option<BigDecimal> {
     if let Some(cost) = decimal(parsed.as_ref().unwrap_or(reported)) {
         return Some(cost);
     }
-    let count = |key: &str| charge[key].as_u64().filter(|n| *n <= MAX);
+    // Core accepts integral JSON numbers regardless of decimal spelling.
+    let count = |key: &str| {
+        charge[key]
+            .as_f64()
+            .filter(|n| (0.0..=MAX as f64).contains(n) && n.fract() == 0.0)
+            .map(|n| n as u64)
+    };
     let input = count("inputTokens")?;
     let output = count("outputTokens")?;
     let cached = count("cachedInputTokens")
