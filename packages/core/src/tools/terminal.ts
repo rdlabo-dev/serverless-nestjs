@@ -3,7 +3,7 @@ import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
-import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, deferredStart, receiptApprovals, receiptKeys } from './receipt.js';
+import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, deferredStart, receiptApprovals, receiptKeys, receiptReviews } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, RenewApproval, encode, Pause, resumable } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
@@ -335,6 +335,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
           if (!current.preview || approvalKey(preview) !== approvalKey(current.preview)) hostKey = undefined;
         }
       }
+      if (receipt && reviewPreview) receiptReviews.set(request, reviewTarget);
       const approved = required ? !!hostKey : !receipt || (receiptApprovals.has(receipt) && await receipt(args, request));
       request.abortSignal?.throwIfAborted();
       const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];

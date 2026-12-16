@@ -3,7 +3,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { bindTools, tool, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
-import { approvedAction, deferredStart } from './receipt.js';
+import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { inspectAction } from './preview.js';
 import type { ToolContext } from './terminal.js';
@@ -79,6 +79,7 @@ export function ownedCatalog<C extends object>(
     const definition = definitions.get(source)!;
     const { kind, description, inputSchema, paginate } = definition;
     if (kind === 'proposal') throw new TypeError('Scoped catalogs require reads or actions');
+    if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
     if ('prepare' in definition) throw new TypeError('Use authorize to check the target');
     if (kind === 'read' && reads.has(source)) throw new TypeError('A direct read requires a unique registration');
     const rule = Object.freeze({ name, kind, permissions, description });
@@ -126,7 +127,14 @@ export function ownedCatalog<C extends object>(
           return scope(request.context.services, async () => {
             const { requirement, preview } = await authorize(input, request);
             if (requirement === 'required') return;
-            if (preview) await check(input, request);
+            if (preview) {
+              await check(input, request);
+              const review = receiptReviews.get(request);
+              if (review) {
+                if (!(await review(preview))) return;
+                await check(input, request);
+              }
+            }
             const dispatch: Dispatch = { preview: preview && approvalKey(preview) };
             deferredStart.set(request, dispatch);
             return request.context.approve?.(name, input, description);

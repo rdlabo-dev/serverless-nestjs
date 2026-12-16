@@ -650,3 +650,54 @@ test('screen renderers and input guards cannot remove a catalog owner requiremen
   for (const tools of [createToolCatalog({}, options).tools, catalog.tools, { secret: read }])
     assert.throws(() => guardReads(guard, tools), /owner/);
 });
+
+test('an owner-bound catalog rejects a second receipt consumer at registration', () => {
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema: z.object({}),
+    ...approvedAction(assert.fail, assert.fail),
+  });
+  assert.throws(() => createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }, {
+    visible: () => true, authorize: async () => {},
+  }), /receipt/);
+});
+
+for (const decision of ['stop', 'continue', 'revoke']) {
+  test('owner-bound preview review precedes receipt consumption: ' + decision, async () => {
+    const { createAgent } = await import('@agent-inside/core/ai-sdk');
+    const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
+    const steps = [];
+    let active = true;
+    const reserve = tool({
+      kind: 'action', description: 'Reserve stock', inputSchema: z.object({ sku: z.string() }),
+      approval: 'not_required',
+      preview({ sku }) {
+        steps.push('preview');
+        return { revision: 'private', summary: 'Reserve ' + sku, changes: { reserved: { after: 1 } } };
+      },
+      execute({ sku }, { expectedVersion, idempotencyKey }) {
+        steps.push([sku, expectedVersion, idempotencyKey]);
+      },
+    });
+    const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }, {
+      visible: () => active, authorize: async () => {},
+    });
+    const agent = createAgent({
+      provider: actionSdk([]), tools: catalog.tools, storage: { conversations: lockedStore() },
+      execution: {
+        interrupts: true, version: '1',
+        async reviewPreview(display) {
+          steps.push(display);
+          if (decision === 'revoke') active = false;
+          return decision === 'stop' ? 'stop' : 'continue';
+        },
+      },
+    });
+    const access = catalog.access({}, async () => { steps.push('consume'); return 'key'; });
+    const turn = await agent.startThread({ scope: ['owner'] }).run('Reserve red', access);
+    const expected = ['preview', { summary: 'Reserve red', changes: { reserved: { after: 1 } } }];
+    if (decision === 'continue') expected.push('consume', 'preview', ['red', 'private', 'key']);
+    assert.deepEqual(steps, expected);
+    if (decision === 'stop') assert.equal(turn.text, 'Confirmation required. No action taken.');
+    if (decision === 'continue') assert.equal(turn.text, 'Action completed.');
+  });
+}

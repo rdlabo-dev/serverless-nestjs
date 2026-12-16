@@ -274,6 +274,9 @@ For a user who can edit just one of several shops, use these checks.
    The host must supply an approval callback through
    `catalog.access(services, approve)`. Only return a key after verifying a
    trusted approval for this operation and its validated arguments.
+   A configured preview review must allow the operation before the catalog
+   consumes that receipt. An owner-bound catalog rejects actions wrapped in
+   `approvedAction` because the catalog already consumes the receipt.
 4. After approval, the runtime checks access again before dispatch. Use
    `execute(input, { context, idempotencyKey })` to apply the approved change.
 

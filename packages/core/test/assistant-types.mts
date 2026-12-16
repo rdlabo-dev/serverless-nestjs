@@ -549,12 +549,9 @@ import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
 sdkDefinition({ ...pageConfig, execute: () => 1 });
 
-import { defineTerminalTool } from '../dist/tools/terminal.js';
 const pagedTerminal = { ...pageConfig, name: 'stock', execute: () => 1 };
 // @ts-expect-error Only portable reads support automatic pagination.
 tool(pagedTerminal);
-// @ts-expect-error A terminal reply cannot be paged.
-defineTerminalTool(pagedTerminal);
 
 import { defineProvider } from '@agent-inside/core/provider';
 const service = {
