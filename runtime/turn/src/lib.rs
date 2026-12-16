@@ -132,7 +132,6 @@ pub struct Turn {
     correction: Option<String>,
     rejected_step: bool,
     required_reply: Option<Reply>,
-    retry_question: bool,
     snapshots: snapshot::Snapshots,
     dialogue: Option<dialogue::Dialogue>,
 }
@@ -241,13 +240,13 @@ impl Turn {
         verdict: &Value,
         rejected: Option<(&Call, Kind)>,
     ) -> Result<Value, &'static str> {
-        self.retry_question = verdict == "retry"
+        let repeated = verdict == "retry"
             && self.flow.repeated_retry(
                 rejected
                     .filter(|(_, kind)| *kind != Kind::Read)
                     .map(|(call, _)| call.clone()),
             );
-        let verdict = if self.retry_question {
+        let verdict = if repeated {
             Some("clarify")
         } else {
             verdict.as_str()
@@ -332,7 +331,7 @@ impl Turn {
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
                 // A repeated rejected call forces a question even on a text-only transport.
                 let reply = match self.correction.as_deref() {
-                    Some("clarify") if self.retry_question => reply.or(self.required_reply),
+                    Some("clarify") if self.flow.retry_question => reply.or(self.required_reply),
                     Some("retry") => reply.or(self.required_reply),
                     _ => reply,
                 };
@@ -764,7 +763,6 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         correction: None,
         rejected_step: false,
         required_reply: None,
-        retry_question: false,
         snapshots: Default::default(),
         dialogue: None,
     })

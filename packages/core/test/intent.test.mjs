@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { reviewQuestion } from '../dist/loop/repair.js';
+import { repairs, reviewQuestion } from '../dist/loop/repair.js';
 import { replay } from '../../../eval/replay.mjs';
 import { createAgent as direct, tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -129,3 +129,25 @@ for (const workers of [true, false]) {
     assert.equal(workers ? result.text : result.output.question, question);
   });
 }
+
+test('corrected arguments do not turn an ordinary SDK reply retry into another clarification', async () => {
+  const prompts = [];
+  const steps = [
+    { name: 'reserve', args: { sku: 'red' } },
+    { name: 'reserve', args: { sku: 'blue' } },
+    { text: 'Which?' }, { text: 'Which size?' },
+  ];
+  const verdicts = ['arguments', 'clarify', 'retry', 'accept'];
+  const provider = replay({
+    next(input) { prompts.push(input.prompt[0].content); return steps.shift(); },
+    review() { return verdicts.shift(); },
+  });
+  const reserve = tool({
+    kind: 'action', approval: 'required', description: 'Reserve an item',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    preview: assert.fail, execute: assert.fail,
+  });
+  const result = await createAgent({ provider, tools: { reserve } }).run('Reserve blue');
+  assert.equal(result.text, 'Which size?');
+  assert.ok(prompts[3].includes(repairs.retry));
+});

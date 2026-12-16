@@ -103,6 +103,7 @@ impl<T: PartialEq> Flow<T> {
     pub fn repeated_retry(&mut self, operation: Option<T>) -> bool {
         if let Some(prior) = self.retrying.take() {
             if operation.as_ref() == Some(&prior) {
+                self.retry_question = true;
                 self.rejected.push(prior);
                 return true;
             }
@@ -152,6 +153,7 @@ pub struct Flow<T> {
     pub completed: Vec<T>,
     pub rejected: Vec<T>,
     retrying: Option<T>,
+    pub retry_question: bool,
 }
 
 pub enum Recovery {
@@ -169,6 +171,7 @@ impl<T> Flow<T> {
             completed: vec![],
             rejected: vec![],
             retrying: None,
+            retry_question: false,
         }
     }
     // A second request may have spent the retry while the host was waiting.
@@ -185,6 +188,9 @@ impl<T> Flow<T> {
     pub fn transition(&mut self, event: Event) -> bool {
         if !matches!(event, Event::Retry(..)) {
             self.retrying = None;
+            if !matches!(event, Event::Clarify) {
+                self.retry_question = false;
+            }
         }
         self.scope = self.scope.next(event);
         self.scope != Access::Stop

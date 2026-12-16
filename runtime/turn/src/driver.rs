@@ -457,7 +457,6 @@ impl State {
             Unavailable,
             Exhausted,
         ][code as usize];
-        let previous = self.outcome;
         self.outcome = if outcome == Retry && self.flow.repeated_retry((key != 0).then_some(key)) {
             Clarify
         } else {
@@ -468,7 +467,7 @@ impl State {
             Retry => {
                 self.promotions += 1;
                 // Regenerating a malformed question must not relax its review rubric.
-                if previous == Clarify && !self.flow.rejected.is_empty() {
+                if self.flow.retry_question {
                     self.outcome = Clarify;
                 }
                 Event::Retry(
