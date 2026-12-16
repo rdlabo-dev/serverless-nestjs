@@ -103,3 +103,32 @@ test('charge a malformed classifier receipt but reject invalid limits before rou
   assert.equal(budget.snapshot.unknownTokens, true);
   assert.equal(budget.snapshot.usd, '0.03');
 });
+
+test('classification attempts survive failure before Rust receives grant metadata', async () => {
+  for (const malformed of [true, false]) {
+    const budget = account();
+    let attempts;
+    const update = budget.update.bind(budget);
+    budget.update = change => {
+      const result = update(change);
+      attempts = result.attempts;
+      return result;
+    };
+    const routing = () => {
+      if (!malformed) throw Error('classifier disconnected');
+      return { value: { classification: null }, tokens: -1, cost: 0.03 };
+    };
+    await assert.rejects(run(budget, { routing }));
+    assert.deepEqual(attempts, [{ stage: 'classify', tokens: null, usd: malformed ? '0.03' : null }]);
+    assert.equal(budget.snapshot.unknownTokens, true);
+  }
+});
+
+test('a zero token limit never starts classification', async () => {
+  const budget = account();
+  let calls = 0;
+  const routing = () => { calls++; return { value: null, tokens: 1, cost: 0.03 }; };
+  assert.equal((await run(budget, { routing, limits: { maxSteps: 2, maxTokens: 0 } })).errorCode, 'budget_exceeded');
+  assert.equal(calls, 0);
+  assert.equal(budget.snapshot.tokens, 0);
+});

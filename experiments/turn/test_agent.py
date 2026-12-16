@@ -291,6 +291,13 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "missing token count"):
             await Agent(None).run("ready", max_tokens=1, routing={"classification": None})
 
+    async def test_zero_tokens_prevent_classification(self):
+        account = Account()
+        result = await Agent(None).run("ready", budget=account, max_tokens=0,
+                                       routing=lambda: self.fail("unexpected classification"))
+        self.assertEqual(result.finish_reason, "budget_exceeded")
+        self.assertEqual(account.attempts, [])
+
     async def test_configuration_error_before_classification_releases_hold(self):
         account = Account()
         with self.assertRaises(ValueError):

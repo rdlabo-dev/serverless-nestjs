@@ -94,6 +94,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
     }
     signal.throwIfAborted();
     pendingCharge = {};
+    if (limits.maxTokens === 0 && typeof routing === 'function') routing = undefined;
     const route = typeof routing === 'function' ? await routing(signal) : { value: routing ?? null };
     pendingCharge = typeof routing === 'function' ? receipt(route) : undefined;
     request = step(route.value, {

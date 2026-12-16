@@ -58,9 +58,8 @@ impl Usage {
         } else {
             self.unpriced = true;
         }
-        if self.usd_limit.is_some() {
-            self.attempts.push(serde_json::json!({"stage":stage,"tokens":tokens,"usd":cost.map(|n|n.normalized().to_plain_string())}));
-        }
+        // A classifier may fail before its grant metadata can be decoded.
+        self.attempts.push(serde_json::json!({"stage":stage,"tokens":tokens,"usd":cost.map(|n|n.normalized().to_plain_string())}));
         Ok(())
     }
 

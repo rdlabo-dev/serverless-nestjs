@@ -160,6 +160,8 @@ class Agent:
         if max_tokens is not None and (type(max_tokens) is not int or not 0 <= max_tokens < 2**53):
             raise ValueError("invalid token limit")
         turn = Turn(max_steps, self._catalog)
+        if callable(routing) and (max_tokens == 0 or max_steps == 0):
+            routing = None
         saved = await _invoke(journal.load) if journal is not None else None
         grant = None
         active = {}
