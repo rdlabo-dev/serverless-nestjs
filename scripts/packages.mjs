@@ -10,7 +10,7 @@ export function checkPackage(pkg, cwd, coreVersion) {
   assert.equal(manifest.version, pkg.version);
   assert.notEqual(coreVersion, '0.0.0', 'Set a package version before packing');
   assert.equal(manifest.version, coreVersion, pkg.name + ' must match the Core version');
-  if (['@agent-inside/mcp', '@agent-inside/nestjs', '@agent-inside/otel'].includes(pkg.name)) {
+  if (['@agent-inside/auth', '@agent-inside/mcp', '@agent-inside/nestjs', '@agent-inside/otel'].includes(pkg.name)) {
     assert.equal(manifest.peerDependencies['@agent-inside/core'], coreVersion, pkg.name + ' requires a matching Core peer');
   }
   const files = new Set(pkg.files.map(entry => entry.path));

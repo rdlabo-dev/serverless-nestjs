@@ -10,13 +10,24 @@ cargo build --locked --release --no-default-features --target-dir target/native 
 node native/check.mjs Rust "$out/examples/native"
 
 case "$(uname -s)" in
-  Darwin) platform=darwin; ext=dylib ;;
-  Linux) platform=linux; ext=so ;;
+  Darwin) platform=darwin; ext=dylib; rpath=@loader_path ;;
+  Linux) platform=linux; ext=so; rpath='$ORIGIN' ;;
   *) echo "Swift and JNI probes support Darwin and Linux only" >&2; exit 1 ;;
 esac
+# Link against a staging copy and move it away before launching either
+# host. An absolute dependency on the staging directory must fail.
+stage="$PWD/target/native/stage"
+bundle="$PWD/target/native/relocated"
+mkdir -p "$stage" "$bundle"
+lib="libturn_probe.$ext"
+cp "$out/$lib" "$stage/$lib"
+if [ "$platform" = darwin ]; then
+  install_name_tool -id "@rpath/$lib" "$stage/$lib"
+  codesign --force --sign - "$stage/$lib"
+fi
+
 if command -v swiftc >/dev/null; then
-  swiftc -I native -L "$out" -lturn_probe -Xlinker -rpath -Xlinker "$out" native/main.swift -o "$out/swift-replay"
-  node native/check.mjs Swift "$out/swift-replay"
+  swiftc -I native -L "$stage" -lturn_probe -Xlinker -rpath -Xlinker "$rpath" native/main.swift -o "$stage/swift-replay"
 else
   echo 'Swift skipped (swiftc unavailable)'
 fi
@@ -30,9 +41,18 @@ if [ -n "$compiler" ] && command -v javac >/dev/null; then
     esac
   fi
   cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" native/jni.c \
-    -L"$out" -lturn_probe -Wl,-rpath,"$out" -o "$out/libturn_jni.$ext"
-  bash "$compiler" native/Replay.kt -include-runtime -d "$out/replay.jar"
-  node native/check.mjs Kotlin java -Dfile.encoding=UTF-8 -Djava.library.path="$out" -cp "$out/replay.jar" Replay
+    -L"$stage" -lturn_probe -Wl,-rpath,"$rpath" -o "$stage/libturn_jni.$ext"
+  bash "$compiler" native/Replay.kt -include-runtime -d "$stage/replay.jar"
 else
   echo 'Kotlin skipped (kotlinc or JDK unavailable)'
+fi
+
+mv "$stage/$lib" "$bundle/"
+if command -v swiftc >/dev/null; then
+  mv "$stage/swift-replay" "$bundle/"
+  node native/check.mjs Swift "$bundle/swift-replay"
+fi
+if [ -n "$compiler" ] && command -v javac >/dev/null; then
+  mv "$stage/libturn_jni.$ext" "$stage/replay.jar" "$bundle/"
+  node native/check.mjs Kotlin java -Dfile.encoding=UTF-8 -Djava.library.path="$bundle" -cp "$bundle/replay.jar" Replay
 fi

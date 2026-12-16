@@ -113,3 +113,21 @@ void accepted;
 // @ts-expect-error request lifecycle methods must remain available
 const missing: WorkspaceContext = { props: {} };
 void missing;
+
+import { defineRestrictions } from '@agent-inside/auth/client';
+const projects = defineRestrictions(
+  (value): { project: string } | null =>
+    typeof value === 'object' && value && 'project' in value && typeof value.project === 'string'
+      ? { project: value.project }
+      : null,
+  (value): string[] | null =>
+    Array.isArray(value) && value.every((x) => typeof x === 'string') ? value : null,
+);
+projects.encode({ project: 'demo' });
+// @ts-expect-error project identifiers are strings
+projects.encode({ project: 1 });
+projects.policy<{ projects: string[] }>({
+  choices: (ctx) => ctx.projects,
+  apply: (ctx, selection) =>
+    ctx.projects.includes(selection.project) ? { projects: [selection.project] } : null,
+});

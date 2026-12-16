@@ -78,7 +78,7 @@ function checkToolContract(cwd, sdk) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/access', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context/schema', '/presentation', '/cloudflare',
   ] },
@@ -96,7 +96,7 @@ try {
   const workspace = name => byName.get('@agent-inside/' + name);
   // Check before npm can resolve an incompatible peer from the registry.
   const version = workspace('core').version;
-  for (const name of ['mcp', 'nestjs', 'otel']) {
+  for (const name of ['auth', 'mcp', 'nestjs', 'otel']) {
     const manifest = JSON.parse(readFileSync('packages/' + name + '/package.json', 'utf8'));
     assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
   }

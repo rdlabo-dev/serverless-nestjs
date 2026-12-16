@@ -181,6 +181,10 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "previewVersion": {
+                  "type": "number",
+                  "const": 1
+                },
                 "resourceVersion": {
                   "type": "string",
                   "minLength": 1

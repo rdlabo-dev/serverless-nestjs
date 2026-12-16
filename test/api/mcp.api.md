@@ -26,6 +26,7 @@ export interface ServerOptions<T extends PortableTools> {
     version: string;
     timeZone?: string;
     maxResultBytes?: number;
+    maxCallsPerSecond?: number;
     tools: T;
     annotations?: Partial<Record<keyof NoInfer<T> & string, {
         destructiveHint?: boolean;
@@ -88,10 +89,11 @@ type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOpti
         access: (context: C, approve?: Approval) => McpRequestOptions<T>;
     };
 };
+type Challenge = (tool: string) => Promise<Response | undefined>;
 type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
 export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): {
     readonly authorization: 'catalog';
-    handle: (request: Request, context: C, approve?: Approval) => Promise<Response>;
+    handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
 };
 export declare function createMcpServer<T extends ProtectedTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
 export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;

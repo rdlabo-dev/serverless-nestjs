@@ -43,6 +43,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
+    "@agent-inside/core": "0.1.0",
     "@cloudflare/workers-oauth-provider": "^1.4.2"
   },
   "devDependencies": {

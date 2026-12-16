@@ -642,3 +642,99 @@ test('the standalone Workers binding cannot discover an owner-scoped read', asyn
     }), /unsupported_tool/);
   }
 });
+
+test('direct Workers binds a reservation to its preview, claim and business receipt', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec("CREATE TABLE booking (guests INTEGER, revision TEXT, receipt TEXT UNIQUE); INSERT INTO booking VALUES (2,'v1',NULL)");
+  let claimed, approved, writes = 0, lookups = 0, generations = 0, allowed = true;
+  const reserve = tool({
+    kind: 'action', description: 'Change booking', inputSchema: z.strictObject({ guests: z.number().int() }),
+    approval: 'required',
+    preview: ({ guests }) => ({
+      revision: db.prepare('SELECT revision FROM booking').get().revision,
+      summary: 'Change booking', changes: { guests: { before: 2, after: guests } },
+    }),
+    execute({ guests }, { expectedVersion, idempotencyKey }) {
+      writes++;
+      db.prepare("UPDATE booking SET guests=?, revision='v3', receipt=? WHERE revision=? AND receipt IS NULL")
+        .run(guests, idempotencyKey, expectedVersion);
+      throw Error('Lost reply');
+    },
+    reconcile({ idempotencyKey }) {
+      lookups++;
+      return db.prepare('SELECT 1 FROM booking WHERE receipt=?').get(idempotencyKey) ? 'completed' : 'unknown';
+    },
+  });
+  const provider = replay({ next() { generations++; return { name: 'reserve', args: { guests: 4 } }; } }, true);
+  const journal = {
+    operation: 'booking/123', version: '1', saved: null,
+    authorize: () => allowed,
+    approve: () => approved && { approved, valid: true, authorized: true, revision: approved.previewResult.revision },
+    claim(record) {
+      if (claimed) return false;
+      claimed = record;
+      return { claimed, valid: true, authorized: true, revision: claimed.previewResult.revision };
+    },
+  };
+  const run = (saved, overrides) => direct({
+    provider, tools: { reserve }, question: 'Update booking', limits: { maxSteps: 2 },
+    signal: new AbortController().signal, journal: { ...journal, saved, ...overrides },
+  });
+  const first = await run(null);
+  assert.equal(first.errorCode, 'confirmation_required');
+  approved = first.pending;
+  db.exec("UPDATE booking SET revision='v2'");
+  const changed = await run(approved);
+  assert.equal(changed.errorCode, 'confirmation_required');
+  assert.equal(changed.pending.previewResult.revision, 'v2');
+  assert.equal(claimed, undefined);
+  approved = changed.pending;
+  assert.equal((await run(approved, { version: '2' })).errorCode, 'thread_conflict');
+  assert.equal((await run(approved, { operation: 'another' })).errorCode, 'thread_conflict');
+  assert.equal(writes, 0);
+  await assert.rejects(run(approved), /Lost reply/);
+  assert.equal(db.prepare('SELECT guests FROM booking WHERE receipt=?').get(journal.operation).guests, 4);
+  assert.equal((await run(approved)).errorCode, 'confirmation_required');
+  allowed = false;
+  assert.equal((await run(claimed)).errorCode, 'forbidden');
+  assert.equal(lookups, 0);
+  allowed = true;
+  assert.equal((await run(claimed)).text, 'Action completed.');
+  assert.deepEqual([generations, writes, lookups], [1, 1, 1]);
+});
+
+test('Workers rejects corrupt claims and closes a revoked dispatch with its usage intact', async () => {
+  let calls = 0, allowed = true;
+  const events = [];
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    execute() { calls++; },
+  });
+  const options = {
+    provider: replay({ next: () => ({ name: 'reserve', args: { sku: 'red' } }) }, true),
+    tools: { reserve }, question: 'Reserve', limits: { maxSteps: 1 },
+    signal: new AbortController().signal, onEvent: e => events.push(e),
+  };
+  const facts = { valid: true, authorized: true, revision: '1' };
+  const journal = {
+    operation: 'r1', version: '1', saved: null,
+    authorize: () => allowed,
+    approve: approved => ({ approved, ...facts }),
+    claim(claimed) {
+      allowed = false;
+      return { claimed, ...facts };
+    },
+  };
+  for (const saved of [undefined, new Date(NaN), { operation: undefined }])
+    await assert.rejects(direct({ ...options, journal: { ...journal, saved } }));
+  assert.deepEqual(events, []);
+  const result = await direct({ ...options, journal });
+  assert.equal(result.errorCode, 'forbidden');
+  assert.equal(result.usage.totalTokens, 69);
+  assert.equal(calls, 0);
+  assert.deepEqual(events.slice(-2).map(e => [e.type, e.status]),
+    [['tool.completed', 'failed'], ['run.completed', 'failed']]);
+});

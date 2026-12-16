@@ -1,4 +1,4 @@
-import { validatePreview, inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
+import { inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
 import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
@@ -435,12 +435,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     const args = structuredClone(parsed.data);
     const { preview } = await inspectAction(options, args, request);
     if (!preview || options.consume) return false;
-    let previous: ToolPreview;
-    try {
-      previous = validatePreview(JSON.parse(command.resourceVersion));
-    } catch {
-      return false;
-    }
+    const previous = command.preview;
     if (previous.summary !== command.summary) return false;
     if (!previewMatches(previous, preview)) throw new RenewApproval(preview);
     await claim();

@@ -5,6 +5,10 @@ use crate::signals::SIGNALS;
 use crate::{Command, Draft, Outcome, Reason, Restriction, Verdict};
 
 pub struct State {
+    grant: crate::grant::Grant<u32>,
+    active: Vec<u32>,
+    requested: Vec<u32>,
+    required: Vec<u32>,
     flow: Flow<u32>,
     route: crate::tiers::Route,
     steps: u64,
@@ -23,8 +27,67 @@ pub struct State {
 }
 
 impl State {
+    pub fn current_permission(&mut self, id: u32) {
+        self.grant.current.push(id);
+    }
+    pub fn granted_scope(&mut self, id: u32) {
+        self.grant.scopes.push(id);
+    }
+    pub fn active_scope(&mut self, id: u32) {
+        self.active.push(id);
+    }
+    pub fn requested_scope(&mut self, id: u32) {
+        self.requested.push(id);
+    }
+    pub fn required_scope(&mut self, id: u32) {
+        self.required.push(id);
+    }
+    pub fn permits(&self, id: u32) -> bool {
+        self.grant.allows(&id)
+    }
+    pub fn in_scope(&self, id: u32) -> bool {
+        self.grant.scopes.contains(&id)
+    }
+    pub fn allows_requested(&self) -> bool {
+        self.grant.allows_all(&self.requested)
+    }
+    pub fn can_issue(&self, issue: u32) -> bool {
+        self.grant.can_issue(&self.requested, &issue)
+    }
+    pub fn can_delegate(&self, issue: u32, now: f64, expires: f64, parent: f64) -> bool {
+        self.grant.can_delegate(
+            &self.active,
+            &self.requested,
+            &self.required,
+            issue,
+            now as u64,
+            expires as u64,
+            parent as u64,
+        )
+    }
+    pub fn approval_unavailable(&self, action: bool, can_approve: bool) -> bool {
+        crate::grant::approval_unavailable(action, can_approve)
+    }
+    pub fn catalog_access(
+        &self,
+        visible: bool,
+        unavailable: bool,
+        restricted: bool,
+        declared: bool,
+        missing: bool,
+    ) -> bool {
+        crate::grant::catalog_access(visible, unavailable, restricted, declared, missing)
+    }
+
     pub fn new() -> Self {
         Self {
+            grant: crate::grant::Grant {
+                scopes: vec![],
+                current: vec![],
+            },
+            active: vec![],
+            requested: vec![],
+            required: vec![],
             flow: Flow::new(0, 0),
             route: Default::default(),
             steps: 0,

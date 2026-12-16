@@ -45,6 +45,7 @@ export interface Pending extends Interrupt {
   version: string;
   budgetScope?: string;
   tokenScope?: string;
+  previewVersion?: 1;
   resourceVersion: string;
   input: string;
   args: string;
@@ -75,5 +76,5 @@ export type Reconcile<C> = (request: {
 export const reconcilers = new WeakMap<object, Reconcile<unknown>>();
 export const resumable = new WeakMap<
   object,
-  (command: Pending, context: ToolContext<unknown>, claim: () => Promise<void>, start: () => void, matches: (saved: ToolPreview, current: ToolPreview) => boolean) => Promise<string | false>
+  (command: Pending & { preview: ToolPreview }, context: ToolContext<unknown>, claim: () => Promise<void>, start: () => void, matches: (saved: ToolPreview, current: ToolPreview) => boolean) => Promise<string | false>
 >();

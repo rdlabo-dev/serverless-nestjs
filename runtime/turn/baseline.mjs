@@ -83,11 +83,11 @@ async function run(scenario, workers, direct) {
     },
   }, workers);
   const read = tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock });
-  const tools = direct ? { stock: read } : {
+  const tools = {
     stock: read,
     reserve: tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema,
-      approval(args) {
+      approval: direct ? 'required' : function (args) {
         approvals.push({ name: 'reserve', args });
         return scenario.approved === true ? 'not_required' : 'required';
       },
@@ -111,6 +111,21 @@ async function run(scenario, workers, direct) {
       } };
     }, { models: provider.models });
     const { text, errorCode, usage } = await direct({
+      routing: async signal => {
+        const { answers, ...usage } = await provider(provider.models).jev({
+          state: { question: scenario.question }, questions: { difficulty: {} },
+        }, signal);
+        return { value: { classification: answers.difficulty }, ...usage };
+      },
+      journal: {
+        operation: 'inventory', saved: null, version: '1',
+        authorize: () => true,
+        approve(record) {
+          approvals.push(record.call);
+          return scenario.approved === true && { approved: record, authorized: true, valid: true, revision: '1' };
+        },
+        claim: claimed => ({ claimed, authorized: true, valid: true, revision: '1' }),
+      },
       provider: observed, tools, limits, question: scenario.question, signal: new AbortController().signal,
     });
     checkEvidence();

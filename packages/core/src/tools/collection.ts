@@ -1,8 +1,9 @@
+import { runtime } from '../wasm.js';
 import { requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import { bindTools, tool, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
+import { bindTools, tool, publicOutput, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
 import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { inspectAction } from './preview.js';
@@ -32,6 +33,7 @@ interface Rule {
   name: string;
   kind: 'read' | 'action';
   permissions: readonly string[];
+  scopes?: readonly string[];
   description: string;
 }
 
@@ -51,18 +53,28 @@ export interface ScopedCatalog<C extends object> {
   ): Promise<ReadValue<D> | null>;
   tools: CatalogTools<C>;
   rules: readonly Rule[];
+  /** Host-only diagnostics. Never expose the raw catalog to a caller. */
+  inspect(services: C, canApprove: boolean): readonly {
+    rule: Readonly<Rule>;
+    allowed: boolean;
+    visible: boolean;
+    approvalUnavailable: boolean;
+    missingScopes: readonly string[] | null;
+  }[];
   access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
 }
 
 export interface CatalogOptions<C extends object> {
   calendar?(services: C): CalendarOptions;
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
+  grantedScopes?(services: C): readonly string[] | null;
+  defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
   visible(rule: Readonly<Rule>, context: C): boolean;
   authorize(rule: Readonly<Rule>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }
 
 export function ownedCatalog<C extends object>(
-  registrations: { name: string; tool: object; permissions: readonly string[] }[],
+  registrations: { name: string; tool: object; scopes: readonly string[] | undefined; permissions: readonly string[] }[],
   options: CatalogOptions<C>,
 ): ScopedCatalog<C> {
   if (typeof options.visible !== 'function' || typeof options.authorize !== 'function')
@@ -70,11 +82,26 @@ export function ownedCatalog<C extends object>(
   const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
   const rules: Rule[] = [];
   const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
-  const visible = (rule: Rule, context: CatalogRequest<C>) =>
-    (rule.kind === 'read' || typeof context.approve === 'function') &&
-    options.visible(rule, context.services) === true;
+  const { grantedScopes, defaultScopes } = options;
+  if (defaultScopes !== undefined && typeof grantedScopes !== 'function')
+    throw new TypeError('Catalog defaults require a grantedScopes policy');
+  function evaluate(services: C, canApprove: boolean) {
+    const scopes = grantedScopes === undefined ? null : grantedScopes(services);
+    if (scopes !== null && !Array.isArray(scopes)) throw new TypeError('Invalid granted scopes');
+    const { core, id } = runtime();
+    for (const key of scopes ?? []) core.granted_scope(id(key));
+    return (rule: Rule) => {
+      const approvalUnavailable = Boolean(core.approval_unavailable(rule.kind === 'action', canApprove === true));
+      const visible = (!approvalUnavailable || grantedScopes !== undefined) && options.visible(rule, services) === true;
+      const missingScopes = scopes === null ? [] : rule.scopes?.filter(key => !core.in_scope(id(key))) ?? null;
+      const allowed = Boolean(core.catalog_access(visible, approvalUnavailable, scopes !== null,
+        rule.scopes !== undefined, Boolean(missingScopes?.length)));
+      return { rule, visible, approvalUnavailable, missingScopes, allowed };
+    };
+  }
+  const inspect = (services: C, canApprove: boolean) => rules.map(evaluate(services, canApprove));
   const scope = options.scope ?? (<T>(_: C, work: () => Promise<T>) => work());
-  for (const { name, tool: source, permissions } of registrations) {
+  for (const { name, tool: source, permissions, scopes: declared } of registrations) {
     toolEntries({ [name]: source }, 'input');
     const definition = definitions.get(source)!;
     const { kind, description, inputSchema, paginate } = definition;
@@ -82,10 +109,15 @@ export function ownedCatalog<C extends object>(
     if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
     if ('prepare' in definition) throw new TypeError('Use authorize to check the target');
     if (kind === 'read' && reads.has(source)) throw new TypeError('A direct read requires a unique registration');
-    const rule = Object.freeze({ name, kind, permissions, description });
+    const scopes = declared === undefined ? defaultScopes?.[kind] : declared;
+    if (scopes !== undefined && (typeof grantedScopes !== 'function' || !Array.isArray(scopes)))
+      throw new TypeError('Catalog scopes require a grantedScopes policy and a scope list');
+    const rule = Object.freeze({ name, kind, permissions, description,
+      ...(scopes !== undefined && { scopes: scopes.length ? requirements(scopes) : Object.freeze([]) }),
+    });
     type Input = StandardSchemaV1.InferOutput<ToolInput>;
     const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
-      if (!visible(rule, request.context)) throw new Error('Operation not permitted');
+      if (!evaluate(request.context.services, typeof request.context.approve === 'function')(rule).allowed) throw new Error('Operation not permitted');
       const decision = await options.authorize(rule, structuredClone(input) as Record<string, unknown>, request.context.services);
       if (decision !== undefined) throw new TypeError('authorize must throw on denial and return nothing on success');
       request.abortSignal?.throwIfAborted();
@@ -169,6 +201,8 @@ export function ownedCatalog<C extends object>(
         ...(project && { toModelOutput: project }),
       });
     }
+    const output = (source as ToolOperation)[publicOutput];
+    if (output) tools[name] = Object.freeze({ ...tools[name]!, [publicOutput]: output });
     rules.push(rule);
   }
   return {
@@ -192,12 +226,13 @@ export function ownedCatalog<C extends object>(
       { [requiresOwner]: (_context: CatalogRequest<C>) => {} },
     )),
     rules: Object.freeze(rules),
+    inspect,
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C> {
       const context = Object.freeze({ services, approve, [requiresOwner]: true as const });
       return {
         context,
         ...(options.calendar && { calendar: options.calendar(services) }),
-        allowedTools: rules.filter((rule) => visible(rule, context)).map((rule) => rule.name),
+        allowedTools: inspect(services, typeof approve === 'function').filter(entry => entry.allowed).map(entry => entry.rule.name),
       };
     },
   };

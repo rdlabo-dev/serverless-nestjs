@@ -32,10 +32,9 @@ event contains a settled result.
 ## Tool contract coverage
 
 The [portable contract](tool-contract.md) defines the shared behavior.
-The native journal and the low-level Python binding replay the same
+The Python `Agent` and the native journal replay the same
 [approval fixtures](../test/fixtures/tool-contract/approval.v1.json)
-as TypeScript. The high-level Python `Agent` still uses the host approval
-callback described below. It does not expose the TypeScript preview API.
+as TypeScript. See [versioned writes](#versioned-writes) for conditional updates.
 For the journal protocol see the [Rust runtime](../runtime/turn/README.md).
 
 ## Install from source
@@ -176,3 +175,42 @@ Only register reads the caller may use. For writes, register `actions`
 and supply an authenticated `approve(name, args)` callback. Only literal
 `True` permits execution. Recheck permission at commit time. The application
 owns persistence and idempotency. See [write recovery](../runtime/turn/README.md#recover-a-lost-write-response).
+
+## Versioned writes
+
+Set `contract_version` to bind every action on this agent to the preview
+the user approved. Each action accepts a keyword-only `expected_version`
+from the runtime. The model supplies only the business arguments.
+
+```python
+async def update_reservation(reservation_id: str, guests: int, *, expected_version: str):
+    return await reservations.update_if_current(
+        reservation_id, guests, expected_version, operation_id
+    )
+
+agent = Agent(model, actions=[update_reservation], contract_version="1", approve=approve)
+result = await agent.run(question, operation=operation_id, journal=journal)
+```
+
+Bind the repository and journal to the authenticated caller and one stable
+operation ID. Run again with the same question, ID and journal to resume.
+If you supply a budget, give it a stable, nonempty `scope` string that
+identifies the account and billing policy. Changing, removing or adding
+a scope prevents approval and reconciliation of an existing operation.
+
+- `journal.preview(name, args)` reads the current revision, summary and changes.
+- `approve(pending)` checks consent for that exact record. Return `False` to
+  defer and let `journal.pending(record)` persist the request. On approval,
+  return the record under `approved` with current `authorized`, `valid` and
+  `revision` facts. A changed preview requires new consent.
+- `journal.claim(record)` rechecks permission and expiry, atomically claims
+  the operation and returns the acquired record under `claimed` with those
+  same facts. Return `False` if the claim fails.
+- Recheck permission at commit. Store the receipt with the update. Return
+  a string on success or `{"status": "version_conflict"}` if the conditional
+  update failed. Start a new operation for a confirmed conflict. If the
+  response is lost, `journal.load()` must return the saved claim so
+  `journal.reconcile(call)` can look up the receipt without another write.
+
+See the [journal protocol](../runtime/turn/README.md#resume-a-pending-approval)
+and the [SQLite reservation tests](../runtime/turn/test_agent.py).

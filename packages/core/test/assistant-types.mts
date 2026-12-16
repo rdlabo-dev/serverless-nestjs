@@ -493,6 +493,14 @@ const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
   visible: () => true, authorize: async () => {},
 });
+const delegatedEntries = { stock: { ...entries.stock, scopes: ['inventory.read'] } } as const;
+// @ts-expect-error A permission-only catalog cannot silently ignore delegated scopes.
+createToolCatalog(delegatedEntries);
+const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: number }>(delegatedEntries, {
+  visible: () => true, authorize: async () => {}, grantedScopes: () => ['inventory.read'],
+});
+const inspected: readonly string[] | null = delegatedCatalog.inspect({ userId: 1 }, false)[0]!.missingScopes;
+void inspected;
 const privateEntries = { special: { tool: tool({
   ...base, kind: 'read', execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
 }), permissions: ['see'] } } as const;

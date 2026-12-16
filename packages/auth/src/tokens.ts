@@ -1,5 +1,10 @@
+import { scopeGrant } from '@agent-inside/core/access';
 import {
   session,
+  restrict,
+  validSelection,
+  storedVersion,
+  readVersion,
   snapshot,
   validId,
   validScopes,
@@ -20,6 +25,7 @@ export interface TokenOptions {
 }
 
 export interface TokenInput {
+  restriction?: string;
   principal: Principal;
   scopes: readonly string[];
   label: string;
@@ -73,27 +79,37 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
   async function mint(input: TokenInput, credentialVersion: string, parent?: Delegation) {
     const secret = 'ai_pat_' + crypto.randomUUID() + crypto.randomUUID();
     const id = await digest(secret);
-    await storage.put({ ...input, credentialVersion, id, resource, parent });
+    await storage.put({
+      ...input,
+      credentialVersion: storedVersion(credentialVersion, input.restriction),
+      id,
+      resource,
+      parent,
+    });
     return { id, secret };
   }
 
   async function active(parent: Delegation, scopes: readonly string[]) {
     const current = await options.activeScopes?.(parent);
-    return (
-      validScopes(current) &&
-      current.includes(issuePermission) &&
-      scopes.every((scope) => current.includes(scope))
-    );
+    return validScopes(current) && scopeGrant({ current, scopes: current, requested: scopes }).canIssue;
   }
 
   return {
-    async issue({ principal, scopes, label, expiresAt }: TokenInput) {
+    async issue({ principal, scopes, label, expiresAt, restriction }: TokenInput) {
       if (!validScopes(scopes)) throw new TypeError('Invalid personal token');
-      const input = { principal: snapshot(principal), scopes: [...scopes], label, expiresAt };
+      const input = {
+        ...(restriction !== undefined && { restriction }),
+        principal: snapshot(principal),
+        scopes: [...scopes],
+        label,
+        expiresAt,
+      };
       if (!validRequest(input)) throw new TypeError('Invalid personal token');
       const access = await session(policy, input.principal).authorize();
-      if (!access || ![issuePermission, ...input.scopes].every((scope) => access.permissions.includes(scope)))
+      if (!access || !scopeGrant({ current: access.permissions, scopes: access.permissions, requested: input.scopes }).canIssue)
         throw new TypeError('Invalid token permissions');
+      if (!validSelection(policy.restrictions, access.context, restriction, input.scopes))
+        throw new TypeError('Invalid token restriction');
       return mint(input, access.credentialVersion);
     },
     async list(principal: Principal) {
@@ -123,7 +139,11 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
           !(await active(token.parent, token.scopes)))
       )
         return;
-      return { ...token, expiresAt: token.expiresAt ?? undefined };
+      return {
+        ...token,
+        credentialVersion: readVersion(token.credentialVersion, token.restriction),
+        expiresAt: token.expiresAt ?? undefined,
+      };
     },
     /** A separate, opt-in credential management operation. Never registered as a model tool. */
     async delegate(
@@ -149,26 +169,42 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const body = (await request.json().catch(() => null)) as Partial<TokenInput> | null;
       if (
         !body ||
-        Object.keys(body).some((k) => !['label', 'scopes', 'expiresAt'].includes(k)) ||
+        Object.keys(body).some((k) => !['label', 'scopes', 'expiresAt', 'restriction'].includes(k)) ||
+        (body.restriction !== undefined && !validId(body.restriction)) ||
         !validScopes(body.scopes) ||
         !validId(body.label) ||
         typeof body.expiresAt !== 'number'
       )
         return new Response('Invalid token request', { status: 400 });
-      const input = { principal, label: body.label, scopes: body.scopes, expiresAt: body.expiresAt };
+      const restriction = body.restriction ?? identity.restriction;
+      const input = {
+        ...(restriction !== undefined && { restriction }),
+        principal,
+        label: body.label,
+        scopes: body.scopes,
+        expiresAt: body.expiresAt,
+      };
+      if (!validRequest(input)) return denied();
+      const access = await session(policy, principal).authorize();
+      if (!access || access.credentialVersion !== identity.credentialVersion) return denied();
+      const activeScopes = await options.activeScopes(parent);
+      if (!validScopes(activeScopes)) return denied();
+      const grant = scopeGrant({
+        current: access.permissions, scopes, requested: input.scopes,
+        delegation: { active: activeScopes, required, expiresAt: input.expiresAt, parentExpiresAt: expiresAt },
+      });
+      if (!grant.canDelegate) return denied();
+      const parentScopes = grant.permissions;
       if (
-        !validRequest(input) ||
-        input.expiresAt > expiresAt ||
-        !required.every((scope) => input.scopes.includes(scope)) ||
-        !input.scopes.every((scope) => scopes.includes(scope))
+        !restrict(policy.restrictions, access.context, identity.restriction, parentScopes) ||
+        !validSelection(policy.restrictions, access.context, restriction, input.scopes)
       )
         return denied();
-      const access = await session(policy, principal).authorize();
       if (
-        !access ||
-        access.credentialVersion !== identity.credentialVersion ||
-        ![issuePermission, ...input.scopes].every((s) => access.permissions.includes(s)) ||
-        !(await active(parent, input.scopes))
+        identity.restriction !== undefined &&
+        restriction !== undefined &&
+        restriction !== identity.restriction &&
+        policy.restrictions?.contains?.(identity.restriction, restriction) !== true
       )
         return denied();
       return Response.json(await mint(input, access.credentialVersion, parent), {

@@ -170,16 +170,11 @@ function compare({ sdk, expected, scenario }, observed, rust) {
 }
 
 async function compareDirect(row) {
-  if (row.scenario.steps.some(s => s.calls?.some(c => c.name === 'reserve'))) {
-    return { status: 'unsupported_action' };
-  }
   const observed = await runDirect(row.scenario, direct);
-  const shared = row.sdk.offered.map(names => names.filter(name => name === 'stock'));
   const result = compare(row, observed, false);
   return {
     ...result, tokenDeltaFromWorkers: observed.totalTokens - row.workers.totalTokens,
     readResultsMatchFixture: isDeepStrictEqual(observed.counts, row.scenario.evidence.flat()),
-    matchesSdkOnSharedTools: result.mismatches.every(key => key === 'offered') && isDeepStrictEqual(observed.offered, shared),
   };
 }
 const directRows = await Promise.all(reference.map(compareDirect));
@@ -206,7 +201,7 @@ writeFileSync(report, JSON.stringify({
     nodeWasm: 'Low-level Rust turn. SDK system prompts, rubrics and synthetic charges. Read evidence checked against fixtures.',
     workerdWasm: 'Same low-level turn and host as Node under Miniflare.',
     python: 'Installed wheel with the same scripted inputs and SDK usage as Node.',
-    directWorkersWasm: 'Read-only direct.mjs on Node. No classification call. matchesSdkOnSharedTools compares against SDK offers with reserve removed.',
+    directWorkersWasm: 'Direct Workers on Node with versioned approvals and a scripted journal. Uses the same classification receipt as Workers.',
   },
   notChecked: ['native Rust, Swift and Kotlin (native/check.mjs)', 'live inference', 'latency',
     'streaming', 'persistence', 'cancellation', 'identity and permissions'],
@@ -215,12 +210,9 @@ writeFileSync(report, JSON.stringify({
 
 // Fail on regressions even when a diagnostic report was written.
 checkReference(reference);
-const reads = directRows.filter(row => row.status === 'replayed');
-assert.equal(reads.length, 9);
-for (const row of reads) {
-  assert.ok(row.matchesSdkOnSharedTools && row.readResultsMatchFixture, JSON.stringify(row));
-  // The Workers replay spends two synthetic tokens on classification. Direct starts at generation.
-  assert.equal(row.tokenDeltaFromWorkers, -2);
+for (const row of directRows) {
+  assert.ok(row.executionMatchesSdk && row.readResultsMatchFixture, JSON.stringify(row));
+  assert.equal(row.tokenDeltaFromWorkers, 0);
   assert.equal(row.cost, null);
 }
 assert.deepEqual(workerd, node);
@@ -233,5 +225,4 @@ for (const [i, { totalTokens, evidence, finishReason, text, ...trace }] of node.
   assert.equal(text, trace.outcome.complete ?? null);
 }
 console.log(cases.length + ' cases passed on SDK, Workers, Node/Wasm, workerd/Wasm and Python.');
-console.log(reads.length + ' direct Workers/Wasm cases passed on shared tools, ' +
-  (cases.length - reads.length) + ' unsupported action scenarios. See ' + report);
+console.log(directRows.length + ' direct Workers/Wasm cases passed. See ' + report);

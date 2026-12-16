@@ -8,6 +8,8 @@ import OAuthProvider, {
 import {
   grant,
   snapshot,
+  readVersion,
+  storedVersion,
   validId,
   type Access,
   type Policy,
@@ -28,37 +30,45 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
       access: { context: C; permissions: readonly string[]; identity: Identity },
     ) => Promise<Response>;
   };
+  restrictions?: Policy<C, P>['restrictions'];
   permissions?: Policy<C, P>['permissions'];
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
   storage?(env: Env): TokenStore;
 };
 
 // Store a random consent link in both the protected props and the grant listing.
-export function workersGrant(principal: Principal, credentialVersion: string) {
+export function workersGrant(principal: Principal, credentialVersion: string, restriction?: string) {
   if (!validId(credentialVersion)) throw new TypeError('Expected credentialVersion');
+  if (restriction !== undefined && !validId(restriction)) throw new TypeError('Invalid restriction');
+  const selection = restriction === undefined ? {} : { restriction };
   const { userId, tenantId, scopeId } = snapshot(principal);
   const grantId = crypto.randomUUID();
   return {
     userId,
-    metadata: { grantId },
-    props: { credentialVersion, grantId, tenantId, scopeId },
+    metadata: { grantId, ...selection },
+    props: { credentialVersion: storedVersion(credentialVersion, restriction), grantId, tenantId, scopeId, ...selection },
   };
 }
 
 export function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(
   options: WorkersAuthOptions<Env, C, P>,
 ) {
-  const { mcp, authorize, permissions, storage: configure, ...provider } = options;
+  const { mcp, authorize, restrictions, permissions, storage: configure, ...provider } = options;
   if (mcp.authorization !== 'manual')
     throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
   const routes = resourceRoutes(resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
+  const challenge = 'Bearer resource_metadata="' + new URL(routes.resourceMetadata, resource).href + '"';
   const required = provider.requiredScopes ?? [];
   if (configure && required.includes('tokens.issue'))
     throw new TypeError('Personal tokens cannot require tokens.issue');
-  const policy = (env: Env) => ({ permissions, authorize: (p: Principal) => authorize(p, env) });
+  const policy = (env: Env) => ({
+    permissions,
+    restrictions,
+    authorize: (p: Principal) => authorize(p, env),
+  });
   const tokens = (env: Env) =>
     configure &&
     personalTokens(
@@ -115,17 +125,19 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
           // carry the verified token record from resolveExternalToken.
           let identity: Identity;
           if (auth.userId) {
-            const { tenantId, scopeId, grantId, credentialVersion } = props as Pick<
+            const { tenantId, scopeId, grantId, credentialVersion, restriction } = props as Pick<
               Principal,
               'tenantId' | 'scopeId'
             > & {
               grantId?: string;
+              restriction?: string;
               credentialVersion: string;
             };
             identity = {
               principal: { userId: auth.userId, tenantId, scopeId },
-              credentialVersion,
+              credentialVersion: readVersion(credentialVersion, restriction),
               scopes: auth.scope,
+              restriction,
               clientId: auth.clientId,
               grantId,
               expiresAt: auth.expiresAt === undefined ? undefined : auth.expiresAt * 1000,
@@ -140,7 +152,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
             if (!auth.userId || !issuer) return new Response('Forbidden', { status: 403 });
             return await issuer.delegate(request, identity, required);
           }
-          const access = await grant(policy(env), identity, required);
+          const access = await grant(policy(env), identity, challenge, required);
           if (access instanceof Response) return access;
           return mcp.handle(request, { ...access, identity });
         } catch {

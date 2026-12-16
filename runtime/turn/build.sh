@@ -16,4 +16,4 @@ wheel=$(python3 -c 'from bundle import built_wheel; print(built_wheel())')
 .venv/bin/python -I test_openai_compatible.py
 .venv/bin/python -I recovery.py
 node compare.mjs
-node --test assessment.test.mjs budget.test.mjs grading.test.mjs rejection.test.mjs workers.test.mjs stream.test.mjs access.test.mjs
+node --test assessment.test.mjs budget.test.mjs grading.test.mjs rejection.test.mjs workers.test.mjs worker-schema.test.mjs stream.test.mjs access.test.mjs

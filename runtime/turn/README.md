@@ -480,7 +480,7 @@ node runtime/turn/pack-baseline.mjs "$out" &&
 
 - `manifest.json` records package and lockfile hashes, public declarations,
   revisions and sizes. The Rust candidate adds private entries for Wasm and
-  the read-only Workers binding. These are absent from published Core.
+  the direct Workers binding. These are absent from published Core.
   The two consumers install Core, MCP, Zod and Node types without the AI SDK.
 - `startup.json` records 30 fresh processes per engine per host. Each pair
   alternates order. Timing begins before spawning Node or workerd and ends
@@ -534,5 +534,17 @@ commit time and use `expectedVersion` from the dispatch for conditional writes.
 Return `{"status":"version_conflict"}` only when that condition prevented the
 write. A retry needs a new operation, preview and consent. An uncertain
 outcome requires reconciliation. A recovered claim requests reconciliation.
-Legacy actions retain their boolean receipts. These extensions are covered
-by a mock host and do not enable writes in the direct Workers adapter.
+Legacy Python actions retain their boolean receipts.
+
+The direct Workers adapter requires a trusted journal for actions. Bind
+`operation` and `version` to a single authorized operation and contract.
+Load `saved` under the application lock. Supply explicit `null` only for a
+new operation. Store a returned `pending` record before exposing consent.
+The host supplies `authorize(name)`, `approve(pending)` and `claim(record)`.
+The last call must compare and set atomically, even on concurrent retries.
+Use the same nonempty `budget.scope` on every invocation with a budget.
+Recovery bypasses inference and reservation. A claim stays claimed until
+the application reconciles the business key through the action’s
+`reconcile` callback. Keep journal records and approval callbacks private.
+Use the public Workers provider for owner-scoped catalogs, transformed
+action inputs or active steering during writes.

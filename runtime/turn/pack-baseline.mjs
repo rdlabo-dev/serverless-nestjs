@@ -33,9 +33,11 @@ function addBinding(source) {
   pkg.exports['./turn-probe.wasm'] = { types: './dist/turn_probe_bg.wasm.d.ts', default: './dist/turn_probe_bg.wasm' };
   pkg.exports['./workers-binding'] = { types: './dist/workers-binding.d.mts', default: './dist/workers-binding.mjs' };
   write(path, pkg);
-  const worker = readFileSync(join(source, 'runtime/turn/workers-binding.mjs'), 'utf8')
-    .replaceAll("'../../packages/core/dist/", "'./").replaceAll("'./dist/", "'./");
-  writeFileSync(join(core, 'dist/workers-binding.mjs'), worker);
+  for (const file of ['workers-binding.mjs', 'worker-action.mjs', 'worker-schema.mjs']) {
+    const worker = readFileSync(join(runtime, file), 'utf8')
+      .replaceAll("'../../packages/core/dist/", "'./").replaceAll("'./dist/", "'./");
+    writeFileSync(join(core, 'dist', file), worker);
+  }
   for (const file of ['turn_probe.js', 'turn_probe.d.ts', 'turn_probe_bg.wasm', 'turn_probe_bg.wasm.d.ts'])
     copyFileSync(join(runtime, 'dist', file), join(core, 'dist', file));
   run(core, process.execPath, [join(source, 'node_modules/typescript/bin/tsc'), '--allowJs', '--declaration',

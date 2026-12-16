@@ -1,8 +1,9 @@
+export { defineRestrictions } from './restrictions.js';
 import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { grant, session, type Identity, type Policy, type Principal } from './policy.js';
 export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
-export type { Identity, Access, Policy, Principal } from './policy.js';
+export type { Identity, Access, Policy, Principal, Restrictions } from './policy.js';
 
 export interface OAuthVerifier {
   issuer: string;
@@ -56,14 +57,20 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     for (const key of ['get', 'put', 'delete', 'list'] as const)
       if (typeof storage?.[key] !== 'function') throw new TypeError('Expected storage.' + key);
   }
-  if (oauth !== undefined && typeof oauth?.verify !== 'function') throw new TypeError('Expected oauth.verify');
+  if (oauth !== undefined && typeof oauth?.verify !== 'function')
+    throw new TypeError('Expected oauth.verify');
   const catalog = isPermission && { isPermission: isPermission.bind(permissions) };
-  const policy: Policy<C> = { authorize: authorize.bind(options), permissions: catalog };
+  const policy: Policy<C> = {
+    restrictions: options.restrictions,
+    authorize: authorize.bind(options),
+    permissions: catalog,
+  };
   const identity: Auth<C> = {
     ...catalog,
     session: (principal) => session(policy, principal),
   };
-  if (activeScopes !== undefined && (!storage || !oauth)) throw new TypeError('Delegation requires storage and OAuth');
+  if (activeScopes !== undefined && (!storage || !oauth))
+    throw new TypeError('Delegation requires storage and OAuth');
   if (!storage && !oauth) {
     if (resource !== undefined) throw new TypeError('An MCP resource requires storage or OAuth');
     return identity;
@@ -77,22 +84,29 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     ? personalTokens({ storage, activeScopes: activeScopes?.bind(options) }, resource, policy)
     : undefined;
   const challenge = metadata ? 'Bearer resource_metadata="' + metadata.href + '"' : 'Bearer';
-  const unauthorized = () => new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
+  const unauthorized = () =>
+    new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
   async function handle(request: Request, issue: true): Promise<Response>;
   async function handle(request: Request, issue: false): ReturnType<ResourceAuth<C>['authenticate']>;
   async function handle(request: Request, issue: boolean) {
     const target = new URL(request.url);
     const path = issue ? routes.issue : routes.resource;
     if (target.origin !== url.origin || target.pathname !== path) return unauthorized();
-    const [scheme, secret, extra] = (request.headers.get('authorization') ?? '').split(' ');
-    if (scheme.toLowerCase() !== 'bearer' || !secret || extra !== undefined) return unauthorized();
+    const header = request.headers.get('authorization');
+    if (!header || !/^Bearer(?:\s|$)/i.test(header)) return unauthorized();
+    const secret = /^Bearer +([^,\s]+)$/i.exec(header)?.[1];
+    if (!secret)
+      return new Response('Bad Request', {
+        status: 400, headers: { 'WWW-Authenticate': challenge + (metadata ? ', ' : ' ') + 'error="invalid_request"' },
+      });
     try {
       const pat = tokens && secret.startsWith('ai_pat_');
       if (issue && pat) return new Response('Forbidden', { status: 403 });
       const identity = pat ? await tokens?.verify(secret) : await oauth?.verify(secret, resource);
       if (!identity) return unauthorized();
-      if (issue) return tokens ? await tokens.delegate(request, identity) : new Response(null, { status: 403 });
-      return await grant(policy, identity);
+      if (issue)
+        return tokens ? await tokens.delegate(request, identity) : new Response(null, { status: 403 });
+      return await grant(policy, identity, challenge);
     } catch {
       return new Response('Authorization unavailable', { status: 503 });
     }
@@ -103,7 +117,11 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     metadataUrl: metadata?.href,
     metadata() {
       if (!oauth) return new Response(null, { status: 404 });
-      return Response.json({ resource, authorization_servers: [oauth.issuer], bearer_methods_supported: ['header'] });
+      return Response.json({
+        resource,
+        authorization_servers: [oauth.issuer],
+        bearer_methods_supported: ['header'],
+      });
     },
     authenticate: (request) => handle(request, false),
     issueToken: (request) => handle(request, true),
