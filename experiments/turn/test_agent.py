@@ -24,6 +24,23 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scoped_catalog_drops_revoked_and_partial_grants(self):
+        import json
+        from agent_inside._turn import visible_tools
+
+        def allowed(current, scopes, catalog):
+            return json.loads(visible_tools(json.dumps(dict(current=current, scopes=scopes, catalog=catalog))))
+
+        tools = [{"name": "stock", "permissions": ["read"]},
+                 {"name": "details", "permissions": ["read", "detail"]}]
+        both = ["read", "detail"]
+        self.assertEqual(allowed(both, both, tools), ["stock", "details"])
+        self.assertEqual(allowed(both, ["read"], tools), ["stock"])
+        self.assertEqual(allowed(["read"], both, tools), ["stock"])
+        self.assertEqual(allowed([], both, tools), [])
+        self.assertEqual(allowed(both, both, tools + tools), [])
+        self.assertEqual(allowed(both, both, [{"name": "write", "permissions": []}]), [])
+
     async def test_cancel_after_commit_recovers_without_a_second_write(self):
         committed = asyncio.Event()
         writes = []
