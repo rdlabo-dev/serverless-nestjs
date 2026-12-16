@@ -1,8 +1,12 @@
 # Use Agent Inside from Python
 
-Register typed Python functions with `agent_inside.Agent` and supply a
-provider for generation and review. The shared Rust core checks proposed
-calls, decides when to retry and selects evidence for the next step.
+Give `Agent(model=model, tools=[stock])` the lookup your application already
+uses. Bind the database connection to the current user's store in your
+server code. The model supplies the SKU. Your lookup controls which records
+it can read and what the model sees in the result.
+
+The shared Rust core checks proposed calls, decides when to retry and
+selects evidence for the next step.
 
 The Python binding is available from this checkout as a private wheel.
 There is no published PyPI release. The optional Chat Completions adapter uses HTTPX. The interface

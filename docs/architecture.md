@@ -2,17 +2,19 @@
 
 [Developer guide](README.md)
 
-In the restaurant app the initial goal was simple. Let a low-cost model answer
-restaurant staff by calling the APIs we already had. Jev could distinguish
-“How many bookings today?” from “Can we fit both groups if one arrives late?”
-But after each model response we still had to decide **whether to act,
-whether to try again, and how much the whole request consumed**.
+A restaurant manager asks, “Can we seat four tomorrow at seven?” The app
+already has an availability check. It knows which restaurant the manager
+works at, what counts as a business day and which tables are free.
 
-A model might request a valid lookup for the wrong day. A schema can catch
-a missing date. A review can catch a date that contradicts the question.
-The booking tool still has to check the actual business day and the user's
-permissions. If the first attempt fails and only the final reply is counted,
-the failed attempt disappears from the usage ledger.
+The hard part was deciding **when to call that function**. A model can
+supply a valid date for the wrong day. A schema checks the date format.
+A reviewer can flag the mismatch. Only the booking service can check live
+availability and the manager's current permissions.
+
+“Book it” adds another decision. If a table was taken while the manager
+read the preview, the service must reject the stale write. The confirmation
+records what the user agreed to. It cannot hold the table on its own.
+See [how to confirm a versioned action](confirmation.md).
 
 [AI SDK's ToolLoopAgent](https://ai-sdk.dev/docs/reference/ai-sdk-core/tool-loop-agent)
 provides per-step controls. [Deep Agents](https://docs.langchain.com/oss/javascript/deepagents/overview)
@@ -69,23 +71,29 @@ The managed assistant keeps a compact index of the full conversation and a separ
 ## The turn loop
 
 A conversational run produces one **turn**. Each answer-model sample is a **step**.
-Jev classifies a nonempty question once and reviews each eligible proposal.
-Checks consume tokens but do not consume generation steps.
+The runtime uses a decision function (Jev) to classify questions and review
+proposals. With one effective model and no extra routing questions, the
+[built-in direct connection](providers/chat-completions.md#choose-a-reviewer)
+can skip difficulty classification. It still reviews the proposed answer.
+Model-based checks consume tokens without using generation steps.
+
+The diagram follows a single local call. A reviewer checks whether the call
+fits the request. Your app enforces access and any required human approval.
 
 ```mermaid
 flowchart TD
-  A["Restore recent history and bounded evidence"] --> B["Jev difficulty and confidence"]
+  A["Restore recent history and bounded evidence"] --> B["Classify if needed"]
   B --> C["Sample the chosen model"]
   C --> D{"Proposal"}
   D -->|Tool calls| E{"One offered call with valid input?"}
   E -->|No| X["Record rejection"]
-  E -->|Yes| F{"Jev approves the action?"}
+  E -->|Yes| F{"Does the call fit the request?"}
   F -->|No| X
-  F -->|Yes| G["Tool checks permissions and runs"]
+  F -->|Yes| G["Check access and apply the confirmation policy"]
   G -->|Rejected| X
   G -->|Read| H["Feed back result at the same tier"]
   G -->|Action or proposal| T["Return the host reply, status or confirmation request"]
-  D -->|Text| I{"Jev approves the answer?"}
+  D -->|Text| I{"Does the answer pass review?"}
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
   X --> J{"What needs repair?"}
@@ -102,8 +110,8 @@ flowchart TD
   D -->|Unavailable| L
 ```
 
-- **Start cheap when justified.** Routine requires Jev confidence of at
-  least 0.8. Uncertain or missing classifications select reasoning. An
+- **Start cheap when justified.** When classifying, the routine tier requires
+  confidence of at least 0.8. An uncertain or missing verdict selects reasoning. An
   explicit advanced decision wins. Jev receives recent text for follow-ups
   (up to six messages and 512 UTF-16 code units per message). Wording alone never forces a
   tier. An optional `reasoningSignal(question, hasPriorContext)` can impose

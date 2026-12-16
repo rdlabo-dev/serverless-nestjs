@@ -1,27 +1,59 @@
 # Agent Inside
 
-**Give your app an AI assistant that can call your existing functions.**
+**Your app already has a UI for humans. Give it one for AI.**
 
-Register a stock lookup once. A customer can ask “How many red bottles do we
-have?” and then “What if we use six?” Agent Inside checks the proposed call
-before execution, can retry with corrected arguments, and reviews the answer
-against the result. You decide which data the user may access.
+Define your existing functions as tools once. Use them in an in-app assistant,
+expose selected tools to external agents over MCP, or do both. Your app
+controls access and enforces business rules.
 
-| Start here | What you can use |
+**[Try it without an API key](#try-it-offline)** — Change one stock count
+and see it update in both chat and MCP.
+
+| Start with | What you'll build |
 | --- | --- |
-| [JavaScript / TypeScript](#javascript-and-typescript) | npm packages for chat, tools and MCP |
-| [Python](#python) | Build a local wheel from source and register typed functions |
-| [Try it offline](#try-it-offline) | Run chat and MCP with no API key |
+| [MCP only (Node.js)](packages/mcp/README.md#connect-a-route) | Serve a tool from your existing backend without a model API key. |
+| [JavaScript / TypeScript](#javascript-and-typescript) | Give your in-app assistant a stock lookup and ask a follow-up question. |
+| [Python](#python) | Turn a typed SQLite lookup into a tool using the Python binding. |
 
-## Breaking changes
+[What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
 
-Application tools now use the same [contract](docs/tool-contract.md) in chat,
-structured plans and MCP. Import `tool` from `@agent-inside/core`, declare
-the kind and choose an explicit approval policy for each action.
-[Upgrade existing tools and pending approvals](docs/tool-migration.md)
-before switching workers.
+## Try it offline
+
+With Node.js 22.19+ and npm, run the [shared example](examples/shared.mjs).
+It calls the same inventory function from a scripted chat and an MCP client.
+
+```sh
+git clone https://github.com/rdlabo-dev/agent-inside.git
+cd agent-inside
+npm ci
+npm run example:shared
+```
+
+```text
+Chat: red: 12 bottles
+MCP: red: 12 bottles
+```
+
+Change the red count from `12` to `7` in [inventory.mjs](examples/support/inventory.mjs).
+Run `npm run example:shared` again. Both answers now say `7 bottles`.
+
+**Try your own function.** Pick a lookup your app already runs for a
+signed-in user. [Connect it to MCP](packages/mcp/README.md#connect-a-route)
+or [give it to an in-app assistant](#first-conversation). Keep the current
+user and store in [server-side context](docs/http.md#pass-private-context-to-a-read).
+
+[More examples](docs/examples.md) · [Python offline setup](docs/python.md)
 
 ## First conversation
+
+A staff member asks, “How many red bottles do we have?” Agent Inside can
+call your stock lookup and check the answer against the count it returns.
+An external agent can use the same stock lookup over MCP, even without an
+in-app assistant.
+
+“What if we use six?” is a calculation. “Set six aside” requests a change
+to stock. Start with the lookup alone, then add a reservation with a
+[preview and confirmation](docs/confirmation.md) in your own UI.
 
 ### JavaScript and TypeScript
 
@@ -34,7 +66,9 @@ Install Core in your Node.js server project. The stock example also uses Zod for
 npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-Save this as `first.mjs`, set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on the server and run
+Choose a [model and endpoint](docs/providers/chat-completions.md) that support
+forced function selection and `parallel_tool_calls`. Set `OPENROUTER_API_KEY`
+and `OPENROUTER_MODEL` on the server. Save this as `first.mjs` and run
 `node first.mjs`. **This sends paid requests.** No repository files are needed.
 
 ```js
@@ -68,8 +102,8 @@ if (next.finishReason !== 'completed') throw new Error(next.finishReason);
 console.log(first.text, next.text);
 ```
 
-Choose a [function-calling model](docs/providers/chat-completions.md) with forced function selection.
-Expect **12 bottles** followed by **6 remaining**. Wording varies.
+Expect **12 bottles** followed by **6 remaining**. The second answer is
+hypothetical. The count is still 12 because the only tool is a read.
 The thread keeps the previous exchange. Give each user their own thread.
 See [TypeScript setup](docs/README.md#typescript-setup) or
 [choose another provider](docs/providers/README.md).
@@ -103,8 +137,12 @@ available from source only.
 
 ## Use the same tool over MCP
 
-In the same Node.js project, run `npm install @agent-inside/mcp`.
-Pass the same `stock` tool from the conversation above to both entry points.
+For MCP alone, [connect a route in your backend](packages/mcp/README.md#connect-a-route).
+You only need the `stock` definition and its `tool`, `ToolKind` and `z` imports
+from the JavaScript example. Skip model setup and the API key.
+
+If you followed the chat example, run `npm install @agent-inside/mcp`
+and pass the same `stock` tool to the server.
 
 ```js
 import { createMcpServer } from '@agent-inside/mcp';
@@ -117,22 +155,19 @@ An MCP client can call `stock` directly, without a model.
 See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 [shared permissions example](examples/shared.mjs).
 
-## Try it offline
+## What we didn't build
 
-With Node.js 22.19+ and npm, run the following commands.
-The chat uses scripted model responses. Both paths call the same inventory code.
-
-```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-npm ci
-npm run example
-npm run example:mcp
-```
-
-Chat prints `red: 12 bottles`. MCP lists `stock` and prints `Red bottles: 12`.
-Change the count in [inventory.mjs](examples/support/inventory.mjs) and run
-both again. [More examples](docs/examples.md) · [Python offline setup](docs/python.md)
+- **A chat UI you have to adopt.** Show a reply in your existing screen,
+  [suggest form values](docs/screen.md) or use your own confirmation dialog.
+- **A second user directory.** Keep your login and membership checks.
+  [Limit the tools each user can call](docs/http.md#per-user-tool-permissions)
+  and check record access in your service.
+- **A workflow language.** Write the reservation in your application code.
+  The same function can check stock and enforce your rules whether a request
+  comes from a button or an agent.
+- **A required agent server.** Run the agent in your existing
+  [HTTP handler](docs/http.md#serve-an-existing-agent) or
+  [NestJS application](packages/nestjs/README.md).
 
 ## Build your integration
 
