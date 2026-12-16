@@ -59,6 +59,8 @@ struct Receipt {
     max_tokens: Option<u64>,
     #[serde(default)]
     charge: Value,
+    #[serde(default)]
+    failure: Value,
 }
 
 enum Phase {
@@ -79,6 +81,7 @@ pub struct Turn {
     phase: Phase,
     remaining: u32,
     usage: usage::Usage,
+    retried: bool,
     tiers: Vec<&'static str>,
     correction: Option<&'static str>,
     scope: Scope,
@@ -286,6 +289,27 @@ impl Turn {
         })
     }
 
+    // Only generation may be retried. Reuse the same tier and existing
+    // history. The host already appended the last tool result.
+    fn failure(&mut self, failure: Value) -> Value {
+        let generation = matches!(self.phase, Phase::Generate);
+        self.phase = Phase::End;
+        if generation && !self.retried && self.remaining > 0 && failure["replaySafe"] == true {
+            let delay = match failure["reason"].as_str() {
+                Some("transient") if failure["retryAfterMs"].is_null() => Some(100.0),
+                Some("transient" | "rate_limit") => failure["retryAfterMs"].as_f64(),
+                _ => None,
+            };
+            if let Some(ms) = delay.filter(|ms| (0.0..=1000.0).contains(ms) && ms.fract() == 0.0) {
+                self.retried = true;
+                let mut request = self.generate(Value::Null);
+                request["generate"]["delayMs"] = json!(ms as u64);
+                return request;
+            }
+        }
+        json!({"stop":"unavailable"})
+    }
+
     fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
@@ -297,16 +321,18 @@ impl Turn {
             self.usage.limit(limit)?;
         }
 
-        let metered = match self.phase {
-            Phase::Start => {
-                receipt.value.get("classification").is_some()
-                    || receipt.tokens.is_some()
-                    || !receipt.charge.is_null()
-            }
-            Phase::Generate | Phase::Review(..) | Phase::Answer(_) => true,
-            _ => false,
-        };
-        if metered {
+        let provider = matches!(
+            self.phase,
+            Phase::Generate | Phase::Review(..) | Phase::Answer(_)
+        );
+        if !receipt.failure.is_null() && (!provider || !receipt.value.is_null()) {
+            return Err("invalid failure receipt");
+        }
+        let classified = matches!(self.phase, Phase::Start)
+            && (receipt.value.get("classification").is_some()
+                || receipt.tokens.is_some()
+                || !receipt.charge.is_null());
+        if provider || classified {
             self.usage.add(receipt.tokens, &receipt.charge)?;
         }
 
@@ -316,6 +342,9 @@ impl Turn {
         if !finished && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
+        }
+        if !receipt.failure.is_null() {
+            return Ok(self.failure(receipt.failure));
         }
         self.advance(receipt.value)
     }
@@ -360,6 +389,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         phase: Phase::Start,
         remaining,
         usage: usage::Usage::new(),
+        retried: false,
         tiers: Vec::new(),
         correction: None,
         scope: Scope::All,

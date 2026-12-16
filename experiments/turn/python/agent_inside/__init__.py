@@ -26,10 +26,23 @@ class Metered:
     charge: dict | None = None
 
 
+@dataclass(frozen=True)
+class ProviderFailure:
+    reason: str
+    retry_after_ms: int | None = None
+    replay_safe: bool = False
+
+
 def _unpack(result):
+    metadata = {}
     if isinstance(result, Metered):
-        return result.value, {"tokens": result.tokens, "charge": result.charge}
-    return result, {}
+        metadata.update(tokens=result.tokens, charge=result.charge)
+        result = result.value
+    if isinstance(result, ProviderFailure):
+        metadata["failure"] = {"reason": result.reason, "retryAfterMs": result.retry_after_ms,
+                               "replaySafe": result.replay_safe}
+        return None, metadata
+    return result, metadata
 
 
 def _describe(fn, kind):
@@ -85,6 +98,8 @@ class Agent:
             usage, max_tokens = {}, None
             if "generate" in request:
                 data = request["generate"]
+                if data.get("delayMs"):
+                    await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
                 offered = {name: self._tools[name] for name in data["tools"]}
@@ -93,6 +108,8 @@ class Agent:
                     history=deepcopy(history), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
+                if "failure" in usage:
+                    continue
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
                 for call in response.get("calls", []):
@@ -109,7 +126,8 @@ class Agent:
                     tools=deepcopy(self._tools), history=deepcopy(history),
                 )
                 response, usage = _unpack(response)
-                history[-1]["verdicts"].append(response)
+                if "failure" not in usage:
+                    history[-1]["verdicts"].append(response)
             elif "approve" in request:
                 call = request["approve"]
                 response = self._approve is not None and await _invoke(
