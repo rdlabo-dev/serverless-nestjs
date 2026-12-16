@@ -3,8 +3,11 @@
 Configure your OpenTelemetry SDK in the host before creating the observer.
 
 ```sh
-npm install @agent-inside/core@0.1.0 @agent-inside/otel@0.1.0 '@opentelemetry/api@^1.10.0'
+npm install @agent-inside/core @agent-inside/otel '@opentelemetry/api@^1.10.0'
 ```
+
+Keep your existing [provider and tools](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/api.md#create-an-agent) and add `onEvent` when creating the agent.
+For AI SDK providers, keep the `createAgent` import from `@agent-inside/core/ai-sdk`.
 
 ```ts
 import { createAgent } from '@agent-inside/core';

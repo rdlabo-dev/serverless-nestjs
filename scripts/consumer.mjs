@@ -148,13 +148,15 @@ try {
       continue;
     }
     if (name === 'agent') {
-      const first = readFileSync('README.md', 'utf8')
-        .split('## First conversation')[1]
-        .split('```js\n')[1]
-        .split('```')[0];
+      const first = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      assert.ok(first, 'Document the first conversation in a JavaScript block');
       assert.match(first, /openRouter\(key\)/);
       assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
+      const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
+      const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      assert.ok(lookup, 'Include a standalone lookup in the installed Core README');
+      writeFileSync(join(cwd, 'lookup.mts'), lookup);
       assert.ok(first.includes('const first = await'));
       // Construct the documented connection without sending a prompt.
       execFileSync(
@@ -169,17 +171,16 @@ try {
       writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
       // Compile the invocation examples against the shipped API.
       copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
-      const snippet = readFileSync('docs/providers/README.md', 'utf8')
-        .split('## AI SDK')[1]
-        .split('```ts\n')[1]
-        .split('```')[0];
+      const snippet = readFileSync('docs/providers/README.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
+      assert.ok(snippet, 'Document the AI SDK provider in a TypeScript block');
       assert.match(snippet, /createAgent/);
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }
     if (name === 'shared') {
-      for (const dir of ['examples/support', 'test', 'packages/core/test']) mkdirSync(join(cwd, dir), { recursive: true });
+      for (const dir of ['examples/support', 'test', 'packages/core/test', 'docs']) mkdirSync(join(cwd, dir), { recursive: true });
       for (const file of [
-        'README.md',
+        'docs/examples.md',
+        'examples/shared.mjs',
         'test/shared.test.mjs',
         'packages/core/test/action-fixture.mjs',
         ...['playground', 'support/trace', 'support/staff', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
@@ -188,9 +189,8 @@ try {
       ])
         copyFileSync(file, join(cwd, file));
       // Exercise the linked example and its documented output against the installed packages.
-      const guide = readFileSync(join(cwd, 'README.md'), 'utf8');
-      assert.ok(guide.includes('[authenticated example](examples/shared.mjs)'));
-      copyFileSync('examples/shared.mjs', join(cwd, 'examples/shared.mjs'));
+      const guide = readFileSync(join(cwd, 'docs/examples.md'), 'utf8');
+      assert.ok(guide.includes('](../examples/shared.mjs)') || readFileSync('README.md', 'utf8').includes('](examples/shared.mjs)'));
       execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });
       copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', '--declaration', '--emitDeclarationOnly', 'shared.mts');
@@ -239,7 +239,7 @@ try {
     // Check all declarations in strict mode, then the consumer in exact mode as well.
     const modes =
       name === 'agent' ? [[], ['--exactOptionalPropertyTypes', '--skipLibCheck']] : [['--exactOptionalPropertyTypes']];
-    const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'http.mts'] : [];
+    const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'lookup.mts', 'http.mts'] : [];
     for (const flags of modes)
       compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides);
     console.log(name + ' installed, executed and emitted declarations');

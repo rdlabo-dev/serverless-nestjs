@@ -1,37 +1,22 @@
 # Developer guide
 
-[Run the offline demo](../README.md#watch-a-mistake-get-caught) to see a wrong
-lookup corrected before execution. Then [start a conversation](../README.md#first-conversation)
-in one file or [share tools with MCP](../examples/shared.mjs).
+| Language | First run | Next step |
+| --- | --- | --- |
+| JavaScript / TypeScript | [Chat and MCP without an API key](../README.md#try-it-offline) | [Connect a live model](../README.md#first-conversation) |
+| Python | [Build a wheel and query SQLite](python.md) | [Implement a provider](python.md#implement-the-provider) |
+| Rust | [Build the shared runtime](../runtime/turn/README.md#reproduce) | [Explore the bindings](../runtime/turn/BOUNDARIES.md) |
 
-## Choose an integration
+The npm packages run TypeScript. Python uses the Rust core and currently
+requires a source build. Swift and Kotlin are desktop replay targets.
+The integration guides below cover the JavaScript and TypeScript packages.
 
-- **Server-owned chat.** Use `createAgent` from the root for a custom provider or from `/ai-sdk` for AI SDK models. Keep the [conversation](conversations.md) on the server. Use [messageHistory](context.md) when your app already stores messages.
-- **Client-owned chat.** Use `createAgentHandler` from `/ai-sdk` and a [transcript archive](context.md) when only the device can decrypt history. Pass incomplete history explicitly and keep the last usable checkpoint until the gap is resolved.
-- **Approval over HTTP.** Run the [shop example](../examples/approval.mjs) to see how the [client](http.md) validates an early reply and handles a confirmation request before the server resumes the write.
-- **Chat and MCP.** Start with [shared permissions](../examples/shared.mjs). The [restaurant example](../examples/restaurant/) adds separate limits for business operations and model usage.
+## JavaScript and TypeScript
 
-## Install from npm
+[Installation and dependencies](install.md) · [Runnable examples](examples.md) · [API reference](api.md)
 
-Choose the [packages and peers](../README.md#install-in-another-project) for your provider.
-MCP, NestJS and OpenTelemetry each require the matching version of Core.
-
-## Learn the basics
-
-For a task that changes mid-run, see [steering and recovery](execution.md#correct-a-running-task).
-Use a [deterministic screen reply](screen.md) when the application can compute
-the answer from a trusted read. Let the model choose further reads when the
-task requires comparisons or a proposal. Keep the decision to commit a
-change behind [authorization and approval](confirmation.md).
-
-## Five concepts
-
-A **Provider** connects models. A **Tool** exposes one app operation.
-Create an **Agent** once with both. Each `run` returns a **RunResult**.
-Keep a **Thread** for follow-ups, or pass the previous turn's `threadId`
-to the agent. [See both execution styles and streaming](conversations.md).
-
-[Agent methods](api.md#create-an-agent) · [Run options](api.md#run-options) · [RunResult fields](api.md#runresult) · [Errors](api.md#completion-and-recovery) · [Streaming](api.md#streaming)
+Start with one tool and a provider. Create the agent once, then open a thread
+for each conversation. Each call to `thread.run()` returns a result with the
+answer, completion status and usage. [Learn about threads](conversations.md).
 
 ## Build your integration
 
@@ -51,6 +36,8 @@ to the agent. [See both execution styles and streaming](conversations.md).
 | Connect a browser          | [HTTP and translated errors](http.md)                                                                                                     |
 | Propose UI actions         | [Typed requests and cards](screen.md) and [shared tool checks](tools.md)                                                                     |
 | See a real integration     | [Restaurant booking and order tools](restaurant.md)                                                                                           |
+| Keep history on the device | [Client-owned history and gaps](context.md) |
+| Correct a running task | [Steering and recovery](execution.md#correct-a-running-task) |
 | Contribute                 | [Development and checks](../CONTRIBUTING.md)                                                                                                      |
 
 ## Production checklist

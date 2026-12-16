@@ -24,7 +24,7 @@ Keep credentials, customer data and paid calls out of tests.
 Run `npm run preview` after `npm ci`. It checks the packed exports, declaration
 files, source maps and examples in fresh projects. Only after they pass does
 it print a temporary directory containing the five tested tarballs. Follow
-the [installation table](README.md#install-in-another-project) to select files
+the [installation table](docs/install.md) to select files
 for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release

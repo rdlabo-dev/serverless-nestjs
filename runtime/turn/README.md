@@ -5,6 +5,9 @@ next step, checks proposed calls, projects evidence, handles approval and
 recovery, and accounts for usage. Bindings supply native types and I/O.
 See [who owns each decision](BOUNDARIES.md) before moving a rule.
 
+[Install the Python binding without Node.js](../../docs/python.md) to use
+typed tools with your own provider.
+
 ## Next release migration
 
 The [Workers](direct.mjs) and [Python](python/agent_inside/__init__.py)
@@ -158,23 +161,11 @@ tests for actual permissions, writes, recovery and field performance.
 
 ## Use the installed Python wheel
 
-Run `runtime/turn/.venv/bin/python -I runtime/turn/inventory.py` from
-the repository root after the build. The [SQLite example](inventory.py)
-uses a scripted provider and queries a local database for the actual counts.
-
-```python
-from agent_inside import Agent
-
-async def compare(db, provider):
-    def stock(sku: str) -> int:
-        """Count bottles on hand by SKU."""
-        return db.execute(
-            "SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)
-        ).fetchone()[0]
-
-    agent = Agent(provider, tools=[stock])
-    return await agent.run("赤と白の在庫をそれぞれ教えて")
-```
+For a Python-only install, follow the [source installation and provider guide](../../docs/python.md).
+If you ran the full comparison build, use its installed wheel with
+`runtime/turn/.venv/bin/python -I runtime/turn/inventory.py` from the
+repository root. The [SQLite example](inventory.py) uses a scripted provider
+and queries a local database for the actual counts.
 
 The private wheel supports synchronous and async functions. Use keyword
 arguments typed with `str`, `bool`, safe `int`, homogeneous `Literal`, `list[T]`,

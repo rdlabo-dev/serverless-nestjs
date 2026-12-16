@@ -80,7 +80,7 @@ uses the binding for both.
 Install Core and the host dependencies.
 
 ```sh
-npm install @agent-inside/core@0.1.0 'ai@^6.0.191' 'zod@^4.5.4' @ai-sdk/openai-compatible@2.0.96
+npm install @agent-inside/core 'ai@^6.0.191' 'zod@^4.5.4' @ai-sdk/openai-compatible@2.0.96
 ```
 
 Add the binding to your Worker's `wrangler.toml`:
