@@ -70,6 +70,7 @@ impl Turn {
             || self.required_reply.is_some()
             || events.pending.first()?["stepId"].as_f64()? != id
             || !self
+                .flow
                 .scope
                 .offered(&self.catalog, self.selected())
                 .any(|tool| tool.kind == Kind::Read && tool.name == name)

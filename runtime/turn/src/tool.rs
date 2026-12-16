@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize, PartialEq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind {
+#[serde(remote = "Kind")]
+enum KindDef {
     Read,
     Proposal,
     Action,
 }
+pub use crate::engine::Kind;
 
 // Unlike Option<T> on its own, only omission selects the default. Explicit
 // null must pass the same type or schema checks as any other supplied value.
@@ -34,6 +36,7 @@ struct Capabilities {
 #[serde(rename_all = "camelCase")]
 struct Definition {
     name: String,
+    #[serde(with = "KindDef")]
     kind: Kind,
     #[serde(default, rename = "description")]
     _description: String,
@@ -139,7 +142,7 @@ pub struct Call {
     pub args: Value,
 }
 
-use crate::policy::Access;
+use crate::engine::Access;
 
 impl Access {
     pub fn offered<'a>(

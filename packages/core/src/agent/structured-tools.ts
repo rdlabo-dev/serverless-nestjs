@@ -4,7 +4,7 @@ import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
 import { repairs } from '../loop/repair.js';
 import { omittedOutputs } from '../context/outputs.js';
-import { completedRead, lookup, observations, type Observer } from '../tools/reads.js';
+import { lookup, observations, type Observer } from '../tools/reads.js';
 import { ReplyTool, replyKind, languageInstructions, isBuiltinReply } from '../tools/replies.js';
 import { Evidence } from '../tools/evidence.js';
 import type { AnswerStep, preparePlan, StructuredPlan } from './structured-plan.js';
@@ -119,7 +119,6 @@ export function structuredTools<Context extends object, Reply>(options: {
             terminal: !(lookup in tool),
             reviewKind: replyKind(tool),
             validate: tool.validate?.bind(tool),
-            [completedRead]: progress.completed,
             async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & AnswerStep) {
               if (lookup in tool) {
                 const result = await tool.execute(call, ctx);

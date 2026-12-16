@@ -3,7 +3,6 @@ import { checkBoundTool } from './contract.js';
 import type { ReadTool } from './terminal.js';
 import { ReplyTool } from './replies.js';
 
-export const completedRead = Symbol('completed read');
 export const lookup = Symbol('authorized lookup');
 export const observations = Symbol('observations');
 export type Fact = { name: string; args: unknown; result: unknown };

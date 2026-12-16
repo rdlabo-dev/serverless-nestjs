@@ -88,7 +88,7 @@ impl Turn {
         let turn = Self::configured(limits, definitions)?;
         // Workers requires at least one generation. Python also permits
         // zero generations, e.g. when recovering a claimed operation.
-        if turn.remaining == 0 {
+        if turn.flow.remaining == 0 {
             return Err("invalid_limit".into());
         }
         Ok(turn)

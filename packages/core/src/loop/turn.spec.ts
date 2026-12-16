@@ -911,3 +911,20 @@ it('does not enable parallel reads for a NaN limit at the JS boundary', async ()
   });
   expect(read).not.toHaveBeenCalled();
 });
+
+it('finalizes with the executed tool even if the host replaces its catalog during execution', async () => {
+  const tools = [{
+    name: 'reserve', terminal: true,
+    async execute() {
+      tools[0] = { ...tools[0], finalize: () => 'replacement' };
+      return 'receipt';
+    },
+    finalize: (result: unknown) => String(result),
+  }];
+  const reply = await runTurn({
+    maxSteps: 1, query: () => ({ tools }), context: () => ({}),
+    infer: async () => ({ status: 'calls', calls: [{ name: 'reserve', args: {} }], tokens: 1 }),
+    usage() {}, answer: String, exhausted: () => 'exhausted', unavailable: () => 'offline',
+  });
+  expect(reply).toBe('receipt');
+});
