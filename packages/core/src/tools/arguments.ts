@@ -4,7 +4,7 @@ export type { ToolCall } from './call.js';
 export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
 export const toolOutcomes = new WeakMap<
   ToolCall,
-  { end(status: ToolStatus, receipt?: string): void; reauthorize?: () => Promise<void> }
+  { end(status: ToolStatus, receipt?: string): void; interrupts?: boolean; requireApproval?: boolean; reviewPreview?: import('./confirmation.js').ExecutionConfig['reviewPreview']; reauthorize?: () => Promise<void> }
 >();
 
 // Only a dispatch-local copy can carry parsed arguments between validation,

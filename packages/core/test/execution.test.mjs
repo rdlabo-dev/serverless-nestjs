@@ -248,7 +248,7 @@ for (const uncertain of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: (_, ctx) => {
           calls++;
           assert.ok(ctx.idempotencyKey);
@@ -290,7 +290,7 @@ for (const mode of ['abort', 'expire'])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++calls,
       }),
     };
@@ -346,7 +346,7 @@ for (const approved of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => ({ summary: 'Confirm red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
         execute: () => {
           writes++;
           return { privateId: 'hidden-id' };
@@ -384,7 +384,7 @@ test('a checkpoint cannot move its startup budget to another worker account or d
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approve: () => ({ summary: 'red', version: '1' }),
+      approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
       execute: () => ++writes,
     }),
   };
@@ -475,7 +475,7 @@ test('a confirmed action does not resubmit large reads for generation', async ()
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => ({ summary: 'red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => true,
       }),
     },
@@ -538,7 +538,7 @@ for (const stage of ['generate', 'review'])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++writes,
       }),
     };
@@ -593,7 +593,7 @@ test('an execution can cancel independently and rejects steering after write dis
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema,
-    approve: () => true,
+    approval: 'not_required',
     execute: () => {
       accepted = execution.steer('late');
     },
@@ -681,7 +681,7 @@ for (const kind of ['sdk', 'direct']) {
           kind: ToolKind.Action,
           description: 'Reserve',
           inputSchema,
-          approve: () => true,
+          approval: 'not_required',
           execute: () => {
             started.push('write');
             return { status: 'completed' };
@@ -1084,7 +1084,7 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
         kind: ToolKind.Action,
         inputSchema,
         description: 'Reserve',
-        approve: () => ({ summary: 'red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => ++calls,
       }),
     },
@@ -1174,7 +1174,7 @@ test('threads expose only configured execution methods and reject incompatible o
       kind: ToolKind.Action,
       inputSchema,
       description: 'reserve',
-      approve: () => false,
+      approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => 1,
     }),
   };
@@ -1238,7 +1238,7 @@ test('a mutating validator cannot alter the original command during approval', a
   };
   const reserve = tool({
     kind: ToolKind.Action, description: 'Reserve', inputSchema: schema,
-    approve: () => ({ summary: 'Confirm red', version: '1' }),
+    approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
     execute: args => written.push(args.sku),
   });
   const agent = register(actionSdk([]), { reserve }, store);

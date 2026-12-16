@@ -241,6 +241,11 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
     execute: () => assert.fail('unexpected execution'),
   };
   assert.throws(() => bindOperation({ ...base, kind: 'action' }), /approval/);
+  const action = { kind: 'action', description: base.description, inputSchema: base.inputSchema, execute: base.execute };
+  for (const approval of [undefined, true, false, 'required', () => 'not_required']) {
+    assert.throws(() => tool({ ...action, approval }), /approval|preview/);
+  }
+  assert.throws(() => tool({ ...action, approval: 'not_required', approve: () => true }), TypeError);
   assert.throws(() => bindOperation({ ...base, kind: 'proposal' }), /Proposals/);
   assert.throws(() => bindOperation({ ...base, approve: () => false }), /action/);
   assert.throws(() => bindOperation({ ...base, kind: 'write' }), /action/);
@@ -368,7 +373,7 @@ test('only reads are eligible for direct lookup in a map with actions and propos
     kind: 'action',
     description: 'Reserve',
     inputSchema: schema,
-    approve: () => false,
+    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
     execute: () => assert.fail(),
   });
   const draft = tool({ kind: 'proposal', description: 'Draft', inputSchema: schema });
@@ -385,13 +390,15 @@ test('the map cannot replace a confirmation handler or absorb another approval p
     description: 'Reserve',
     inputSchema: z.object({}),
     execute: () => assert.fail(),
-    approve: () => false,
+    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   };
   const reserve = tool(base);
   assert.throws(() => createAgent({ provider, tools: { reserve: tool({ ...base, needsApproval: true }) } }), TypeError);
   for (const entry of [
     { ...reserve, execute: base.execute },
     { ...reserve, approve: () => true },
+    { ...reserve, approval: 'not_required' },
+    { ...reserve, preview: () => ({ revision: '1', summary: 'Replaced', changes: {} }) },
     { ...reserve, needsApproval: true },
   ]) {
     assert.throws(() => createAgent({ provider, tools: { reserve: entry } }), TypeError);
@@ -504,12 +511,13 @@ test('editing the source map after registration cannot bypass action approval', 
   const action = {
     kind: 'action', description: 'Reserve',
     inputSchema: z.strictObject({ sku: z.string() }),
-    approve() { approvals++; return false; },
+    approval: 'required',
+    preview() { approvals++; return { revision: '1', summary: 'Reserve', changes: {} }; },
     execute() { calls++; return 12; },
   };
   const registered = { stock: tool(action) };
   const agent = createAgent({ provider, tools: registered });
-  action.approve = () => true;
+  action.approval = 'not_required';
   registered.stock = tool(action);
   await agent.run('reserve red');
   assert.equal(approvals, 1);

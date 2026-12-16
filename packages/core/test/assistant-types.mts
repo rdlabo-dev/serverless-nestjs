@@ -11,7 +11,8 @@ const base = { description: 'Reserve one bottle', inputSchema: z.strictObject({ 
 const action = tool({
   ...base,
   kind: 'action',
-  approve: ({ sku }) => sku === 'red',
+  approval: ({ sku }) => sku === 'red' ? 'not_required' : 'required',
+  preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }) => sku.toUpperCase(),
 });
 const proposal = tool({ ...base, kind: 'proposal' });
@@ -20,6 +21,12 @@ const agent: Agent<object, 'reserve' | 'draft'> = connect(config);
 const response: string = (await agent.startThread().run('reserve one')).text;
 // @ts-expect-error A write cannot run without a confirmation policy.
 tool({ ...base, kind: 'action', execute: () => 1 });
+// @ts-expect-error Static approval requires a preview.
+tool({ ...base, kind: 'action', approval: 'required', execute: () => 1 });
+// @ts-expect-error Dynamic approval can request confirmation and requires a preview.
+tool({ ...base, kind: 'action', approval: () => 'not_required' as const, execute: () => 1 });
+// @ts-expect-error The old boolean approval handler cannot be merged with the new policy.
+tool({ ...base, kind: 'action', approval: 'not_required', approve: () => true, execute: () => 1 });
 // @ts-expect-error Proposals do not execute.
 tool({ ...base, kind: 'proposal', execute: () => 1 });
 // @ts-expect-error A read cannot silently ignore an approval guard.
@@ -155,7 +162,8 @@ const withAction = operation({
   kind: ToolKind.Action,
   description: 'Reserve',
   inputSchema: base.inputSchema,
-  approve: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku) > 0,
+  approval: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku) > 0 ? 'not_required' : 'required',
+  preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }, { context }) => context.inventory.count(sku),
 });
 const shared = connect({ provider: preset, tools: { scopedStock, withAction, note } });
@@ -227,7 +235,7 @@ const publish = portable({
   kind: ToolKind.Action,
   description: 'Reserve stock',
   inputSchema: base.inputSchema,
-  approve: () => true,
+  approval: 'not_required',
   execute: async ({ sku }) => ({ sku, quantity: 4, privateId: 'id' }),
   toModelOutput(result) {
     const remainingStock: number = result.quantity;
@@ -533,7 +541,7 @@ import { tool as portableOperation } from '@agent-inside/core/tools';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
 portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpperCase() });
 // @ts-expect-error Only reads can paginate.
-portableOperation({ ...pageConfig, kind: 'action', approve: () => true, execute: () => 1 });
+portableOperation({ ...pageConfig, kind: 'action', approval: 'not_required', execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
 registerTools({ stock: { tool: portable({ ...pageConfig, kind: 'proposal' }), permissions: ['read'] } });
 
@@ -568,13 +576,13 @@ const wrongRead: typeof transformedRead = portable({ ...checkedRead, outputSchem
 // @ts-expect-error The executor must produce valid schema input.
 portable({ ...checkedRead, execute: () => 2 });
 // @ts-expect-error Actions require an explicit public projection.
-portable({ ...checkedRead, kind: 'action', approve: () => true, execute: () => 'private', outputSchema: z.object({}) });
+portable({ ...checkedRead, kind: 'action', approval: 'not_required', execute: () => 'private', outputSchema: z.object({}) });
 // @ts-expect-error Proposals never execute.
 portable({ ...checkedRead, kind: 'proposal' });
 const outputShape = z.object({ n: z.number() });
 const badAction = {
   ...checkedRead, kind: 'action', outputSchema: outputShape, execute: async () => 'ok',
-  approve: () => true, toModelOutput: () => ({ n: 'wrong' }),
+  approval: 'not_required', toModelOutput: () => ({ n: 'wrong' }),
 } as const;
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
 portable(badAction);

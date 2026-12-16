@@ -87,10 +87,13 @@ async function run(scenario, workers, direct) {
     stock: read,
     reserve: tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema,
-      approve(args) {
+      approval(args) {
         approvals.push({ name: 'reserve', args });
-        return scenario.approved === true;
+        return scenario.approved === true ? 'not_required' : 'required';
       },
+      preview: ({ sku }) => ({
+        revision: '1', summary: 'Reserve ' + sku, changes: { [sku]: { after: 1 } },
+      }),
       execute: reserve, reply: receipt => receipt,
     }),
   };

@@ -511,7 +511,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
         kind: 'action',
         description: 'Write',
         inputSchema: schema,
-        approve: () => false,
+        approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
         execute: write,
       }),
     },
@@ -688,17 +688,17 @@ it.each([false, true])(
   async (approved) => {
     const h = setup([[{ ...call('red'), toolName: 'reserve' }], 'Reserved']);
     const inputSchema = z.strictObject({ sku: z.string() });
-    const approve = vi.fn(() => approved);
+    const preview = vi.fn(() => ({ revision: '1', summary: 'Reserve', changes: {} }));
     const write = vi.fn(() => ({ changed: true }));
     const agent = createAgent({
       provider: { models: h.models, jev: h.decide },
       tools: {
-        reserve: tool({ description: 'Reserve', kind: 'action', inputSchema, approve, execute: write }),
+        reserve: tool({ description: 'Reserve', kind: 'action', inputSchema, approval: () => approved ? 'not_required' : 'required', preview, execute: write }),
         draft: tool({ description: 'Draft only', kind: 'proposal', inputSchema }),
       },
     });
     const turn = await agent.startThread().run('Reserve red');
-    expect(approve).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, toolCallId: 'a', abortSignal: expect.any(AbortSignal) });
+    expect(preview).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, toolCallId: 'a', abortSignal: expect.any(AbortSignal) });
     expect(write).toHaveBeenCalledTimes(approved ? 1 : 0);
     expect(turn.text).toBe(approved ? 'Action completed.' : 'Confirmation required. No action taken.');
     expect(vi.mocked(h.decide).mock.calls[0]![0].questions.read).toBeUndefined();
@@ -791,7 +791,7 @@ it.each(['clarify', 'blocked'])('keeps the tier for a %s correction', async (rea
 it('keeps a blocked action unavailable while revising the refusal', async () => {
   const reserve = (id: string) => ({ ...call('red', id), toolName: 'reserve' });
   const h = setup([[reserve('a')], 'No', [reserve('b')], 'Reservations are unavailable.'], ['blocked', 'retry']);
-  const approve = vi.fn(() => true);
+  const preview = vi.fn(() => ({ revision: '1', summary: 'Reserve', changes: {} }));
   const write = vi.fn(() => ({ changed: true }));
   const agent = createAgent({
     provider: { models: h.models, jev: h.decide },
@@ -800,14 +800,15 @@ it('keeps a blocked action unavailable while revising the refusal', async () => 
         kind: 'action',
         description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
-        approve,
+        approval: 'not_required',
+        preview,
         execute: write,
       }),
     },
   });
   await agent.run('Reserve red');
   expect(h.offered.slice(0, 3)).toEqual([1, 0, 0]);
-  expect(approve).not.toHaveBeenCalled();
+  expect(preview).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });
 

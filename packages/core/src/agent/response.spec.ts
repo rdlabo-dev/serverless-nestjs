@@ -569,7 +569,7 @@ it('uses only portable, host-authorized operations in a structured map', async (
   // @ts-expect-error The structured host has no authenticated grants.
   expect(() => createStructuredAgent({ ...plan, tools: { read } })).toThrow(/permissions/);
   const execute = vi.fn(() => ({ private: 'hidden' }));
-  const action = tool({ ...base, kind: 'action', execute, approve: () => false });
+  const action = tool({ ...base, kind: 'action', execute, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) });
   const agent = createStructuredAgent({ ...plan, tools: { read: action } });
   expect((await agent.ask('stock?')).reply).toEqual({ message: 'Confirmation required. No action taken.' });
   expect(execute).not.toHaveBeenCalled();

@@ -17,7 +17,7 @@ const raw = {
   description: 'Reserve',
   inputSchema: z.object({}),
   kind: 'action',
-  approve: () => false,
+  approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: unexpected,
 };
 
@@ -85,9 +85,10 @@ for (const mode of ['named', 'portable']) {
     const stock = { kind: 'read', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads };
     const reserve = {
       ...raw,
-      approve: () => {
+      approval: 'required',
+      preview: () => {
         approvals++;
-        return false;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
       execute: () => ++writes,
     };

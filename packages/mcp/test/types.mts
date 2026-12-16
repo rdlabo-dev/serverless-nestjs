@@ -32,6 +32,13 @@ const inventoryOnly = createMcpServer({ name: 'inventory', version: '1', tools: 
 // @ts-expect-error A protected catalog requires grants even when no operations are granted.
 inventoryOnly.handle(request, { context, allowedTools: [] });
 inventoryOnly.handle(request, { context, permissions: [] });
+inventoryOnly.handle(request, {
+  context, permissions: [Permission.InventoryRead],
+  async consumeApproval(name, input, preview) {
+    const target: [string, unknown, string] = [name, input, preview.revision];
+    return undefined;
+  },
+});
 // @ts-expect-error Inventory services are required.
 mcp.handle(request, { context: {}, allowedTools: ['propose'] });
 // @ts-expect-error Only registered names can be granted.
@@ -90,6 +97,8 @@ createMcpServer({ ...configured, auth: local });
 // @ts-expect-error All tools must declare requirements for authenticated MCP.
 createMcpServer({ ...configured, tools: { propose } });
 protectedServer.handle(request);
+// @ts-expect-error Bearer approval callbacks must come from the authenticated grant.
+protectedServer.handle(request, { consumeApproval: async () => 'key' });
 // @ts-expect-error The authenticator owns the service context and grants.
 protectedServer.handle(request, { context, allowedTools: ['inventory'] });
 const missing = createAuth({

@@ -36,7 +36,8 @@ export function approvedAction<T extends object, R, I extends object = object>(
 ) {
   const pending = new WeakMap<object, { input: string; key: string }>();
   const action = {
-    async approve(input: T, invocation: I) {
+    approval: 'not_required' as const,
+    async consume(input: T, invocation: I) {
       pending.delete(invocation);
       receiptKeys.delete(invocation);
       const snapshot = approvalKey(input);
@@ -57,6 +58,6 @@ export function approvedAction<T extends object, R, I extends object = object>(
       return run(input, receipt.key, invocation);
     },
   };
-  receiptApprovals.add(action.approve);
+  receiptApprovals.add(action.consume);
   return action;
 }

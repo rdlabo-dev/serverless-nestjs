@@ -67,7 +67,7 @@ test('a child cannot spend a second dispatch reserved only once by the parent', 
 
 test('a read marker cannot disguise a bound write', () => {
   const update = tool({ kind: ToolKind.Action, description: 'Save', inputSchema: z.object({ sku: z.string() }),
-    approve: () => true, execute: () => assert.fail() });
+    approval: 'not_required', execute: () => assert.fail() });
   const mixed = createAgent({ provider: localProvider, tools: { stock: { ...stock, ...update } } });
   assert.throws(() => asTool(mixed, task), /stateless/);
 });

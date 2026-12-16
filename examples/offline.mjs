@@ -4,9 +4,8 @@ import { printEvent } from './support/trace.mjs';
 import assert from 'node:assert/strict';
 import { scriptedProvider } from './support/scripted-provider.mjs';
 import { z } from 'zod';
-import { ToolKind } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { tool } from '@agent-inside/core';
 
 const reads = [];
 const script = scriptedProvider();
@@ -27,7 +26,12 @@ const tools = {
     kind: ToolKind.Action,
     description: 'Reserve a bottle',
     inputSchema,
-    approve: () => false,
+    approval: 'required',
+    preview: ({ sku }) => ({
+      revision: '1',
+      summary: `Reserve one ${sku} bottle?`,
+      changes: { [sku]: { after: 1 } },
+    }),
     execute: () => ++writes,
   }),
 };

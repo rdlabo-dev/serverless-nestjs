@@ -18,11 +18,17 @@ test('only the action executor receives the write context', () => {
   tool({
     ...schema,
     kind: 'action',
-    approve(_, request) {
+    approval(_, request) {
       expectTypeOf(request).toEqualTypeOf<ToolContext<undefined>>();
       // @ts-expect-error The version is only supplied at dispatch.
       void request.expectedVersion;
-      return true;
+      return 'required';
+    },
+    preview(_, request) {
+      expectTypeOf(request).toEqualTypeOf<ToolContext<undefined>>();
+      // @ts-expect-error Preview cannot consume the action key.
+      void request.idempotencyKey;
+      return { revision: '1', summary: 'Stock', changes: {} };
     },
     execute({ sku }, request) {
       expectTypeOf(request).toEqualTypeOf<ActionContext<undefined>>();

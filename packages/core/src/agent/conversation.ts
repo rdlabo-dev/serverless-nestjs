@@ -111,6 +111,9 @@ export function bindAgent(
       let settled: TurnError | undefined;
       async function execute(run: RunContext): Promise<RunResult> {
         const { observation, signal, request } = run;
+        observation.interrupts = !!parent || !!options.execution?.interrupts;
+        observation.requireApproval = !!(parent?.requireApproval || options.execution?.requireApproval);
+        observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
         const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
         const { key, context, allowedTools } = session;
@@ -162,6 +165,8 @@ export function bindAgent(
             signal?.throwIfAborted();
             if (parent) throw error.cause;
             if (id === null || !options.execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
+            if (observation.reauthorize) await observation.reauthorize();
+            signal?.throwIfAborted();
             const paused = await options.execution.pause(
               id,
               key,

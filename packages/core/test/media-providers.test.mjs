@@ -140,7 +140,7 @@ for (const [name, build, protocol] of cases) {
         kind: 'action',
         description: 'Reserve item',
         inputSchema: z.object({ sku: z.string() }),
-        approve: () => true,
+        approval: 'not_required',
         execute(input) {
           assert.deepEqual(input, args);
           steps.push('write');

@@ -6,7 +6,7 @@ import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guar
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall, toolOutcomes } from './arguments.js';
-import { actionStart, modelOutput, readGrants, type ToolContext } from './terminal.js';
+import { actionStart, consumeApproval, modelOutput, readGrants, type ToolContext } from './terminal.js';
 import { checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
 import { bindOperation, ToolKind, type Operation } from './define.js';
 
@@ -210,9 +210,19 @@ export function tool(options: object): unknown {
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   // Resolve getters once so the policy checked here is also the one dispatched.
   const definition = { ...options } as Explicit<ToolInput, unknown>;
-  for (const key of [bind, 'name', 'paginate', 'outputSchema', 'approve', 'needsApproval', 'constraints', 'reconcile']) {
+  for (const key of [bind, 'name', 'paginate', 'outputSchema', 'approve', 'approval', 'preview', 'consume', 'needsApproval', 'constraints', 'reconcile']) {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
+  }
+  if ('approve' in options) throw new TypeError('Use approval and preview for actions');
+  if (definition.kind === ToolKind.Action) {
+    const { approval, preview } = definition;
+    if (approval !== 'required' && approval !== 'not_required' && typeof approval !== 'function')
+      throw new TypeError('Actions require approval');
+    if ((approval !== 'not_required' || 'preview' in definition) && typeof preview !== 'function')
+      throw new TypeError('Actions requiring approval need a preview');
+  } else if ('approval' in options || 'preview' in options || 'consume' in options) {
+    throw new TypeError('Only actions accept approval and preview');
   }
   const { execute } = definition;
   if (typeof execute === 'function') {
@@ -334,8 +344,10 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
           calendar?: CalendarOptions;
           permissions?: readonly string[];
           reauthorize?: () => Promise<void>;
+          /** Trusted hosts atomically consume an exact approval and return its business key. */
+          consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
           onInvalidArguments?: (fields: string[]) => void;
-          /** Best-effort dispatch notification. Use approve for admission decisions. */
+          /** Best-effort dispatch notification. Use authorization for admission decisions. */
           onActionStart?: () => void;
         },
       ) {
@@ -343,6 +355,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         const context = {
           context: options.context,
+          [consumeApproval]: options.consumeApproval,
           [actionStart]: () => observe(() => options.onActionStart?.()),
           abortSignal: options.abortSignal,
           progress: options.progress,

@@ -64,7 +64,7 @@ when changing execution policy.
 
 Start with `createAgent({ provider, tools })`. The map key names each
 operation. Use `tool({ kind: ToolKind.Read, ... })` for a lookup and
-`tool({ kind: ToolKind.Action, approve, execute, ... })` for a confirmed write.
+`tool({ kind: ToolKind.Action, approval: 'required', preview, execute, ... })` for a confirmed write.
 The [AI SDK adapter](tools.md) accepts existing tools. The model session
 never executes a local handler that requires SDK approval.
 

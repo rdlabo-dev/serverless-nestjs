@@ -1,9 +1,10 @@
+import { validatePreview, inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
 import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, deferredStart, receiptApprovals, receiptKeys } from './receipt.js';
-import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
+import { delegatedProposals, approvalKey, reconcilers, writeBoundary, RenewApproval, encode, Pause, resumable } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
@@ -71,6 +72,7 @@ export function defineTerminalTool<
   execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
   strict?: boolean,
   io?: SchemaView,
+  snapshot?: (value: ArgumentsOf<S>) => ArgumentsOf<S>,
 ): ToolDefinition<Context, Reply> & { name: Name };
 export function defineTerminalTool<S extends ToolInput, Name extends string = string>(
   name: Name,
@@ -86,13 +88,14 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   execute?: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
   strict?: boolean,
   io: SchemaView = 'model',
+  snapshot?: (value: ArgumentsOf<S>) => ArgumentsOf<S>,
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
   if (typeof input !== 'string') {
     checkNoPermissions(input);
     if ('outputSchema' in input) throw new TypeError('Use a portable tool for outputSchema');
     if ('paginate' in input) throw new TypeError('Use a portable read for pagination');
     if ('kind' in input || 'approve' in input || 'needsApproval' in input)
-      throw new TypeError('Use tool() with kind "action" and approve for an operation requiring confirmation');
+      throw new TypeError('Use tool() with kind "action" and approval for an operation requiring confirmation');
     if (typeof input.execute !== 'function') throw new TypeError('A terminal tool needs an execute handler');
     return defineTerminalTool(
       input.name,
@@ -119,7 +122,7 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
         ...declaration,
         async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
           const parsed = await parseArguments(schema, call.args, callCalendar(call));
-          if (parsed.success) return acceptArguments(call, schema, parsed.data);
+          if (parsed.success) return acceptArguments(call, schema, snapshot ? snapshot(parsed.data) : parsed.data);
           // Never forward argument values, custom messages or client-supplied keys.
           if (invalid) {
             const fields = parsed.issues.map(({ path }) => {
@@ -244,6 +247,8 @@ export async function modelOutput(tool: object, outcome: unknown): Promise<unkno
 }
 
 // Protocol adapters can distinguish preflight errors from uncertain writes.
+export const consumeApproval = Symbol('host approval');
+type HostApproval = (name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>;
 export const actionStart = Symbol('action start');
 // The model may propose arguments. Only the host can approve a mutation.
 // Authorization, confirmation receipts and idempotency keys belong to the host.
@@ -261,12 +266,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   name: Name,
   description: string,
   schema: S,
-  options: {
+  options: ActionPolicy<ArgumentsOf<S>, unknown> & {
     permissions?: never;
     reconcile?: import('./confirmation.js').Reconcile<unknown>;
     reply?: (result: Result) => string;
     toModelOutput?: ActionProjection<Result>;
-    approve(args: ArgumentsOf<S>, options: ToolContext<unknown>): boolean | Confirmation | Promise<boolean | Confirmation>;
+    consume?: (input: ArgumentsOf<S>, invocation: ToolContext<unknown>) => Promise<boolean>;
     execute(args: ArgumentsOf<S>, options: ActionContext<unknown>): Result | Promise<Result>;
   },
   io: SchemaView = 'model',
@@ -283,29 +288,63 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     return completedAction;
   }
   const boundary = Symbol();
+  const review = Symbol();
+  const forceApproval = Symbol();
   const proposalOnly = Symbol();
-  const waiting = new WeakMap<object, Confirmation>();
+  const waiting = new WeakMap<object, ToolPreview>();
+  function conflict(result: unknown) {
+    return record(result) && Object.keys(result).length === 1 && result.status === 'version_conflict';
+  }
   const tool = defineTerminalTool(
     name,
     description,
     schema,
     async (args, { ctx, id, reauthorize }: { ctx: unknown; id?: string; reauthorize?: () => Promise<void> }) => {
       const request = executionContext(ctx, id);
-      // Receipt consumers bind a separate positional key to the invocation.
-      const receipt = receiptApprovals.has(options.approve);
-      const approved = receipt
-        ? await options.approve(args, request)
-        : await options.approve(structuredClone(args), { ...request });
+      const delegated = (ctx as { [proposalOnly]?: boolean })?.[proposalOnly];
+      const receipt = options.consume;
+      if (delegated && (!options.preview || receipt)) return;
+      const { requirement, preview } = await inspectAction(options, args, request);
+      const reviewPreview = (ctx as { [review]?: import('./confirmation.js').ExecutionConfig['reviewPreview'] })?.[review];
+      async function reviewTarget(target: ToolPreview) {
+        if (!reviewPreview) return true;
+        if (reauthorize) await reauthorize();
+        request.abortSignal?.throwIfAborted();
+        const proceed = await reviewDisplay(target, reviewPreview);
+        request.abortSignal?.throwIfAborted();
+        return proceed;
+      }
+      if (preview && reviewPreview) {
+        const proceed = await reviewTarget(preview);
+        request.abortSignal?.throwIfAborted();
+        if (!proceed) return { status: 'confirmation_required' as const, proposal: { name, args } };
+      }
+      const required = delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
+      const consume = (ctx as { [consumeApproval]?: HostApproval })?.[consumeApproval];
+      let hostKey: string | undefined;
+      if (required && consume && preview && !receipt && !delegated) {
+        if (reauthorize) await reauthorize();
+        request.abortSignal?.throwIfAborted();
+        hostKey = await consume(name, structuredClone(args), structuredClone(preview));
+        request.abortSignal?.throwIfAborted();
+        if (typeof hostKey !== 'string' || !hostKey.trim()) hostKey = undefined;
+        if (hostKey) {
+          if (reauthorize) await reauthorize();
+          request.abortSignal?.throwIfAborted();
+          const current = await inspectAction(options, args, request);
+          if (!current.preview || approvalKey(preview) !== approvalKey(current.preview)) hostKey = undefined;
+        }
+      }
+      const approved = required ? !!hostKey : !receipt || (receiptApprovals.has(receipt) && await receipt(args, request));
       request.abortSignal?.throwIfAborted();
-      if ((ctx as { [proposalOnly]?: boolean })?.[proposalOnly] && typeof approved !== 'object') return;
       const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
       const step = policy.approval[approved === true ? 'approved' : 'pending'][journal ? 'journaled' : 'direct'];
       if (step === 'confirm') {
         const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
-        if (approved && typeof approved === 'object') waiting.set(outcome, confirm(approved));
+        if (preview && !receipt) waiting.set(outcome, preview);
         return outcome;
       }
-      const key = step === 'claim' ? await journal!.claim(receiptKeys.get(request)) : undefined;
+      const key = step === 'claim' ? await journal!.claim(receiptKeys.get(request)) : hostKey;
       // Approval and a durable claim can both outlive a grant.
       if (reauthorize) await reauthorize();
       if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
@@ -313,13 +352,29 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       }
       request.abortSignal?.throwIfAborted();
       // Approval and dispatch share one private invocation, including checkpointed writes.
-      if (key) Object.assign(request, { idempotencyKey: key });
+      const invocation = receipt ? request : { ...request };
+      if (key) Object.assign(invocation, { idempotencyKey: key });
+      if (preview) Object.assign(invocation, { expectedVersion: preview.revision });
       const notify = (ctx as { [actionStart]?: () => void } | undefined)?.[actionStart];
       const deferred = deferredStart.get(request);
       if (deferred) deferred.notify = notify;
       else notify?.();
       request.abortSignal?.throwIfAborted();
-      const result = await options.execute(args, request);
+      const result = await options.execute(preview ? structuredClone(args) : args, invocation);
+      if ((preview || deferred) && conflict(result)) {
+        await journal?.release();
+        const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
+        if (!receipt && !consume) {
+          if (reauthorize) await reauthorize();
+          request.abortSignal?.throwIfAborted();
+          const updated = await inspectAction(options, args, request);
+          if (updated.preview && await reviewTarget(updated.preview)) {
+            request.abortSignal?.throwIfAborted();
+            waiting.set(outcome, updated.preview);
+          }
+        }
+        return outcome;
+      }
       const outcome = { status: 'completed' as const, result };
       if (options.reply) Object.defineProperty(outcome, renderReceipt, { value: () => reply(result) });
       const projectResult = options.toModelOutput;
@@ -328,6 +383,8 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     },
     undefined,
     io,
+    // Detach a schema's reusable output before any asynchronous approval or grant check.
+    value => options.consume || options.preview ? JSON.parse(encode(value)) : structuredClone(value),
   );
   const execute = tracked((call, ctx) => tool.execute(call, { ctx, id: call.id, reauthorize: toolOutcomes.get(call)?.reauthorize }));
   const action = {
@@ -347,6 +404,8 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
           (ctx as { [actionStart]?: () => void } | undefined)?.[actionStart]?.();
         },
         [proposalOnly]: delegatedProposals.has(call),
+        [forceApproval]: observer.requireApproval,
+        [review]: observer.reviewPreview,
         [boundary]: journal,
       } : ctx;
       const result = await execute(call, context).catch(async error => {
@@ -356,7 +415,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       });
       if (result?.status === 'completed') await journal?.complete();
       const confirmation = result && waiting.get(result);
-      if (input !== undefined && confirmation) {
+      if ((observer?.interrupts || journal) && input !== undefined && confirmation) {
         const stored = calendarFactory(schema) ? { input, calendar: callCalendar(call) } : input;
         throw new Pause(name, encode(stored), encode(call.args), confirmation);
       }
@@ -364,7 +423,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     },
   };
   if (options.reconcile) reconcilers.set(action, options.reconcile);
-  resumable.set(action, async (command, request, claim, start) => {
+  resumable.set(action, async (command, request, claim, start, previewMatches) => {
     const saved = JSON.parse(command.input);
     if (calendarFactory(schema) && !saved?.calendar?.today) return false;
     const parsed = calendarFactory(schema)
@@ -372,23 +431,37 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       : await parseArguments(schema, saved);
     request.abortSignal?.throwIfAborted();
     if (!parsed.success || approvalKey(parsed.data) !== approvalKey(JSON.parse(command.args))) return false;
-    const approved = await options.approve(structuredClone(parsed.data), { ...request });
-    if (
-      !approved ||
-      typeof approved !== 'object' ||
-      approved.version !== command.resourceVersion ||
-      approved.summary !== command.summary
-    )
+    const args = structuredClone(parsed.data);
+    const { preview } = await inspectAction(options, args, request);
+    if (!preview || options.consume) return false;
+    let previous: ToolPreview;
+    try {
+      previous = validatePreview(JSON.parse(command.resourceVersion));
+    } catch {
       return false;
-    request.abortSignal?.throwIfAborted();
+    }
+    if (previous.summary !== command.summary) return false;
+    if (!previewMatches(previous, preview)) throw new RenewApproval(preview);
     await claim();
     if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
     start();
-    const result = await options.execute(parsed.data, {
+    const result = await options.execute(structuredClone(args), {
       ...request,
       idempotencyKey: command.interruptId,
-      expectedVersion: command.resourceVersion,
+      expectedVersion: preview.revision,
     });
+    if (conflict(result)) {
+      // A definitive zero-write response releases the claim even if refresh fails.
+      let refreshed: ToolPreview | undefined;
+      try {
+        request.abortSignal?.throwIfAborted();
+        refreshed = (await inspectAction(options, args, request)).preview;
+      } catch {
+        return false;
+      }
+      if (!refreshed) return false;
+      throw new RenewApproval(refreshed);
+    }
     return reply(result);
   });
   return action;

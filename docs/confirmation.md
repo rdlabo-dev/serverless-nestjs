@@ -13,15 +13,17 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.strictObject({ sku: z.string(), quantity: z.number().int().positive() }),
-  async approve({ sku, quantity }, { context }: ToolContext<Services>) {
+  approval: 'required',
+  async preview({ sku, quantity }, { context }: ToolContext<Services>) {
     const stock = await context.inventory.find(sku);
-    if (!stock || quantity > stock.available) return false;
+    if (!stock || quantity > stock.available) throw new Error('Insufficient stock');
     return {
       summary: 'Reserve ' + quantity + ' bottles of ' + sku + '?',
-      version: stock.version,
+      revision: stock.version,
+      changes: { available: { before: stock.available, after: stock.available - quantity } },
     };
   },
-  async execute(args, { context, idempotencyKey, expectedVersion }: ToolContext<Services>) {
+  async execute(args, { context, idempotencyKey, expectedVersion }: ActionContext<Services>) {
     if (!idempotencyKey || !expectedVersion) throw new Error('Missing confirmation');
     const result = await context.inventory.reserveOnce(args, { idempotencyKey, expectedVersion });
     if (!result.ok) throw new Error('Reservation failed');
@@ -35,18 +37,29 @@ at this boundary. For example, the service above reports failures with
 `{ ok: false }`. A thrown error after a claim can leave the outcome unknown.
 [Reconcile it](#reconcile-an-uncertain-write) before trying the operation again.
 
-`approve` runs once at proposal time and again before a confirmed write.
-Use a side-effect-free check for this flow. Return a nonempty, user-safe
-summary identifying the exact change and a stable version of the business
-record. A changed summary or version invalidates the request. Only the
-business API can atomically check permissions, stock and the expected
-version alongside the write. It must enforce the supplied idempotency key.
+Set `approval` to `'required'`, `'not_required'` or a function returning one
+of these values for the validated input and request context. Provide a
+side-effect-free `preview` for required and dynamic policies. Only a constant
+`'not_required'` may omit it. A failed or invalid preview stops execution.
 
-Boolean approvals retain their existing meaning. `true` allows immediate
-execution. `false` performs no write and reports `confirmation_required`
-in the tool trace. The runtime returns a fixed notice without another model call or a resumable command. Never use `true` to
-bypass a pending decision. Standalone and MCP calls report confirmation
-required for an object decision and cannot consume agent approvals.
+Return plain JSON of at most 16 KiB with a nonempty `revision` and `summary`,
+a `changes` object and optionally a `warnings` array of strings. Each change
+has a `before` value, an `after` value or both. Include all material details
+in the user-facing summary, including any fees and warnings.
+
+The runtime recomputes the preview before a confirmed write. A change to
+any field, including a warning or fee at the same revision, requires a new
+decision. Object key order is ignored. A renewed interrupt has a new ID and
+the original expiry. Show its updated summary and collect a fresh decision.
+The business API must check permissions, stock and `expectedVersion` atomically
+with the write and enforce the supplied idempotency key. Return
+`{ status: 'version_conflict' }` only if the conditional write had no effect
+and a new preview is needed.
+
+A required action without a resumable confirmation flow stops with
+`confirmation_required`. Standalone and MCP calls cannot consume agent
+approvals. Use `'not_required'` only when immediate execution is safe or
+another trusted layer enforces confirmation.
 
 ## Register once, decide per request
 
@@ -59,13 +72,13 @@ const agent = createAgent({
 });
 
 const thread = agent.startThread({ scope: [tenantId, userId] });
-const turn = await thread.run('Reserve six bottles of red', { context });
-if (turn.finishReason === 'interrupted') {
-  const { interruptId, summary, expiresAt } = turn.interrupt;
-  const approved = await showConfirmation(summary, expiresAt);
-  const result = await thread.resume({ interruptId, approved }, { context });
-  console.log(result.finishReason, result.text);
+let turn = await thread.run('Reserve six bottles of red', { context });
+while (turn.finishReason === 'interrupted') {
+  const { interruptId, summary, changes, warnings, expiresAt } = turn.interrupt;
+  const approved = await showConfirmation({ summary, changes, warnings, expiresAt });
+  turn = await thread.resume({ interruptId, approved }, { context });
 }
+console.log(turn.finishReason, turn.text);
 ```
 
 Pass `{ context }` on both calls when a tool needs request services.

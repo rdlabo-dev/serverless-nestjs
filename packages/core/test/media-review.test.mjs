@@ -21,7 +21,8 @@ function setup(reviewMedia) {
   };
   const reserve = tool({
     kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-    approve: () => { actions.push('approve'); return true; },
+    approval: () => { actions.push('approve'); return 'not_required'; },
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
     execute: () => { actions.push('write'); return { ok: true }; },
   });
   const agent = createAgent({ provider, tools: { reserve }, onEvent: event => events.push(event) });

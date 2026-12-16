@@ -7,7 +7,32 @@ pub(super) struct Operation {
 }
 
 pub(super) fn valid_preview(value: &Value) -> bool {
-    value["revision"].as_str().is_some_and(has_text) && value["changes"].is_object()
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    fields.keys().all(|key| {
+        matches!(
+            key.as_str(),
+            "revision" | "summary" | "changes" | "warnings"
+        )
+    }) && value["revision"].as_str().is_some_and(has_text)
+        && value["summary"].as_str().is_some_and(has_text)
+        && value["changes"].as_object().is_some_and(|changes| {
+            changes.values().all(|change| {
+                change.as_object().is_some_and(|pair| {
+                    !pair.is_empty()
+                        && pair
+                            .keys()
+                            .all(|key| matches!(key.as_str(), "before" | "after"))
+                })
+            })
+        })
+        && fields.get("warnings").is_none_or(|warnings| {
+            warnings
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string))
+        })
+        && value.to_string().len() <= 16 * 1024
 }
 
 impl Turn {
@@ -16,6 +41,15 @@ impl Turn {
             .iter()
             .find(|t| t.name == call.name)
             .expect("validated call")
+    }
+
+    pub(super) fn preview_or_approve(&mut self, call: Call) -> Value {
+        if !self.tool(&call).preview {
+            return self.approval_request(call);
+        }
+        let request = json!({"preview":call});
+        self.phase = Phase::Preview(call);
+        request
     }
 
     pub(super) fn approval_request(&mut self, call: Call) -> Value {
@@ -106,7 +140,7 @@ impl Turn {
                 if self.usage.exhausted() {
                     return json!({"stop":"budget_exceeded"});
                 }
-                return self.approval_request(call);
+                return self.preview_or_approve(call);
             }
             if recovery != "reconcile" {
                 return conflict;

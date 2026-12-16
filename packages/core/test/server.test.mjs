@@ -221,7 +221,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
     provider,
     tools: {
       secretRead: tool({ ...options, kind: ToolKind.Read }),
-      secretAction: tool({ ...options, kind: ToolKind.Action, approve: () => false }),
+      secretAction: tool({ ...options, kind: ToolKind.Action, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) }),
       stock: tool({ ...options, kind: ToolKind.Read, description: 'Available stock' }),
     },
   });

@@ -28,8 +28,17 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve one bottle',
   inputSchema: z.strictObject({ sku: z.literal('red') }),
-  approve: ({ sku }) => ({ summary: 'Reserve one ' + sku + ' bottle?', version: '1' }),
-  execute(_, { idempotencyKey }) {
+  approval: 'required',
+  preview: ({ sku }) => ({
+    revision: String(reservations.size),
+    summary: 'Reserve one ' + sku + ' bottle?',
+    changes: { reserved: { before: reservations.size, after: reservations.size + 1 } },
+  }),
+  execute(_, { expectedVersion, idempotencyKey }) {
+    // This in-memory check and update run together. Use a conditional write in a database.
+    if (reservations.has(idempotencyKey)) return;
+    assert.ok(idempotencyKey);
+    assert.equal(expectedVersion, String(reservations.size));
     reservations.add(idempotencyKey);
   },
 });

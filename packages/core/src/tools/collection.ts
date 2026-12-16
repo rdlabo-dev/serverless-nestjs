@@ -4,6 +4,8 @@ import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { bindTools, tool, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
 import { approvedAction, deferredStart } from './receipt.js';
+import { approvalKey } from './confirmation.js';
+import { inspectAction } from './preview.js';
 import type { ToolContext } from './terminal.js';
 
 export { needsOwner, requiresOwner } from './contract.js';
@@ -115,26 +117,33 @@ export function ownedCatalog<C extends object>(
       const authorize = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
         await check(input, request);
         const { toolCallId, abortSignal, progress } = request;
-        const allowed = await definition.approve(structuredClone(input), {
-          context: request.context.services, toolCallId, abortSignal, progress,
-        });
-        request.abortSignal?.throwIfAborted();
-        return allowed === true;
+        return inspectAction(definition, input, { context: request.context.services, toolCallId, abortSignal, progress });
       };
+      // approvedAction shares this private dispatch marker across its two invocation copies.
+      type Dispatch = { notify?: () => void; preview?: string };
       const action = approvedAction(
         async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
           return scope(request.context.services, async () => {
-            if (!(await authorize(input, request))) return;
-            deferredStart.set(request, {});
+            const { requirement, preview } = await authorize(input, request);
+            if (requirement === 'required') return;
+            if (preview) await check(input, request);
+            const dispatch: Dispatch = { preview: preview && approvalKey(preview) };
+            deferredStart.set(request, dispatch);
             return request.context.approve?.(name, input, description);
           });
         },
         async (input, key, request) => {
           return scope(request.context.services, async () => {
-            if (!(await authorize(input, request))) throw new Error('Operation not permitted');
-            deferredStart.get(request)?.notify?.();
+            const { requirement, preview } = await authorize(input, request);
+            const dispatch: Dispatch | undefined = deferredStart.get(request);
+            if (!dispatch || requirement === 'required') throw new Error('Operation not permitted');
+            if (dispatch.preview !== (preview && approvalKey(preview))) throw new Error('Operation not permitted');
+            if (preview) await check(input, request);
+            dispatch.notify?.();
             request.abortSignal?.throwIfAborted();
-            return definition.execute(input, { ...request, context: request.context.services, idempotencyKey: key });
+            return definition.execute(input, {
+              ...request, context: request.context.services, idempotencyKey: key, expectedVersion: preview?.revision,
+            });
           });
         },
       );

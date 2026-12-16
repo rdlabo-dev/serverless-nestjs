@@ -85,7 +85,7 @@ test('an approved date cannot drift across midnight', async (t) => {
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema,
-    approve: ({ date }) => ({ summary: date, version: 'v1' }),
+    approval: 'required', preview: ({ date }) => ({ summary: date, revision: 'v1', changes: {} }),
     execute: ({ date }) => {
       seen.push(date);
       return { ok: true };

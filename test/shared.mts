@@ -54,7 +54,7 @@ export const guarded = guardReads({
 }, tools);
 const definition = { description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
 export const read = tool({ ...definition, kind: ToolKind.Read, execute: ({ sku }) => sku });
-export const write = tool({ ...definition, kind: ToolKind.Action, approve: () => true, execute: () => true });
+export const write = tool({ ...definition, kind: ToolKind.Action, approval: 'not_required', execute: () => true });
 export const proposal = tool({ ...definition, kind: ToolKind.Proposal });
 // @ts-expect-error Catalog entries are fixed at registration.
 tools.inventory = stock.source;

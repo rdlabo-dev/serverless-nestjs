@@ -143,7 +143,7 @@ const action = {
   kind: ToolKind.Action,
   description: 'reserve',
   inputSchema: z.object({}),
-  approve: () => ({ summary: 'reserve?', version: 'v1' }),
+  approval: 'required', preview: () => ({ summary: 'reserve?', revision: 'v1', changes: {} }),
   execute: () => 1,
 } as const;
 const protectedOptions = {

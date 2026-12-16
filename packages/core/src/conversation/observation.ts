@@ -44,6 +44,9 @@ export class Observation {
   calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   journal?: Journal;
+  interrupts = false;
+  requireApproval = false;
+  reviewPreview?: import('../tools/confirmation.js').ExecutionConfig['reviewPreview'];
   receipt?: string;
   control?: import('./control.js').Control;
   tokens = 0;
@@ -202,7 +205,7 @@ export class Observation {
       if (receipt) this.receipt = receipt;
       this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, name, status });
     };
-    toolOutcomes.set(call, { end, reauthorize: this.reauthorize });
+    toolOutcomes.set(call, { end, interrupts: this.interrupts, requireApproval: this.requireApproval, reviewPreview: this.reviewPreview, reauthorize: this.reauthorize });
     try {
       this.publish({ ...step, type: 'tool.started', name });
       signal?.throwIfAborted();

@@ -2,7 +2,7 @@ export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './to
 import { z } from 'zod';
 import { cursorDescription, cursorLimit } from './tools/result-page.js';
 
-export type { Confirmation } from './tools/confirmation.js';
+export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export {
   tool,
   guardReads,

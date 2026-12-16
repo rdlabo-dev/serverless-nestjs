@@ -18,6 +18,7 @@ Public
 - AgentResponse
 - AgentStorage
 - AgentTools
+- ApprovalRequirement
 - ArtifactStore
 - AuthenticatedAgent
 - AuthenticatedAgentOptions
@@ -35,7 +36,6 @@ Public
 - CatalogTools
 - ChatRead
 - CompactionOptions
-- Confirmation
 - DelegatedAction
 - DelegatedTool
 - DraftRead
@@ -68,6 +68,7 @@ Public
 - ToolKind
 - ToolOperation
 - ToolPolicy
+- ToolPreview
 - ToolRegistration
 - Usage
 - UsageRecord
@@ -272,12 +273,12 @@ Public
 
 - ActionContext
 - ActionProjection
+- ApprovalRequirement
 - CalendarOptions
 - CatalogAccess
 - CatalogOptions
 - CatalogRequest
 - CatalogTools
-- Confirmation
 - GuardedReads
 - PermissionCatalog
 - PortableAction
@@ -288,6 +289,7 @@ Public
 - ToolContext
 - ToolKind
 - ToolOperation
+- ToolPreview
 - ToolRegistration
 - ToolServices
 - approvedAction
@@ -2201,7 +2203,7 @@ export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type De
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
-export type { Confirmation } from './tools/confirmation.js';
+export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/event-types.js';
 export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
@@ -3305,7 +3307,7 @@ export type { ToolCall } from './tools/call.js';
 // tools.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
-export type { Confirmation } from './tools/confirmation.js';
+export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export { ToolKind } from './tools/define.js';
 export type { ActionContext, ToolContext, ActionProjection } from './tools/terminal.js';
@@ -3415,10 +3417,7 @@ export interface CatalogOptions<C extends object> {
 }
 
 // tools/confirmation.d.ts
-export interface Confirmation {
-    readonly summary: string;
-    readonly version: string;
-}
+import type { ToolPreview } from './preview.js';
 export interface InterruptDecision {
     readonly interruptId: string;
     readonly approved: boolean;
@@ -3432,6 +3431,8 @@ export type ExecutionConfig = ({
 }) & {
     readonly version: string;
     readonly ttlMs?: number;
+    readonly requireApproval?: boolean;
+    readonly reviewPreview?: (display: Omit<ToolPreview, 'revision'>) => Promise<'continue' | 'stop'>;
 };
 type Resolution = 'completed' | 'not_executed' | 'unknown';
 export type Reconcile<C> = (request: {
@@ -3448,6 +3449,8 @@ export type BoundOptions = {
     kind?: never;
     paginate?: never;
     approve?: never;
+    approval?: never;
+    preview?: never;
     constraints?: never;
 };
 
@@ -3471,7 +3474,7 @@ export declare function localizedConstraints<L extends string>(rules: Record<str
 }>;
 
 // tools/define.d.ts
-import type { Confirmation } from './confirmation.js';
+import type { ActionPolicy } from './preview.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import { type ActionContext, type ActionProjection, type ToolContext } from './terminal.js';
@@ -3485,6 +3488,8 @@ type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolCon
 export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
     kind: typeof ToolKind.Read;
     execute: Handle<S, T, C>;
+    approval?: never;
+    preview?: never;
     approve?: never;
     reconcile?: never;
     toModelOutput?: never;
@@ -3492,18 +3497,20 @@ export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
 } | {
     kind: typeof ToolKind.Proposal;
     execute?: never;
+    approval?: never;
+    preview?: never;
     approve?: never;
     reconcile?: never;
     toModelOutput?: never;
     reply?: never;
-} | {
+} | (ActionPolicy<ArgumentsOf<S>, C> & {
     kind: typeof ToolKind.Action;
-    approve: Handle<S, boolean | Confirmation, C>;
+    approve?: never;
     execute: (args: ArgumentsOf<S>, options: ActionContext<C>) => T | Promise<T>;
     reconcile?: import('./confirmation.js').Reconcile<C>;
     reply?: (result: Value) => string;
     toModelOutput?: ActionProjection<Value>;
-};
+});
 type Definition<S extends ToolInput, Name extends string> = {
     name: Name;
     description: string;
@@ -3533,18 +3540,20 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     kind?: never;
     paginate?: never;
     approve?: never;
+    approval?: never;
+    preview?: never;
     constraints?: never;
 } | {
     confirmation: true;
     execute(call: import("./call.js").ToolCall, ctx: unknown): Promise<{
+        status: "completed";
+        result: Awaited<Result>;
+    } | {
         status: "confirmation_required";
         proposal: {
             name: Name;
             args: ArgumentsOf<S>;
         };
-    } | {
-        status: "completed";
-        result: Awaited<Result>;
     } | undefined>;
     name: Name;
     description: string;
@@ -3556,6 +3565,8 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     kind?: never;
     paginate?: never;
     approve?: never;
+    approval?: never;
+    preview?: never;
     constraints?: never;
 } | (import("./terminal.js").ReadTool & {
     name: Name;
@@ -3680,6 +3691,35 @@ export declare function createToolCatalog<const T extends Record<string, ToolReg
     tool: ToolOperation<C, false>;
 }>, options: CatalogOptions<C>): ScopedCatalog<C>;
 
+// tools/preview.d.ts
+import type { ToolContext } from './terminal.js';
+type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
+    readonly [key: string]: JsonValue;
+};
+type Change = {
+    readonly before: JsonValue;
+    readonly after?: JsonValue;
+} | {
+    readonly before?: JsonValue;
+    readonly after: JsonValue;
+};
+export interface ToolPreview {
+    readonly revision: string;
+    readonly summary: string;
+    readonly changes: Readonly<Record<string, Change>>;
+    readonly warnings?: readonly string[];
+}
+export type ApprovalRequirement = 'required' | 'not_required';
+type Requirement<I, C> = (input: I, context: ToolContext<C>) => ApprovalRequirement | Promise<ApprovalRequirement>;
+type Preview<I, C> = (input: I, context: ToolContext<C>) => ToolPreview | Promise<ToolPreview>;
+export type ActionPolicy<I, C> = {
+    approval: 'not_required';
+    preview?: Preview<I, C>;
+} | {
+    approval: 'required' | Requirement<I, C>;
+    preview: Preview<I, C>;
+};
+
 // tools/reads.d.ts
 export declare const observations: unique symbol;
 export type Fact = {
@@ -3693,7 +3733,8 @@ export type Observer = {
 
 // tools/receipt.d.ts
 export declare function approvedAction<T extends object, R, I extends object = object>(consume: (input: T, invocation: I) => Promise<string | undefined>, run: (input: T, key: string, invocation: I) => Promise<R>): {
-    approve(input: T, invocation: I): Promise<boolean>;
+    approval: "not_required";
+    consume(input: T, invocation: I): Promise<boolean>;
     execute(input: T, invocation: I): Promise<R>;
 };
 
@@ -3812,6 +3853,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
         calendar?: CalendarOptions;
         permissions?: readonly string[];
         reauthorize?: () => Promise<void>;
+        consumeApproval?: (name: string, input: unknown, preview: import("./preview.js").ToolPreview) => Promise<string | undefined>;
         onInvalidArguments?: (fields: string[]) => void;
         onActionStart?: () => void;
     }): Promise<unknown>;
@@ -4057,6 +4099,8 @@ export interface TokenReport {
 }
 export interface Interrupt {
     readonly interruptId: string;
+    readonly changes?: import('../tools/preview.js').ToolPreview['changes'];
+    readonly warnings?: readonly string[];
     readonly summary: string;
     readonly expiresAt: number;
 }

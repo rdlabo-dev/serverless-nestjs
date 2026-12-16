@@ -115,10 +115,12 @@ test('the README first conversation type-checks as a strict Node ESM module', as
   const combined =
     source.split('const agent =')[0] +
     `
-    declare const user:string, requestId:string;
+    declare const user:string;
     type Args = {sku:string,quantity:number};
-    declare const receipts: {consumeIfConfirmed(user:string, args:Args): Promise<boolean>};
-    declare const inventory: {reserveOnce(user:string, requestId:string, args:Args): Promise<{quantity:number; privateId:string}>};
+    declare const inventory: {
+      find(user:string, sku:string): Promise<{available:number; version:string} | undefined>;
+      reserveOnce(user:string, args:Args, options:{idempotencyKey?:string; expectedVersion?:string}): Promise<{quantity:number; privateId:string}>;
+    };
     ${action}
     export {stock,reserve};
   `;
@@ -179,9 +181,10 @@ test('registered actions enforce confirmation', async () => {
       description: 'Reserve',
       inputSchema: z.object({}),
       kind: entry.ToolKind.Action,
-      approve: () => {
+      approval: 'required',
+      preview: () => {
         approvals++;
-        return false;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
       execute: () => ++executions,
     };
@@ -211,7 +214,8 @@ test('a portable adapter validates and projects the same operations without an a
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approve: (_, { context }) => context.allowed,
+      approval: (_, { context }) => context.allowed ? 'not_required' : 'required',
+      preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => ({ privateId: 'secret', count: ++writes }),
       toModelOutput: ({ count }) => ({ count }),
     }),
@@ -239,7 +243,7 @@ test('portable input defaults do not relax the strict model declaration', async 
     description: 'Reserve',
     kind: ToolKind.Action,
     inputSchema: z.strictObject({ quantity: z.number().default(1) }),
-    approve: () => true,
+    approval: 'not_required',
     execute: ({ quantity }) => quantity,
     toModelOutput: (quantity) => ({ quantity }),
   };
@@ -255,7 +259,7 @@ test('all model operation kinds distinguish optional input from explicit default
   const { ToolKind } = await import('@agent-inside/core');
   for (const options of [
     { kind: ToolKind.Read, execute: () => 1 },
-    { kind: ToolKind.Action, approve: () => false, execute: () => 1 },
+    { kind: ToolKind.Action, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }), execute: () => 1 },
     { kind: ToolKind.Proposal },
   ]) {
     for (const required of [true, false]) {

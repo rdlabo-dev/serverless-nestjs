@@ -11,8 +11,15 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.object({ quantity: z.number().int().positive() }),
-  approve: ({ quantity }, { context }: ToolContext<{ inventory: number }>) =>
-    quantity <= context.inventory && { summary: 'Reserve ' + quantity + ' bottles?', version: 'v1' },
+  approval: 'required',
+  preview: ({ quantity }, { context }: ToolContext<{ inventory: number; revision: string }>) => {
+    if (quantity > context.inventory) throw new Error('Insufficient stock');
+    return {
+      revision: context.revision,
+      summary: 'Reserve ' + quantity + ' bottles?',
+      changes: { inventory: { before: context.inventory, after: context.inventory - quantity } },
+    };
+  },
   execute: async ({ quantity }, { idempotencyKey, expectedVersion }) => {
     if (!idempotencyKey || !expectedVersion) throw Error('Missing confirmation');
     await reserveStock(quantity, idempotencyKey, expectedVersion);
@@ -28,7 +35,7 @@ export const agent = createAgent({
 // @ts-expect-error Durable execution requires a trusted owner.
 agent.startThread();
 const owner = { scope: ['tenant', 'user'] as const };
-const context = { inventory: 12 };
+const context = { inventory: 12, revision: 'v1' };
 const thread = agent.startThread(owner);
 const decision = { interruptId: 'i', approved: true };
 thread.resume(decision, { context });

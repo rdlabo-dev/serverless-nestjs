@@ -32,9 +32,13 @@ for (const interrupt of [false, true]) {
       kind: 'action',
       description: 'Reserve',
       inputSchema,
-      approve(_, request) {
+      approval(_, request) {
         approvals.push(request);
-        return interrupt ? { summary: 'Reserve red', version: 'v1' } : true;
+        return interrupt ? 'required' : 'not_required';
+      },
+      preview(_, request) {
+        approvals.push(request);
+        return { summary: 'Reserve red', revision: 'v1', changes: {} };
       },
       execute(_, request) {
         executed = request;
@@ -61,6 +65,46 @@ for (const interrupt of [false, true]) {
     for (const approval of approvals) {
       assert.ok(!('expectedVersion' in approval));
       assert.ok(!('idempotencyKey' in approval));
+    }
+  });
+}
+
+for (const approval of ['required', 'not_required']) {
+  test('version conflict refresh isolates the input and write context, approval=' + approval, async () => {
+    const previews = [];
+    let revision = 'v1';
+    const reserve = tool({
+      kind: 'action',
+      description: 'Reserve',
+      inputSchema,
+      approval,
+      preview({ sku }, request) {
+        previews.push({ sku, request });
+        return { summary: 'Reserve ' + sku, revision, changes: {} };
+      },
+      execute(input) {
+        input.sku = 'changed';
+        revision = 'v2';
+        return { status: 'version_conflict' };
+      },
+    });
+    const thread = createAgent({
+      provider: actionSdk([]),
+      tools: { reserve },
+      storage: { conversations: lockedStore() },
+      execution: { interrupts: true, checkpoints: true, version: '1' },
+    }).startThread({ scope: ['tenant', 'user'] });
+    const first = await thread.run('reserve');
+    const renewed = approval === 'required'
+      ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true })
+      : first;
+    assert.equal(renewed.finishReason, 'interrupted');
+    assert.equal(renewed.interrupt.summary, 'Reserve red');
+    assert.equal(previews.length, approval === 'required' ? 3 : 2);
+    for (const { sku, request } of previews) {
+      assert.equal(sku, 'red');
+      assert.ok(!('expectedVersion' in request));
+      assert.ok(!('idempotencyKey' in request));
     }
   });
 }

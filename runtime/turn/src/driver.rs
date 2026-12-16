@@ -339,6 +339,9 @@ impl State {
         self.flow.scope = Access::Required;
         true
     }
+    pub fn preview_matches(&mut self, saved: u32, current: u32) -> bool {
+        engine::preview_matches(saved, current)
+    }
     pub fn redirect(&mut self) {
         if !self.stopped() {
             self.flow.redirect();

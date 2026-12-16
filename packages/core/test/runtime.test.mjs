@@ -104,9 +104,10 @@ test('a proposal cannot self-confirm and an approved change gets only validated 
   let writes = 0;
   const change = (approval) =>
     defineAction('change', 'Change', schema, {
-      approve: async (args) => {
+      approval: approval ? 'not_required' : 'required',
+      preview: async (args) => {
         args.day = 99;
-        return approval;
+        return { revision: '1', summary: 'Change', changes: {} };
       },
       execute: async (args) => {
         writes++;

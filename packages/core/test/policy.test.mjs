@@ -85,7 +85,7 @@ test('a second read cannot enable interrupts without an approval budget', () => 
   let interrupts = 0, checkpoints = 0;
   const reserve = tool({
     kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
-    approve: () => ({ summary: 'Reserve', version: 'one' }),
+    approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
     execute: assert.fail,
   });
   assert.throws(() => createAgent({
@@ -107,7 +107,7 @@ for (const limit of [1, 2]) {
     let writes = 0;
     const reserve = tool({
       kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
-      approve: () => ({ summary: 'Reserve', version: 'one' }),
+      approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
       execute: () => { writes++; return { ok: true }; },
     });
     const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit, reserve: 1 }] });

@@ -1,4 +1,4 @@
-import type { Confirmation } from './confirmation.js';
+import type { ActionPolicy } from './preview.js';
 import { checkNoPermissions } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
@@ -13,11 +13,11 @@ export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
 
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown, Value = T> =
-  | { kind: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
-  | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
-  | {
+  | { kind: typeof ToolKind.Read; execute: Handle<S, T, C>; approval?: never; preview?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
+  | { kind: typeof ToolKind.Proposal; execute?: never; approval?: never; preview?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
+  | ActionPolicy<ArgumentsOf<S>, C> & {
       kind: typeof ToolKind.Action;
-      approve: Handle<S, boolean | Confirmation, C>;
+      approve?: never;
       execute: (args: ArgumentsOf<S>, options: ActionContext<C>) => T | Promise<T>;
       reconcile?: import('./confirmation.js').Reconcile<C>;
       /** Public chat receipt after successful execution. */
@@ -31,7 +31,7 @@ function checkToolOptions(options: object) {
   if ('outputSchema' in options) throw new TypeError('Use a portable tool for outputSchema');
   if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
   if ('needsApproval' in options)
-    throw new TypeError('Use kind "action" with approve for application writes');
+    throw new TypeError('Use kind "action" with approval for application writes');
   if ('constraints' in options)
     throw new TypeError('Use structured reply controls for constraints');
 }
@@ -69,7 +69,7 @@ export function bindOperation<S extends ToolInput, Name extends string, Result>(
   }
   if (typeof options.execute !== 'function') throw new TypeError('A tool needs an execute handler');
   if (options.kind === ToolKind.Action) {
-    if (typeof options.approve !== 'function') throw new TypeError('Actions require approval');
+    if (!options.approval) throw new TypeError('Actions require approval');
     return defineAction(name, description, inputSchema, options, io);
   }
   if (options.kind !== ToolKind.Read || 'approve' in options)
