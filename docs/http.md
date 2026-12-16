@@ -152,7 +152,13 @@ const stock = tool({
 });
 ```
 
-The host supplies the same private context on every supported provider.
+Bind `context.inventory` to the store the signed-in user may access on this
+request. Only `sku` comes from the model. If the user switches stores,
+resolve access again and start a conversation scoped to the new store.
+A thread ID alone grants no access.
+
+The inventory service stays on the server. The count it returns can reach
+the model and reviewer, so return only the fields needed for the answer.
 
 ## Store a managed conversation
 

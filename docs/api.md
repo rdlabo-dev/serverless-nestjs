@@ -4,9 +4,11 @@
 
 ## Register once
 
-Import `createAgent`, `AgentOptions`, `AuthenticatedAgentOptions` and `Provider` from
-`@agent-inside/core` for custom transports and Workers AI. Use
-`@agent-inside/core/ai-sdk` for AI SDK models, OpenRouter, Vercel or a mix of connections.
+Import `createAgent` from `@agent-inside/core` for direct connections,
+including [Chat Completions](providers/chat-completions.md), custom transports
+and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOptions`
+and `Provider` types. Use `@agent-inside/core/ai-sdk` for AI SDK models,
+including the SDK-based OpenRouter and Vercel presets.
 Both factories use the same registration checks and run contracts.
 
 For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
@@ -36,10 +38,10 @@ Ordinary text agents can return `turn.toResponse()` directly. A completed
 
 ## Create an agent
 
-Call `createAgent({ provider, tools, storage })` once for each configuration.
-A [provider](providers/README.md) connects the answer models and Jev. Map each operation
-name to a [tool](conversations.md#actions-and-existing-tools). Omit `storage`
-for local use. On a server, share the agent and bind the current caller on each run.
+Start with `createAgent({ model, tools })` for a [direct connection](providers/README.md).
+Map each operation name to a [tool](conversations.md#actions-and-existing-tools).
+Use `createAgent({ provider, tools, storage })` for a provider preset with
+persistent storage. Create the agent once and bind the current caller on each run.
 
 | Method                                  | Returns         | When to use it                                      |
 | --------------------------------------- | --------------- | --------------------------------------------------- |

@@ -2,7 +2,12 @@
 
 [Developer guide](../README.md)
 
-| Implementation                             | Answer models                            | Jev                                      |
+Start with the [direct Chat Completions adapter](chat-completions.md) if
+your endpoint supports forced function calls. If your app already uses an
+AI SDK model, keep it and use the [AI SDK adapter](#ai-sdk). Both paths
+accept the same application tools.
+
+| Implementation | Answer models | Classification and review (Jev) |
 | ------------------------------------------ | ---------------------------------------- | ---------------------------------------- |
 | [Chat Completions](chat-completions.md) | OpenAI-compatible text model | Separate function call on the same or another endpoint |
 | [AI SDK](#ai-sdk)                          | One or more compatible tool-calling models | `aiSdkDecisions(model)` or your decision function |

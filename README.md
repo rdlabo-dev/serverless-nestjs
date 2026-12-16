@@ -1,11 +1,14 @@
 # Agent Inside
 
-**Give your app an AI assistant that can call your existing functions.**
+**Build an in-app AI agent with the functions you already have.**
 
-Register a stock lookup once. A customer can ask “How many red bottles do we
-have?” and then “What if we use six?” Agent Inside checks the proposed call
-before execution, can retry with corrected arguments, and reviews the answer
-against the result. You decide which data the user may access.
+A staff member opens your inventory screen and asks, “How many red bottles
+do we have?” Agent Inside can call your stock lookup and check the answer
+against the count it returns. Your app decides which store they can see.
+
+“What if we use six?” is a calculation. “Set six aside” requests a change to stock.
+You can offer the lookup alone, then add a reservation with a
+[preview and confirmation](docs/confirmation.md) in your own UI.
 
 | Start here | What you can use |
 | --- | --- |
@@ -45,7 +48,7 @@ import { z } from 'zod';
 const key = process.env.OPENROUTER_API_KEY;
 const id = process.env.OPENROUTER_MODEL;
 if (!key || !id) throw new Error('Set OPENROUTER_API_KEY and OPENROUTER_MODEL');
-const provider = openAICompatible({
+const model = openAICompatible({
   baseURL: 'https://openrouter.ai/api/v1',
   apiKey: key,
   model: id,
@@ -58,7 +61,7 @@ const stock = tool({
   execute: ({ sku }) => ({ sku, count: sku === 'red' ? 12 : 0 }),
 });
 
-const agent = createAgent({ model: provider, tools: { stock } });
+const agent = createAgent({ model, tools: { stock } });
 const thread = agent.startThread();
 
 const first = await thread.run('How many bottles of SKU red are in stock?');
@@ -69,7 +72,8 @@ console.log(first.text, next.text);
 ```
 
 Choose a [function-calling model](docs/providers/chat-completions.md) with forced function selection.
-Expect **12 bottles** followed by **6 remaining**. Wording varies.
+Expect **12 bottles** followed by **6 remaining**. The second answer is
+hypothetical. The count is still 12 because the only tool is a read.
 The thread keeps the previous exchange. Give each user their own thread.
 See [TypeScript setup](docs/README.md#typescript-setup) or
 [choose another provider](docs/providers/README.md).
@@ -133,6 +137,20 @@ npm run example:mcp
 Chat prints `red: 12 bottles`. MCP lists `stock` and prints `Red bottles: 12`.
 Change the count in [inventory.mjs](examples/support/inventory.mjs) and run
 both again. [More examples](docs/examples.md) · [Python offline setup](docs/python.md)
+
+## What we didn't build
+
+- **A chat UI you have to adopt.** Show a reply in your existing screen,
+  [suggest form values](docs/screen.md) or use your own confirmation dialog.
+- **A second user directory.** Keep your login and membership checks.
+  [Limit the tools each user can call](docs/http.md#per-user-tool-permissions)
+  and check record access in your service.
+- **A workflow language.** Write the reservation in your application code.
+  The same function can check stock and enforce your rules whether a request
+  comes from a button or an agent.
+- **A required agent server.** Run the agent in your existing
+  [HTTP handler](docs/http.md#serve-an-existing-agent) or
+  [NestJS application](packages/nestjs/README.md).
 
 ## Build your integration
 

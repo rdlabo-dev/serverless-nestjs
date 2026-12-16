@@ -1,7 +1,7 @@
 # Install JavaScript and TypeScript packages
 
 Install only the packages you use. MCP, NestJS and OpenTelemetry require the
-same exact version of Core. For a custom provider, start with Core alone.
+same exact version of Core. For a direct Chat Completions connection or a custom provider, start with Core alone.
 
 ```sh
 npm install @agent-inside/core
@@ -9,7 +9,7 @@ npm install @agent-inside/core
 
 | Entry point | Agent Inside packages | Additional dependencies |
 | --- | --- | --- |
-| Chat with a custom provider | [Core](../packages/core/) | None |
+| [Chat Completions](providers/chat-completions.md) or a custom provider | [Core](../packages/core/) | None |
 | Workers AI | Core | `zod@^4.5.4` |
 | Chat with AI SDK models | Core | `ai@^6.0.191 zod@^4.5.4` |
 | MCP only | Core, [MCP](../packages/mcp/) | `zod@^4.5.4` |
