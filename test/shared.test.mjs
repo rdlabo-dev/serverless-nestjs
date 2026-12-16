@@ -12,6 +12,17 @@ import { inventoryScreen, history } from '../examples/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
 
+test('chat and MCP use the current listener’s library on each request', () => {
+  const output = execFileSync(process.execPath, ['examples/music.mjs'], {
+    cwd: new URL('../', import.meta.url),
+    encoding: 'utf8',
+  });
+  assert.deepEqual(output.trim().split(/\r?\n/), [
+    'Mia | Chat: Midnight Train | MCP: Midnight Train',
+    'Leo | Chat: Paper Planes | MCP: Paper Planes',
+  ]);
+});
+
 test('a second permissioned read works offline without changing the model or MCP handler', () => {
   const output = execFileSync(process.execPath, ['examples/shared.mjs', 'shortage'], {
     cwd: new URL('../', import.meta.url),

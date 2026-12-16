@@ -1,9 +1,8 @@
 # Developer guide
 
-Start with one thing a signed-in user can already do in your app. For an
-inventory screen, use the same stock lookup as the screen and pass the
-current store from the authenticated session. The model can supply a SKU.
-Your server decides which store to query.
+Start with a screen people already use. In the [music example](../examples/music.mjs),
+the app supplies the current listener’s library through [private context](http.md#pass-private-context-to-a-read).
+The tool returns just the last saved title.
 
 | Start with | First run | Next step |
 | --- | --- | --- |
@@ -22,7 +21,7 @@ The integration guides below cover the JavaScript and TypeScript packages.
 
 [Installation and dependencies](install.md) · [Runnable examples](examples.md) · [API reference](api.md)
 
-Register the lookup with `createAgent({ model, tools: { stock } })`.
+For the [inventory walkthrough](../README.md#javascript-and-typescript), register the lookup with `createAgent({ model, tools: { stock } })`.
 Create the agent once, then open a thread
 for each conversation. Each call to `thread.run()` returns a result with the
 answer, completion status and usage. [Learn about threads](conversations.md).
