@@ -27,3 +27,4 @@ jobs:
           python3 -m pip install maturin==1.16.0
       - run: sh experiments/turn/build.sh
       - run: sh experiments/turn/native/check.sh
+      - run: python3 experiments/turn/bundle.py
