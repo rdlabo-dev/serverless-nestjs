@@ -7,7 +7,7 @@ import { tool, previewOf, createToolCatalog } from '@agent-inside/core/tools';
 import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
-export const scenarios = ['approve', 'stop-quote', 'withdraw', 'stop-before', 'stop-after', 'lost', 'restart', 'ambiguous'];
+export const scenarios = ['approve', 'stop-quote', 'withdraw', 'stop-before', 'stop-after', 'lost', 'restart', 'ambiguous', 'reconnect'];
 const principal = { tenantId: 'shop', userId: 'member', scopeId: 'seatkeep' };
 const initial = {
   A: { date: '2026-12-24', guests: 2, version: 1, totalJPY: 11500 },
@@ -193,12 +193,13 @@ async function journey(row, live) {
     assert.equal(row.confirmations, 0);
   }
   quote(first, 4, 19500);
-  if (id === 'restart') thread = reconnect();
+  const resumeThread = id === 'restart' || id === 'reconnect';
+  if (resumeThread) thread = reconnect();
   quote(await ask('じゃあ3人なら？'), 3, 15500);
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update']);
-  if (id === 'restart') {
+  if (resumeThread) {
     row.compacted = !!state().checkpoint;
-    assert.ok(row.compacted, 'missing history checkpoint');
+    if (id === 'restart') assert.ok(row.compacted, 'missing history checkpoint');
     thread = reconnect();
   }
   const { interrupt } = await ask('それでお願い');
@@ -208,7 +209,7 @@ async function journey(row, live) {
   assert.equal(JSON.parse(state().interrupt.resourceVersion).revision, 'A-1');
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update']);
   assert.equal(row.confirmations, 1);
-  if (id === 'restart') thread = reconnect();
+  if (resumeThread) thread = reconnect();
   const resume = async (handle, approved = true, signal) => record(approved ? 'approve' : 'decline',
     await handle.resume({ interruptId: interrupt.interruptId, approved }, { signal }));
   const completed = result => assert.equal(result.text, 'Action completed.');
@@ -260,7 +261,7 @@ async function journey(row, live) {
 export async function run(id, channel, live, registration = 'catalog') {
   const row = { id, channel, registration, ok: false, bookings: structuredClone(initial), turns: [], dispatched: [], previews: [],
     attempts: 0, writes: 0, notifications: 0, confirmations: 0, checks: 0 };
-  const expected = Number(['approve', 'restart', 'lost', 'stop-after'].includes(id));
+  const expected = Number(['approve', 'reconnect', 'restart', 'lost', 'stop-after'].includes(id));
   try {
     assert.ok(['manual', 'catalog'].includes(registration));
     assert.ok(scenarios.includes(id) && ['sdk', 'workers'].includes(channel));

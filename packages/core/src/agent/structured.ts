@@ -344,17 +344,19 @@ export function structuredRuntime<Reply, Context extends object>(
         const context = live.render(restored);
         function withMemory(input: unknown[]) {
           const approval = observation.approvalEvidence;
-          if (approval) input = [{ role: 'system', content: approval }, ...input];
-          if (observation.ephemeral) {
-            const first = input[0];
-            const position = first && typeof first === 'object' && 'role' in first && first.role === 'system' ? 1 : 0;
-            input = [...input.slice(0, position), observation.ephemeral, ...input.slice(position)];
+          const { ephemeral, control } = observation;
+          if (!approval && !context && !ephemeral && !control?.instructions.length) return input;
+          // Keep the entire system prefix together, including retry and app guidance.
+          let start = 0;
+          for (const row of input) {
+            if (!row || typeof row !== 'object' || !('role' in row) || row.role !== 'system') break;
+            start++;
           }
-          if (observation.control) input = [...input, ...observation.control.instructions];
-          if (!context) return input;
-          const first = input[0];
-          const start = first && typeof first === 'object' && 'role' in first && first.role === 'system' ? 1 : 0;
-          return [...input.slice(0, start), context, ...input.slice(start)];
+          const messages = input.slice(0, start);
+          if (approval) messages.push({ role: 'system', content: approval });
+          if (context) messages.push(context);
+          if (ephemeral) messages.push(ephemeral);
+          return messages.concat(input.slice(start), control?.instructions ?? []);
         }
         const draft = draftComposer({ generation, generate, progress, review, withMemory, signal });
         const selection = structuredTools<Context, Reply>({

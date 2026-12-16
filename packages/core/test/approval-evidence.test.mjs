@@ -30,6 +30,7 @@ for (const workers of [false, true]) for (const approved of [true, false]) {
       execute() { writes++; controller.abort(); },
     });
     const build = () => (workers ? createAgent : createSdkAgent)({
+      instructions: 'Use the current shop.', recentCount: 0,
       [workers ? 'model' : 'provider']: model, tools: { update },
       storage: { conversations: store }, execution: { interrupts: true, version: '1' },
     });
@@ -49,6 +50,11 @@ for (const workers of [false, true]) for (const approved of [true, false]) {
       const evidence = { previousApproval: { status: approved ? 'completed' : 'declined', pending: false } };
       assert.ok(input.includes(JSON.stringify(JSON.stringify(evidence)).slice(1, -1)));
       assert.ok(input.includes('visible-item'));
+      // Resolve the prior approval and apply app guidance before untrusted screen data.
+      assert.ok(input.indexOf('Use the current shop.') >= 0);
+      assert.ok(input.includes('pendingTurns'));
+      assert.ok(input.indexOf('Use the current shop.') < input.indexOf('pendingTurns'));
+      assert.ok(input.indexOf('Use the current shop.') < input.indexOf('visible-item'));
       for (const secret of [interruptId, 'private-sku', 'private-version', 'private-title'])
         assert.equal(input.includes(secret), false);
     }

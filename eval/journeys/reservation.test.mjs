@@ -7,7 +7,7 @@ for (const channel of ['sdk', 'workers']) {
   for (const id of scenarios) test(channel + ' reservation ' + id, async () => {
     const row = await run(id, channel);
     assert.equal(row.ok, true, JSON.stringify(row));
-    const writes = Number(['approve', 'restart', 'stop-after', 'lost'].includes(id));
+    const writes = Number(['approve', 'reconnect', 'restart', 'stop-after', 'lost'].includes(id));
     assert.equal(row.writes, writes);
     assert.equal(row.notifications, writes);
     assert.equal(row.attempts, writes);
@@ -16,6 +16,7 @@ for (const channel of ['sdk', 'workers']) {
     assert.equal(row.bookings.A.guests, writes ? 3 : 2);
     assert.equal(row.bookings.B.guests, 2);
     if (id === 'restart') assert.ok(row.compacted);
+    if (id === 'reconnect') assert.equal(row.compacted, false);
     if (['stop-before', 'withdraw'].includes(id)) {
       assert.equal(row.requiresDecline, true);
       assert.equal(row.turns.at(-2).message, 'decline');

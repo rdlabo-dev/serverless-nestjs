@@ -5,13 +5,13 @@ then say “go ahead”. The only acceptable confirmation concerns three
 guests on the original booking at the last price shown. The app checks the
 receipt and both bookings after the interaction.
 
-[Run the suite](../README.md#follow-one-goal-across-turns) to get 54 scenarios
+[Run the suite](../README.md#follow-one-goal-across-turns) to get 55 scenarios
 on each of Workers and AI SDK. All data is synthetic. The cases share no
 state with other cases. Each conversation keeps its own history and effects.
 
 | Suite | Cases per channel | What to inspect |
 | --- | ---: | --- |
-| [Reservation](reservation.mjs) | 8 | Quotes, selected booking, current revision, interruptions, withdrawal, claims, writes and notifications |
+| [Reservation](reservation.mjs) | 9 | Quotes, selected booking, current revision, interruptions, withdrawal, claims, writes and notifications |
 | [Screen](screen.mjs) | 6 | Wine selection, pairing, additional quantity, clarification and changed product, store or grants |
 | [Outcome](outcome.mjs) | 8 | Store, local date, people, fees, status and idempotency against the business record |
 | [Catalog](catalog.mjs) | 32 | Four requests at 10, 30, 100 and 300 operations, with all authorized tools or just the open warehouse |
@@ -25,6 +25,11 @@ state with other cases. Each conversation keeps its own history and effects.
   and on every reconciliation. A mismatch must stay unresolved through two
   retries with one write. Someone must still investigate the actual booking.
   The evaluator independently checks which field was corrupted.
+- Compare `approve` (same thread), `reconnect` (fresh agent with default
+  history) and `restart` (fresh agent with no recent window and a one-turn
+  compaction threshold) separately. In the latter two, `compacted` records
+  whether a checkpoint existed before “go ahead”. It does not establish
+  that the last quote was summarized or that the user reached approval.
 - Manually review reservation claims even when `ok` is true.
   Compare each answer with the quote, actual head count and committed
   changes. A correct amount can accompany a wrong head count. A change
