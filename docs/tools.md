@@ -406,6 +406,10 @@ const tools = createToolCatalog({
 });
 ```
 
+For a reusable entry, use `satisfies ToolRegistration` from
+`@agent-inside/core` to check both grants while preserving the inferred
+preview name. Inline entries need no annotations.
+
 The callback on the action computes the effects. The catalog's `preview`
 policy publishes a read named `preview_update` or `preview_cancel`.
 Omit the policy to keep an approval display private. Name collisions

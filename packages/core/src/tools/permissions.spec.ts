@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'vitest';
 import { z } from 'zod';
-import { createToolCatalog } from './permissions.js';
+import { createToolCatalog, type ToolRegistration } from './permissions.js';
 import { agentPermissions, bindTools, definePermissions, tool, type PortableRead } from './registry.js';
 import type { ToolContext } from './terminal.js';
 
@@ -55,7 +55,8 @@ test('only explicitly published action previews add a typed read', () => {
     execute() {},
   });
   const policy = { permissions: ['write'], preview: { permissions: ['view'] } } as const;
-  const catalog = createToolCatalog({ reserve: { tool: action, ...policy }, private: { tool: action, permissions: ['admin'] } });
+  const reserve = { tool: action, permissions: policy.permissions, preview: policy.preview } satisfies ToolRegistration;
+  const catalog = createToolCatalog({ reserve, private: { tool: action, permissions: ['admin'] } });
   expectTypeOf<keyof typeof catalog>().toEqualTypeOf<'reserve' | 'private' | 'preview_reserve'>();
   expectTypeOf(catalog.preview_reserve).toEqualTypeOf<PortableRead<Inventory, Omit<import('./preview.js').ToolPreview, 'revision'>, true>>();
   const aliases = { reserve: catalog.preview_reserve, preview_reserve: catalog.preview_reserve };

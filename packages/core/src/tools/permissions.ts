@@ -7,10 +7,16 @@ interface Grants {
   readonly permissions: readonly [string, ...string[]];
 }
 
-export interface ToolRegistration extends Grants {
+type Registration<S> = Grants & {
+  readonly scopes?: S;
   // Avoid contextually typing an inline tool's services as never.
   readonly tool: Pick<ToolOperation<object, false>, typeof bind | typeof delegated | typeof required>;
-}
+} & (
+  | { readonly preview?: never }
+  | { readonly tool: PortableAction<never>; readonly preview: Grants & { readonly scopes?: S } }
+);
+
+export type ToolRegistration = Registration<never>;
 
 type Registered<T> = T extends PortableRead<infer C, infer R, false, infer S, infer V>
   ? PortableRead<C, R, true, S, V>
@@ -23,15 +29,10 @@ export type ToolCatalog<T extends Record<string, ToolRegistration>> = {
     T[K]['tool'] extends PortableAction<infer C> ? PortableRead<C, Omit<ToolPreview, 'revision'>, true> : never;
 };
 
-type Registration<S> = ToolRegistration & { readonly scopes?: S } & (
-  | { readonly preview?: never }
-  | { readonly tool: PortableAction<never>; readonly preview: Grants & { readonly scopes?: S } }
-);
-
 /** Register existing tools. A preview grant publishes a separate read under preview_<name>. */
-export function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T & Record<keyof T, Registration<never>>): ToolCatalog<T>;
-export function createToolCatalog<const T extends Record<string, ToolRegistration>, C extends object>(
-  entries: T & Record<keyof T, { tool: ToolOperation<C, false> } & Registration<readonly string[]>>, options: CatalogOptions<C>,
+export function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T): ToolCatalog<T>;
+export function createToolCatalog<const T extends Record<string, Registration<readonly string[]>>, C extends object>(
+  entries: T & Record<keyof T, { tool: ToolOperation<C, false> }>, options: CatalogOptions<C>,
 ): ScopedCatalog<C>;
 export function createToolCatalog<C extends object>(
   entries: Record<string, Registration<readonly string[]>>, options?: CatalogOptions<C>,
