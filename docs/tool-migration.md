@@ -18,11 +18,14 @@ deprecation period, compatibility adapter or intermediate package release.
 
 ## Upgrade order from 0.1.0
 
-1. Update Core clients and strict event decoders first. Accept optional `title`
-   on tool events and approval interrupts. Show the title when present and
-   keep using the tool name for calls and authorization. Older Core clients
-   reject interrupts with an extra title. Leave titles unset until clients
-   have upgraded.
+1. Upgrade Core clients and event decoders **before enabling the new
+   approval flow**, even if no action has a title. The 0.1.0 client keeps
+   only the summary, interrupt ID and expiry. It silently discards
+   `changes`, `warnings` and `title`. Verify the approval screen with a
+   changed fee and a warning. Show both before enabling the decision
+   buttons. Display `title` when present and use the tool name for calls
+   and permissions. Keep old clients on the old route or disable approvals
+   for them until they can show all material effects.
 2. Update storage readers before new writers. They must understand
    `previewVersion: 1` and the budget scope of pending operations and claims.
    Follow [the cutover](#cut-over-persisted-operations) before changing tools.
