@@ -44,7 +44,7 @@ impl Events {
             }
         }
         if request.get("stop").is_some() || request.get("complete").is_some() {
-            let status = if request.get("complete").is_some() {
+            let status = if request.get("complete").is_some() || request["stop"] == "proposal" {
                 "completed"
             } else {
                 "failed"

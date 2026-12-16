@@ -590,3 +590,128 @@ fn only_machine_signals_authorize_a_bounded_generation_retry() {
         assert_eq!(next["totalTokens"], if expected.is_some() { 2 } else { 1 });
     }
 }
+
+#[test]
+fn reservation_contract() {
+    let schema = json!({"type":"object","properties":{"day":{"type":"string"},"guests":{"type":"integer"}},"required":["day","guests"],"additionalProperties":false});
+    let catalog = |kind: &str, version: &str| {
+        json!([{"name":"reserve","kind":kind,"contractVersion":version,"fields":{"when":"string"},"normalizedParameters":schema,"capabilities":{"approval":kind=="action","preview":kind=="action"}}]).to_string()
+    };
+    let raw = json!({"name":"reserve","args":{"when":"tomorrow"}});
+    let call = json!({"name":"reserve","args":{"day":"2026-12-17","guests":3}});
+    let step = |t: &mut Turn, v: Value| -> Value {
+        serde_json::from_str(&t.step_json(&v.to_string()).unwrap()).unwrap()
+    };
+    let begin = |saved: Value| json!({"value":null,"operation":"booking-1","journal":{"question":"2 to 3","saved":saved}});
+    let propose = |kind: &str| {
+        let mut t = start(4, &catalog(kind, "v1")).unwrap();
+        step(&mut t, begin(Value::Null));
+        assert_eq!(
+            step(&mut t, json!({"value":{"calls":[raw]}}))["normalize"],
+            raw
+        );
+        assert_eq!(step(&mut t, json!({"value":call["args"]}))["review"], call);
+        let next = step(&mut t, json!({"value":"accept"}));
+        assert!(next.get("execute").is_none());
+        (t, next)
+    };
+    assert_eq!(propose("proposal").1["proposal"], call);
+    let (mut t, preview) = propose("action");
+    assert_eq!(preview["preview"], call);
+    let diff = json!({"revision":"r1","changes":{"from":2,"to":3}});
+    let approval = step(&mut t, json!({"value":diff}));
+    assert_eq!(approval["approve"], call);
+    assert_eq!(approval["previewResult"], diff);
+    let pending = step(&mut t, json!({"value":false}))["pending"].clone();
+    assert_eq!(pending["call"], call);
+    assert_eq!(pending["contractVersion"], "v1");
+    assert_eq!(
+        step(
+            &mut start(4, &catalog("action", "v2")).unwrap(),
+            begin(pending.clone())
+        )["stop"],
+        "thread_conflict"
+    );
+    let resume = || {
+        let mut t = start(4, &catalog("action", "v1")).unwrap();
+        assert_eq!(step(&mut t, begin(pending.clone()))["previewResult"], diff);
+        t
+    };
+    let consent = json!({"approved":pending,"authorized":true,"valid":true,"revision":"r1"});
+    for (field, value) in [
+        ("authorized", json!(false)),
+        ("valid", json!(false)),
+        ("revision", json!("r2")),
+        ("approved", json!(false)),
+    ] {
+        let mut stale = consent.clone();
+        stale[field] = value;
+        assert!(step(&mut resume(), json!({"value":stale}))
+            .get("stop")
+            .is_some());
+    }
+    let mut t = resume();
+    let claim = step(&mut t, json!({"value":consent}))["claim"].clone();
+    assert_eq!(claim["call"], call);
+    let mut changed = consent.clone();
+    changed["approved"]["call"]["args"]["guests"] = json!(4);
+    assert_eq!(
+        step(&mut resume(), json!({"value":changed}))["stop"],
+        "confirmation_required"
+    );
+    for invalid in [
+        json!(true),
+        json!({"claimed":claim,"authorized":false,"valid":true,"revision":"r1"}),
+        json!({"claimed":claim,"authorized":true,"valid":true,"revision":"r2"}),
+    ] {
+        let mut stale = resume();
+        step(&mut stale, json!({"value":consent}));
+        assert_eq!(
+            step(&mut stale, json!({"value":invalid}))["stop"],
+            "thread_conflict"
+        );
+    }
+    let mut guests = 2;
+    let mut updates = 0;
+    let execute = step(
+        &mut t,
+        json!({"value":{"claimed":claim,"authorized":true,"valid":true,"revision":"r1"}}),
+    );
+    for operation in execute["execute"].as_array().unwrap() {
+        assert_eq!(operation, &call);
+        guests = operation["args"]["guests"].as_u64().unwrap();
+        updates += 1;
+    }
+    assert_eq!(guests, 3);
+    let mut recovered = start(4, &catalog("action", "v1")).unwrap();
+    let result = step(&mut recovered, begin(claim));
+    assert_eq!(result["reconcile"], call);
+    updates += result["execute"].as_array().map_or(0, Vec::len);
+    assert_eq!(updates, 1);
+}
+
+#[test]
+fn accepted_proposal_completes_without_dispatch() {
+    let mut turn = start(2, r#"[{"name":"suggest","kind":"proposal","fields":{}}]"#).unwrap();
+    turn.events = Some(Default::default());
+    let mut result = Value::Null;
+    for value in [
+        Value::Null,
+        json!({"calls":[{"name":"suggest","args":{}}]}),
+        json!("accept"),
+    ] {
+        result =
+            serde_json::from_str(&turn.step_json(&json!({"value":value}).to_string()).unwrap())
+                .unwrap();
+        assert!(result.get("execute").is_none() && result.get("approve").is_none());
+        assert!(!result["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "tool.started"));
+    }
+    assert_eq!(result["stop"], "proposal");
+    let end = result["events"].as_array().unwrap().last().unwrap();
+    assert_eq!(end["type"], "run.completed");
+    assert_eq!(end["status"], "completed");
+}
