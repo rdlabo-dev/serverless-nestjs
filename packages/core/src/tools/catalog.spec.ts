@@ -170,7 +170,7 @@ it('types stream consumers against the last yield and validates it before format
   tool({
     ...base,
     kind: 'action',
-    approve: () => true,
+    approval: 'not_required',
     execute,
     reply(value) {
       expectTypeOf(value).toEqualTypeOf<number | undefined>();

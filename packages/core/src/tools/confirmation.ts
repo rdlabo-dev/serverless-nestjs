@@ -5,11 +5,14 @@ import type { Interrupt } from '../transport/wire.js';
 export type { Interrupt } from '../transport/wire.js';
 import type { ToolContext } from './terminal.js';
 
-/** A server-projected description and a version identifying the operation and resource state. */
-export interface Confirmation {
-  readonly summary: string;
-  readonly version: string;
+import type { ToolPreview } from './preview.js';
+
+export class RenewApproval extends Error {
+  constructor(readonly preview: ToolPreview) {
+    super('Approval target changed');
+  }
 }
+
 export interface InterruptDecision {
   readonly interruptId: string;
   readonly approved: boolean;
@@ -28,6 +31,12 @@ export type ExecutionConfig = (
   /** Change on incompatible handler or schema updates. */
   readonly version: string;
   readonly ttlMs?: number;
+  /** Require a valid preview and human confirmation for every action. */
+  readonly requireApproval?: boolean;
+  /** Optional host model review. Continuing never satisfies human approval. */
+  readonly reviewPreview?: (
+    display: Omit<ToolPreview, 'revision'>,
+  ) => Promise<'continue' | 'stop'>;
 };
 
 export interface Pending extends Interrupt {
@@ -40,17 +49,6 @@ export interface Pending extends Interrupt {
   args: string;
 }
 
-export function confirm(value: Confirmation): Confirmation {
-  if (
-    typeof value.summary !== 'string' ||
-    !value.summary.trim() ||
-    typeof value.version !== 'string' ||
-    !value.version.trim()
-  )
-    throw new TypeError('Expected a confirmation summary and version');
-  return { summary: value.summary, version: value.version };
-}
-
 // Validate before normalizing. Storage keeps the original key order for v1 readers.
 export function approvalKey(value: unknown) {
   return canonicalJson(JSON.parse(encode(value)));
@@ -61,7 +59,7 @@ export class Pause extends Error {
     readonly nameOfTool: string,
     readonly input: string,
     readonly args: string,
-    readonly confirmation: Confirmation,
+    readonly confirmation: ToolPreview,
   ) {
     super('Awaiting confirmation');
   }
@@ -76,5 +74,5 @@ export type Reconcile<C> = (request: {
 export const reconcilers = new WeakMap<object, Reconcile<unknown>>();
 export const resumable = new WeakMap<
   object,
-  (command: Pending, context: ToolContext<unknown>, claim: () => Promise<void>, start: () => void) => Promise<string | false>
+  (command: Pending, context: ToolContext<unknown>, claim: () => Promise<void>, start: () => void, matches: (saved: ToolPreview, current: ToolPreview) => boolean) => Promise<string | false>
 >();
