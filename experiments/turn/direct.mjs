@@ -21,7 +21,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
   const step = (value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata })));
   const receipt = ({ tokens, cost }) => ({ tokens, charge: { cost } });
   const evidence = [];
-  let messages, terminal, rejected;
+  let messages, terminal, rejected, pending;
   try {
     let request = step(null, { maxTokens: limits.maxTokens });
     for (;;) {
@@ -51,6 +51,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
           continue;
         }
         if (!result.calls?.length) invalid(result.rejection ?? 'empty_generation');
+        pending = result.calls.values();
         const calls = result.calls.map(({ name, args }) => ({ name, args }));
         terminal = undefined;
         for (const call of calls) {
@@ -63,7 +64,8 @@ export async function direct({ provider, tools, instructions, limits, question, 
         }
         request = step(terminal ? { text: terminal.call.args.message } : { calls }, receipt(result));
       } else if (request.review) {
-        const call = terminal?.call ?? request.review;
+        // Reviews follow proposal order. Preserve provider IDs for Jev only.
+        const call = pending.next().value;
         const tool = terminal?.tool ?? tools[call.name];
         const kind = replyKind(tool);
         const review = kind && kind !== 'answer' ? reviewQuestion(kind) : JSON.parse(request.rubric);

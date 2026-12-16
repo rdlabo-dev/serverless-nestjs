@@ -5,7 +5,15 @@ import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { fixture, grade, instructions, tasks } from '../../eval/cases.mjs';
 import { replay, script } from '../../eval/replay.mjs';
+import { amount } from '../../packages/core/dist/usage/decimal.js';
 import { direct } from './direct.mjs';
+
+// Invalid proposals can stop a turn before it returns a usage object.
+// Use the same provider receipts for both engines, including failed attempts.
+function sum(rows, field) {
+  if (!rows.length || rows.some(row => row[field] == null)) return null;
+  return Number(amount(rows.map(row => [row[field], 1])));
+}
 
 function reported(sample) {
   const usage = sample?.usage ?? sample;
@@ -75,11 +83,11 @@ export async function compare(session, gateway, model = 'offline', maxParallelRe
       const question = task.context + '\n' + task.question;
       const signal = AbortSignal.timeout(60000);
       const start = performance.now();
-      let text, usage, error;
+      let text, error;
       try {
         const turn = engine === 'core' ? await createAgent(options).run(question, { signal })
           : await direct({ ...options, question, signal });
-        ({ text, usage, errorCode: error } = turn);
+        ({ text, errorCode: error } = turn);
       } catch (e) {
         if (!session) throw e;
         error = signal.aborted ? 'timeout' : e.code ?? e.name;
@@ -88,8 +96,7 @@ export async function compare(session, gateway, model = 'offline', maxParallelRe
       const ms = Math.round(performance.now() - start);
       const judged = grade(task, text, calls);
       rows.push({ id: task.id, engine, ...judged, success: !error && judged.success, error,
-        tokens: events.some(e => e.tokens === null) ? null : usage?.totalTokens ?? null,
-        cost: usage?.cost ?? null, ms, calls, events });
+        tokens: sum(events, 'tokens'), cost: sum(events, 'cost'), ms, calls, events });
     }
     if (!session) assert.deepEqual(wires.rust, wires.core, task.id);
   }
@@ -101,7 +108,7 @@ export function summary(rows) {
     const sample = rows.filter(row => row.engine === engine);
     const successes = sample.filter(row => row.success).length;
     const times = sample.map(row => row.ms).sort((a, b) => a - b);
-    const cost = sample.every(row => row.cost !== null) ? sample.reduce((sum, row) => sum + row.cost, 0) : null;
+    const cost = sum(sample, 'cost');
     return { engine, tasks: sample.length, successes, cost,
       costPerSuccess: successes && cost !== null ? cost / successes : null,
       p95ms: times[Math.ceil(times.length * 0.95) - 1] };

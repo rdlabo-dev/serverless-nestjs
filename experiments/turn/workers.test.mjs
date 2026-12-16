@@ -68,3 +68,35 @@ test('a QA budget error stops the run before any further calls', async () => {
   } }, 'qa', 'test'), /QA binding failed/);
   assert.equal(attempts, 1);
 });
+
+test('a malformed day is still billed and never dispatched', async () => {
+  const rows = await compare({
+    async run(_, body) {
+      if (body.questions) return {};
+      return { status: 'completed', usage: { total_tokens: 10, cost: 0.02 },
+        output: [{ type: 'function_call', name: 'active', arguments: '{"day":42}' }] };
+    },
+  }, 'qa', 'test');
+  for (const row of rows.filter(r => r.engine === 'rust')) {
+    assert.equal(row.error, 'invalid_call');
+    assert.deepEqual(row.calls, []);
+    assert.equal(row.tokens, 10);
+    assert.equal(row.cost, 0.02);
+  }
+});
+
+test('review sees the original provider call ID on both engines', async () => {
+  const proposals = [];
+  await compare({
+    async run(_, body) {
+      if (body.questions) {
+        proposals.push(body.state.proposal.calls[0]);
+        return {};
+      }
+      return { status: 'completed', usage: { total_tokens: 10, cost: 0.02 },
+        output: [{ type: 'function_call', call_id: 'x', name: 'active', arguments: '{"day":0}' }] };
+    },
+  }, 'qa', 'test');
+  assert.equal(proposals.length, 24);
+  for (const call of proposals) assert.deepEqual(call, { name: 'active', args: { day: 0 }, id: 'x' });
+});
