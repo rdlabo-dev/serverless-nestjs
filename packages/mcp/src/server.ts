@@ -116,6 +116,11 @@ function buildServer<T extends PortableTools>(
               calendar,
               context,
               permissions: grants,
+              reauthorize: auth && (async () => {
+                const current = await auth.authenticate(request);
+                if (current instanceof Response || !operation.permits(current.permissions))
+                  throw new Error('Tool permission revoked');
+              }),
               abortSignal,
               onActionStart: () => { dispatched = true; },
               onInvalidArguments: (fields) => {

@@ -1,9 +1,14 @@
+export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
+export function needsOwner(tools: object) {
+  return requiresOwner in tools || Object.values(tools).some(entry => entry && typeof entry === 'object' && requiresOwner in entry);
+}
+
 // These policies must be bound by a builder before a handler can be dispatched.
 export type SdkOptions = { permissions?: never; kind?: never; paginate?: never; approve?: never; constraints?: never };
 export type BoundOptions = SdkOptions & { needsApproval?: never };
 
 export function checkNoPermissions(options: object) {
-  if ('permissions' in options) throw new TypeError('Declare permissions with definePermissions(...).tool()');
+  if ('permissions' in options) throw new TypeError('Declare permissions with createToolCatalog()');
 }
 
 export function checkSdkOptions(tool: object) {

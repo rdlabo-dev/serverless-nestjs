@@ -246,7 +246,7 @@ function tracked<T extends { status: 'completed' | 'proposed' | 'confirmation_re
 ) {
   return async (call: ToolCall, ctx: unknown) => {
     const value = await execute(call, ctx);
-    if (value) toolOutcomes.get(call)?.(value.status, operationReceipt({ status: value.status }));
+    if (value) toolOutcomes.get(call)?.end(value.status, operationReceipt({ status: value.status }));
     return value;
   };
 }
@@ -282,7 +282,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     name,
     description,
     schema,
-    async (args, { ctx, id }: { ctx: unknown; id?: string }) => {
+    async (args, { ctx, id, reauthorize }: { ctx: unknown; id?: string; reauthorize?: () => Promise<void> }) => {
       const request = executionContext(ctx, id);
       // Receipt consumers bind a separate positional key to the invocation.
       const receipt = receiptApprovals.has(options.approve);
@@ -299,6 +299,8 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
         return outcome;
       }
       const key = step === 'claim' ? await journal!.claim(receiptKeys.get(request)) : undefined;
+      // Approval and a durable claim can both outlive a grant.
+      if (reauthorize) await reauthorize();
       if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
         throw new Error('Cancelled or expired before dispatch');
       }
@@ -320,7 +322,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     undefined,
     io,
   );
-  const execute = tracked((call, ctx) => tool.execute(call, { ctx, id: call.id }));
+  const execute = tracked((call, ctx) => tool.execute(call, { ctx, id: call.id, reauthorize: toolOutcomes.get(call)?.reauthorize }));
   const action = {
     ...tool,
     confirmation: true as const,
@@ -338,7 +340,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
         [boundary]: journal,
       } : ctx;
       const result = await execute(call, context).catch(async error => {
-        observer?.('failed', started ? unknownAction : unexecutedAction);
+        observer?.end('failed', started ? unknownAction : unexecutedAction);
         if (!started) await journal?.release();
         throw error;
       });

@@ -6,19 +6,22 @@ import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
 import { ToolKind } from '@agent-inside/core';
 import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { definePermissions, bindTools } from '@agent-inside/core/tools';
+import { definePermissions, createToolCatalog, bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider } from '../../../examples/support/local-provider.mjs';
 import { z } from 'zod';
 
 const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };
-const catalog = definePermissions({ Read: 'inventory.read', Cost: 'cost.read' });
-const stock = catalog.tool({
-  kind: ToolKind.Read,
-  description: 'stock',
-  permissions: ['inventory.read', 'cost.read'],
-  inputSchema: z.object({ sku: z.string() }),
-  execute: ({ sku }, { context }) => ({ sku, count: context.count }),
+const { stock } = createToolCatalog({
+  stock: {
+    permissions: ['inventory.read', 'cost.read'],
+    tool: tool({
+      kind: ToolKind.Read,
+      description: 'stock',
+      inputSchema: z.object({ sku: z.string() }),
+      execute: ({ sku }, { context }) => ({ sku, count: context.count }),
+    }),
+  },
 });
 const tools = { stock };
 const policy = { permissions: ['inventory.read', 'cost.read'], context: { count: 92 }, accessVersion: 'membership-1' };
@@ -57,7 +60,7 @@ test('principal, membership version and effective grants isolate even previously
   assert.equal((await thread.runStreamed('red').result).errorCode, 'thread_not_found');
   access = { ...policy, accessVersion: 'membership-2' };
   assert.equal((await agent.runStreamed('red', { principal, threadId }).result).errorCode, 'thread_not_found');
-  assert.equal(seen.length, 7);
+  assert.equal(seen.length, 8); // Seven turns and one live read.
   await assert.rejects(agent.run('red'), TypeError);
   for (const override of [
     { context: {} },
@@ -69,14 +72,14 @@ test('principal, membership version and effective grants isolate even previously
 });
 
 test('authorize after acquiring the thread lock and refresh services for each turn', async () => {
-  let count = 5;
+  let count = 4;
   let locked = false;
   const rows = new Map();
   const auth = createAuth({
     authorize: async (p) => {
       assert.ok(locked);
       assert.equal(p.scopeId, 'A');
-      return { ...policy, context: { count: count++ } };
+      return { ...policy, context: { count } };
     },
   });
   const agent = createAgent({
@@ -87,6 +90,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
       conversations: {
         async withLock(key, work) {
           locked = true;
+          count++;
           try {
             return await work();
           } finally {
@@ -190,15 +194,15 @@ test('low-level builders never discard permission declarations', () => {
 
 test('permission catalogs check registration and preserve the runtime grant intersection', async () => {
   const permissions = { Stock: 'inventory.read', Cost: 'cost.read' };
-  const { tool: define } = definePermissions(permissions);
+  const auth = definePermissions(permissions);
   const read = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 12 };
-  assert.throws(() => tool({ ...read, permissions: ['inventory.read'] }), /definePermissions/);
+  assert.throws(() => tool({ ...read, permissions: ['inventory.read'] }), /createToolCatalog/);
   permissions.Stock = 'unknown';
   for (const names of [undefined, [], ['inventory.raed'], ['inventory.read', 'unknown']]) {
-    assert.throws(() => define({ ...read, permissions: names }), TypeError);
+    assert.throws(() => bindTools(createToolCatalog({ stock: { tool: tool(read), permissions: names } }), { auth }), TypeError);
   }
-  const stock = define({ ...read, permissions: ['inventory.read', 'cost.read'] });
-  const [operation] = bindTools({ stock });
+  const catalog = createToolCatalog({ stock: { tool: tool(read), permissions: ['inventory.read', 'cost.read'] } });
+  const [operation] = bindTools(catalog, { auth });
   assert.equal(operation.permits(['inventory.read']), false);
   assert.equal(operation.permits(['cost.read', 'inventory.read']), true);
 });
@@ -337,6 +341,72 @@ test('structured definitions reject unsupported paging on registration', () => {
 
 test('spreading a protected operation into a new definition cannot strip permissions', () => {
   const read = { kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 12 };
-  const guarded = definePermissions({ Stock: 'stock' }).tool({ ...read, permissions: ['stock'] });
+  const { guarded } = createToolCatalog({ guarded: { tool: tool({ ...read }), permissions: ['stock'] } });
   assert.throws(() => tool({ ...guarded, ...read }), TypeError);
+});
+
+for (const when of ['generation', 'approval', 'resume']) {
+  test('a revoked grant during ' + when + ' stops a pending write', async () => {
+    const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
+    let granted = true, writes = 0, approvals = 0;
+    const provider = actionSdk([]);
+    const generate = provider.models.routine.doGenerate.bind(provider.models.routine);
+    provider.models.routine.doGenerate = async request => {
+      if (when === 'generation') granted = false;
+      return generate(request);
+    };
+    const auth = createAuth({ authorize: async () => ({ ...policy, permissions: granted ? ['write'] : [] }) });
+    const reserve = tool({
+      kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+      approve() {
+        approvals++;
+        if (when === 'approval' || approvals === 2) granted = false;
+        return when === 'resume' ? { summary: 'Reserve red', version: '1' } : true;
+      },
+      execute() { writes++; return 'written'; },
+    });
+    const agent = createAgent({
+      provider, auth, tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }),
+      storage: { conversations: lockedStore() },
+      execution: { version: '1', interrupts: true, checkpoints: true },
+    });
+    const thread = agent.startThread({ principal });
+    const first = await thread.run('Reserve red');
+    const result = when === 'resume'
+      ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true })
+      : first;
+    assert.equal(writes, 0);
+    assert.equal(approvals, { generation: 0, approval: 1, resume: 2 }[when]);
+    assert.equal(result.errorCode, 'forbidden');
+  });
+}
+
+test('a Workers read cannot use the membership that offered it after revocation', async () => {
+  const { workersProvider } = await import('@agent-inside/core/cloudflare');
+  let active = true, reads = 0;
+  const auth = createAuth({ authorize: async () => active ? policy : null });
+  const tools = createToolCatalog({
+    stock: {
+      permissions: ['inventory.read', 'cost.read'],
+      tool: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => ++reads }),
+    },
+  });
+  const provider = workersProvider({
+    async run(_, body) {
+      if (body.questions) {
+        const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+        const answers = body.questions.difficulty
+          ? { difficulty: choice('routine'), read: choice('stock') }
+          : { review: choice('accept') };
+        return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
+      }
+      assert.ok(body.tools.some(tool => tool.name === 'stock'));
+      active = false;
+      return { status: 'completed', output: [{ type: 'function_call', name: 'stock', arguments: '{}' }], usage: { total_tokens: 5 } };
+    },
+  }, 'offline');
+  const result = await createAgent({ provider, tools, auth }).run('Stock?', { principal });
+  assert.equal(active, false);
+  assert.equal(reads, 0);
+  assert.equal(result.errorCode, 'forbidden');
 });

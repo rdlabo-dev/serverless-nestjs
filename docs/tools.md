@@ -7,21 +7,24 @@ For a normal conversation with the protected `stock` tool below, pass `auth` to
 
 ```ts
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { draftReply, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createToolCatalog, draftReply, definePermissions, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
 const Permission = { InventoryRead: 'inventory.read' } as const;
-const { tool, isPermission } = definePermissions(Permission);
+const { isPermission } = definePermissions(Permission);
 type Shop = { name: string; count(item: string): Promise<number> };
-const stock = tool({
+const countStock = tool({
   kind: ToolKind.Read,
-  permissions: [Permission.InventoryRead],
   description: 'Count an item at the selected shop.',
   inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
   async execute({ item }, { context }: ToolContext<Shop>) {
     return { stock: await context.count(item) };
   },
+});
+
+const { stock } = createToolCatalog({
+  stock: { tool: countStock, permissions: [Permission.InventoryRead] },
 });
 
 // Resolve access from the trusted request context on every turn.
@@ -90,7 +93,7 @@ const tools = {
 Supply only observations authorized for this request. An unknown `readTurn` index or explicit null passes `undefined` to
 `project`. Omitting the field fails validation. No other turn is substituted.
 These are unpermissioned reads. Keep private history in chat and use
-`permissions.tool` for catalogs that require declared permissions.
+`createToolCatalog` for tools that require declared permissions.
 
 ## Portable tools
 
@@ -116,7 +119,7 @@ export const operations = bindTools(tools);
 ```
 
 For [Agent Inside Auth](../packages/auth/README.md), register every protected
-tool with `definePermissions(Permission).tool` as in the screen example above.
+tool with `createToolCatalog` as in the screen example above.
 All listed permissions are required. Multiple tools can share them.
 Plain `tool()` rejects permission declarations.
 Raw `bindTools` adapters should filter using `operation.permits(permissions)`
@@ -194,23 +197,38 @@ in the request and verify the record, unit and business constraints in the tool.
 ## Share a catalog across requests
 
 If `inventory.read` grants the same access to every authorized stock lookup,
-start with `definePermissions` and supply the same auth policy to the agent
-and MCP server. If a stock lookup also depends on the warehouse in its
-validated arguments, `createToolCatalog` lets you filter discovery with
-`visible` and check that warehouse with `authorize` on every call.
-Keep enforcement in the inventory service as well.
+use a permission map as in the [authentication example](../packages/auth/README.md#share-one-policy-across-chat-and-mcp).
+For access that depends on the target record, supply a second argument to
+`createToolCatalog`. This form binds the tools to the authenticated owner.
+Keep user data and services in the request context. The owner-scoped form
+accepts reads and actions. Register each read once to keep its direct
+invocation bound to one permission policy.
 
-Use `createToolCatalog` from `@agent-inside/core/tools` when many operations
-share the same target checks. Register each group synchronously at startup.
-A group receives a typed `RegisterTool<Context, Permission>` function. Each
-definition supplies a name, kind, permission, description, object input schema
-and executor. Keep user data and services in the request context.
+```ts
+import { createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
+import { z } from 'zod';
 
-Declare a single `permission` per definition. Put access checks in `authorize`
-and pass approval to `catalog.access(services, approve)`. Registration rejects
-`permissions`, `approve`, `needsApproval`, `constraints` and `reconcile`, including
-options copied from another tool. Actions can set `reply` for chat and
-`toModelOutput` for MCP. They can supply `prepare` in place of `execute`. Only reads support `paginate`.
+type Services = {
+  permissions: readonly string[];
+  canRead(sku: string): Promise<boolean>;
+  count(sku: string): Promise<number>;
+};
+const stock = tool({
+  kind: 'read',
+  description: 'Count stock by SKU',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: ({ sku }, { context }: ToolContext<Services>) => context.count(sku),
+});
+const entries = { stock: { tool: stock, permissions: ['inventory.read'] } } as const;
+const catalog = createToolCatalog<typeof entries, Services>(entries, {
+  visible: (rule, services) => rule.permissions.every(name => services.permissions.includes(name)),
+  async authorize(rule, input, services) {
+    if (typeof input.sku !== 'string' || !(await services.canRead(input.sku))) {
+      throw new Error('Access denied');
+    }
+  },
+});
+```
 
 Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
 chat, create the agent once with `tools: catalog.tools`. Bind the conversation
@@ -249,14 +267,13 @@ For a user who can edit just one of several shops, use these checks.
    denial. Return nothing on success. Any returned value, including a boolean,
    fails the check. The optional `scope(services, work)` can route those reads to the
    primary database.
-3. For an action with additional target checks, use `prepare` in place of
-   `execute`. It reads current records and returns a function that accepts
-   the idempotency key and performs the write. Keep all side effects inside
-   the returned function.
-4. The runtime checks the target before requesting approval. It discards
-   that first function. After consuming approval it checks access and prepares
-   the action again. Only the second function can run. For simple actions
-   the runtime calls `execute(input, services, key)` after the access checks.
+3. For an action, check the target in `authorize`. Keep the tool's `approve`
+   check read-only. It must return `true` both before and after host approval.
+   The host must also supply an approval callback through
+   `catalog.access(services, approve)`. Only return a key after verifying a
+   trusted approval for this operation and its validated arguments.
+4. After approval, the runtime checks access again before dispatch. Use
+   `execute(input, { context, idempotencyKey })` to apply the approved change.
 
 Enforce ownership, revisions and idempotency in the business transaction.
 Select public fields for standalone and MCP calls with `toModelOutput`.
@@ -307,7 +324,7 @@ The default managed loop can read three 8 KiB pages and answer in four steps.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
 
-For a read registered with `tool`, `permissions.tool` or `createToolCatalog` returning a large JSON value, set `paginate: true` on
+For a read returning a large JSON value, set `paginate: true` on
 its definition. Chat and MCP tools then accept an optional `cursor` and
 return the same pages. Trusted `catalog.read` calls still validate and
 authorize the original input and return the complete result. Leave this

@@ -11,7 +11,7 @@ import { RunContext } from './run-context.js';
 import type { Observer } from '../conversation/event-types.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
 import { start, type AgentInput, type MediaInput } from './input.js';
-import { loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
+import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
 import { memoryThreadStore, stateStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
 
@@ -116,6 +116,12 @@ export function bindAgent(
         const { key, context, allowedTools } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+        // Do not let an in-flight model response reuse a grant after membership changes.
+        if (authorize) observation.reauthorize = async () => {
+          const current = await authorize(lock ?? run.runId);
+          signal.throwIfAborted();
+          if (current?.key !== key) throw new AccessRevoked();
+        };
         const policy = options.execution?.checkpoints;
         run.restoreIdentity(session.state);
         let media = attachments && tiers ? { ...attachments, tiers } : undefined;
@@ -147,6 +153,8 @@ export function bindAgent(
             allowedTools: allowedTools === runtime.names ? undefined : allowedTools,
           });
         } catch (error) {
+          if (error instanceof TurnError && error.cause instanceof AccessRevoked)
+            return finishTurn(id, error, { errorCode: 'forbidden' });
           if (error instanceof TurnError && error.cause instanceof ExpiredAttachment)
             return finishTurn(id, error, { errorCode: 'thread_conflict' });
           if (error instanceof TurnError && error.cause instanceof Pause) {

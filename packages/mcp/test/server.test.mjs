@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -310,27 +310,31 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
     name: 'shop',
     version: '1',
     auth,
-    tools: {
-      stock: catalog.tool({
-        kind: ToolKind.Read,
-        inputSchema,
-        description: 'Stock',
+    tools: createToolCatalog({
+      stock: {
         permissions: ['inventory.read'],
-        execute: (_, { context }) => {
-          calls++;
-          return { subject: context.subject, scopeId: context.scopeId };
-        },
-      }),
-      hidden: catalog.tool({
-        kind: ToolKind.Read,
-        inputSchema,
-        description: 'Hidden',
+        tool: tool({
+          kind: ToolKind.Read,
+          inputSchema,
+          description: 'Stock',
+          execute: (_, { context }) => {
+            calls++;
+            return { subject: context.subject, scopeId: context.scopeId };
+          },
+        }),
+      },
+      hidden: {
         permissions: ['inventory.write'],
-        execute: () => {
-          throw Error('hidden');
-        },
-      }),
-    },
+        tool: tool({
+          kind: ToolKind.Read,
+          inputSchema,
+          description: 'Hidden',
+          execute: () => {
+            throw Error('hidden');
+          },
+        }),
+      },
+    }),
   });
   const override = { context: { subject: 'bob' }, allowedTools: ['hidden'] };
   assert.equal((await server.handle(new Request(url), override)).status, 401);
@@ -382,12 +386,16 @@ test('manual grants never cross between protected and unmarked operations', asyn
     version: '1',
     tools: {
       stock: read(() => calls.push('stock')),
-      price: definePermissions({ Price: 'price.read' }).tool({
-        kind: ToolKind.Read,
-        description: 'Price',
-        inputSchema,
-        permissions: ['price.read'],
-        execute: () => calls.push('price'),
+      ...createToolCatalog({
+        price: {
+          permissions: ['price.read'],
+          tool: tool({
+            kind: ToolKind.Read,
+            description: 'Price',
+            inputSchema,
+            execute: () => calls.push('price'),
+          }),
+        },
       }),
     },
   });
@@ -434,31 +442,27 @@ test('shared guards keep their schema and reject another shop before dispatch ov
 });
 
 test('a shared catalog isolates read-only and write connections', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   const writes = [];
-  const catalog = createToolCatalog({
-    register: [
-      (add) =>
-        add({
-          name: 'order',
-          kind: 'action',
-          permission: 'order',
-          description: 'Order',
-          inputSchema,
-          async execute(input, ctx, key) {
-            writes.push([ctx.user, key, input.wine]);
-          },
-        }),
-    ],
-    visible: (_, ctx) => ctx.member,
+  const order = tool({
+    kind: 'action',
+    description: 'Order',
+    inputSchema,
+    approve: ({ wine }) => wine === 'red',
+    async execute(input, { context, idempotencyKey }) {
+      writes.push([context.user, idempotencyKey, input.wine]);
+    },
+  });
+  const catalog = createToolCatalog({ order: { tool: order, permissions: ['order', 'stock.write'] } }, {
+    visible: (rule, ctx) => rule.permissions.every(name => ctx.grants.includes(name)),
     authorize: async () => {},
   });
   const server = createMcpServer({ name: 'shop', version: '1', catalog });
-  const reader = await connect(t, server, { user: 'A', member: true });
+  const grants = ['order', 'stock.write'];
+  const reader = await connect(t, server, { user: 'A', grants });
   const writer = await connect(
     t,
     { handle: (req, ctx) => server.handle(req, ctx, async () => 'receipt') },
-    { user: 'B', member: true },
+    { user: 'B', grants },
   );
   assert.deepEqual((await reader.listTools()).tools, []);
   assert.deepEqual(
@@ -466,19 +470,20 @@ test('a shared catalog isolates read-only and write connections', async (t) => {
     ['order'],
   );
   await assert.rejects(call(reader, 'order'));
+  await call(writer, 'order', { wine: 'blue' });
+  assert.deepEqual(writes, []);
   await call(writer, 'order');
   assert.deepEqual(writes, [['B', 'receipt', 'red']]);
 });
 
 test('a catalog read over 1 MiB remains accessible only while authorized', async t => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   let allowed = true;
   let data = 'a'.repeat(1080000);
-  const catalog = createToolCatalog({
-    register: [add => add({
-      name: 'report', kind: 'read', permission: 'read', description: 'Report',
-      inputSchema, paginate: true, async execute() { return { data }; },
-    })],
+  const report = tool({
+    kind: 'read', description: 'Report',
+    inputSchema, paginate: true, async execute() { return { data }; },
+  });
+  const catalog = createToolCatalog({ report: { tool: report, permissions: ['read'] } }, {
     visible: () => true,
     async authorize() { if (!allowed) throw new Error('denied'); },
   });
@@ -514,14 +519,14 @@ test('lost action responses are distinct from failed approvals', async t => {
 });
 
 test('losing permission after approval stops before dispatch', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   let allowed = true;
   let writes = 0;
-  const catalog = createToolCatalog({
-    register: [add => add({
-      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
-      async execute() { writes++; },
-    })],
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema,
+    approve: () => true,
+    async execute() { writes++; },
+  });
+  const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }, {
     visible: () => true,
     async authorize() { if (!allowed) throw Error('denied'); },
   });
@@ -536,13 +541,13 @@ test('losing permission after approval stops before dispatch', async (t) => {
 });
 
 test('a catalog write that loses its response reports an unknown outcome', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   const keys = [];
-  const catalog = createToolCatalog({
-    register: [add => add({
-      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
-      async execute(input, ctx, key) { keys.push(key); throw Error('lost response'); },
-    })],
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema,
+    approve: () => true,
+    async execute(_, { idempotencyKey }) { keys.push(idempotencyKey); throw Error('lost response'); },
+  });
+  const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }, {
     visible: () => true,
     async authorize() {},
   });
@@ -556,11 +561,12 @@ test('a catalog write that loses its response reports an unknown outcome', async
 });
 
 test('the catalog resolves the same business date for host reads and MCP', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
-  const read = { name: 'sales', kind: 'read', permission: 'read', description: 'Sales',
-    inputSchema: z.strictObject({ date: z.iso.date() }), execute: async input => input };
-  const catalog = createToolCatalog({
-    register: [add => add(read)], visible: () => true, async authorize() {},
+  const sales = tool({
+    kind: 'read', description: 'Sales',
+    inputSchema: z.strictObject({ date: z.iso.date() }), execute: async input => input,
+  });
+  const catalog = createToolCatalog({ sales: { tool: sales, permissions: ['read'] } }, {
+    visible: () => true, async authorize() {},
     calendar: ctx => ({ today: ctx.today }),
   });
   const server = createMcpServer({ name: 'shop', version: '1', catalog });
@@ -568,7 +574,7 @@ test('the catalog resolves the same business date for host reads and MCP', async
     const ctx = { today };
     const input = { date: 'today' };
     const client = await connect(t, server, ctx);
-    assert.deepEqual(await catalog.read(read, input, ctx), { date: today });
+    assert.deepEqual(await catalog.read(sales, input, ctx), { date: today });
     assert.deepEqual((await call(client, 'sales', input)).structuredContent, { date: today });
   }
 });
@@ -626,4 +632,26 @@ test('validation runs once before paging and failed projections keep writes fina
   assert.equal(validations, 1);
   assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed' });
   assert.equal(writes, 1);
+});
+
+test('a bearer grant revoked during action approval cannot dispatch a write', async t => {
+  let granted = true, writes = 0;
+  const server = createMcpServer({
+    name: 'shop', version: '1',
+    auth: { async authenticate() { return { context: {}, permissions: granted ? ['write'] : [] }; } },
+    tools: createToolCatalog({
+      reserve: {
+        permissions: ['write'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema,
+          approve() { granted = false; return true; },
+          execute() { writes++; return 1; },
+        }),
+      },
+    }),
+  });
+  const result = await call(await connect(t, server), 'reserve');
+  assert.equal(writes, 0);
+  assert.equal(result.isError, true);
+  assert.doesNotMatch(JSON.stringify(result), /outcome_unknown/);
 });

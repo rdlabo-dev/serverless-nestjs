@@ -1,3 +1,4 @@
+export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
 import { cursorDescription, cursorLimit } from './tools/result-page.js';
 
@@ -8,7 +9,6 @@ export {
   definePermissions,
   bindTools,
   type PermissionCatalog,
-  type PermissionedTool,
   type PortableRead,
   type GuardedReads,
   type PortableAction,
@@ -21,6 +21,6 @@ export type { ActionContext, ToolContext, ActionProjection } from './tools/termi
 export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
-export { createToolCatalog, type CatalogAccess, type CatalogRequest, type CatalogTools, type ToolCatalog, type RegisterTool } from './tools/collection.js';
 export { pageToolResult } from './tools/result-page.js';
 export const pageCursor = z.string().max(cursorLimit).nullish().describe(cursorDescription);
+export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';

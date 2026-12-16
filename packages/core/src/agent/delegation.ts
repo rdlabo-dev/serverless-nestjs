@@ -56,8 +56,8 @@ export function asTool(child: object, options: { description: string; action?: s
           if (reason === 'budget_exceeded') parent.budgetStopped = true;
           // The parent can observe the stop reason without exposing a child's error to the model.
           if (reason === 'budget_exceeded' || reason === 'max_steps' || reason === 'cancelled')
-            toolOutcomes.get(call)?.(reason);
-          else if (reason === 'error') toolOutcomes.get(call)?.('failed');
+            toolOutcomes.get(call)?.end(reason);
+          else if (reason === 'error') toolOutcomes.get(call)?.end('failed');
         }, undefined, io);
       const dispatch = (call: ToolCall) => execute(call, call);
       if (!action) return { ...definition, read: dispatch };
@@ -70,7 +70,7 @@ export function asTool(child: object, options: { description: string; action?: s
             await dispatch(call);
             if (dispatches.get(call)?.parent.budgetStopped) return;
           } catch (error) {
-            if (error instanceof Pause) toolOutcomes.get(call)?.('confirmation_required');
+            if (error instanceof Pause) toolOutcomes.get(call)?.end('confirmation_required');
             throw error;
           }
           // Only a Pause is a valid outcome. A child answer is no evidence of a write.
