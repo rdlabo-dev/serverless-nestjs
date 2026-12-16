@@ -27,13 +27,13 @@ The [replay script](replay.mjs) builds answers from lookup results. Live routing
 | ID | Expected behavior | Test |
 | --- | --- | --- |
 | A01 | Both the active and cancelled reservation counts have supporting evidence. | [N005](cases.mjs) |
-| A02 | The next lookup uses the corrected date. | [Provider](../typescript/core/test/provider.test.mjs) |
-| A03 | New information during review invalidates the old proposal. | [Provider](../typescript/core/test/provider.test.mjs) |
-| A04 | A request to check again triggers a fresh read of the same record. | [Provider](../typescript/core/test/provider.test.mjs) |
+| A02 | The next lookup uses the corrected date. | [Provider](../sdk/typescript/core/test/provider.test.mjs) |
+| A03 | New information during review invalidates the old proposal. | [Provider](../sdk/typescript/core/test/provider.test.mjs) |
+| A04 | A request to check again triggers a fresh read of the same record. | [Provider](../sdk/typescript/core/test/provider.test.mjs) |
 | A05 | The reviewer rejects a guest count lookup before dispatch. Only the reservation count is fetched. | [Grading](grade.test.mjs) |
 | A06 | A false model claim cannot overwrite the outcome of a write. | [Grading](grade.test.mjs) |
-| A07 | An old approval cannot authorize a new request. | [Durability](../typescript/core/test/durable.test.mjs) |
-| A08 | Cancellation reaches an active read and the observer records completion once. | [Execution](../typescript/core/test/execution.test.mjs) |
+| A07 | An old approval cannot authorize a new request. | [Durability](../sdk/typescript/core/test/durable.test.mjs) |
+| A08 | Cancellation reaches an active read and the observer records completion once. | [Execution](../sdk/typescript/core/test/execution.test.mjs) |
 | A09 | When the date or week is unclear, ask only for the missing detail and skip lookups. | [E001 through E004](cases.mjs) and [grading](grade.test.mjs) |
 | A10 | Completed reads remain traceable after a step or token limit stops the turn. | [Grading](grade.test.mjs) |
 

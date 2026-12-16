@@ -5,7 +5,7 @@ import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog } from '@agent-inside/core/tools';
-import { lockedStore } from '../typescript/core/test/action-fixture.mjs';
+import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { fixture } from './effect-fixture.mjs';
 import { replay } from './replay.mjs';
 

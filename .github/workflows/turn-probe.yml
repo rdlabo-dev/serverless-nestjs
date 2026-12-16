@@ -4,16 +4,16 @@ on:
   pull_request:
     paths:
       - 'runtime/**'
-      - 'python/**'
+      - 'sdk/python/**'
       - 'examples/python/**'
       - 'test/native/**'
       - 'test/fixtures/tool-contract/**'
       - 'examples/typescript/support/**'
-      - 'typescript/core/src/**'
-      - 'typescript/core/turn.wasm'
-      - 'typescript/core/worker.mjs'
-      - 'typescript/core/build-wasm.mjs'
-      - 'typescript/core/package.json'
+      - 'sdk/typescript/core/src/**'
+      - 'sdk/typescript/core/turn.wasm'
+      - 'sdk/typescript/core/worker.mjs'
+      - 'sdk/typescript/core/build-wasm.mjs'
+      - 'sdk/typescript/core/package.json'
       - 'eval/**'
       - '.github/workflows/turn-probe.yml'
 permissions:

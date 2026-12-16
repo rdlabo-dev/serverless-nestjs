@@ -17,7 +17,7 @@ clients on the old route until the screen shows the full decision.
 See [upgrade order](tool-migration.md#upgrade-order-from-010).
 
 For a normal conversation with the protected `stock` tool below, pass `auth` to
-`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
@@ -133,7 +133,7 @@ export const tools = { inventory };
 export const operations = bindTools(tools);
 ```
 
-For [Agent Inside Auth](../typescript/auth/README.md), register every protected
+For [Agent Inside Auth](../sdk/typescript/auth/README.md), register every protected
 tool with `createToolCatalog` as in the screen example above.
 All listed permissions are required. Multiple tools can share them.
 Plain `tool()` rejects permission declarations.
@@ -160,7 +160,7 @@ a handler returning `undefined`. The callback receives only declared top-level f
 names and can receive an empty array for an object-level error. Actions
 enforce approval and the [same output policy](conversations.md#actions-and-existing-tools).
 Adapters must authenticate callers and select authorized tools themselves.
-For Streamable HTTP, pass the same map to [createMcpServer](../typescript/mcp/README.md).
+For Streamable HTTP, pass the same map to [createMcpServer](../sdk/typescript/mcp/README.md).
 The MCP adapter leaves model execution and accounting to the external client.
 
 Use `tool` from `@agent-inside/core` to define every local operation. The
@@ -208,7 +208,7 @@ in the request and verify the record, unit and business constraints in the tool.
 ## Share a catalog across requests
 
 If `inventory.read` grants the same access to every authorized stock lookup,
-use a permission map as in the [authentication example](../typescript/auth/README.md#share-one-policy-across-chat-and-mcp).
+use a permission map as in the [authentication example](../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp).
 For access that depends on the target record, supply a second argument to
 `createToolCatalog`. This form binds the tools to the authenticated owner.
 Keep user data and services in the request context. The owner-scoped form

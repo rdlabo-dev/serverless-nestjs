@@ -14,7 +14,7 @@ Keep credentials, customer data and paid calls out of tests.
 
 ## Make a change
 
-- Start with the [source map](typescript/core/src/README.md). Keep application permissions and business rules in host tools.
+- Start with the [source map](sdk/typescript/core/src/README.md). Keep application permissions and business rules in host tools.
 - Add a failing case that captures the user's observable outcome. For a shared API, exercise both the AI SDK path and the direct Workers path. Cover rejected calls and repeated writes where applicable.
 - Check public imports and types in a consumer example. Run `npm run api:update` and review the resulting [declarations](test/api/) for intentional API changes. Update the [guide](docs/README.md) and runnable examples when behavior changes.
 - Run `npm run verify` for types, build, public API tests, internal tests and offline evaluation. Report live measurements separately if available.

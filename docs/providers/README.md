@@ -198,7 +198,7 @@ from `@agent-inside/core/ai-sdk` so TypeScript infers the decision input and sig
 
 ## Verify attachment support
 
-After building, run `node --test typescript/core/test/media-providers.test.mjs`.
+After building, run `node --test sdk/typescript/core/test/media-providers.test.mjs`.
 This checks the serialized requests from OpenAI Chat and Responses, Gemini,
 Vertex Express, Anthropic and OpenRouter with an offline transport. It covers
 JPEG, PNG, ordered pairs, action and answer review, and refusal to execute

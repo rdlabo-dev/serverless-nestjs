@@ -4,9 +4,8 @@ on:
   pull_request:
     paths:
       - 'runtime/**'
-      - 'python/**'
+      - 'sdk/python/**'
       - 'examples/python/**'
-      - 'typescript/core/src/loop/prompts.ts'
       - 'test/fixtures/tool-contract/**'
       - 'package.json'
       - 'LICENSE'
@@ -20,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        # Release calls inherit the tag push event and need both artifacts.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -46,9 +46,9 @@ jobs:
           fi
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
-          cd python
+          cd sdk/python
           maturin build --release --locked \
-            --interpreter python --out ../wheels "$@"
+            --interpreter python --out ../../wheels "$@"
       - name: Verify the installed wheel with and without the chat extra
         run: |
           python -m venv "$RUNNER_TEMP/consumer"
@@ -71,12 +71,12 @@ jobs:
           assert 'chat' in dist.metadata.get_all('Provides-Extra', [])
           PY
           python -I examples/python/inventory.py
-          python -I python/tests/test_agent.py
+          python -I sdk/python/tests/test_agent.py
           python -I examples/python/recovery.py
           python -m pip install "$1[chat]"
           python -m pip check
           python -I -c 'import httpx'
-          python -I python/tests/test_openai_compatible.py
+          python -I sdk/python/tests/test_openai_compatible.py
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ runner.os == 'Linux' && 'linux' || 'macos' }}

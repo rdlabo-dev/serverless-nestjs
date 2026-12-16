@@ -79,7 +79,7 @@ test('manual names can select only unprotected operations', () => {
 
 test('delegation stays within the parent lifetime, token, membership and current parent scopes', async () => {
   const { can_delegate } = await import('./dist/turn_probe.js');
-  const { personalTokens } = await import('../../typescript/auth/dist/tokens.js');
+  const { personalTokens } = await import('../../sdk/typescript/auth/dist/tokens.js');
   const now = Date.now(), full = ['read', 'detail', 'tokens.issue'];
   const base = { now, expiresAt: now + 60000, parentExpiresAt: now + 60000,
     requested: ['read'], required: ['read'], scopes: full, current: full, active: full };

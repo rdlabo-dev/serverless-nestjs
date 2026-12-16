@@ -22,10 +22,10 @@ without changing the fixture. Incompatible contracts get a new version.
 
 - [Permission and approval tests](shared.test.mjs) exercise the same action
   through an authenticated agent, thread, standalone binding and MCP.
-- [Thread snapshot v1](../typescript/core/test/snapshot.v1.json) is the
-  persistence fixture. [Durability tests](../typescript/core/test/durable.test.mjs)
+- [Thread snapshot v1](../sdk/typescript/core/test/snapshot.v1.json) is the
+  persistence fixture. [Durability tests](../sdk/typescript/core/test/durable.test.mjs)
   cover rejection, expiry, reconciliation and abandoned streams.
-- [Execution tests](../typescript/core/test/execution.test.mjs) cover recovery,
+- [Execution tests](../sdk/typescript/core/test/execution.test.mjs) cover recovery,
   steering, cancellation, non-disclosure, rejection events and metering.
 - `npm run verify` additionally checks library internals, including encrypted
   records, missing transcript targets, bounded compaction and error accounting.
@@ -34,13 +34,13 @@ without changing the fixture. Incompatible contracts get a new version.
 
 | Condition | Required outcome | Offline coverage |
 | --- | --- | --- |
-| A write succeeds before save fails | Reconcile by key, avoid another write | [Durable](../typescript/core/test/durable.test.mjs) |
-| Caller cancels or abandons progress during a save failure | Keep the debit and allow only authorized read discard | [Execution](../typescript/core/test/execution.test.mjs) |
-| A reviewer identifies a correction | Preserve source text and private candidate IDs across two restarts | [Durable](../typescript/core/test/durable.test.mjs) |
-| Pressure from a large read | Reduce earlier evidence before dropping dialogue | [Live history](../typescript/core/src/context/live-evidence.spec.ts) |
-| A shorter summary costs more tokens | Keep the previous boundary and account for the attempt | [Managed](../typescript/core/src/agent/managed.spec.ts) |
-| An encrypted conversation expires or cannot authenticate | Omit or reject the complete record | [Runtime](../typescript/core/test/runtime.test.mjs) |
-| Ambiguous receipt or missing exchange | Reject the snapshot before dispatch | [Wire cases](../typescript/core/test/snapshot-cases.v1.json) |
+| A write succeeds before save fails | Reconcile by key, avoid another write | [Durable](../sdk/typescript/core/test/durable.test.mjs) |
+| Caller cancels or abandons progress during a save failure | Keep the debit and allow only authorized read discard | [Execution](../sdk/typescript/core/test/execution.test.mjs) |
+| A reviewer identifies a correction | Preserve source text and private candidate IDs across two restarts | [Durable](../sdk/typescript/core/test/durable.test.mjs) |
+| Pressure from a large read | Reduce earlier evidence before dropping dialogue | [Live history](../sdk/typescript/core/src/context/live-evidence.spec.ts) |
+| A shorter summary costs more tokens | Keep the previous boundary and account for the attempt | [Managed](../sdk/typescript/core/src/agent/managed.spec.ts) |
+| An encrypted conversation expires or cannot authenticate | Omit or reject the complete record | [Runtime](../sdk/typescript/core/test/runtime.test.mjs) |
+| Ambiguous receipt or missing exchange | Reject the snapshot before dispatch | [Wire cases](../sdk/typescript/core/test/snapshot-cases.v1.json) |
 
 Use the [schema](fixtures/thread-snapshot.v1.schema.json) and wire cases together.
 Schema validation alone cannot enforce the relationships between receipt

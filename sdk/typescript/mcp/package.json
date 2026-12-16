@@ -1,0 +1,48 @@
+{
+  "name": "@agent-inside/mcp",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Serve Agent Inside tools over MCP Streamable HTTP.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rdlabo-dev/agent-inside.git",
+    "directory": "sdk/typescript/mcp"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@agent-inside/core": "0.1.0",
+    "zod": "^4.5.4"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && npm run verify:built",
+    "verify": "npm test",
+    "verify:built": "tsc -p test/tsconfig.json && node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  }
+}

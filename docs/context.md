@@ -20,7 +20,7 @@ It also affects which recent turns the model sees verbatim. With
 pending messages, summaries and relevant past observations. Start a new
 thread when you need a conversation without prior context.
 
-[Compaction](../typescript/core/src/context/compaction.ts) keeps the newest three turns outside the
+[Compaction](../sdk/typescript/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of
 serialized older text, whichever comes first. To change either threshold,
 set `compaction` on `createAgent` or on `createStructuredAgent` for
@@ -134,9 +134,9 @@ the wording of a question cannot pull an older instruction across a gap.
 An exact identifier such as a parcel number can fall outside that window.
 For a known need, supply an AI SDK `recall` policy with `activeBudget` and
 `searchable`, or set `searchable` or `subjects` on `transcriptFormat`.
-[Keyword matching](../typescript/core/src/context/recall.ts) can select an
+[Keyword matching](../sdk/typescript/core/src/context/recall.ts) can select an
 unrelated turn with similar phrasing. Project only authorized text.
-[Final packing](../typescript/core/src/context/history.ts) keeps that archive group together or drops
+[Final packing](../sdk/typescript/core/src/context/history.ts) keeps that archive group together or drops
 it together. The byte limit applies to the history envelope, excluding
 system instructions, schemas, in-turn feedback and output.
 

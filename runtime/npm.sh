@@ -9,9 +9,9 @@ rustc --edition=2021 --target wasm32-unknown-unknown --crate-type cdylib -C opt-
 rustc --edition=2021 --cfg bindings npm.rs -o target/bindings
 target/bindings > target/abi.ts
 if [ "${1:-}" = --check ]; then
-  cmp target/abi.ts ../typescript/core/src/loop/abi.ts
-  cmp target/turn.wasm ../typescript/core/turn.wasm
+  cmp target/abi.ts ../sdk/typescript/core/src/loop/abi.ts
+  cmp target/turn.wasm ../sdk/typescript/core/turn.wasm
 else
-  cp target/abi.ts ../typescript/core/src/loop/abi.ts
-  install -m 644 target/turn.wasm ../typescript/core/turn.wasm
+  cp target/abi.ts ../sdk/typescript/core/src/loop/abi.ts
+  install -m 644 target/turn.wasm ../sdk/typescript/core/turn.wasm
 fi

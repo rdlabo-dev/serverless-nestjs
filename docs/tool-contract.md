@@ -107,7 +107,7 @@ An action used three. No permission-restricted tool was visible to an
 unauthorized principal. The optional host review callback is disabled
 in this comparison.
 
-The [provider tests](../typescript/core/test/media-providers.test.mjs) inject
-responses into real SDK serializers. The [Lambda test](../typescript/core/test/lambda-approval.test.mjs)
+The [provider tests](../sdk/typescript/core/test/media-providers.test.mjs) inject
+responses into real SDK serializers. The [Lambda test](../sdk/typescript/core/test/lambda-approval.test.mjs)
 uses local processes with a shared locking store to verify cold starts,
 identity isolation and concurrent resume. Neither test needs live credentials.

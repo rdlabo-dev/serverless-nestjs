@@ -92,7 +92,7 @@ return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt
 
 ## Per-user tool permissions
 
-For the [shared authorization policy](../typescript/auth/README.md), supply a verified
+For the [shared authorization policy](../sdk/typescript/auth/README.md), supply a verified
 `principal` instead of manual context, scope or tool names. The server resolves
 permissions after acquiring the thread lock. It partitions stored history by
 principal, access version, permissions and available tools. Use a new access

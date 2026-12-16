@@ -60,9 +60,8 @@ an external service.
 ## Install from source
 
 On macOS or Linux, start with CPython 3.12, `venv`,
-stable Rust and a system linker. Keep the full checkout because Rust embeds
-the [prompt catalog](../typescript/core/src/loop/prompts.ts). This build
-needs no Node.js, npm or Wasm toolchain.
+stable Rust and a system linker. The [prompt catalog](../runtime/src/prompts.json) ships with the Rust crate.
+Building the wheel requires no TypeScript checkout, Node.js or Wasm toolchain.
 
 ```sh
 git clone https://github.com/rdlabo-dev/agent-inside.git
@@ -71,10 +70,10 @@ work=$(mktemp -d)
 python3.12 -m venv "$work/env"
 . "$work/env/bin/activate"
 python -m pip install maturin==1.16.0
-cd python
+cd sdk/python
 maturin build --release --locked \
   --interpreter "$work/env/bin/python" --out "$work/wheels"
-cd ..
+cd ../..
 python -m pip install --no-index "$work"/wheels/*.whl
 python -I examples/python/inventory.py
 ```
@@ -235,4 +234,4 @@ a scope prevents approval and reconciliation of an existing operation.
   `journal.reconcile(call)` can look up the receipt without another write.
 
 See the [journal protocol](../runtime/README.md#resume-a-pending-approval)
-and the [SQLite reservation tests](../python/tests/test_agent.py).
+and the [SQLite reservation tests](../sdk/python/tests/test_agent.py).

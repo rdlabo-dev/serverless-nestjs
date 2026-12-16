@@ -25,7 +25,7 @@ function addBinding(source) {
   run(runtime, 'cargo', ['build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '--target-dir', 'target']);
   run(runtime, 'wasm-bindgen', ['target/wasm32-unknown-unknown/release/turn_probe.wasm',
     '--target', 'web', '--out-dir', 'dist']);
-  const core = join(source, 'typescript/core');
+  const core = join(source, 'sdk/typescript/core');
   const path = join(core, 'package.json');
   const pkg = read(path);
   pkg.private = true;
@@ -35,7 +35,7 @@ function addBinding(source) {
   write(path, pkg);
   for (const file of ['workers-binding.mjs', 'worker-action.mjs', 'worker-schema.mjs']) {
     const worker = readFileSync(join(source, 'eval/turn', file), 'utf8')
-      .replaceAll("'../../typescript/core/dist/", "'./").replaceAll("'./dist/", "'./");
+      .replaceAll("'../../sdk/typescript/core/dist/", "'./").replaceAll("'./dist/", "'./");
     writeFileSync(join(core, 'dist', file), worker);
   }
   for (const file of ['turn_probe.js', 'turn_probe.d.ts', 'turn_probe_bg.wasm', 'turn_probe_bg.wasm.d.ts'])

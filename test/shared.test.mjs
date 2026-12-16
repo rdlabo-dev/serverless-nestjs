@@ -10,7 +10,7 @@ import { connect, localAuth, principal } from '../examples/typescript/support/lo
 import { Permission, permissions, tools } from '../examples/typescript/support/staff-tools.mjs';
 import { inventoryScreen, history } from '../examples/typescript/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { actionSdk, lockedStore } from '../typescript/core/test/action-fixture.mjs';
+import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 
 test('chat and MCP use the current listener’s library on each request', () => {
   const output = execFileSync(process.execPath, ['examples/typescript/music.mjs'], {

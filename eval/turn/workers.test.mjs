@@ -586,7 +586,7 @@ test('a correction at the step or token cap prevents completion and remains queu
 });
 
 test('a rejected parallel buffer never reaches checkpoints or recovery evidence', async () => {
-  const { lockedStore } = await import('../../typescript/core/test/action-fixture.mjs');
+  const { lockedStore } = await import('../../sdk/typescript/core/test/action-fixture.mjs');
   const conversations = lockedStore();
   const saved = [];
   const save = conversations.save;

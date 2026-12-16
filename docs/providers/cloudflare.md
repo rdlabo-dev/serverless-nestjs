@@ -64,7 +64,7 @@ app.post('/stock', (c) => answerStock(c.env, c.req.raw, c.get('readStock')));
 Send a JSON POST with `{"message":"How many red bottles?"}` and read
 `data.message` on success. The live route uses Workers AI. To check the
 handler offline from the repository root after `npm ci`, run
-`node --test typescript/core/test/worker.test.mjs`. The test supplies a fake
+`node --test sdk/typescript/core/test/worker.test.mjs`. The test supplies a fake
 binding and checks that invalid call IDs prevent inventory reads.
 
 ## Alternative with HTTP credentials

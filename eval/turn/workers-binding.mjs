@@ -1,18 +1,18 @@
-import { encode, record } from '../../typescript/core/dist/json.js';
+import { encode, record } from '../../sdk/typescript/core/dist/json.js';
 import { readParameters } from './worker-schema.mjs';
 import { workerAction } from './worker-action.mjs';
-import { resumable } from '../../typescript/core/dist/tools/confirmation.js';
-import { jsonBytes } from '../../typescript/core/dist/context/outputs.js';
-import { wait } from '../../typescript/core/dist/loop/generation.js';
-import { readChoice } from '../../typescript/core/dist/routing/jev.js';
+import { resumable } from '../../sdk/typescript/core/dist/tools/confirmation.js';
+import { jsonBytes } from '../../sdk/typescript/core/dist/context/outputs.js';
+import { wait } from '../../sdk/typescript/core/dist/loop/generation.js';
+import { readChoice } from '../../sdk/typescript/core/dist/routing/jev.js';
 import { Turn } from './dist/turn_probe.js';
-import { replyKind, replyTools } from '../../typescript/core/dist/tools/replies.js';
-import { reviewParameters, dispatchCall, signature, trackParallelReads } from '../../typescript/core/dist/tools/arguments.js';
-import { needsOwner } from '../../typescript/core/dist/tools/collection.js';
-import { agentPermissions, toolEntries } from '../../typescript/core/dist/tools/registry.js';
-import { checkReads, isRead } from '../../typescript/core/dist/tools/reads.js';
-import { observe } from '../../typescript/core/dist/observe.js';
-import { invalidCallIds } from '../../typescript/core/dist/loop/turn.js';
+import { replyKind, replyTools } from '../../sdk/typescript/core/dist/tools/replies.js';
+import { reviewParameters, dispatchCall, signature, trackParallelReads } from '../../sdk/typescript/core/dist/tools/arguments.js';
+import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
+import { agentPermissions, toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
+import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
+import { observe } from '../../sdk/typescript/core/dist/observe.js';
+import { invalidCallIds } from '../../sdk/typescript/core/dist/loop/turn.js';
 
 // Keep the Rust diagnostic available alongside the public turn event.
 function rejectionReason(detail) {

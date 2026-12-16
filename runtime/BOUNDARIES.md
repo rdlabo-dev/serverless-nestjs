@@ -7,7 +7,7 @@ decision in Rust once.
 
 The [shared Rust engine](src/engine.rs) runs in the [native turn](src/lib.rs)
 and the [npm command driver](src/driver.rs). The native API accepts structured
-receipts. The [TypeScript host](../typescript/core/src/loop/turn.ts) executes
+receipts. The [TypeScript host](../sdk/typescript/core/src/loop/turn.ts) executes
 commands using JS callbacks and supplies facts about native values. Node
 compiles the embedded module once. Workers import a precompiled module.
 Native Rust,

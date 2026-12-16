@@ -17,15 +17,8 @@ pub struct Prompts {
     clarify_question: String,
 }
 
-// The shared literal is JSON with a TypeScript export wrapper. Neither
-// building the wheel nor the Wasm binary needs Node or a compiled Core.
 pub static PROMPTS: LazyLock<Prompts> = LazyLock::new(|| {
-    let text = include_str!("../../typescript/core/src/loop/prompts.ts")
-        .trim()
-        .strip_prefix("export default ")
-        .and_then(|s| s.strip_suffix(';'))
-        .expect("expected an exported JSON literal");
-    serde_json::from_str(text).expect("invalid prompt catalog")
+    serde_json::from_str(include_str!("prompts.json")).expect("invalid prompt catalog")
 });
 
 // Preserve Jev's criterion order across hosts.

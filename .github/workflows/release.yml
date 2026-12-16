@@ -30,7 +30,7 @@ jobs:
           version=$(node -p "require('./package.json').version")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$GITHUB_REF_NAME" = "v$version"
-          test "$version" = "$(node -p "require('./typescript/core/package.json').version")"
+          test "$version" = "$(node -p "require('./sdk/typescript/core/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - name: Verify the workspaces and retain the tested release archives

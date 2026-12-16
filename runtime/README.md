@@ -10,7 +10,7 @@ typed tools with your own provider.
 
 ## Next release migration
 
-The [Workers](../eval/turn/direct.mjs) and [Python](../python/agent_inside/__init__.py)
+The [Workers](../eval/turn/direct.mjs) and [Python](../sdk/python/agent_inside/__init__.py)
 bindings exchange typed receipts with Rust. Both npm paths use the
 [command driver](src/driver.rs) with the same [engine](src/engine.rs).
 Each turn has its own Wasm instance. Only numeric facts and signature IDs
@@ -24,8 +24,8 @@ tests and checks both files. The ordinary npm build embeds the module for
 Node and browsers. Workers use the workerd export condition and a Wasm
 module loader. Consumers need no Rust installation or runtime downloads.
 
-The provider error vocabulary and standalone write rules remain generated
-from [Rust](src/policy.rs). Regenerate them from this directory with
+The [Rust export test](src/policy.rs) checks the TypeScript prompt catalog,
+provider error vocabulary and standalone write rules. Regenerate them here with
 `UPDATE_TURN_POLICY=1 cargo test --locked typescript_policy`.
 
 Test portable behavior in Rust. Keep integration tests for native values and
@@ -58,8 +58,8 @@ python3 -m pip install maturin==1.16.0
 sh eval/turn/build.sh
 ```
 
-Cargo embeds the [shared prompt catalog](../typescript/core/src/loop/prompts.ts)
-directly. Keep its exported literal valid JSON. Building the wheel or Wasm
+Cargo embeds the [shared prompt catalog](src/prompts.json)
+directly. Building the wheel or Wasm
 binary requires neither Node nor compiled Core. Rust selects the review
 criteria and keeps a question or blocker mandatory on retry. Hosts with
 free-text responses use the general answer rubric.
@@ -377,9 +377,9 @@ native types, check permissions and format receipts. Try changing a retry to
 blacklist the call in an isolated copy. The fourth case must fail.
 
 The first candidate for removing TypeScript code is the completed-read
-check in [managed-tools.ts](../typescript/core/src/agent/managed-tools.ts)
-and [structured-tools.ts](../typescript/core/src/agent/structured-tools.ts).
-Keep it and [progress.ts](../typescript/core/src/loop/progress.ts) until
+check in [managed-tools.ts](../sdk/typescript/core/src/agent/managed-tools.ts)
+and [structured-tools.ts](../sdk/typescript/core/src/agent/structured-tools.ts).
+Keep it and [progress.ts](../sdk/typescript/core/src/loop/progress.ts) until
 transforms, signatures, recovery and user steering work on both bindings.
 
 The [existing journeys](../eval/README.md) cover corrections, fresh

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
-import { reviewQuestion } from '../../typescript/core/dist/loop/repair.js';
+import { reviewQuestion } from '../../sdk/typescript/core/dist/loop/repair.js';
 import { replay, rates } from '../../eval/replay.mjs';
 import { inventory } from './fixture.ts';
 import cases from './cases.json' with { type: 'json' };

@@ -4,7 +4,7 @@ import { createAgent as directAgent } from '@agent-inside/core';
 import { createAgent as sdkAgent } from '@agent-inside/core/ai-sdk';
 import { createAuth } from '@agent-inside/auth';
 import { tool, previewOf, createToolCatalog } from '@agent-inside/core/tools';
-import { lockedStore } from '../../typescript/core/test/action-fixture.mjs';
+import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
 export const scenarios = ['approve', 'stop-quote', 'withdraw', 'stop-before', 'stop-after', 'lost', 'restart', 'ambiguous', 'reconnect'];

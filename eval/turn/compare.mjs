@@ -7,10 +7,10 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
-import { packTurns } from '../../typescript/core/dist/context/history.js';
-import { runtime as turnRuntime } from '../../typescript/core/dist/loop/runtime.js';
-import { compactResult } from '../../typescript/core/dist/context/live-evidence.js';
-import { routeModel } from '../../typescript/core/dist/routing/route-model.js';
+import { packTurns } from '../../sdk/typescript/core/dist/context/history.js';
+import { runtime as turnRuntime } from '../../sdk/typescript/core/dist/loop/runtime.js';
+import { compactResult } from '../../sdk/typescript/core/dist/context/live-evidence.js';
+import { routeModel } from '../../sdk/typescript/core/dist/routing/route-model.js';
 
 const report = 'dist/parity.json';
 rmSync(report, { force: true });

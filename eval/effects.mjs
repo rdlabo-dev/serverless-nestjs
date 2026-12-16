@@ -7,7 +7,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { createMcpServer } from '@agent-inside/mcp';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import * as core from '@agent-inside/core/tools';
-import { lockedStore } from '../typescript/core/test/action-fixture.mjs';
+import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { offlineProvider } from '../examples/typescript/support/local-provider.mjs';
 
 const scenarios = {

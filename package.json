@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
-    "typescript/core",
-    "typescript/*"
+    "sdk/typescript/core",
+    "sdk/typescript/*"
   ],
   "scripts": {
     "release": "np --no-tests --no-publish --no-release-draft --message=\"chore(release): %s\"",
@@ -19,7 +19,7 @@
     "api:check": "node scripts/api.mjs",
     "preview": "npm run build && node scripts/consumer.mjs --keep-packs",
     "test:consumer": "node scripts/consumer.mjs",
-    "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs typescript/core/test/durable.test.mjs typescript/core/test/execution.test.mjs typescript/core/test/presets.test.mjs",
+    "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs sdk/typescript/core/test/durable.test.mjs sdk/typescript/core/test/execution.test.mjs sdk/typescript/core/test/presets.test.mjs",
     "example": "node examples/typescript/example.mjs",
     "playground": "node examples/typescript/playground.mjs",
     "demo": "node examples/typescript/offline.mjs",

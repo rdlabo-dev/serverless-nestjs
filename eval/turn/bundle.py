@@ -17,7 +17,7 @@ out = Path(__file__).resolve().parent / "dist"
 
 
 def built_wheel():
-    version = tomllib.loads((root / "python/pyproject.toml").read_text())["project"]["version"]
+    version = tomllib.loads((root / "sdk/python/pyproject.toml").read_text())["project"]["version"]
     wheel, = (out / "python").glob(f"agent_inside-{version}-*.whl")
     return wheel
 
@@ -28,15 +28,15 @@ def assemble():
     native = "libturn_probe." + {"darwin": "dylib", "linux": "so"}[sys.platform]
     files = {
         "LICENSE": root / "LICENSE",
-        "typescript/core/src/loop/prompts.ts": root / "typescript/core/src/loop/prompts.ts",
-        "typescript/core/src/loop/policy.ts": root / "typescript/core/src/loop/policy.ts",
-        "typescript/core/src/tools/write-policy.ts": root / "typescript/core/src/tools/write-policy.ts",
+        "runtime/src/prompts.json": root / "runtime/src/prompts.json",
+        "sdk/typescript/core/src/loop/policy.ts": root / "sdk/typescript/core/src/loop/policy.ts",
+        "sdk/typescript/core/src/tools/write-policy.ts": root / "sdk/typescript/core/src/tools/write-policy.ts",
         "README.md": root / "eval/turn/BUNDLE.md",
         "lib/" + native: runtime / "target/native/release" / native,
     }
-    for name in ["runtime/Cargo.toml", "runtime/Cargo.lock", "python/pyproject.toml",
-                 "python/LICENSE", "python/README.md", "python/agent_inside/__init__.py",
-                 "python/agent_inside/providers.py", "test/native/turn.h", "test/native/module.modulemap",
+    for name in ["runtime/Cargo.toml", "runtime/Cargo.lock", "sdk/python/pyproject.toml",
+                 "sdk/python/LICENSE", "sdk/python/README.md", "sdk/python/agent_inside/__init__.py",
+                 "sdk/python/agent_inside/providers.py", "test/native/turn.h", "test/native/module.modulemap",
                  "test/native/main.rs", "test/native/main.swift", "test/native/Replay.kt",
                  "test/native/jni.c", "examples/python/inventory.py", "examples/python/recovery.py"]:
         files[name] = root / name
@@ -61,7 +61,7 @@ def smoke(unpacked):
     wheel, = unpacked.glob("*.whl")
     with zipfile.ZipFile(wheel) as built:
         for module in ("__init__.py", "providers.py"):
-            source = unpacked / "python/agent_inside" / module
+            source = unpacked / "sdk/python/agent_inside" / module
             if built.read("agent_inside/" + module) != source.read_bytes():
                 raise ValueError(f"Wheel contains a stale Python binding: {module}")
     subprocess.run([sys.executable, "-m", "venv", str(env)], check=True)

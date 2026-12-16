@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { MockLanguageModelV3 } from 'ai/test';
-import { threadSnapshot } from '../typescript/core/dist/context/snapshot.js';
+import { threadSnapshot } from '../sdk/typescript/core/dist/context/snapshot.js';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { localProvider } from '../examples/typescript/support/local-provider.mjs';

@@ -8,7 +8,7 @@ import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';
 import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
-import { actionSdk, lockedStore } from '../typescript/core/test/action-fixture.mjs';
+import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { z } from 'zod';
 const contract = JSON.parse(readFileSync(new URL('fixtures/stock.v1.json', import.meta.url)));
 assert.equal(contract.schemaVersion, 1);

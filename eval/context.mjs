@@ -1,6 +1,6 @@
 // Offline payload audit. Measure serialized SDK inputs before provider framing.
 import assert from 'node:assert/strict';
-import prompts from '../typescript/core/dist/loop/prompts.js';
+import prompts from '../sdk/typescript/core/dist/loop/prompts.js';
 import { recallTurns } from '@agent-inside/core/context';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';

@@ -5,7 +5,7 @@ import { pendingWheels } from '../scripts/wheels.mjs';
 
 test('the Python distribution tracks the npm release version', () => {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
-  const metadata = readFileSync(new URL('../python/pyproject.toml', import.meta.url), 'utf8');
+  const metadata = readFileSync(new URL('../sdk/python/pyproject.toml', import.meta.url), 'utf8');
   assert.match(metadata, /^name = "agent-inside"$/m);
   assert.equal(metadata.match(/^version = "([^"]+)"$/m)?.[1], version);
 });

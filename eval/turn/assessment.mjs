@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { fixture, grade, tasks } from '../../eval/cases.mjs';
-import { amount } from '../../typescript/core/dist/usage/decimal.js';
-import { ReplyTool } from '../../typescript/core/dist/tools/replies.js';
+import { amount } from '../../sdk/typescript/core/dist/usage/decimal.js';
+import { ReplyTool } from '../../sdk/typescript/core/dist/tools/replies.js';
 import { compare, summary } from './workers.mjs';
 
 const catalog = Object.keys(fixture(tasks[0], []));

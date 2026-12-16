@@ -64,7 +64,7 @@ A factory forwarding a broad `AgentOptions` may enable checkpoints. Its callers 
 
 ## Authenticated agents
 
-When a tool declares permissions, configure the agent with [auth](../typescript/auth/README.md).
+When a tool declares permissions, configure the agent with [auth](../sdk/typescript/auth/README.md).
 When `createAuth` receives a permission catalog, both Agent and MCP reject unknown tool permissions at registration. Each user can still receive a subset of the catalog.
 Pass a trusted principal on each agent run or bind it once with
 `agent.startThread({ principal })`. The policy supplies the current services,

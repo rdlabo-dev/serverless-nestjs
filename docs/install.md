@@ -14,15 +14,15 @@ npm install @agent-inside/core
 
 | Entry point | Agent Inside packages | Additional dependencies |
 | --- | --- | --- |
-| [Chat Completions](providers/chat-completions.md) or a custom provider | [Core](../typescript/core/) | None |
+| [Chat Completions](providers/chat-completions.md) or a custom provider | [Core](../sdk/typescript/core/) | None |
 | Workers AI | Core | `zod@^4.5.4` |
 | Chat with AI SDK models | Core | `ai@^6.0.191 zod@^4.5.4` |
-| MCP only | Core, [MCP](../typescript/mcp/) | `zod@^4.5.4` |
+| MCP only | Core, [MCP](../sdk/typescript/mcp/) | `zod@^4.5.4` |
 | Chat and MCP | Core, MCP | `zod@^4.5.4`, plus `ai@^6.0.191` for SDK models |
 | Shared permissions with your own login | Core, MCP | `zod@^4.5.4` and [your existing login](#reuse-an-existing-login-and-permissions) |
-| Built-in personal tokens or OAuth integration | Add [Auth](../typescript/auth/) | See the [auth guide](../typescript/auth/) |
-| NestJS injection | Core, [NestJS](../typescript/nestjs/) | `@nestjs/common@^12.0.0`, plus peers for your provider |
-| OpenTelemetry | Core, [OTel](../typescript/otel/) | `@opentelemetry/api@^1.10.0` |
+| Built-in personal tokens or OAuth integration | Add [Auth](../sdk/typescript/auth/) | See the [auth guide](../sdk/typescript/auth/) |
+| NestJS injection | Core, [NestJS](../sdk/typescript/nestjs/) | `@nestjs/common@^12.0.0`, plus peers for your provider |
+| OpenTelemetry | Core, [OTel](../sdk/typescript/otel/) | `@opentelemetry/api@^1.10.0` |
 
 For an offline chat in another project, install Core, the AI SDK and Zod. Copy `examples/typescript/example.mjs` and `examples/typescript/support/`
 from this checkout, preserving the paths. Run `node examples/typescript/example.mjs red`
@@ -76,7 +76,7 @@ registers the same [inventory tools](../examples/typescript/support/staff-tools.
 and MCP. A signed-in user and a read-only token both get the same count.
 
 In your app, derive the chat principal from your login session and forward
-the original bearer token to `mcp.handle(request)`. [Configure Auth](../typescript/auth/README.md#define-your-policy)
+the original bearer token to `mcp.handle(request)`. [Configure Auth](../sdk/typescript/auth/README.md#define-your-policy)
 with your HTTPS endpoint and durable token store. Both paths check current
 permissions. A token can only narrow access.
 
@@ -88,5 +88,5 @@ For example, a notes app can use `notes.read` and keep its existing user IDs.
 Implement Core's `AgentAuth` with your session and permission lookup. For MCP,
 create the server without `auth`, authenticate each request in your middleware
 and pass the same lookup result to `mcp.handle(request, { context, permissions })`.
-Keep document ownership checks in the service. The [MCP guide](../typescript/mcp/README.md#connect-a-route)
+Keep document ownership checks in the service. The [MCP guide](../sdk/typescript/mcp/README.md#connect-a-route)
 also shows how to grant access by tool name.

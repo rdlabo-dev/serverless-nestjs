@@ -12,11 +12,11 @@ person can see and do. For a change, let people ask “What would happen?”
 and review the consequences before they commit. The app checks the
 current terms and records the write.
 
-**[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](typescript/mcp/README.md#connect-a-route) · [Python](#python)
+**[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](sdk/typescript/mcp/README.md#connect-a-route) · [Python](#python)
 
 [What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
 
-Source code · [TypeScript](typescript/) · [Python](python/) · [Shared Rust runtime](runtime/)
+Source code · [TypeScript](sdk/typescript/) · [Python](sdk/python/) · [Shared Rust runtime](runtime/)
 
 ## Try it offline
 
@@ -133,7 +133,7 @@ bottles. Use the [Chat Completions adapter](docs/python.md#connect-a-chat-comple
 
 ## Use the same tool over MCP
 
-For MCP alone, [connect a route in your backend](typescript/mcp/README.md#connect-a-route).
+For MCP alone, [connect a route in your backend](sdk/typescript/mcp/README.md#connect-a-route).
 You only need the `stock` definition and its `tool`, `ToolKind` and `z` imports
 from the JavaScript example. Skip model setup and the API key.
 
@@ -148,7 +148,7 @@ const mcp = createMcpServer({ name: 'inventory', version: '1', tools: { stock } 
 
 Authenticate each request and grant access to the tools that user may call.
 An MCP client can call `stock` directly, without a model.
-See the [HTTP handler](typescript/mcp/README.md#connect-a-route) and
+See the [HTTP handler](sdk/typescript/mcp/README.md#connect-a-route) and
 [shared permissions example](examples/typescript/shared.mjs).
 
 ## What happens if I reserve a bottle?
@@ -181,7 +181,7 @@ her explicit approval saves one booking.
 
 Run `node examples/typescript/approval.mjs` after building to try the [two steps](examples/typescript/approval.mjs).
 See [what callers may see](docs/tools.md#ask-what-would-change) and
-[how to handle a lost response](typescript/mcp/README.md#bound-tool-results).
+[how to handle a lost response](sdk/typescript/mcp/README.md#bound-tool-results).
 
 ## What we didn't build
 
@@ -194,7 +194,7 @@ See [what callers may see](docs/tools.md#ask-what-would-change) and
   rules apply when an agent calls it.
 - **A required agent server.** Run the agent in your existing
   [HTTP handler](docs/http.md#serve-an-existing-agent) or
-  [NestJS application](typescript/nestjs/README.md).
+  [NestJS application](sdk/typescript/nestjs/README.md).
 
 ## Build your integration
 

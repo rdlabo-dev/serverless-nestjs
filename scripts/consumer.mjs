@@ -97,7 +97,7 @@ try {
   // Check before npm can resolve an incompatible peer from the registry.
   const version = workspace('core').version;
   for (const name of ['auth', 'mcp', 'nestjs', 'otel']) {
-    const manifest = JSON.parse(readFileSync('typescript/' + name + '/package.json', 'utf8'));
+    const manifest = JSON.parse(readFileSync('sdk/typescript/' + name + '/package.json', 'utf8'));
     assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
   }
   const tarball = name => join(root, workspace(name).filename);
@@ -210,7 +210,7 @@ try {
       `);
       const screen = readFileSync('docs/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
-      copyFileSync('typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
+      copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(lookup, 'Include a standalone lookup in the installed Core README');

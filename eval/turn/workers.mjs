@@ -5,8 +5,8 @@ import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { fixture, grade, ledgerReplies, tasks } from '../../eval/cases.mjs';
 import { replay, script } from '../../eval/replay.mjs';
-import { ReplyTool } from '../../typescript/core/dist/tools/replies.js';
-import { amount } from '../../typescript/core/dist/usage/decimal.js';
+import { ReplyTool } from '../../sdk/typescript/core/dist/tools/replies.js';
+import { amount } from '../../sdk/typescript/core/dist/usage/decimal.js';
 import { direct } from './direct.mjs';
 
 // Same output contract for all synthetic tasks. Never include the target or the ledger.
