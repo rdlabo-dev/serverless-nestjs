@@ -10,8 +10,42 @@ import cases from './cases.json' with { type: 'json' };
 
 const inputSchema = z.strictObject({ sku: z.string() });
 
+// Join SDK tool results to their actual arguments, excluding rejected calls.
+function sdkEvidence(messages) {
+  const inputs = new Map();
+  const rows = [];
+  for (const { role, content } of messages) {
+    if (role !== 'assistant' && role !== 'tool') continue;
+    for (const part of content) {
+      if (part.type === 'tool-call') inputs.set(part.toolCallId, part);
+      if (part.type !== 'tool-result' || part.output.type === 'error-text') continue;
+      const call = inputs.get(part.toolCallId);
+      assert.equal(call?.toolName, part.toolName);
+      assert.equal(part.output.type, 'json');
+      rows.push({ name: part.toolName, args: structuredClone(call.input), result: part.output.value });
+    }
+  }
+  return rows;
+}
+
+function workersEvidence(messages) {
+  return messages.flatMap(({ role, content }) =>
+    role === 'user' && content.startsWith('{') ? JSON.parse(content).evidence ?? [] : []);
+}
+
 async function run(scenario, workers, direct) {
   const { calls, counts, stock, reserve } = inventory();
+  const generationEvidence = [], reviewEvidence = [];
+  const results = scenario.evidence.flat();
+  const expectedReads = scenario.calls.filter(name => name.startsWith('stock:')).map((call, i) => ({
+    name: 'stock', args: { sku: call.slice('stock:'.length) }, result: results[i],
+  }));
+  // Use the dispatch count only for timing. Names, arguments and results come from the fixture.
+  const expectedGeneration = [], expectedReview = [];
+  function checkEvidence() {
+    assert.deepEqual(generationEvidence, expectedGeneration, scenario.question + ' generation evidence');
+    assert.deepEqual(reviewEvidence, expectedReview, scenario.question + ' review evidence');
+  }
   const approvals = [];
   const reviewed = [];
   const prompts = [];
@@ -19,6 +53,8 @@ async function run(scenario, workers, direct) {
   const offered = [];
   const provider = replay({
     next(input) {
+      expectedGeneration.push(expectedReads.slice(0, calls.length));
+      generationEvidence.push(workers ? workersEvidence(input.input) : sdkEvidence(input.prompt));
       if (!workers) prompts.push(input.prompt.find(m => m.role === 'system').content);
       // Workers also advertises built-in reply tools.
       offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
@@ -33,6 +69,8 @@ async function run(scenario, workers, direct) {
       return structuredClone(step);
     },
     review(proposal, input) {
+      expectedReview.push(expectedReads.slice(0, calls.length));
+      reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.messages));
       const call = proposal.calls?.[0];
       // The Workers terminal tools have their own criteria. The portable hosts return text.
       const review = input.questions.review;
@@ -74,13 +112,15 @@ async function run(scenario, workers, direct) {
     const { text, errorCode, usage } = await direct({
       provider: observed, tools, limits, question: scenario.question, signal: new AbortController().signal,
     });
+    checkEvidence();
     return {
-      approvals, calls, reviewed, offered, generations, counts,
+      approvals, calls, reviewed, offered, generations, counts, generationEvidence, reviewEvidence,
       outcome: errorCode ? { stop: errorCode } : { complete: text },
       totalTokens: usage.totalTokens, cost: usage.cost, finishReason: errorCode ?? 'completed', text: text ?? null,
     };
   }
   const turn = await createAgent({ provider, tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
+  checkEvidence();
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
@@ -103,7 +143,7 @@ async function run(scenario, workers, direct) {
   const outcome = pending ? { stop: 'confirmation_required' }
     : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
   const trace = { approvals, calls, reviewed, offered, generations, outcome };
-  const observed = { ...trace, totalTokens: turn.usage.totalTokens, cost: turn.usage.cost,
+  const observed = { ...trace, generationEvidence, reviewEvidence, totalTokens: turn.usage.totalTokens, cost: turn.usage.cost,
     finishReason: turn.finishReason, text: turn.text };
   if (workers) {
     assert.equal(turn.usage.cost, null);
