@@ -50,6 +50,7 @@ struct Receipt {
     charge: Value,
     #[serde(default)]
     failure: Value,
+    rejection: Option<String>,
     journal: Option<Journal>,
     dialogue: Option<dialogue::Dialogue>,
 }
@@ -186,6 +187,19 @@ impl Turn {
         self.generate(Value::Null)
     }
 
+    // A rejected proposal spends a generation, not a transport retry.
+    // Preserve the current tool restrictions and any completed reads.
+    fn reject(&mut self, reason: &str) -> Value {
+        let mut request = if self.remaining == 0 {
+            self.phase = Phase::End;
+            json!({"stop":"exhausted"})
+        } else {
+            self.regenerate()
+        };
+        request["rejection"] = json!(reason);
+        request
+    }
+
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
             Proposal::Answer { .. } if matches!(self.scope, Scope::Lookup) => {
@@ -200,6 +214,9 @@ impl Turn {
             Proposal::Calls { calls } => calls,
         };
         let kind = self.scope.validate(&self.catalog, &calls)?;
+        if matches!(calls.as_slice(), [a, b] if a == b) {
+            return Ok(self.reject("duplicate_call"));
+        }
         // Skip the whole batch before review if any read was already completed.
         if calls.iter().any(|c| self.completed.contains(c)) {
             return Ok(self.regenerate());
@@ -358,6 +375,13 @@ impl Turn {
             self.phase,
             Phase::Generate | Phase::Review(..) | Phase::Answer(_)
         );
+        if receipt.rejection.is_some()
+            && (!matches!(self.phase, Phase::Generate)
+                || !receipt.value.is_null()
+                || !receipt.failure.is_null())
+        {
+            return Err("invalid rejection receipt");
+        }
         if !receipt.failure.is_null() && (!provider || !receipt.value.is_null()) {
             return Err("invalid failure receipt");
         }
@@ -385,6 +409,9 @@ impl Turn {
         if !finished && !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
+        }
+        if let Some(reason) = receipt.rejection {
+            return Ok(self.reject(&reason));
         }
         if !receipt.failure.is_null() {
             return Ok(self.failure(receipt.failure));

@@ -27,15 +27,15 @@ function catalogFor(tools) {
 }
 
 async function prepare(result, offered) {
-  if (!result.calls?.length) invalid(result.rejection ?? 'empty_generation');
+  if (!result.calls?.length) return { rejection: result.rejection ?? 'empty_generation' };
   // Reuse the exact validated call for review and dispatch, including
   // provider IDs. Only normalized names and arguments cross into Rust.
   const pending = [];
   for (const source of result.calls) {
     const tool = offered.find(t => t.name === source.name);
     const call = dispatchCall(source, 'agent');
-    if (!tool || !await tool.validate(call)) invalid('invalid_call');
-    if (replyKind(tool) && result.calls.length !== 1) invalid('mixed_reply');
+    if (!tool || !await tool.validate(call)) return { rejection: 'invalid_call' };
+    if (replyKind(tool) && result.calls.length !== 1) return { rejection: 'mixed_reply' };
     pending.push({ tool, call });
   }
   const first = pending[0];
@@ -60,18 +60,19 @@ function reviewInput(question, messages, request, tool, call) {
   return { state, questions: { review } };
 }
 
-export async function direct({ provider, tools, instructions, limits, question, signal, selected }) {
+export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected }) {
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));
   const step = (value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata })));
   const receipt = ({ tokens, cost }) => ({ tokens, charge: { cost } });
   const evidence = [];
-  let messages, rejected, pending;
+  let messages, rejected, pending, reduced;
   try {
     let request = step(null, { maxTokens: limits.maxTokens });
     for (;;) {
       signal.throwIfAborted();
+      if (request.rejection) onRejected?.(request.rejection);
       if (request.generate) {
         const g = request.generate;
         if (g.delayMs) await delay(g.delayMs, undefined, { signal });
@@ -80,12 +81,17 @@ export async function direct({ provider, tools, instructions, limits, question, 
         const system = [g.replies && languageInstructions, g.repair, instructions + ' ' + evidenceInstructions];
         messages = system.filter(Boolean).map(content => ({ role: 'system', content }));
         const input = [...messages, { role: 'user', content: question }];
-        for (const data of [evidence.length && { evidence }, rejected]) {
-          if (data) {
-            const message = { role: 'user', content: JSON.stringify(data) };
-            messages.push(message);
-            input.push(message);
-          }
+        if (g.reduced) reduced = g.reduced.flat();
+        const message = data => ({ role: 'user', content: JSON.stringify(data) });
+        if (evidence.length) {
+          const original = message({ evidence });
+          messages.push(original);
+          input.push(reduced ? message({ evidence: evidence.map((row, i) =>
+            i < reduced.length ? { ...row, result: reduced[i] } : row) }) : original);
+        }
+        if (rejected) {
+          messages.push(message(rejected));
+          input.push(message(rejected));
         }
         rejected = undefined;
         // A selection is tentative. Do not expose partial arguments or answer text.
@@ -98,11 +104,12 @@ export async function direct({ provider, tools, instructions, limits, question, 
         if (result.status === 'unavailable') {
           request = step(null, { ...receipt(result), failure: {
             reason: result.reason, retryAfterMs: result.retryAfterMs, replaySafe: true,
+            results: result.reason === 'context_length_exceeded' ? [evidence.map(row => row.result)] : undefined,
           } });
           continue;
         }
         pending = await prepare(result, offered);
-        request = step(pending.proposal, receipt(result));
+        request = step(pending.proposal ?? null, { ...receipt(result), rejection: pending.rejection });
       } else if (request.review) {
         const { tool, call } = pending.lookup(request.review);
         const input = reviewInput(question, messages, request, tool, call);

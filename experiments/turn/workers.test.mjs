@@ -81,11 +81,11 @@ test('a malformed day is still billed and never dispatched', async () => {
         output: [{ type: 'function_call', name: 'active', arguments: '{"day":42}' }] };
     },
   }, 'qa', 'test');
-  for (const row of rows.filter(r => r.engine === 'rust')) {
-    assert.equal(row.error, 'invalid_call');
+  for (const row of rows) {
+    assert.equal(row.error, 'exhausted');
     assert.deepEqual(row.calls, []);
-    assert.equal(row.tokens, 10);
-    assert.equal(row.cost, 0.02);
+    assert.equal(row.tokens, 50);
+    assert.equal(row.cost, 0.1);
   }
 });
 
@@ -139,4 +139,56 @@ test('an inventory read carries its own fields and descriptions through review',
   assert.deepEqual(calls, [{ sku: 'red', available: true }]);
   assert.deepEqual(reviews[0].proposal.calls[0].args, calls[0]);
   assert.deepEqual(reviews[0].parameters, { available: 'Available now' });
+});
+
+test('a rejected batch can be corrected without reviewing or executing any part of it', async () => {
+  const read = (name, day) => ({ type: 'function_call', name, arguments: JSON.stringify({ day }) });
+  const active = read('active', 0), cancelled = read('cancelled', 0);
+  let attempt;
+  const rows = await compare({
+    startTurn() { attempt = 0; },
+    async run(_, body) {
+      if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
+        usage: { input_tokens: 1, output_tokens: 1 } };
+      const output = [[active, read('cancelled', 42)], [active, active], [active, cancelled],
+        [{ type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: '{"active":3,"cancelled":1}' }) }]];
+      return { status: 'completed', output: output[attempt++], usage: { total_tokens: 10 } };
+    },
+  }, 'qa', 'test', 2);
+  for (const row of rows.filter(r => r.id === 'N005')) {
+    assert.equal(row.success, true, row.engine);
+    assert.equal(row.tokens, 46);
+    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
+    if (row.engine === 'rust') assert.deepEqual(row.events.slice(0, 2).map(e => e.rejection),
+      ['invalid_call', 'duplicate_call']);
+  }
+});
+
+test('overflow reduces generation evidence across later reads but review retains originals', async () => {
+  const reads = [], inputs = [], reviews = [];
+  const raw = { count: 8, rows: ['赤'.repeat(1000)] };
+  const stock = defineTool({
+    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }) { reads.push(sku); return sku === 'red' ? raw : 3; },
+  });
+  const base = replay({
+    next: () => reads.length < 2 ? { name: 'stock', args: { sku: reads.length ? 'white' : 'red' } } : { text: '11' },
+    review(_, input) { reviews.push(input.state.messages); return 'accept'; },
+  }, true);
+  const provider = Object.assign(models => {
+    const client = base(models);
+    return { ...client, transport(query) {
+      inputs.push(query.input);
+      if (inputs.length === 2) return { status: 'unavailable', reason: 'context_length_exceeded', tokens: 5 };
+      return client.transport(query);
+    } };
+  }, { models: base.models });
+  const result = await direct({ provider, tools: { stock }, instructions: 'Compare.', question: 'Total?',
+    signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+  assert.equal(result.text, '11');
+  assert.deepEqual(reads, ['red', 'white']);
+  const evidence = messages => JSON.parse(messages.at(-1).content).evidence;
+  for (const input of inputs.slice(2)) assert.equal(evidence(input)[0].result.retainedFields.count, 8);
+  assert.equal(evidence(inputs[3])[1].result, 3);
+  assert.deepEqual(evidence(reviews.at(-1))[0].result, raw);
 });

@@ -106,7 +106,7 @@ impl Scope {
         };
         match calls {
             [one] => check(one),
-            [first, second] if first != second => {
+            [first, second] => {
                 check(first)?;
                 check(second)
             }
