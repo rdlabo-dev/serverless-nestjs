@@ -1,4 +1,4 @@
-import { inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
+import { actionInput, inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
 import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
@@ -185,6 +185,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
   schema: S,
   lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
   io: SchemaView = 'model',
+  snapshotInput?: (value: ArgumentsOf<S>) => ArgumentsOf<S>,
 ): ReadTool & { name: Name } {
   function read(args: ArgumentsOf<S>, { options, snapshot }: { options: ToolContext<unknown>; snapshot?: ToolCall }) {
     const value = lookup(args, options);
@@ -197,7 +198,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     };
     return asynchronous ? Promise.resolve(value).then(capture) : capture(value);
   }
-  const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io);
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io, snapshotInput);
   return {
     ...definition,
     async validate(call, invalid) {
@@ -385,7 +386,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     undefined,
     io,
     // Detach a schema's reusable output before any asynchronous approval or grant check.
-    value => options.consume || options.preview ? JSON.parse(encode(value)) : structuredClone(value),
+    value => options.consume || options.preview ? actionInput(value) : structuredClone(value),
   );
   const execute = tracked((call, ctx) => tool.execute(call, { ctx, id: call.id, reauthorize: toolOutcomes.get(call)?.reauthorize }));
   const action = {

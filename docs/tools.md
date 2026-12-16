@@ -383,3 +383,18 @@ For actions, `outputSchema` validates only the fields explicitly selected by
 and MCP calls receive only `{ status: 'completed' }`. For chat, use an
 [Action reply](conversations.md#actions-and-existing-tools).
 Proposals cannot have an output schema.
+
+## Ask what would change
+
+Import `previewOf` from `@agent-inside/core/tools`. Given an action with a
+preview, use `{ quote: previewOf(update) }` as the tools for a question.
+Derive the read **before** registering permissions. Grant it the same
+resource checks as the update. Grant access to the update only for an
+explicit execution request. Neither the model nor a client sets this grant.
+
+The read runs the same input validation, approval policy and preview. It
+returns only summary, changes and warnings. It never consumes an approval
+or calls execute, including when approval is optional. Treat those display
+fields as public to each recipient. Omit the read wherever that is unsafe.
+Supply read-only services to the policy and preview. A callback is application
+code and the library cannot prevent it from sending mail or charging a card.

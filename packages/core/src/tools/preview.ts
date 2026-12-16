@@ -72,6 +72,10 @@ export async function reviewDisplay(
   return await review(structuredClone(display)) === 'continue';
 }
 
+export function actionInput<T>(value: T): T {
+  return JSON.parse(encode(value));
+}
+
 export async function inspectAction<I, C>(options: ActionPolicy<I, C>, args: I, request: ToolContext<C>) {
   const requirement = typeof options.approval === 'function'
     ? await options.approval(structuredClone(args), { ...request })

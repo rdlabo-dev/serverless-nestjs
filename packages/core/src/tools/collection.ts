@@ -6,6 +6,7 @@ import type { CalendarOptions } from './calendar.js';
 import { bindTools, tool, publicOutput, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
 import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
+import { previewRead } from './define.js';
 import { inspectAction } from './preview.js';
 import type { ToolContext } from './terminal.js';
 
@@ -129,7 +130,7 @@ export function ownedCatalog<C extends object>(
           await check(input, request);
           return (await lookup(input, { ...request, context: request.context.services })) ?? null;
         });
-      const read = tool({ kind: 'read', title, description, inputSchema, execute });
+      const read = tool({ kind: 'read', title, description, inputSchema, execute, [previewRead]: definition[previewRead] });
       tools[name] = paginate
         ? tool({ kind: 'read', title, description, inputSchema, execute, paginate: true })
         : read;

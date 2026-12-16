@@ -4,6 +4,10 @@ import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import { type ActionContext, type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
 
+import { actionInput } from './preview.js';
+
+export const previewRead = Symbol('preview read');
+
 export const ToolKind = Object.freeze({
   Read: 'read',
   Action: 'action',
@@ -39,6 +43,7 @@ function checkToolOptions(options: object) {
 // Only reads may be selected directly by the classifier. Proposals never
 // execute, and an action always passes through the confirmation boundary.
 type Definition<S extends ToolInput, Name extends string> = {
+  [previewRead]?: boolean;
   name: Name;
   description: string;
   inputSchema: S;
@@ -74,5 +79,5 @@ export function bindOperation<S extends ToolInput, Name extends string, Result>(
   }
   if (options.kind !== ToolKind.Read || 'approve' in options)
     throw new TypeError('Use kind "action" for a tool that requires approval');
-  return defineRead(name, description, inputSchema, options.execute, io);
+  return defineRead(name, description, inputSchema, options.execute, io, options[previewRead] ? actionInput : undefined);
 }
