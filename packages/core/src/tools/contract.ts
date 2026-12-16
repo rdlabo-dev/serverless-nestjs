@@ -3,6 +3,11 @@ export function needsOwner(tools: object) {
   return requiresOwner in tools || Object.values(tools).some(entry => entry && typeof entry === 'object' && requiresOwner in entry);
 }
 
+export const pairedDescription = Symbol('paired description');
+export function descriptionOf(tool: object) {
+  return (tool as { [pairedDescription]?: (visible: ReadonlySet<string>, requireApproval?: boolean) => string })[pairedDescription];
+}
+
 // These policies must be bound by a builder before a handler can be dispatched.
 export type BoundOptions = { needsApproval?: never; permissions?: never; kind?: never; paginate?: never; approve?: never; approval?: never; preview?: never; constraints?: never };
 

@@ -27,6 +27,25 @@ const encoder = new TextEncoder();
 
 type Display = Omit<ToolPreview, 'revision'>;
 
+// The validated snapshot is already JSON. Only protocol bindings need its schema.
+export function displaySchema() {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object', required: ['summary', 'changes'], additionalProperties: false,
+    properties: {
+      summary: { type: 'string' },
+      changes: {
+        type: 'object', propertyNames: { type: 'string' },
+        additionalProperties: { anyOf: [
+          { type: 'object', properties: { before: {}, after: {} }, required: ['before'], additionalProperties: false },
+          { type: 'object', properties: { after: {} }, required: ['after'], additionalProperties: false },
+        ] },
+      },
+      warnings: { type: 'array', items: { type: 'string' } },
+    },
+  };
+}
+
 function validDisplay(value: Record<string, unknown>): value is Record<string, unknown> & Display {
   if (!record(value.changes)) return false;
   return Object.keys(value).every(key => ['summary', 'changes', 'warnings'].includes(key))

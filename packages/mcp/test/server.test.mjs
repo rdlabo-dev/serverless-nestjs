@@ -1414,3 +1414,38 @@ test('deferred catalog writes reconcile inside the current scope only', async ()
   await assert.rejects(run('blue'));
   assert.deepEqual(checks, ['red']);
 });
+
+test('catalog previews have independent grants even for immediate writes', async t => {
+  let writes = 0;
+  const action = { kind: 'action', approval: 'not_required', description: 'Reserve', inputSchema,
+    preview, execute() { writes++; } };
+  const reserve = { tool: tool(action), permissions: ['write'], preview: { permissions: ['view'] } };
+  const internal = { tool: tool({ ...action, approval: 'required',
+    preview: () => ({ ...preview({ wine: 'red' }), summary: 'Staff only' }) }), permissions: ['write'] };
+  const tools = createToolCatalog({ reserve, internal });
+  assert.throws(() => createToolCatalog({ preview_reserve: internal, reserve }), /collision/);
+  assert.throws(() => createToolCatalog({ reserve: { ...reserve, preview: { ...reserve.preview, scopes: ['staff'] } } }), TypeError);
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const viewer = await connect(t, server, { context: {}, permissions: ['view'] }, { pin: '2026-07-28' });
+  const listed = (await viewer.listTools()).tools;
+  assert.deepEqual(listed.map(x => x.name), ['preview_reserve']);
+  assert.equal(listed[0].annotations.readOnlyHint, true);
+  assert.ok(listed[0].outputSchema.properties.changes);
+  const result = await call(viewer, 'preview_reserve');
+  assert.deepEqual(result.structuredContent, { summary: 'Reserve red', changes: { red: { after: 1 } } });
+  assert.doesNotMatch(JSON.stringify([listed, result]), /private-version|Staff only/);
+  for (const name of ['reserve', 'preview_internal'])
+    await assert.rejects(call(viewer, name), err => err.code === -32602);
+  const writer = await connect(t, server, { context: {}, permissions: ['write'] });
+  assert.deepEqual((await writer.listTools()).tools.map(x => x.name).sort(), ['internal', 'reserve']);
+  await assert.rejects(call(writer, 'preview_reserve'), err => err.code === -32602);
+  const both = await connect(t, server, { context: {}, permissions: ['view', 'write'] });
+  const descriptions = Object.fromEntries((await both.listTools()).tools.map(x => [x.name, x.description]));
+  assert.match(descriptions.preview_reserve, /call reserve directly/);
+  assert.match(descriptions.reserve, /No prior preview/);
+  assert.doesNotMatch(descriptions.reserve, /confirmation|approval/);
+  assert.deepEqual((await viewer.listTools()).tools, listed);
+  assert.doesNotMatch(listed[0].description, /call reserve directly/);
+  assert.equal((await writer.listTools()).tools.find(x => x.name === 'reserve').description, 'Reserve');
+  assert.equal(writes, 0);
+});

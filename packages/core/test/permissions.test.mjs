@@ -9,7 +9,7 @@ import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { definePermissions, createToolCatalog, bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
-import { localProvider as provider } from '../../../examples/support/local-provider.mjs';
+import { localProvider as provider, skuProvider } from '../../../examples/support/local-provider.mjs';
 import { z } from 'zod';
 
 const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };
@@ -472,4 +472,40 @@ for (const stage of ['preview', 'review', 'no reviewer']) test('revocation preve
   assert.equal(active, false);
   assert.deepEqual(seen, []);
   assert.equal(result.errorCode, 'forbidden');
+});
+
+test('AI SDK shares one forecast policy across actions and excludes ungranted writes', async () => {
+  const seen = [];
+  const change = description => tool({
+    kind: 'action', approval: 'not_required', description, inputSchema: z.object({ sku: z.string() }),
+    preview({ sku }) {
+      seen.push(description);
+      return { revision: 'private', summary: sku, changes: { count: { after: 2 } } };
+    },
+    execute: assert.fail,
+  });
+  const policy = { permissions: ['write'], preview: { permissions: ['view'] } };
+  const tools = createToolCatalog({
+    reserve: { ...policy, tool: change('Reserve') },
+    release: { ...policy, tool: change('Release') },
+  });
+  const permissions = ['view'];
+  const auth = createAuth({ authorize: async () => ({ permissions, context: {}, accessVersion: '1' }) });
+  const provider = skuProvider('preview_release', value => JSON.stringify(value));
+  provider.jev = skuProvider('other', String).jev;
+  const { lockedStore } = await import('./action-fixture.mjs');
+  const agent = createAgent({ provider, tools, auth, storage: { conversations: lockedStore() },
+    execution: { interrupts: true, requireApproval: true, version: '1' } });
+  const result = await agent.run('red', { principal });
+  assert.deepEqual(seen, ['Release']);
+  assert.match(result.text, /red/);
+  assert.doesNotMatch(result.text, /private/);
+  const calls = provider.models.routine.doGenerateCalls;
+  assert.deepEqual(calls[0].tools.map(t => t.name).sort(), ['preview_release', 'preview_reserve']);
+  assert.ok(calls[0].tools.every(t => !t.description.includes('directly')));
+  permissions.push('write');
+  const next = calls.length;
+  await agent.run('red', { principal });
+  assert.match(calls[next].tools.find(t => t.name === 'release').description, /required confirmation/);
+  assert.match(calls[next].tools.find(t => t.name === 'preview_release').description, /call release directly/);
 });

@@ -1,3 +1,4 @@
+import { descriptionOf } from '../tools/contract.js';
 import { currentFacts } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
@@ -107,6 +108,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       }
     }
 
+    const visible = new Set(tools.map(tool => tool.name));
     const messages = withMemory(input);
     if (tools.some(isBuiltinReply)) messages.unshift({ role: 'system', content: languageInstructions });
     return {
@@ -114,6 +116,7 @@ export function structuredTools<Context extends object, Reply>(options: {
         options.observation.instrument(
           {
             ...tool,
+            description: descriptionOf(tool)?.(visible, options.observation.requireApproval) ?? tool.description,
             terminal: !(lookup in tool),
             reviewKind: replyKind(tool),
             validate: tool.validate?.bind(tool),

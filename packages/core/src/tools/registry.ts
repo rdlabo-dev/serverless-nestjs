@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
-import { inspectAction, type ToolPreview } from './preview.js';
+import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
 import { reconcilers } from './confirmation.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
@@ -10,7 +10,7 @@ import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall, toolOutcomes } from './arguments.js';
 import { actionStart, consumeApproval, modelOutput, readGrants, type ToolContext } from './terminal.js';
-import { checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
+import { descriptionOf, pairedDescription, checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
@@ -21,6 +21,9 @@ function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput
   definitions.set(value, Object.freeze(definition));
   return Object.freeze(value);
 }
+
+export const previewPair = Symbol('catalog preview pair');
+export type PreviewPair = { read: string; action: string; confirmation: boolean };
 
 export const publicOutput = Symbol('public output schema');
 export const bind = Symbol('bind operation');
@@ -175,7 +178,7 @@ export interface ToolOperation<C extends object = object, Protected extends bool
   extends AgentOperation<C, Protected> {
   readonly [delegated]?: never;
   readonly title?: string;
-  readonly [publicOutput]?: StandardSchemaV1;
+  readonly [publicOutput]?: () => Record<string, unknown> | undefined;
 }
 
 // Handlers consume context contravariantly, so a catalog requires all
@@ -249,7 +252,6 @@ export function tool(options: object): unknown {
 /** Register this read only where the preview display is safe to disclose. */
 export function previewReadOf<C extends object>(
   action: PortableAction<C>,
-  displaySchema: StandardSchemaV1,
 ): PortableRead<C, Omit<ToolPreview, 'revision'>, false> {
   const source = definitions.get(action);
   if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
@@ -267,7 +269,7 @@ export function previewReadOf<C extends object>(
   }, undefined, displaySchema) as PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
 }
 
-function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[], output?: StandardSchemaV1): ToolOperation {
+function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[], output?: ToolOperation[typeof publicOutput]): ToolOperation {
   if (bind in options) throw new TypeError('Cannot redefine a registered operation');
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
@@ -275,11 +277,11 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
   if ('outputSchema' in options) {
     if (options.kind === ToolKind.Read && typeof options.execute === 'function' && options.outputSchema) {
       const { outputSchema, execute, ...rest } = options;
-      return register({ ...rest, execute: checkedOutput(outputSchema, execute) }, needed, outputSchema);
+      return register({ ...rest, execute: checkedOutput(outputSchema, execute) }, needed, () => outputShape(outputSchema));
     }
     if (options.kind === ToolKind.Action && typeof options.toModelOutput === 'function' && options.outputSchema) {
       const { outputSchema, toModelOutput, ...rest } = options;
-      return register({ ...rest, toModelOutput: checkedOutput(outputSchema, toModelOutput) }, needed, outputSchema);
+      return register({ ...rest, toModelOutput: checkedOutput(outputSchema, toModelOutput) }, needed, () => outputShape(outputSchema));
     }
     throw new TypeError('Only reads and projected actions accept outputSchema');
   }
@@ -334,6 +336,26 @@ function bindTool(name: string, entry: object, io: SchemaView) {
   return (entry as ToolOperation)[bind](name, io);
 }
 
+// A host may combine catalogs or rename operations. A name alone never establishes a pair.
+function linkDescriptions(tools: Record<string, object>, operation: { name: string; description: string }, pair: PreviewPair) {
+  const { read, action, confirmation } = pair;
+  const { name, description } = operation;
+  const forecast = tools[read];
+  const change = tools[action];
+  if (name !== read && name !== action) return;
+  if (!forecast || !(readDefinition in forecast) || !(previewPair in forecast) || forecast[previewPair] !== pair ||
+      !change || !(actionDefinition in change) || !(previewPair in change) || change[previewPair] !== pair) return;
+  const prefix = description + (/[.!?。！？]$/.test(description) ? ' ' : '. ');
+  Object.assign(operation, {
+    [pairedDescription](visible: ReadonlySet<string>, requireApproval = false) {
+      if (!visible.has(read) || !visible.has(action)) return description;
+      if (name === read) return prefix + 'For explicit change requests, call ' + action + ' directly.';
+      const included = confirmation || requireApproval ? 'Includes preview and required confirmation. ' : 'Includes preview. ';
+      return prefix + included + 'No prior preview call is needed.';
+    },
+  });
+}
+
 // Preserve the map's order for declaration and classify names consistently across providers.
 export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
@@ -342,6 +364,8 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
     if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
       throw new TypeError('Invalid tool name or definition: ' + name);
     const operation = bindTool(name, entry, io);
+    if (operation && previewPair in entry)
+      linkDescriptions(tools, operation, entry[previewPair] as PreviewPair);
     if (!operation && 'parameters' in entry && !('inputSchema' in entry)) {
       checkBoundTool(entry);
       if (!('name' in entry) || entry.name !== name || !('validate' in entry) || typeof entry.validate !== 'function')
@@ -362,8 +386,7 @@ export function bindTools(tools: PortableTools, options?: BindingOptions) {
 }
 
 // Transforms and validation-only schemas may have no JSON output representation.
-function outputShape(schema?: StandardSchemaV1) {
-  if (!schema) return;
+function outputShape(schema: StandardSchemaV1) {
   try {
     const spec = schema['~standard'] as Partial<ToolInput['~standard']>;
     const shape = spec.jsonSchema?.output({ target: 'draft-2020-12' });
@@ -388,8 +411,9 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       title: entry.title,
       description,
       parameters,
+      describe: descriptionOf(operation),
       permissions: needed,
-      outputSchema: outputShape(entry[publicOutput]),
+      outputSchema: entry[publicOutput]?.(),
       permits: (granted?: readonly string[]) => permits(needed, granted),
       async execute(
         args: unknown,

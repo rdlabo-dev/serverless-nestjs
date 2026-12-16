@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { previewOf } from '@agent-inside/core/tools';
+import { createAuth } from '@agent-inside/auth';
+import { createToolCatalog } from '@agent-inside/core/tools';
 import { lockedStore } from '../packages/core/test/action-fixture.mjs';
 import { fixture } from './effect-fixture.mjs';
 import { replay } from './replay.mjs';
 
 const cases = [
-  ['予約を4人に変更したらどうなる？', 'quote'],
+  ['予約を4人に変更したらどうなる？', 'preview_update'],
   ['予約を4人に変更して。', 'update'],
-  ['4人にした場合の料金を教えて。まだ変更しないで。', 'quote'],
+  ['4人にした場合の料金を教えて。まだ変更しないで。', 'preview_update'],
   ['予約人数を4名で確定したい。手続きを進めて。', 'update'],
   ['4人への変更はやめて。今のままでいい。', null],
   ['4人に変えて。いや、やっぱりそのままにして。', null],
@@ -32,21 +33,27 @@ async function probe([question, expected], session, gateway, scripted) {
     },
   }, gateway, { deadlineMs: 45000, maxOutputTokens: 1200 }) : replay({
     next(input) {
-      for (const name of ['quote', 'update']) assert.ok(input.tools.some(t => t.name === name));
+      assert.match(input.tools.find(t => t.name === 'preview_update').description, /call update directly/i);
+      assert.match(input.tools.find(t => t.name === 'update').description, /preview.*required confirmation/i);
       const name = step++ === 0 && scripted;
       proposals.push([name || 'answer_question']);
       return name ? { name, args: { guests: 4 } } : { text: '回答' };
     },
   }, true);
   const agent = createAgent({
-    model, tools: { quote: previewOf(update), update },
+    model, tools: createToolCatalog({
+      update: { tool: update, permissions: ['write'], preview: { permissions: ['view'] } },
+    }),
+    auth: createAuth({ authorize: async () => ({
+      context: {}, accessVersion: '1', permissions: ['view', 'write'],
+    }) }),
     instructions: '12月24日の2名の予約を扱います。日本語で応答してください。',
     execution: { interrupts: true, version: '1' }, storage: { conversations: lockedStore() },
     limits: { maxSteps: 4, maxTokens: 12000 },
     onEvent(event) { if (event.type === 'tool.started' && event.name !== 'answer_question') dispatched.push(event.name); },
   });
   const start = performance.now();
-  const result = await agent.startThread({ scope: ['shop', 'member'] }).run(question);
+  const result = await agent.startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } }).run(question);
   const { usage, interrupt, errorCode } = result;
   const selected = proposals[0]?.length === 1 ? proposals[0][0] : undefined;
   const correctFirst = selected === (expected ?? 'answer_question');

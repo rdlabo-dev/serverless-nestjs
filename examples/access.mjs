@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bindTools, createToolCatalog, previewOf, tool } from '@agent-inside/core/tools';
+import { bindTools, createToolCatalog, tool } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 // A personal session already has its own data. No selection or delegation.
@@ -24,15 +24,13 @@ const expense = tool({
   },
   async execute(input, { context, idempotencyKey }) { context.expenses.set(idempotencyKey, input); },
 });
-const quote = previewOf(expense);
 const member = { permissions: ['member'], scopes: ['projects.read'] };
 const team = createToolCatalog({
   projects: { ...member, tool: tool({
     kind: 'read', description: 'List shared projects', inputSchema: z.strictObject({}),
     async execute(_, { context }) { return context.projects; },
   }) },
-  quote: { ...member, tool: quote },
-  submit: { permissions: ['submit'], scopes: ['projects.read', 'expenses.submit'], tool: expense },
+  submit: { preview: member, permissions: ['submit'], scopes: ['projects.read', 'expenses.submit'], tool: expense },
 }, {
   grantedScopes: session => session.grants,
   visible: (rule, session) => rule.permissions.every(key => session.permissions.includes(key)),
@@ -47,10 +45,14 @@ const session = {
   limit: 50, expenses: new Map(),
 };
 const input = { project: 'design', amount: 35 };
-assert.deepEqual(team.access(session).allowedTools, ['projects', 'quote']);
-assert.equal((await team.read(quote, input, session)).changes.submitted.after, 35);
-await assert.rejects(team.read(quote, { ...input, project: 'private' }, session), /outside policy/);
-const submit = bindTools(team.tools).find(tool => tool.name === 'submit');
+assert.deepEqual(team.access(session).allowedTools, ['projects', 'preview_submit']);
+const [forecast, submit] = bindTools(team.tools).filter(tool => tool.name !== 'projects');
+const viewer = team.access(session);
+assert.equal((await forecast.execute(input, viewer)).changes.submitted.after, 35);
+await assert.rejects(forecast.execute({ ...input, project: 'private' }, viewer), /outside policy/);
+session.grants.pop();
+await assert.rejects(forecast.execute(input, viewer), /not permitted/);
+session.grants.push('projects.read');
 const decision = () => team.inspect(session, true).find(entry => entry.rule.name === 'submit');
 assert.deepEqual(decision().missingScopes, ['expenses.submit']);
 console.log('Missing scopes', decision().missingScopes);
@@ -61,7 +63,7 @@ const access = team.access(session, async () => {
   session.limit = 20;
   return 'demo-receipt';
 });
-assert.deepEqual(access.allowedTools, ['projects', 'quote', 'submit']);
+assert.deepEqual(access.allowedTools, ['projects', 'preview_submit', 'submit']);
 await assert.rejects(submit.execute(input, access), /outside policy/);
 assert.equal(session.expenses.size, 0);
 console.log('Limit changed before dispatch. No expense submitted.');

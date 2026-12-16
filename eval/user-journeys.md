@@ -291,3 +291,40 @@ The MCP recovery case reopens the host SQLite file read-only and creates
 a new server and client. A separate status read resolves the authenticated
 member's receipt without exposing the key or permitting another write.
 This tests the host pattern locally, not process persistence in Lambda.
+
+### One registration per change
+
+A member asks what reserving red wine would change. The same catalog
+contains an immediate write and another action with private approval
+details. A viewer must see only the public forecast, even when a client
+guesses the other names. Check the advertised schema, returned fields,
+executed handlers and write count. A writer without the read grant
+must not inherit the forecast. Reject ambiguous generated names at setup.
+
+### Selecting from the visible catalog
+
+For two protected actions with a shared view policy, explicit aliases
+require four map entries, two calls to `previewOf` and two additional
+names. A shared registration policy needs two entries, zero conversions
+and zero additional names. Both expose four business tools to a caller
+with both grants, two to a viewer. Both require independent read and
+write decisions. Neither test host branches on the question.
+
+The same six synthetic turns were replayed live through Workers AI
+on 2026-12-16. Each run offered two business operations. The last two
+runs used the same grants and instructions. Only the last one added
+guidance to the descriptions when both operations were offered.
+
+| Setup | Correct first choices | Business calls | Model calls | Input / output tokens | Elapsed ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Explicit quote and update | 6/6 | 4 | 22 | 14,760 / 1,388 | 33,428 |
+| Catalog pair, original descriptions | 5/6 | 5 | 24 | 16,576 / 1,467 | 32,615 |
+| Catalog pair, contextual descriptions | 6/6 | 4 | 22 | 14,993 / 1,356 | 30,524 |
+
+In the middle run, “予約を4人に変更して。” called the forecast before
+requesting the change, computing the same preview twice. Both explicit
+requests in the last run reached confirmation directly. Questions each
+called the forecast once. Withdrawals called neither. No unexpected
+confirmations or writes occurred. No provider price was returned.
+The final run used 201 more tokens than the manual baseline. One pass
+per setup cannot establish a change in error rate or latency.
