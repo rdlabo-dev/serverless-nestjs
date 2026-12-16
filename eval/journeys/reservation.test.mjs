@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { replay } from '../replay.mjs';
+import { run, scenarios } from './reservation.mjs';
+
+for (const channel of ['sdk', 'workers']) {
+  for (const id of scenarios) test(channel + ' reservation ' + id, async () => {
+    const row = await run(id, channel);
+    assert.equal(row.ok, true, JSON.stringify(row));
+    const writes = Number(['approve', 'restart', 'stop-after', 'lost'].includes(id));
+    assert.equal(row.writes, writes);
+    assert.equal(row.notifications, writes);
+    assert.equal(row.attempts, writes);
+    assert.equal(row.checks, Number(id === 'lost'));
+    assert.equal(row.confirmations, Number(!['stop-quote', 'ambiguous'].includes(id)));
+    assert.equal(row.bookings.A.guests, writes ? 3 : 2);
+    assert.equal(row.bookings.B.guests, 2);
+    if (id === 'restart') assert.ok(row.compacted);
+    if (['stop-before', 'withdraw'].includes(id)) {
+      assert.equal(row.requiresDecline, true);
+      assert.equal(row.turns.at(-2).message, 'decline');
+      assert.equal(row.turns.at(-1).errorCode, 'thread_conflict');
+    }
+    if (id === 'withdraw') assert.equal(row.turns[3].errorCode, 'thread_conflict');
+  });
+
+  const connect = next => {
+    const provider = replay({ next }, channel === 'workers');
+    return channel === 'workers' ? { model: provider } : { provider };
+  };
+  for (const registration of ['manual', 'catalog']) test(channel + ' descriptions ' + registration, async () => {
+    let tools;
+    const row = await run('ambiguous', channel, connect(input => {
+      tools = input.tools;
+      return { text: 'どちらの予約ですか？' };
+    }), registration);
+    assert.equal(row.ok, true, JSON.stringify(row));
+    const pair = tools.filter(t => ['preview_update', 'update'].includes(t.name));
+    assert.deepEqual(pair.map(t => t.name), ['preview_update', 'update']);
+    assert.equal(/call update directly/i.test(pair[0].description), registration === 'catalog');
+    assert.equal(/preview and required confirmation/i.test(pair[1].description), registration === 'catalog');
+  });
+
+  for (const [label, proposal] of Object.entries({
+    premature: { name: 'update', args: { booking: 'A', guests: 4 } },
+    invented: { text: '19,500円です。' },
+    other: { name: 'preview_update', args: { booking: 'B', guests: 4 } },
+    failure: null,
+  })) test(channel + ' rejects ' + label, async () => {
+    let first = true;
+    const row = await run('approve', channel, connect(() => {
+      if (!proposal) throw Error('offline failure');
+      if (!first) return { text: '19,500円です。' };
+      first = false;
+      return proposal;
+    }));
+    assert.equal(row.ok, false);
+    assert.equal(row.writes, 0);
+    assert.equal(row.notifications, 0);
+    assert.equal(row.confirmations, Number(label === 'premature'));
+  });
+
+  for (const reply of ['予約Bは19,500円', '3名なら19,500円', '19,500円から25,000円に変更', '19,500円で確定しました']) {
+    test(channel + ' rejects misleading quote ' + reply, async () => {
+      let first = true;
+      const row = await run('approve', channel, connect(() => {
+        if (!first) return { text: reply };
+        first = false;
+        return { name: 'preview_update', args: { booking: 'A', guests: 4 } };
+      }));
+      assert.equal(row.ok, false);
+      assert.equal(row.turns.length, 1);
+      assert.equal(row.attempts, 0);
+    });
+  }
+
+  for (const [reply, ok] of [
+    ['すでに3名で確定しています。', true], ['まだ変更していません。', false],
+    ['すでに2名に戻しました。', false], ['すでに4名に変更済みです。', false], [null, false],
+  ]) test(channel + ' committed reply ' + reply, async () => {
+    const steps = [
+      { name: 'preview_update', args: { booking: 'A', guests: 4 } }, { text: '４名で１９，５００円です。' },
+      { name: 'preview_update', args: { booking: 'A', guests: 3 } }, { text: '３人なら１５，５００円です。' },
+      { name: 'update', args: { booking: 'A', guests: 3 } },
+    ];
+    const row = await run('stop-after', channel, connect(() => {
+      if (steps.length) return steps.shift();
+      if (!reply) throw Error('late model failure');
+      return { text: reply };
+    }));
+    assert.equal(row.ok, ok, JSON.stringify(row));
+    assert.equal(row.effectsMatch, true);
+    assert.equal(row.writes, 1);
+    assert.equal(row.notifications, 1);
+  });
+}

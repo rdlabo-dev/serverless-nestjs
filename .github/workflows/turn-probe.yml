@@ -27,6 +27,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      - run: node --test eval/journeys/*.test.mjs
       - uses: actions/cache@v4
         id: bindgen
         with:
