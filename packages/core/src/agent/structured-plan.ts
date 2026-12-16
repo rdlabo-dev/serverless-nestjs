@@ -1,3 +1,4 @@
+import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
 import { jsonBytes } from '../context/outputs.js';
@@ -64,8 +65,6 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
   maxAnswerLength?: number;
 }
 
-const retry =
-  'The previous step did not validate. Pick one advertised tool. Recover missing arguments from the request and conversation, preserving unchanged constraints. Use only supplied references. Ask one question only for missing information.';
 const system = (content: string) => ({ role: 'system' as const, content });
 const data = (value: object) => ({ role: 'user' as const, content: JSON.stringify(value) });
 
@@ -183,7 +182,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     const allowed = member || (required && !unrelated && containsRead(plan));
     const selection: Selection<C, R> = lookup && (rejectedRead || !allowed) ? lookup : (route ?? plan);
     const instructions = selection.instructions ?? plan.instructions;
-    const correction = attempt ? (selection.retryInstructions ?? plan.retryInstructions ?? retry) : '';
+    const correction = attempt ? (selection.retryInstructions ?? plan.retryInstructions ?? prompts.retryStep) : '';
     const text = [instructions, correction].filter(Boolean).join(' ');
     // Narrowing the action within a topic must retain that topic's projection.
     const facts = selection.data ?? (member ? lookup?.data : undefined) ?? plan.data;

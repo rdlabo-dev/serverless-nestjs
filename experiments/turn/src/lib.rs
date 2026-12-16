@@ -104,6 +104,7 @@ pub struct Turn {
     journaled: bool,
     tiers: Vec<&'static str>,
     correction: Option<String>,
+    rejected_step: bool,
     required_reply: Option<Reply>,
     scope: Scope,
     rejected: Vec<Call>,
@@ -141,6 +142,7 @@ impl Turn {
             !self.catalog.is_empty(),
             replies,
             self.correction.as_deref(),
+            self.rejected_step,
         );
         let required = self.required_reply.map(Reply::tool).or(required);
         let rejected = match self.scope {
@@ -201,6 +203,7 @@ impl Turn {
             }
             _ => return Err("unsupported verdict"),
         }
+        self.rejected_step = true;
         self.correction = verdict.as_str().map(str::to_owned);
         Ok(self.generate(Value::Null))
     }
@@ -218,6 +221,7 @@ impl Turn {
     // A generation that missed a required lookup or repeated a completed
     // read never reached review. Promote the next attempt in either case.
     fn regenerate(&mut self) -> Value {
+        self.rejected_step = true;
         self.promote();
         self.generate(Value::Null)
     }
@@ -513,6 +517,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         journaled: false,
         tiers: Vec::new(),
         correction: None,
+        rejected_step: false,
         required_reply: None,
         scope: Scope::All,
         rejected: vec![],

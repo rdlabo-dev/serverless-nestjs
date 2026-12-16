@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::LazyLock};
 #[serde(rename_all = "camelCase")]
 pub struct Prompts {
     language: String,
+    retry_step: String,
     evidence: String,
     repairs: HashMap<String, String>,
     instructions: String,
@@ -55,15 +56,20 @@ impl Prompts {
         has_tools: bool,
         replies: bool,
         correction: Option<&str>,
+        rejected_step: bool,
     ) -> Value {
         let repair = correction.map(|key| self.repairs[key].as_str());
         let evidence = has_tools.then_some(self.evidence.as_str());
         if let Some(app) = terminal {
-            let guidance = [(!app.is_empty()).then_some(app), evidence]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let guidance = [
+                (!app.is_empty()).then_some(app),
+                evidence,
+                rejected_step.then_some(self.retry_step.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
             let messages = [
                 replies.then_some(self.language.as_str()),
                 repair,
