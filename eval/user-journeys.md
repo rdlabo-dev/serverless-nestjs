@@ -127,11 +127,12 @@ changes which details can be shared. Do not count renamed cases as new coverage.
   provide or repeat? Separate required decisions from avoidable questions.
   For example, use the authorized plan on file when it uniquely identifies
   the subscription. Ask which plan if two match. Keep approval for cancellation.
-- For developer effort, compare the smallest working examples with the same
-  permissions. Check which concepts, setup steps and custom glue are needed
-  to expose an existing function as a tool and reuse it through another entry
-  point. Count any work shifted to prompts or app code. Keep this comparison
-  in the PR. No new scoring framework is needed.
+- When the developer workflow changes, compare the smallest working
+  examples with the same permissions. Check which concepts, setup steps
+  and custom glue are needed to expose an existing function as a tool and
+  reuse it through another entry point. Count any work shifted to prompts
+  or app code. Keep this comparison in the PR. No new scoring framework
+  is needed.
 - Count unnecessary prompts, model calls and elapsed time across all runs
   for one goal. Separate human wait from processing time. Count each charge
   once across retries and recovery. Keep unknown usage unknown.
