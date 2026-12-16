@@ -34,6 +34,24 @@ it offline into a separate virtual environment, and runs the comparison.
 Use a separate Cargo target directory for each checkout. No npm package loads
 this code and neither the wheel nor the Wasm module is published.
 
+## Replay native Rust, Swift and Kotlin
+
+Run `sh experiments/turn/native/check.sh` after the main probe build.
+The harness replays the same receipts through native Rust and compares
+every JSON response with Wasm. It also exercises the private [C ABI](native/turn.h)
+from Swift when `swiftc` is installed, and Kotlin/JVM over JNI when both
+`kotlinc` and a JDK are installed. Set `KOTLINC` to the compiler script
+path if needed. The script reports absent compilers as skipped. No mobile
+SDK, simulator or device is involved.
+
+The C ABI uses one opaque handle per turn. Send UTF-8 bytes with their
+lengths and copy the returned JSON before the next call. Serialize access
+and release each handle once. The harness tests non-BMP text and an escaped
+NUL as well as the scripted turns. All decisions run in Rust. The hosts
+move receipts and replies only. The native build disables the default
+Python feature and needs no Python library. These desktop probes do not
+cover mobile packaging, UI, lifecycle or device-specific behavior.
+
 ## Compare Core and Rust on Workers
 
 After the build, run `node experiments/turn/workers.mjs` locally. The default

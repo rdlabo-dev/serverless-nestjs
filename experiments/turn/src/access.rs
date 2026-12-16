@@ -67,7 +67,7 @@ fn select(input: &str) -> Option<Vec<String>> {
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
-#[cfg_attr(not(target_arch = "wasm32"), pyo3::pyfunction)]
+#[cfg_attr(all(not(target_arch = "wasm32"), feature = "python"), pyo3::pyfunction)]
 pub fn visible_tools(input: &str) -> String {
     serde_json::to_string(&select(input).unwrap_or_default()).unwrap()
 }
@@ -103,7 +103,7 @@ fn delegation(input: &str) -> Option<bool> {
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
-#[cfg_attr(not(target_arch = "wasm32"), pyo3::pyfunction)]
+#[cfg_attr(all(not(target_arch = "wasm32"), feature = "python"), pyo3::pyfunction)]
 pub fn can_delegate(input: &str) -> bool {
     delegation(input).unwrap_or(false)
 }

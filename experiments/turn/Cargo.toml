@@ -8,6 +8,10 @@ publish = false
 name = "turn_probe"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["python"]
+python = ["dep:pyo3"]
+
 [dependencies]
 bigdecimal = { version = "0.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -17,9 +21,13 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 wasm-bindgen = "=0.2.105"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-pyo3 = { version = "0.25", features = ["extension-module"] }
+pyo3 = { optional = true, version = "0.25", features = ["extension-module"] }
 
 [profile.release]
 opt-level = "s"
 lto = true
 strip = true
+
+[[example]]
+name = "native"
+path = "native/main.rs"
