@@ -192,3 +192,26 @@ test('overflow reduces generation evidence across later reads but review retains
   assert.equal(evidence(inputs[3])[1].result, 3);
   assert.deepEqual(evidence(reviews.at(-1))[0].result, raw);
 });
+
+test('correct figures cannot hide a question or a blocker', async () => {
+  for (const name of ['ask_user', 'explain_blocker']) {
+    let read;
+    const rows = await compare({
+      startTurn() { read = false; },
+      async run(_, body) {
+        if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
+          usage: { input_tokens: 1, output_tokens: 1 } };
+        const args = { message: '{"active":3}' };
+        if (name === 'ask_user') Object.assign(args, { options: [], clarification: 'none' });
+        const call = read ? { name, arguments: JSON.stringify(args) } : { name: 'active', arguments: '{"day":0}' };
+        read = true;
+        return { status: 'completed', output: [{ type: 'function_call', ...call }], usage: { total_tokens: 10 } };
+      },
+    }, 'qa', 'test');
+    for (const row of rows.filter(r => r.id === 'N001')) {
+      assert.equal(row.mismatch, false);
+      assert.equal(row.success, false);
+      assert.equal(row.unnecessaryQuestion, name === 'ask_user');
+    }
+  }
+});
