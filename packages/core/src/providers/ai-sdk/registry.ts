@@ -34,7 +34,7 @@ export function registerTools(tools: AssistantTools = {}) {
       continue;
     }
     const definition = value as Tool & SdkOptions;
-    if (!('inputSchema' in value) && !providerTool(definition))
+    if (!providerTool(definition) && !('inputSchema' in value))
       throw new TypeError('Expected an AI SDK tool or defineTool: ' + name);
     // Hold one registration across turns, including approval policies on
     // inherited SDK properties. Never re-read a mutable retention wrapper.

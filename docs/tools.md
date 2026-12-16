@@ -152,10 +152,12 @@ can have side effects. Register a lookup with
 `tool({ kind: ToolKind.Read, ... })` from `@agent-inside/core` to make it
 eligible for parallel reads.
 
-An SDK tool that requires approval stays display-only. For a write, move
+A local SDK tool that requires approval stays display-only. For a write, move
 the permission and consent checks into an [action](conversations.md#actions-and-existing-tools)
 with `approve` and `execute`. Provider-hosted tools such as web search can
 run remotely. Only send the provider capabilities the caller may use.
+Registration rejects provider tools with an SDK approval requirement
+because the app cannot enforce that check before remote execution.
 
 The root `tool` accepts Standard Schema validators that also expose a JSON
 input schema. It works without Zod or the AI SDK. The `pageCursor` export

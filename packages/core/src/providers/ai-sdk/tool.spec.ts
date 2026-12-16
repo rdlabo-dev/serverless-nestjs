@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { registerTools } from './registry.js';
 import { normalizeTools } from './catalog.js';
 import { fromAiSdkTool } from './tool.js';
 
@@ -70,4 +71,20 @@ it('offers the bound input schema without handing the SDK a validator or an exec
   expect(sdkTools.local).not.toHaveProperty('execute');
   expect(sdkTools.local.inputSchema).toMatchObject({ jsonSchema: turnTools[0].parameters, validate: undefined });
   expect(sdkTools.local.strict).toBe(turnTools[0].strict);
+});
+
+it('rejects provider-side execution that requires SDK approval before offering it', async () => {
+  const approve = vi.fn(async () => true);
+  for (const needsApproval of [true, approve]) {
+    const search = tool({
+      type: 'provider',
+      id: 'sample.search',
+      args: {},
+      inputSchema: schema,
+      needsApproval,
+    });
+    expect(() => registerTools({ search })).toThrow(/provider tools requiring approval/i);
+    await expect(normalizeTools({ search })).rejects.toThrow(/provider tools requiring approval/i);
+  }
+  expect(approve).not.toHaveBeenCalled();
 });

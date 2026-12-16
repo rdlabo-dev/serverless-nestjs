@@ -63,7 +63,7 @@ export function checkCatalog(tools: Catalog) {
     if ('tool' in entry) checkBoundTool(entry);
     const sdk = 'tool' in entry ? entry.tool : entry;
     checkSdkOptions(sdk);
-    if (!('inputSchema' in sdk) && !providerTool(sdk))
+    if (!providerTool(sdk) && !('inputSchema' in sdk))
       throw new TypeError('Use AI SDK tools in a map or pass named definitions in an array');
   }
 }
@@ -88,7 +88,7 @@ export async function normalizeTools(tools: Catalog): Promise<{
       }
       // Provider-defined tools (web search etc.) keep their provider wiring.
       if (providerTool(definition)) {
-        const { execute, onInputAvailable, onInputStart, onInputDelta, ...remote } = definition;
+        const { execute, needsApproval, onInputAvailable, onInputStart, onInputDelta, ...remote } = definition;
         sdkTools[name] = remote;
         continue;
       }

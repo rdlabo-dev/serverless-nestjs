@@ -19,8 +19,13 @@ type SdkContext = {
   experimental_context?: unknown;
 };
 
-export function providerTool(definition: { type?: string }) {
-  return definition.type === 'provider' || definition.type === 'provider-defined';
+export function providerTool(definition: { type?: string; needsApproval?: unknown }) {
+  if (definition.type !== 'provider' && definition.type !== 'provider-defined') return false;
+  // The provider may execute before the app sees the call. Removing an
+  // approval callback would silently grant permission to run it remotely.
+  if (definition.needsApproval !== undefined && definition.needsApproval !== false)
+    throw new TypeError('Provider tools requiring approval cannot be offered. Register an application action instead.');
+  return true;
 }
 
 // Approval callbacks are SDK policy, never application authorization.
