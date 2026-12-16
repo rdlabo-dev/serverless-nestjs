@@ -274,3 +274,51 @@ test('review gets the value of each read even when a handler reuses its output',
     assert.deepEqual(evidence.map(row => row.result.count), [1, 2], engine);
   }
 });
+
+for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
+  test(`${engine} preserves reviewed arguments when a handler edits its input (limit ${maxParallelReads})`, async () => {
+    const reads = [], reviewed = [];
+    const stock = defineTool({
+      name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().trim() }),
+      execute(args) {
+        const { sku } = args;
+        reads.push(sku);
+        args.sku = 'blue';
+        return sku === 'red' ? 1 : 2;
+      },
+    });
+    const [red, blue] = [' red ', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
+    const steps = maxParallelReads === 1 ? [red, blue] : [{ calls: [red, blue] }];
+    steps.push(red, { text: '3' });
+    let evidence;
+    const provider = replay({
+      next: () => steps.shift(),
+      review(proposal, { state }) {
+        if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
+        else reviewed.push(proposal.calls[0].args.sku);
+        return 'accept';
+      },
+    }, true);
+    const options = { provider, tools: { stock }, instructions: 'Compare.',
+      limits: { maxSteps: steps.length, maxTokens: 12000, maxParallelReads } };
+    const result = engine === 'core' ? await createAgent(options).run('Total?')
+      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    assert.equal(result.text, '3');
+    assert.deepEqual(reviewed, ['red', 'blue']);
+    assert.deepEqual(reads, reviewed);
+    assert.deepEqual(evidence.map(row => [row.args.sku, row.result]), [['red', 1], ['blue', 2]]);
+  });
+}
+
+test('a read receives the native instance produced by validation', async () => {
+  class SKU {
+    constructor(value) { this.value = value; }
+    get() { return this.value; }
+  }
+  const stock = defineTool({
+    name: 'stock', description: 'Count stock',
+    inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+    execute: ({ sku }) => sku.get(),
+  });
+  assert.equal(await stock.read({ name: 'stock', args: { sku: 'red' } }), 'red');
+});

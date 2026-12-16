@@ -162,7 +162,11 @@ for (const kind of ['direct', 'sdk'])
         kind: ToolKind.Read,
         description: 'Read stock',
         inputSchema,
-        execute: ({ sku }) => ({ sku, count: 12, unit: 'bottles', id: 'inventory-42' }),
+        execute(args) {
+          const { sku } = args;
+          args.sku = 'blue';
+          return { sku, count: 12, unit: 'bottles', id: 'inventory-42' };
+        },
       });
       const agent = register(kind === 'direct' ? direct(log) : sdk, { stock }, store);
       const thread = agent.startThread({ scope });
@@ -179,6 +183,7 @@ for (const kind of ['direct', 'sdk'])
     }
     const normal = await run(false);
     assert.equal(normal[0].tools[0].result.id, 'inventory-42');
+    assert.equal(normal[0].tools[0].args.sku, 'red');
     assert.deepEqual(await run(true), normal);
   });
 for (const reason of ['arguments', 'lookup'])

@@ -238,7 +238,7 @@ impl Turn {
         }
         // Skip the whole batch before review if any read was already completed.
         if calls.iter().any(|c| self.completed.contains(c)) {
-            return Ok(self.regenerate());
+            return Ok(self.reject("completed_read"));
         }
         Ok(self.review(calls, 0, kind))
     }
