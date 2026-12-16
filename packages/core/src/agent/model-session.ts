@@ -7,9 +7,9 @@ import { compactResult, compressible } from '../context/live-evidence.js';
 import { type Observation as RunObservation } from '../conversation/observation.js';
 import type { SdkOptions, BoundOptions } from '../tools/contract.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
-import { generateText } from 'ai';
+import { inferOnce } from '../providers/ai-sdk/inference.js';
 import type { LanguageModel, ModelMessage, Tool, ToolSet } from 'ai';
-import { fromAiSdkResult, toModelMessages } from '../providers/ai-sdk/messages.js';
+import { toModelMessages } from '../providers/ai-sdk/messages.js';
 import type { Entry, PackedTurns } from '../context/history.js';
 import { jsonBytes } from '../context/outputs.js';
 import { recallTurns } from '../context/recall.js';
@@ -373,15 +373,7 @@ export function modelAssistant<T extends object>(
                 if (model === undefined) {
                   throw new Error('createModelAssistant requires model or infer');
                 }
-                return fromAiSdkResult(
-                  await generateText({
-                    model,
-                    ...(options.system !== undefined && { system: options.system }),
-                    messages: query.messages,
-                    tools: boundary.scope === 'answer' ? {} : sdkTools,
-                    ...(signal !== undefined && { abortSignal: signal }),
-                  }),
-                );
+                return inferOnce({ ...input, model });
               },
               usage: (tokens) => options.onUsage?.(tokens),
               unavailable: options.unavailable ?? (() => 'The assistant is unavailable.'),

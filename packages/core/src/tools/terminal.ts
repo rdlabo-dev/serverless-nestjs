@@ -5,7 +5,7 @@ import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './
 import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, confirm, encode, Pause, resumable, type Confirmation } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
-import { checkReadOutput, agentInput, callCalendar, toolOutcomes } from './arguments.js';
+import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
@@ -190,9 +190,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     ...definition,
     async validate(call, invalid) {
       if (!(await definition.validate(call, invalid))) return false;
-      // The parser cache keeps the native value for the handler. Detach the
-      // reviewed record before the handler can change evidence or replay keys.
-      if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
+      snapshotArguments(call);
       return true;
     },
     read: (call, ctx) => execute(call, {

@@ -93,3 +93,24 @@ export function sdkInference(options: {
   }
   return { generate, summarize };
 }
+
+// Each session step represents one provider attempt.
+export async function inferOnce(input: {
+  model: LanguageModel;
+  system?: string;
+  messages: ModelMessage[];
+  tools: ToolSet;
+  signal?: AbortSignal;
+}) {
+  const { model, system, messages, tools, signal } = input;
+  return fromAiSdkResult(
+    await generateText({
+      model,
+      messages,
+      tools,
+      maxRetries: 0,
+      ...(system !== undefined && { system }),
+      ...(signal !== undefined && { abortSignal: signal }),
+    }),
+  );
+}

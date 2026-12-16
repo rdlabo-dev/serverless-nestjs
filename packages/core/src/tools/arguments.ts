@@ -31,6 +31,12 @@ export function acceptArguments(call: ToolCall, parser: object, value: unknown) 
   return true;
 }
 
+// Preserve the native value in the parser cache. Detach its public JSON
+// representation before the handler can change evidence or replay keys.
+export function snapshotArguments(call: ToolCall) {
+  if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
+}
+
 export function agentInput(call: ToolCall) {
   return prepared.get(call)?.agentInput;
 }

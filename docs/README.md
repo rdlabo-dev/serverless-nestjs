@@ -63,8 +63,8 @@ when changing execution policy.
 Start with `createAgent({ provider, tools })`. The map key names each
 operation. Use `tool({ kind: ToolKind.Read, ... })` for a lookup and
 `tool({ kind: ToolKind.Action, approve, execute, ... })` for a confirmed write.
-A plain AI SDK tool keeps SDK semantics. An SDK tool with `needsApproval`
-is never executed locally by the model session.
+The [AI SDK adapter](tools.md) accepts existing tools. The model session
+never executes a local handler that requires SDK approval.
 
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
