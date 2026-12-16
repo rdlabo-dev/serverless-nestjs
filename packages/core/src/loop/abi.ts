@@ -90,9 +90,7 @@ export interface Runtime {
   offers_named(): 0 | 1;
   offers_replies(): 0 | 1;
   select(): 0 | 1;
-  propose_legacy(key: number): 0 | 1;
-  dispatched(): void;
-  seal(): 0 | 1;
+  preview_matches(saved: number, current: number): 0 | 1;
   redirect(): void;
   generation(): number;
   outcome(): Outcome;

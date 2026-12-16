@@ -30,7 +30,7 @@ to format a successful write.
 
 To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/worker.mjs)
 with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
-schema and scoped SDK tools](../tools.md#define-tools-that-share-a-scope)
+schema and scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 
 The direct preset uses `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-astra`.

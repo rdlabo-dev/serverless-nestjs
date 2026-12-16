@@ -147,7 +147,7 @@ const thread = parent.startThread({ scope: [userId] });
 const result = await thread.run('Reserve one bottle of red');
 ```
 
-Use a shared store with `withLock`. Require a confirmation summary and resource version from `approve`. A boolean cannot authorize a child write. For an authenticated parent, include `permissions` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
+Use a shared store with `withLock`. Set `approval: 'required'` and supply a `preview` with a revision, summary and changes. Only a human decision on the stored operation can authorize a child write. For an authenticated parent, include `permissions` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
 
 Show the confirmation to the user and [resume the parent thread](execution.md) with their decision. A new worker can reopen that thread with the same identity. It rechecks access and the exact command before claiming the write. No model runs on resume. Use the idempotency key and implement `reconcile` for uncertain outcomes. Change the parent execution version whenever the child contract changes. This mode excludes checkpoints, nested delegation and MCP binding.
 

@@ -1,5 +1,7 @@
 import asyncio
 from enum import IntEnum
+import json
+from pathlib import Path
 import unittest
 from typing import Literal, NotRequired, TypedDict
 
@@ -41,6 +43,62 @@ class Steering(list):
 
     def ack(self, text):
         assert self.pop(0) == text
+
+
+class TurnReplayTests(unittest.TestCase):
+    def test_versioned_approval(self):
+        from agent_inside._turn import Turn
+
+        fixture = Path(__file__).resolve().parents[2] / "test/fixtures/tool-contract/approval.v1.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        proposal = call(data["tool"], **data["input"])
+        catalog = json.dumps([{
+            "name": data["tool"], "kind": "action", "contractVersion": "1",
+            "fields": {"reservationId": "string", "guests": "integer"},
+            "capabilities": {"approval": True, "preview": True},
+        }])
+
+        def step(turn, value, **receipt):
+            return json.loads(turn.step(json.dumps({"value": value, **receipt})))
+
+        def begin(saved):
+            turn = Turn(2, catalog)
+            request = step(turn, None, operation="op", journal={"question": "book", "saved": saved})
+            return turn, request
+
+        turn, _ = begin(None)
+        self.assertEqual(step(turn, {"calls": [proposal]})["review"], proposal)
+        self.assertEqual(step(turn, "accept")["preview"], proposal)
+        pending = step(turn, data["initialPreview"])["pending"]
+        self.assertEqual(step(turn, False)["pending"], pending)
+        revision = data["initialPreview"]["revision"]
+        for case in data["cases"]:
+            with self.subTest(case=case["id"]):
+                turn, request = begin(pending)
+                self.assertEqual(request["preview"], proposal)
+                result = step(turn, case["resumedPreview"])
+                executions, writes = [], []
+                if "approve" in result:
+                    facts = {"authorized": True, "valid": True, "revision": revision}
+                    claim = step(turn, {"approved": pending, **facts})["claim"]
+                    dispatch = step(turn, {"claimed": claim, **facts})
+                    self.assertEqual(dispatch["execute"], [proposal])
+                    self.assertEqual(dispatch["expectedVersion"], revision)
+                    executions.extend(dispatch["execute"])
+                    if dispatch["expectedVersion"] == case.get("versionAtWrite", revision):
+                        writes.extend(executions)
+                        result = step(turn, ["updated"])
+                    else:
+                        result = step(turn, {"status": "version_conflict"})
+                    self.assertEqual(begin(claim)[1]["reconcile"], proposal)
+                else:
+                    self.assertNotIn("execute", result)
+                    self.assertNotIn("claim", result)
+                    self.assertEqual(result["pending"]["previewResult"], case["resumedPreview"])
+                self.assertEqual(case["expected"], {
+                    "executionCount": len(executions), "writeCount": len(writes),
+                    "requiresNewApproval": result.get("stop") == "confirmation_required",
+                })
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):

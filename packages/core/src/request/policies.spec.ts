@@ -1,13 +1,14 @@
+import { createToolCatalog } from '../tools/permissions.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool as portable } from '../tools/registry.js';
-import { tool } from 'ai';
+import { tool as sdkTool } from 'ai';
+import type { ToolContext } from '../tools/terminal.js';
 import { Evidence } from '../tools/evidence.js';
-import { bindTools, definePermissions, guardReads } from '../tools/registry.js';
-import { prepareReads, toolContext } from './policies.js';
+import { bindTools, guardReads } from '../tools/registry.js';
+import { prepareReads } from './policies.js';
 import { draftReply, formatReply } from '../tools/rendering.js';
 
-const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };
 const reply = (message: string) => ({ message });
 const context = { shop: 'north', allowed: true };
@@ -21,11 +22,13 @@ function fixture() {
   );
   const query = vi.fn((shop: string, item: string) => shop + '/' + item);
   const instructions = vi.fn((ctx: Shop) => ctx.shop);
-  const stock = tool({
+  const stock = portable({
+    kind: 'read',
+    description: 'Stock',
     inputSchema,
-    execute({ item, ...rest }, sdk) {
+    execute({ item, ...rest }, { context }: ToolContext<Shop>) {
       expect(rest).toEqual({});
-      return query(toolContext<Shop>(sdk).shop, item);
+      return query(context.shop, item);
     },
   });
   const bind = prepareReads({
@@ -73,7 +76,7 @@ it.each([{ item: 'a' }, { shop: 'north', item: ' ' }, { shop: 'north', item: 'a'
 );
 
 it('rejects shadowed scope fields and misspelled policy keys on registration', () => {
-  const stock = tool({ inputSchema: z.object({ shop: z.number() }), execute: () => '' });
+  const stock = portable({ kind: 'read', description: 'Stock', inputSchema: z.object({ shop: z.number() }), execute: () => '' });
   expect(() => prepareReads({ tools: { stock }, reply, guard: { fields, check: () => undefined } })).toThrow(
     'Duplicate scoped input',
   );
@@ -86,7 +89,9 @@ it('rejects shadowed scope fields and misspelled policy keys on registration', (
 it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', async (phase) => {
   const controller = new AbortController();
   const execute = vi.fn(() => 'unsafe');
-  const stock = tool({
+  const stock = portable({
+    kind: 'read',
+    description: 'Stock',
     inputSchema: inputSchema.extend({
       item: inputSchema.shape.item.refine(async () => {
         if (phase === 'validation') controller.abort();
@@ -126,9 +131,11 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
 });
 
 it('preserves structured replies and retry signals', async () => {
-  const stock = tool({
+  const stock = portable({
+    kind: 'read',
+    description: 'Stock',
     inputSchema: z.object({}),
-    execute: (_, sdk) => (toolContext<Shop>(sdk).allowed ? reply('available') : null),
+    execute: (_, { context }: ToolContext<Shop>) => (context.allowed ? reply('available') : null),
   });
   const bind = prepareReads({ tools: { stock }, reply });
   for (const allowed of [true, false]) {
@@ -137,13 +144,16 @@ it('preserves structured replies and retry signals', async () => {
   }
 });
 
-it('enforces server-only checks and separates same-named SDK messages from permissions', async () => {
+it('keeps application messages in the authorized context', async () => {
   type Account = { messages: { allow: boolean } };
   const execute = vi.fn();
-  const stock = tool({
+  const stock = portable({
+    kind: 'read',
+    description: 'Stock',
     inputSchema: z.object({}),
-    execute: (_, sdk) => {
-      execute(toolContext<Account>(sdk).messages, sdk.messages);
+    execute: (_, request: ToolContext<Account>) => {
+      expect(request).not.toHaveProperty('messages');
+      execute(request.context.messages);
       return 'ok';
     },
   });
@@ -153,62 +163,61 @@ it('enforces server-only checks and separates same-named SDK messages from permi
     guard: { fields: {}, check: (_, ctx: Account) => (ctx.messages.allow ? undefined : 'denied') },
     policies: { stock: { progress: 'check' } },
   });
-  const messages = [{ role: 'user' as const, content: 'hello' }];
   const progress = vi.fn(async () => {});
   for (const allow of [false, true]) {
-    const [op] = await bind({ messages: { allow } }, messages);
+    const [op] = await bind({ messages: { allow } });
     expect(await op!.execute(call, { progress })).toEqual(reply(allow ? 'ok' : 'denied'));
   }
   expect(execute).toHaveBeenCalledOnce();
   expect(progress).toHaveBeenCalledOnce();
-  expect(execute).toHaveBeenCalledWith({ allow: true }, messages);
+  expect(execute).toHaveBeenCalledWith({ allow: true });
 });
 
 it('rejects async availability predicates', async () => {
-  const stock = tool({ inputSchema, execute: () => '' });
+  const stock = portable({ kind: 'read', description: 'Stock', inputSchema, execute: () => '' });
   // @ts-expect-error JavaScript callers can accidentally return a promise.
   const bind = prepareReads({ tools: { stock }, reply, policies: { stock: { enabled: async () => false } } });
   await expect(bind(context)).rejects.toThrow('synchronous boolean');
 });
 
-it('forwards SDK execution options', async () => {
-  const messages = [{ role: 'user' as const, content: 'stock?' }];
+it('forwards the call ID and cancellation signal without provider fields', async () => {
   const signal = new AbortController().signal;
   const execute = vi.fn(async ({ item }: { item: string }) => item);
-  const stock = tool({ inputSchema, execute });
-  const [op] = await prepareReads({ tools: { stock }, reply })(context, messages);
+  const stock = portable({ kind: 'read', description: 'Stock', inputSchema, execute });
+  const [op] = await prepareReads({ tools: { stock }, reply })(context);
   expect(
     await op!.execute({ name: 'stock', id: 'call-7', args: { item: ' apple ' } }, { abortSignal: signal }),
   ).toEqual(reply('apple'));
   expect(execute).toHaveBeenCalledWith(
     { item: 'apple' },
-    expect.objectContaining({
+    {
       toolCallId: 'call-7',
-      messages,
       abortSignal: signal,
-      experimental_context: expect.objectContaining(context),
-    }),
+      context,
+      progress: undefined,
+    },
   );
 });
 
 it('never bypasses SDK approval when adding scope or progress', () => {
   const execute = vi.fn(() => 'unsafe');
-  const stock = tool({ inputSchema, needsApproval: true, execute });
+  const stock = sdkTool({ inputSchema, needsApproval: true, execute });
   expect(() =>
     prepareReads({
+      // @ts-expect-error Wrapping a tool cannot bypass the portable contract.
       tools: { stock },
       reply,
       guard: { fields, check: () => undefined },
       policies: { stock: { progress: 'stock' } },
     }),
-  ).toThrow('approval');
+  ).toThrow('portable read');
   expect(execute).not.toHaveBeenCalled();
 });
 
 it('applies defaults to new tools with explicit exceptions', async () => {
   const check = vi.fn(() => 'wrong shop');
   const execute = vi.fn(() => 'ok');
-  const stock = tool({ inputSchema, execute });
+  const stock = portable({ kind: 'read', description: 'Stock', inputSchema, execute });
   const bind = prepareReads({
     reply,
     tools: { stock, price: stock, help: stock },
@@ -238,10 +247,12 @@ it('preserves private fields and authorization getters even when service names o
       return this.progress;
     }
   }
-  const stock = tool({
+  const stock = portable({
+    kind: 'read',
+    description: 'Stock',
     inputSchema,
-    execute(_, sdk) {
-      return toolContext<ShopService>(sdk).count();
+    execute(_, { context }: ToolContext<ShopService>) {
+      return context.count();
     },
   });
   const bind = prepareReads({
@@ -264,18 +275,22 @@ it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { c
   (policy) => {
     const stock = { inputSchema, execute: () => 'unsafe', ...policy };
     // @ts-expect-error Raw definitions must also be rejected through variables.
-    expect(() => prepareReads({ tools: { stock }, reply })).toThrow('SDK read tool');
+    expect(() => prepareReads({ tools: { stock }, reply })).toThrow('portable read');
   },
 );
 
 it('filters portable reads before routing and retains the screen guard and input schema', async () => {
   const execute = vi.fn(({ item }: { item: string }, options: { context: Shop }) => options.context.shop + '/' + item);
-  const stock = catalog.tool({
-    kind: 'read',
-    permissions: ['stock', 'shop'],
-    description: 'Stock',
-    inputSchema,
-    execute,
+  const { stock } = createToolCatalog({
+    stock: {
+      permissions: ['stock', 'shop'],
+      tool: portable({
+        kind: 'read',
+        description: 'Stock',
+        inputSchema,
+        execute,
+      }),
+    },
   });
   const bind = prepareReads({
     tools: { stock },
@@ -286,8 +301,8 @@ it('filters portable reads before routing and retains the screen guard and input
     },
   });
   expect(await bind(context)).toEqual([]);
-  expect(await bind(context, [], ['stock'])).toEqual([]);
-  const [op] = await bind(context, [], ['stock', 'shop']);
+  expect(await bind(context, ['stock'])).toEqual([]);
+  const [op] = await bind(context, ['stock', 'shop']);
   expect(await op!.execute({ ...call, args: { ...call.args, shop: 'south' } }, {})).toEqual(reply('Wrong shop'));
   expect(execute).not.toHaveBeenCalled();
   const progress = vi.fn(async () => {});
@@ -301,7 +316,7 @@ it('rejects portable actions even when passed from JavaScript', () => {
     kind: 'action',
     description: 'Stock',
     inputSchema,
-    approve: () => true,
+    approval: 'not_required',
     execute: () => 'ok',
   });
   // @ts-expect-error Actions are not screen reads.
@@ -314,22 +329,23 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
   else Object.setPrototypeOf(stock, { permissions: ['secret'] });
   const options =
     mode === 'guard' ? { guard: { fields, check: () => undefined } } : { policies: { stock: { progress: 'Reading' } } };
+  // @ts-expect-error Raw permissions are never accepted on a definition.
   expect(() => prepareReads({ tools: { stock }, reply, ...options })).toThrow('Declare permissions');
 });
 
 it('drafts only on screen and preserves the public read, guard and permissions', async () => {
   const execute = vi.fn(async () => ({ stock: 12 }));
-  const stock = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
+  const { stock } = createToolCatalog({ stock: { tool: portable({ kind: 'read', description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
   const bind = prepareReads({
     tools: { stock: draftReply(stock, { instructions: 'Explain stock', includeQuestion: false }) },
     reply: (text) => ({ text }),
     guard: { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
   });
   expect(await bind(context)).toEqual([]);
-  const [denied] = await bind({ ...context, shop: 'south' }, [], ['stock']);
+  const [denied] = await bind({ ...context, shop: 'south' }, ['stock']);
   expect(await denied!.execute(call, {})).toEqual({ text: 'Denied' });
   expect(execute).not.toHaveBeenCalled();
-  const [op] = await bind(context, [], ['stock']);
+  const [op] = await bind(context, ['stock']);
   const draft = await op!.execute(call, {});
   if (!(draft instanceof Evidence)) throw new Error('Expected a draft');
   const answer = vi.fn(async () => '12 bottles');
@@ -348,7 +364,7 @@ it('validates the original definition before adding shared fields', () => {
 });
 it('checks grants and shared inputs before progress, formatting, drafting or a standalone read', async () => {
   const execute = vi.fn(async (args: { item: string }) => ({ stock: args.item.length }));
-  const source = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
+  const { source } = createToolCatalog({ source: { tool: portable({ kind: 'read', description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
   const { stock } = guardReads(
     { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
     { stock: source },
@@ -364,19 +380,27 @@ it('checks grants and shared inputs before progress, formatting, drafting or a s
   });
   const draft = prepareReads({ tools: { stock: draftReply(stock, { instructions: 'Explain' }) }, reply });
   const [standalone] = bindTools({ stock });
-  expect(await bind(context, [], [])).toEqual([]);
+  expect(await bind(context, [])).toEqual([]);
   const other = { ...context, shop: 'south' };
   for (const prepare of [bind, draft]) {
-    const [read] = await prepare(other, [], ['stock']);
+    const [read] = await prepare(other, ['stock']);
     expect(await read!.execute({ ...call }, { progress })).toEqual(reply('Denied'));
   }
   expect(await standalone!.execute(call.args, { context: other, permissions: ['stock'] })).toBe('Denied');
   expect(progress).not.toHaveBeenCalled();
   expect(format).not.toHaveBeenCalled();
   expect(execute).not.toHaveBeenCalled();
-  const [read] = await bind(context, [], ['stock']);
+  const [read] = await bind(context, ['stock']);
   expect(await read!.execute({ ...call }, { progress })).toEqual(reply('5'));
   expect(progress).toHaveBeenCalledOnce();
   expect(await standalone!.execute(call.args, { context, permissions: ['stock'] })).toEqual({ stock: 5 });
   expect(execute.mock.calls.map(([args]) => args)).toEqual([{ item: 'apple' }, { item: 'apple' }]);
+});
+
+it('rejects ordinary SDK reads before applying a screen policy', () => {
+  const execute = vi.fn(() => 'private');
+  const stock = sdkTool({ inputSchema, execute });
+  // @ts-expect-error SDK tools lack the portable registration.
+  expect(() => prepareReads({ tools: { stock }, reply })).toThrow('portable read');
+  expect(execute).not.toHaveBeenCalled();
 });

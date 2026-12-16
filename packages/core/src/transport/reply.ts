@@ -1,4 +1,5 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
+import { validateDisplay } from '../tools/preview.js';
 import { validateInput } from '../validate.js';
 import type { ClientResult, ResponseMetadata } from './wire.js';
 
@@ -43,17 +44,15 @@ export async function parseReply(
     if (!record(payload) || Object.keys(payload).length !== 1 || checkpoint !== undefined) throw new TypeError();
     const { text } = payload;
     const value = raw.meta.interrupt;
-    if (
-      threadId === null ||
-      !record(value) ||
-      typeof value.interruptId !== 'string' ||
-      !value.interruptId.trim() ||
-      typeof value.summary !== 'string' ||
-      !value.summary.trim() ||
-      text !== value.summary
-    )
-      throw new TypeError();
-    const interrupt = { summary: value.summary, interruptId: value.interruptId, expiresAt: count(value.expiresAt) };
+    if (threadId === null || !record(value)) throw new TypeError();
+    const { interruptId, expiresAt, ...fields } = value;
+    if (typeof interruptId !== 'string' || !interruptId.trim() || text !== fields.summary) throw new TypeError();
+    const { summary, changes, warnings } = validateDisplay({ changes: {}, ...fields });
+    const interrupt = {
+      interruptId, expiresAt: count(expiresAt), summary,
+      ...('changes' in fields && { changes }),
+      ...(warnings && { warnings }),
+    };
     return { meta: { ...metadata, threadId }, finishReason: 'interrupted', interrupt };
   }
   if (schema) {

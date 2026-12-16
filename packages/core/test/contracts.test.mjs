@@ -1,10 +1,12 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { immediateReply } from '@agent-inside/core/http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { definePermissions, ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { defineTool, modelHistory } from '@agent-inside/core/structured';
+import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
+import { modelHistory } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -188,10 +190,10 @@ function testAgentContract(name, connect) {
       let approvals = 0, writes = 0;
       const reserve = portable({
         kind: ToolKind.Action, description: 'Reserve', inputSchema: z.strictObject({ sku: z.string() }),
-        approve() {
-          if (resume && ++approvals === 1) return { summary: 'Reserve red', version: '1' };
-          if (phase === 'approve') throw Error('private approval error');
-          return resume ? { summary: 'Reserve red', version: '1' } : true;
+        approval: resume ? 'required' : 'not_required',
+        preview() {
+          if ((!resume || ++approvals > 1) && phase === 'approve') throw Error('private approval error');
+          return { summary: 'Reserve red', revision: '1', changes: {} };
         },
         execute() {
           writes++;
@@ -216,26 +218,43 @@ function testAgentContract(name, connect) {
 
   for (const phase of ['reauthorization', 'execution']) {
     test(name + ' catalog failure during ' + phase, async () => {
-      let checks = 0, writes = 0;
-      const catalog = createToolCatalog({
-        register: [add => add({
-          name: 'reserve', kind: 'action', permission: 'write', description: 'Reserve',
-          inputSchema: z.strictObject({ sku: z.string() }),
-          execute() {
-            writes++;
-            throw Error('response lost');
-          },
-        })],
+      let consumed = false, writes = 0;
+      const checks = [], approvals = [];
+      const reserve = portable({
+        kind: 'action', description: 'Reserve',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        approval(_, request) {
+          approvals.push(request);
+          return 'not_required';
+        },
+        preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
+        execute() {
+          writes++;
+          throw Error('response lost');
+        },
+      });
+      const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }, {
         visible: () => true,
-        authorize: () => { if (++checks === 2 && phase === 'reauthorization') throw Error('permission revoked'); },
+        authorize() {
+          checks.push(consumed);
+          if (consumed && phase === 'reauthorization') throw Error('permission revoked');
+        },
       });
       const conversations = lockedStore();
       const agent = createAgent({
         provider: connect([]), tools: catalog.tools, storage: { conversations },
         execution: { checkpoints: true, version: '1' },
       });
-      const turn = await agent.run('Reserve red', { scope: ['owner'], ...catalog.access({}, async () => 'key') });
-      assert.equal(checks, 2);
+      const turn = await agent.run('Reserve red', {
+        scope: ['owner'],
+        ...catalog.access({}, async () => { consumed = true; return 'key'; }),
+      });
+      assert.deepEqual(checks, phase === 'execution' ? [false, false, true, true] : [false, false, true]);
+      assert.equal(approvals.length, phase === 'execution' ? 2 : 1);
+      for (const request of approvals) {
+        assert.ok(request.toolCallId);
+        assert.ok(!('idempotencyKey' in request));
+      }
       const { execution } = conversations.rows.values().next().value;
       if (phase === 'reauthorization') {
         assert.equal(writes, 0);
@@ -259,7 +278,8 @@ function testAgentContract(name, connect) {
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
-        approve: () => mode !== 'denied',
+        approval: mode === 'denied' ? 'required' : 'not_required',
+        preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
         execute() {
           writes++;
           return { quantity: 7, privateId: 'never-publish' };
@@ -528,14 +548,18 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
     let permissions = ['inventory.read'];
-    const stock = definePermissions({ Read: 'inventory.read', Price: 'price.read' }).tool({
-      kind: ToolKind.Read,
-      description: 'Stock',
-      permissions: ['inventory.read', 'price.read'],
-      inputSchema: z.strictObject({ sku: z.string() }),
-      execute: ({ sku }, { context }) => {
-        calls.push(context.scopeId);
-        return { sku, count: 3 };
+    const { stock } = createToolCatalog({
+      stock: {
+        permissions: ['inventory.read', 'price.read'],
+        tool: portable({
+          kind: ToolKind.Read,
+          description: 'Stock',
+          inputSchema: z.strictObject({ sku: z.string() }),
+          execute: ({ sku }, { context }) => {
+            calls.push(context.scopeId);
+            return { sku, count: 3 };
+          },
+        }),
       },
     });
     const auth = createAuth({ authorize: async (owner) => ({ context: owner, permissions, accessVersion: '1' }) });
@@ -550,12 +574,16 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 
 test('screen plans filter portable reads on every request', async () => {
-  const stock = definePermissions({ Stock: 'stock.read' }).tool({
-    kind: ToolKind.Read,
-    permissions: ['stock.read'],
-    description: 'Stock',
-    inputSchema: z.object({}),
-    execute: () => '12',
+  const { stock } = createToolCatalog({
+    stock: {
+      permissions: ['stock.read'],
+      tool: portable({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.object({}),
+        execute: () => '12',
+      }),
+    },
   });
   let permissions;
   const screen = createAgentHandler({
@@ -588,12 +616,16 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
           return null;
         },
       });
-      const stock = definePermissions({ Read: 'read' }).tool({
-        description: 'Stock',
-        kind: ToolKind.Read,
-        permissions: ['read'],
-        inputSchema: z.object({}),
-        execute: () => effects.push('tool'),
+      const { stock } = createToolCatalog({
+        stock: {
+          permissions: ['read'],
+          tool: portable({
+            description: 'Stock',
+            kind: ToolKind.Read,
+            inputSchema: z.object({}),
+            execute: () => effects.push('tool'),
+          }),
+        },
       });
       const storage = {
         conversations: {
@@ -809,7 +841,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema: z.object({ sku: z.string().default(() => String(++defaults)) }),
-      approve: () => false,
+      approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => {},
     });
     createAgent({
@@ -831,7 +863,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       kind: ToolKind.Action,
       description: 'reserve',
       inputSchema: z.object({ sku: z.string() }),
-      approve: ({ sku }) => ({ summary: 'Reserve ' + sku, version: current }),
+      approval: 'required', preview: ({ sku }) => ({ summary: 'Reserve ' + sku, revision: current, changes: {} }),
       execute: (args, ctx) => {
         writes.push({ args, key: ctx.idempotencyKey, version: ctx.expectedVersion });
         return { secret: 1 };
@@ -985,7 +1017,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema: z.object({ sku: z.string() }),
-      approve: () => true,
+      approval: 'not_required',
       execute: () => ++writes,
       reply: count => JSON.stringify({ count }),
     });
@@ -1019,7 +1051,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         };
       }
       const first = await thread.resume(decision);
-      assert.equal(first.finishReason, mode === 'decline' ? 'completed' : 'error');
+      assert.equal(first.finishReason, mode === 'decline' ? 'completed' : mode === 'stale' ? 'interrupted' : 'error');
       assert.equal((await thread.resume({ ...decision, approved: true })).finishReason, 'error');
       if (mode === 'lost receipt') assert.equal((await thread.run('reserve')).errorCode, 'thread_conflict');
       assert.equal(writes.length, mode === 'lost receipt' ? 1 : 0);
@@ -1034,7 +1066,6 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
       const { createAuth } = await import('@agent-inside/auth');
       const conversations = lockedStore();
       const principal = { tenantId: 'shop', userId: 'alice', scopeId: 'A' };
-      const permissions = definePermissions({ Write: 'stock.write' });
       let writes = 0,
         active = true,
         credentialVersion = 'v1',
@@ -1043,16 +1074,20 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
         authorize: async (owner) =>
           active ? { context: { owner }, permissions: ['stock.write'], credentialVersion, accessVersion } : null,
       });
-      const reserve = permissions.tool({
-        kind: ToolKind.Action,
-        permissions: ['stock.write'],
-        description: 'Reserve',
-        inputSchema: z.object({ sku: z.string().transform((value) => value + '!') }),
-        approve: (args) => ({ summary: args.sku, version: 'stock1' }),
-        execute: (args, { context }) => {
-          assert.equal(args.sku, 'red!');
-          assert.equal(context.owner.userId, 'alice');
-          writes++;
+      const { reserve } = createToolCatalog({
+        reserve: {
+          permissions: ['stock.write'],
+          tool: portable({
+            kind: ToolKind.Action,
+            description: 'Reserve',
+            inputSchema: z.object({ sku: z.string().transform((value) => value + '!') }),
+            approval: 'required', preview: (args) => ({ summary: args.sku, revision: 'stock1', changes: {} }),
+            execute: (args, { context }) => {
+              assert.equal(args.sku, 'red!');
+              assert.equal(context.owner.userId, 'alice');
+              writes++;
+            },
+          }),
         },
       });
       const agent = createAgent({
@@ -1093,7 +1128,7 @@ test('direct approval needs no model output capability', async () => {
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema: z.object({ sku: z.string() }),
-    approve: () => ({ summary: 'red', version: '1' }),
+    approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
     execute: () => ++writes,
   });
   const agent = createAgent({
@@ -1117,7 +1152,7 @@ test('direct applies steering before dispatch exactly once', async () => {
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema: z.object({ sku: z.string() }),
-    approve: () => true,
+    approval: 'not_required',
     execute: () => 1,
   });
   const agent = createAgent({ provider: actionWorkers(log), tools: { reserve } });
@@ -1301,7 +1336,7 @@ test('host replies retain validated edits and clarification choices', async () =
 test('standalone reads preserve native return values for synchronous and asynchronous handlers', async () => {
   for (const value of [{ date: new Date(0), missing: undefined }, { toJSON: () => ({ public: true }) }]) {
     for (const execute of [() => value, async () => value]) {
-      const read = defineTool({ name: 'stock', description: 'Read inventory', inputSchema: z.strictObject({}), execute });
+      const read = bindOperation({ kind: 'read', name: 'stock', description: 'Read inventory', inputSchema: z.strictObject({}), execute });
       assert.equal(await read.read({ name: 'stock', args: {} }), value);
     }
   }

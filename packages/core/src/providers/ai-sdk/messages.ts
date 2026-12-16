@@ -1,7 +1,7 @@
 import { wireValue, omittedOutputs, outputLimit } from '../../context/outputs.js';
 import { reportedCost, tokenCount } from '../../usage/cost.js';
 import { jsonSchema, tool } from 'ai';
-import type { JSONValue, LanguageModel, ModelMessage, ToolSet, generateText } from 'ai';
+import type { JSONValue, LanguageModel, ModelMessage, generateText } from 'ai';
 import { invalidCallIds } from '../../loop/turn.js';
 import type { Inference, Item } from '../../loop/turn.js';
 import type { Sample } from '../../usage/accounting.js';
@@ -53,12 +53,6 @@ export function offerOnly(def: { description?: string; parameters: object; stric
     inputSchema: jsonSchema(def.parameters as Parameters<typeof jsonSchema>[0]),
     ...(def.strict !== undefined && { strict: def.strict }),
   });
-}
-
-export function toAiSdkTools(
-  defs: readonly { name: string; description: string; parameters: object; strict?: boolean }[],
-): ToolSet {
-  return Object.fromEntries(defs.map((def) => [def.name, offerOnly(def)]));
 }
 
 type Awaitable<T> = T | PromiseLike<T>;

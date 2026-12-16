@@ -1,9 +1,10 @@
+export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
 export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
-export type { Confirmation } from './tools/confirmation.js';
+export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/event-types.js';
 export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
@@ -22,12 +23,11 @@ export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from 
 export { summarizeRun } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
-export type { ToolContext } from './tools/terminal.js';
+export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export {
   definePermissions,
   type PermissionCatalog,
-  type PermissionedTool,
   type PortableRead,
   type PortableAction,
   type ToolOperation,
@@ -46,7 +46,8 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
-export { defineReads, type RegisterReads, type ReadCatalog } from './tools/catalog.js';
+export { formatToolError } from './tools/catalog.js';
 export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 export type { ToolPolicy } from './tools/catalog.js';
+export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';

@@ -1,9 +1,9 @@
 import { runInNewContext } from 'node:vm';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, createToolCatalog, tool } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { defineTool } from '@agent-inside/core/structured';
+import { bindTools } from '@agent-inside/core/tools';
 import { replay } from '../../eval/replay.mjs';
 import { direct } from './direct.mjs';
 import { compare } from './workers.mjs';
@@ -115,8 +115,8 @@ test('local metering can distinguish engines, conditions and tasks before any pa
 test('an inventory read carries its own fields and descriptions through review', async () => {
   const calls = [], reviews = [];
   let validations = 0;
-  const stock = defineTool({
-    name: 'stock', description: 'Inventory by SKU',
+  const stock = tool({
+    kind: 'read', description: 'Inventory by SKU',
     inputSchema: z.strictObject({
       sku: z.string().trim().describe('Product code'),
       available: z.boolean().refine(() => ++validations === 1).describe('Available now'),
@@ -165,8 +165,8 @@ test('a rejected batch can be corrected without reviewing or executing any part 
 test('overflow reduces generation evidence across later reads but review retains originals', async () => {
   const reads = [], inputs = [], reviews = [];
   const raw = { count: 8, rows: ['赤'.repeat(1000)] };
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }) { reads.push(sku); return sku === 'red' ? raw : 3; },
   });
   const base = replay({
@@ -220,8 +220,8 @@ test('a transient failure preserves the rejected arguments for the correction', 
     constructor(value) { this.value = value; this.privateField = 'internal-only'; }
     toJSON() { return this.value; }
   }
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
     execute({ sku }) { reads.push(sku.value); return 8; },
   });
   const base = replay({
@@ -254,8 +254,8 @@ test('a transient failure preserves the rejected arguments for the correction', 
 for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
   test(`${engine} handles parallel reads using a shared buffer (${mode})`, async () => {
     const shared = { count: 0 };
-    const stock = defineTool({
-      name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    const stock = tool({
+      kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
       execute({ sku }) {
         shared.count = sku === 'red' ? 1 : 2;
         if (mode === 'cross-realm') return runInNewContext('Promise.resolve(shared)', { shared });
@@ -293,8 +293,8 @@ for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cro
 for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
   test(`${engine} preserves reviewed arguments when a handler edits its input (limit ${maxParallelReads})`, async () => {
     const reads = [], reviewed = [];
-    const stock = defineTool({
-      name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().trim() }),
+    const stock = tool({
+      kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().trim() }),
       execute(args) {
         const { sku } = args;
         reads.push(sku);
@@ -330,12 +330,12 @@ test('a read receives the native instance produced by validation', async () => {
     constructor(value) { this.value = value; }
     get() { return this.value; }
   }
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock',
+  const stock = tool({
+    kind: 'read', description: 'Count stock',
     inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
     execute: ({ sku }) => sku.get(),
   });
-  assert.equal(await stock.read({ name: 'stock', args: { sku: 'red' } }), 'red');
+  assert.equal(await bindTools({ stock })[0].execute({ sku: 'red' }, { context: {} }), 'red');
 });
 
 test('retry preserves the reviewed question or blocker and its review criteria', async () => {
@@ -355,7 +355,7 @@ test('retry preserves the reviewed question or blocker and its review criteria',
           return trace.reviews.length === 1 ? 'retry' : 'accept';
         },
       }, true);
-      const stock = defineTool({ name: 'stock', description: 'Count stock',
+      const stock = tool({ kind: 'read', description: 'Count stock',
         inputSchema: z.strictObject({}), execute() { throw Error('unexpected read'); } });
       const options = { provider, tools: { stock }, instructions: 'Compare.',
         limits: { maxSteps: 2, maxTokens: 12000 } };
@@ -371,8 +371,8 @@ test('retry preserves the reviewed question or blocker and its review criteria',
 
 test('Rust enforces the read limit even if a transport ignores it', async () => {
   const reads = [], rejections = [];
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }) { reads.push(sku); return 1; },
   });
   const base = replay({ next: () => ({ text: 'Done' }) }, true);
@@ -401,8 +401,8 @@ test('agent evidence preserves the public JSON projection of native arguments', 
   }
   for (const engine of ['core', 'rust']) {
     const messages = [], reviews = [], reads = [];
-    const stock = defineTool({
-      name: 'stock', description: 'Count stock',
+    const stock = tool({
+      kind: 'read', description: 'Count stock',
       inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
       execute({ sku }) { reads.push(sku.get()); return 1; },
     });
@@ -427,7 +427,7 @@ test('agent evidence preserves the public JSON projection of native arguments', 
 test('Workers and Rust use the same system messages without app instructions', async () => {
   const inputs = [];
   for (const engine of ['core', 'rust']) {
-    const stock = defineTool({ name: 'stock', description: 'Count stock',
+    const stock = tool({ kind: 'read', description: 'Count stock',
       inputSchema: z.strictObject({}), execute: () => 1 });
     const provider = replay({ next(body) {
       inputs.push(body.input.filter(m => m.role === 'system'));
@@ -457,7 +457,7 @@ test('a reply without reads uses the same proposal and instructions on both engi
 });
 
 test('rejected steps add recovery guidance with or without a read catalog', async () => {
-  const stock = defineTool({ name: 'stock', description: 'Count stock',
+  const stock = tool({ kind: 'read', description: 'Count stock',
     inputSchema: z.strictObject({}), execute: () => 1 });
   for (const [tools, reason] of [[{}, 'retry'], [{ stock }, 'clarify'], [{ stock }, 'blocked'], [{}, 'invalid']]) {
     const traces = [];
@@ -489,8 +489,8 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
 
 test('optional filters, nullable dates and nested enum arrays survive correction', async () => {
   const seen = [], reviewed = [], rejected = [];
-  const count = defineTool({
-    name: 'count', description: 'Count reservations',
+  const count = tool({
+    kind: 'read', description: 'Count reservations',
     inputSchema: z.strictObject({
       filters: z.array(z.strictObject({ state: z.enum(['active', 'pending']), day: z.number().int().nullable() })),
       note: z.string().trim().optional(),
@@ -514,8 +514,8 @@ test('optional filters, nullable dates and nested enum arrays survive correction
 
 test('a restarted page replaces only its query in generation and review', async () => {
   const inputs = [], reviews = [];
-  const pages = defineTool({
-    name:'pages', description:'Page', inputSchema:z.strictObject({ sku:z.string(), cursor:z.string() }),
+  const pages = tool({
+    kind: 'read', description:'Page', inputSchema:z.strictObject({ sku:z.string(), cursor:z.string() }),
     execute({ sku, cursor }) {
       return { text:cursor ? 'fresh' : sku, nextCursor:cursor ? null : 'a', restarted:!!cursor };
     },
@@ -535,7 +535,7 @@ test('a restarted page replaces only its query in generation and review', async 
 test('a correction during review discards the answer and permits a fresh read', async () => {
   let count = 0, pending;
   const inputs = [];
-  const stock = defineTool({name:'stock', description:'Count', inputSchema:z.strictObject({}), execute:()=>++count});
+  const stock = tool({kind: 'read', description:'Count', inputSchema:z.strictObject({}), execute:()=>++count});
   const read = { name:'stock', args:{} };
   const steps = [read,{text:'1'},read,{text:'2'}];
   const provider = replay({
@@ -551,7 +551,7 @@ test('a correction during review discards the answer and permits a fresh read', 
 
 test('the output budget uses actual Workers JSON bytes, including long decimal notation', async () => {
   const raw = Array(900).fill(1e20);
-  const stock = defineTool({ name:'stock', description:'Count', inputSchema:z.strictObject({}), execute:()=>raw });
+  const stock = tool({ kind: 'read', description:'Count', inputSchema:z.strictObject({}), execute:()=>raw });
   const inputs = [], reviews = [];
   const provider = replay({
     next(body) {
@@ -595,8 +595,8 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
     await save(key, value);
   };
   const shared = { count: 0 };
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
     async execute({ sku }) {
       if (sku === 'green') return { count: 3 };
       shared.count = sku === 'red' ? 1 : 2;
@@ -626,4 +626,19 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   assert.deepEqual(recovered, expected);
   assert.deepEqual(execution.facts, expected);
   for (const facts of saved) assert.ok(facts.every(fact => fact.args.sku === 'green'));
+});
+
+test('the standalone Workers binding cannot discover an owner-scoped read', async () => {
+  const secret = tool({
+    kind: 'read', description: 'Private', inputSchema: z.object({}), execute: assert.fail,
+  });
+  const catalog = createToolCatalog({ secret: { tool: secret, permissions: ['private'] } }, {
+    visible: () => false, authorize: assert.fail,
+  });
+  for (const tools of [catalog.tools, { secret: catalog.tools.secret }]) {
+    await assert.rejects(direct({
+      provider: replay({ next: assert.fail }, true), tools, limits: { maxSteps: 1 },
+      question: 'Stock?', signal: new AbortController().signal,
+    }), /unsupported_tool/);
+  }
 });

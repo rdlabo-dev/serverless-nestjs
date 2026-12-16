@@ -1,13 +1,13 @@
 // Bundled twice in isolated consumers. Neither variant calls a real model.
 import { z } from 'zod';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { defineTool } from '@agent-inside/core/structured';
+import { tool } from '@agent-inside/core';
 
 export async function lookup(run) {
   const reads = [];
   let generations = 0;
-  const stock = defineTool({
-    name: 'stock', description: 'Count bottles',
+  const stock = tool({
+    kind: 'read', description: 'Count bottles',
     inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }) {
       reads.push(sku);

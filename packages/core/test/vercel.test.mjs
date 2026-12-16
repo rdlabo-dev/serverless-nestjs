@@ -126,9 +126,10 @@ test('a refused review cannot authorize an action even with a valid classificati
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema: z.object({}),
-    approve: () => {
+    approval: 'not_required',
+    preview: () => {
       approved++;
-      return true;
+      return { revision: '1', summary: 'Reserve', changes: {} };
     },
     execute: () => ++writes,
   });

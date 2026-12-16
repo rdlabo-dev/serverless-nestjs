@@ -262,7 +262,8 @@ for (const status of ['completed', 'confirmation_required', 'proposed']) {
       status === 'proposed'
         ? defineProposal('change', 'Change', schema)
         : defineAction('change', 'Change', schema, {
-            approve: async () => status === 'completed',
+            approval: status === 'completed' ? 'not_required' : 'required',
+            preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
             execute: async () => ({ writes: ++writes, token: 'private-result' }),
           });
     const { agent } = setup({ tools: [operation], threads }, () => ({
@@ -304,9 +305,10 @@ for (const stage of ['classify', 'generate', 'review', 'tool']) {
       },
       tools: [
         defineAction('change', 'Change', z.object({}), {
-          approve: async () => {
+          approval: 'not_required',
+          preview: async () => {
             started.push('tool');
-            return true;
+            return { revision: '1', summary: 'Change', changes: {} };
           },
           execute: async () => {
             throw Error('unexpected write');

@@ -393,7 +393,11 @@ impl Turn {
 
     fn write(&mut self, call: Call) -> Value {
         self.phase = Phase::Write;
-        json!({"execute":[call]})
+        let mut request = json!({"execute":[call]});
+        if let Some(preview) = &self.preview {
+            request["expectedVersion"] = preview["revision"].clone();
+        }
+        request
     }
 
     fn advance_measured(
@@ -430,8 +434,16 @@ impl Turn {
                 if !journal::valid_preview(&input) {
                     return Err("invalid preview");
                 }
+                let changed = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|saved| !engine::preview_matches(saved, &input));
                 self.preview = Some(input);
-                self.approval_request(call)
+                if changed {
+                    json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
+                } else {
+                    self.approval_request(call)
+                }
             }
             Phase::Review(calls, index, kind) => {
                 match engine::reviewed(input == "accept", index, calls.len()) {
@@ -440,14 +452,7 @@ impl Turn {
                         json!({"stop":"proposal","proposal":calls[0]})
                     }
                     Reviewed::Dispatch if kind == Kind::Action => {
-                        let call = calls[0].clone();
-                        if self.tool(&call).preview {
-                            let request = json!({"preview":call});
-                            self.phase = Phase::Preview(call);
-                            request
-                        } else {
-                            self.approval_request(call)
-                        }
+                        self.preview_or_approve(calls[0].clone())
                     }
                     Reviewed::Dispatch => {
                         self.flow.transition(Event::Accept);
@@ -494,6 +499,13 @@ impl Turn {
                 Some("not_executed") => json!({"stop":"not_executed"}),
                 _ => json!({"stop":"thread_conflict"}),
             },
+            // A confirmed conditional-write rejection requires a fresh operation.
+            // A timeout or uncertain response cannot make this claim reusable.
+            Phase::Write
+                if self.preview.is_some() && input == json!({"status":"version_conflict"}) =>
+            {
+                json!({"stop":"confirmation_required"})
+            }
             Phase::Write
                 if matches!(
                     input.as_array().map(Vec::as_slice),
@@ -555,6 +567,7 @@ impl Turn {
         }
         self.phase = Phase::End;
         self.flow.redirect();
+        self.preview = None;
         self.required_reply = None;
         self.correction = None;
         self.rejected_step = false;

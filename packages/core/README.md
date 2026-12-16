@@ -49,3 +49,8 @@ the answer follow your data. Model wording can vary.
 - [Share tools and permissions](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/shared.mjs) across chat and MCP.
 
 [Public API](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/api.md) · [Peer dependencies](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/README.md#compatibility-before-10) · [Source map](https://github.com/rdlabo-dev/agent-inside/blob/main/packages/core/src/README.md)
+
+## Upgrading tools
+
+Define operations with Core and supply them to the model adapter. Actions declare an approval policy.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

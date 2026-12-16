@@ -16,35 +16,13 @@ export function managedTools(
   const reads = catalog.filter(isRead);
   const readNames = reads.map((read) => read.name);
   let advertised: ToolSet = {};
-  function bindTool(tool: AssistantTool) {
-    if (isRead(tool)) {
-      return {
-        ...tool,
-        validate: tool.validate?.bind(tool),
-        execute: tool.read.bind(tool),
-      };
-    }
-    return tool;
-  }
-  const tools = catalog.map(bindTool);
-
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
     if (!call) return review(proposal, messages);
-    const legacy = !catalog.some(tool => tool.name === call.name);
-    if (!progress.proposeLegacy(legacy ? call : undefined)) return false;
     return review(proposal, messages, undefined, advertised[call.name]?.description, reads.find(t => t.name === call.name)?.parameters);
   };
   return {
-    tools,
     review: check,
-    onTool(name: string) {
-      progress.core.dispatched();
-      // A repaired raw SDK call has no read-result observer.
-      if (!progress.selection.required) return;
-      const tool = catalog.find(candidate => candidate.name === name);
-      if (!tool || (!isRead(tool) && !('confirmation' in tool && tool.confirmation))) progress.seal();
-    },
     offer(tools: ToolSet) {
       const selection = progress.selection;
       const names = selection.required ? [selection.required] : selection.reads ? readNames : [];

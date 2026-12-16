@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { asTool, ToolKind, createBudget } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { z } from 'zod';
 import { localProvider, skuProvider } from '../../../examples/support/local-provider.mjs';
@@ -66,7 +67,7 @@ test('a child cannot spend a second dispatch reserved only once by the parent', 
 
 test('a read marker cannot disguise a bound write', () => {
   const update = tool({ kind: ToolKind.Action, description: 'Save', inputSchema: z.object({ sku: z.string() }),
-    approve: () => true, execute: () => assert.fail() });
+    approval: 'not_required', execute: () => assert.fail() });
   const mixed = createAgent({ provider: localProvider, tools: { stock: { ...stock, ...update } } });
   assert.throws(() => asTool(mixed, task), /stateless/);
 });

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { defineTool } from '@agent-inside/core/structured';
-import { ToolKind } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
 import { replay, rates } from '../../eval/replay.mjs';
@@ -83,16 +82,18 @@ async function run(scenario, workers, direct) {
       return scenario.reviews[reviewed.length - 1][1];
     },
   }, workers);
-  const tools = direct ? {
-    stock: defineTool({ name: 'stock', description: 'Count stock', inputSchema, execute: stock }),
-  } : {
-    stock: tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock }),
+  const read = tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock });
+  const tools = direct ? { stock: read } : {
+    stock: read,
     reserve: tool({
       kind: ToolKind.Action, description: 'Reserve', inputSchema,
-      approve(args) {
+      approval(args) {
         approvals.push({ name: 'reserve', args });
-        return scenario.approved === true;
+        return scenario.approved === true ? 'not_required' : 'required';
       },
+      preview: ({ sku }) => ({
+        revision: '1', summary: 'Reserve ' + sku, changes: { [sku]: { after: 1 } },
+      }),
       execute: reserve, reply: receipt => receipt,
     }),
   };

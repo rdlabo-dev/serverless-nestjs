@@ -5,6 +5,12 @@ pub enum Kind {
     Action,
 }
 
+// Native replay compares complete JSON values. The npm host interns their
+// canonical encodings within one instance, preserving array order.
+pub fn preview_matches<T: PartialEq>(saved: T, current: T) -> bool {
+    saved == current
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Access {
     All,

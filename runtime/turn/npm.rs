@@ -77,9 +77,7 @@ binding! {
     fn offers_named() -> bool;
     fn offers_replies() -> bool;
     fn select() -> bool;
-    fn propose_legacy(key: u32) -> bool;
-    fn dispatched() -> ();
-    fn seal() -> bool;
+    fn preview_matches(saved: u32, current: u32) -> bool;
     fn redirect() -> ();
     fn generation() -> u32;
     fn outcome() -> Outcome;
