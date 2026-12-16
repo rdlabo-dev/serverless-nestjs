@@ -569,6 +569,11 @@ impl Turn {
             return Err("unexpected steering");
         }
         self.phase = Phase::End;
+        // Journal recovery owns neither a model route nor a new budget grant.
+        // Keep the correction queued and the original approval untouched.
+        if self.tiers.is_empty() {
+            return Ok(json!({"stop":"thread_conflict"}));
+        }
         self.flow.redirect();
         self.preview = None;
         self.required_reply = None;

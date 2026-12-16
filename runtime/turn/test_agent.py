@@ -397,6 +397,15 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 elif mode == "lost":
                     self.assertEqual(journal.saved["budgetScope"], "shop")
                     await reject_budget_changes(resumed)
+                    correction = Steering(["cancel"])
+                    saved = json.dumps(journal.saved)
+                    ledger = json.dumps(account.snapshot)
+                    stopped = await resumed.run("book", steering=correction, **options)
+                    self.assertEqual(stopped.finish_reason, "thread_conflict")
+                    self.assertEqual(correction, ["cancel"])
+                    self.assertEqual(json.dumps(journal.saved), saved)
+                    self.assertEqual(json.dumps(account.snapshot), ledger)
+                    self.assertEqual(executions, [])
                     with self.assertRaises(ConnectionError):
                         await resumed.run("book", **options)
                     self.assertEqual(journal.saved["budgetScope"], "shop")
