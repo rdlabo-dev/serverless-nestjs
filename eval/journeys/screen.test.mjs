@@ -17,6 +17,12 @@ for (const channel of ['sdk', 'workers']) {
       assert.ok(row.checked.includes('generation') && row.checked.includes('history'));
     });
   }
+  test(`${channel} rejects a negated pairing`, async () => {
+    let step = 0;
+    const row = await run('pair', channel, connection(() => step++
+      ? { text: '鴨のローストは合いません。' } : { name: 'pairing', args: {} }));
+    assert.equal(row.ok, false);
+  });
   test(`${channel} rejects incorrect quantities before approval`, async () => {
     const result = await run('order', channel, connection(() => ({ name: 'order', args: { bottles: 10 } })));
     assert.equal(result.ok, false);

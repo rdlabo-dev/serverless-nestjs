@@ -22,9 +22,16 @@ for (const [suite, group] of Object.entries({ reservation, screen, outcome, cata
         if (adapter && !(channel === 'workers' ? live?.model : live?.provider))
           throw Error('Expected an explicit provider connection');
         const start = performance.now();
-        const row = await group.run(id, channel, live);
+        let row;
+        try {
+          row = await group.run(id, channel, live);
+        } catch (error) {
+          if (!adapter) throw error;
+          row = { ...key, ok: false, failure: error.name };
+        }
         const ms = Math.round(performance.now() - start);
         const measurement = await session?.settle();
+        if (measurement?.failure) row.ok = false;
         console.log(JSON.stringify({ ...row, suite, mode: adapter ? 'live' : 'scripted', ms, measurement }));
         if (!row.ok && !adapter) process.exitCode = 1;
       } finally {

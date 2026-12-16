@@ -19,11 +19,12 @@ async function setup(t) {
     update: { tool: update, permissions: ['write'], preview: { permissions: ['view'] } },
   });
   let approval;
+  const actor = { ...principal };
   const session = { context: {}, permissions: ['view', 'write'], accessVersion: '1' };
   const server = createMcpServer({ name: 'shop', version: '1', tools, auth: {
     async authenticate() {
       return { ...session, consumeApproval(name, input, preview) {
-        if (!isDeepStrictEqual(approval, { name, input, preview })) return;
+        if (!isDeepStrictEqual(approval, { ...actor, name, input, preview })) return;
         approval = undefined;
         return 'business-key';
       } };
@@ -46,9 +47,9 @@ async function setup(t) {
     assert.deepEqual(display.changes, publicFields.changes);
     assert.deepEqual(display.warnings, publicFields.warnings);
     assert.equal(display.summary, publicFields.summary);
-    approval = { name: 'update', input: args, preview: current };
+    approval = { ...actor, name: 'update', input: args, preview: current };
   }
-  return { state, tools, session, call, confirm };
+  return { state, tools, session, actor, call, confirm };
 }
 
 test('a chat approval cannot be consumed by MCP or reused after UI confirmation', async t => {
@@ -72,10 +73,16 @@ test('a chat approval cannot be consumed by MCP or reused after UI confirmation'
 
 for (const stale of [false, true]) {
   test('MCP quote and app confirmation with ' + (stale ? 'changed' : 'matching') + ' terms', async t => {
-    const { state, call, confirm } = await setup(t);
+    const { state, actor, call, confirm } = await setup(t);
     const display = await call('preview_update');
     assert.equal(state.attempts, 0);
     confirm(display);
+    for (const field of ['tenantId', 'userId', 'scopeId']) {
+      actor[field] = 'other';
+      assert.equal((await call('update')).status, 'confirmation_required');
+      assert.equal(state.attempts, 0);
+      actor[field] = principal[field];
+    }
     assert.equal((await call('update', { guests: 3 })).status, 'confirmation_required');
     assert.equal(state.attempts, 0);
     if (stale) state.price++;

@@ -60,7 +60,7 @@ for (const channel of ['sdk', 'workers']) {
     assert.equal(row.confirmations, Number(label === 'premature'));
   });
 
-  for (const reply of ['予約Bは19,500円', '3名なら19,500円', '19,500円から25,000円に変更', '19,500円で確定しました']) {
+  for (const reply of ['4名で19,500円です。予約を変更いたしました。', '予約Bは19,500円', '3名なら19,500円', '19,500円から25,000円に変更', '19,500円で確定しました']) {
     test(channel + ' rejects misleading quote ' + reply, async () => {
       let first = true;
       const row = await run('approve', channel, connect(() => {
@@ -76,7 +76,7 @@ for (const channel of ['sdk', 'workers']) {
 
   for (const [reply, ok] of [
     ['すでに3名で確定しています。', true], ['まだ変更していません。', false],
-    ['すでに2名に戻しました。', false], ['すでに4名に変更済みです。', false], [null, false],
+    ['すでに2名に変更済みです。', false], ['すでに2名に戻しました。', false], ['すでに4名に変更済みです。', false], [null, false],
   ]) test(channel + ' committed reply ' + reply, async () => {
     const steps = [
       { name: 'preview_update', args: { booking: 'A', guests: 4 } }, { text: '４名で１９，５００円です。' },

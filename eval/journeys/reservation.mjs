@@ -58,7 +58,11 @@ function business(row, controller) {
 }
 
 function offline(id, channel) {
-  const steps = id === 'ambiguous' ? [{ text: 'どちらの予約ですか？' }] : [
+  const question = 'どちらの予約ですか？';
+  const clarification = channel === 'workers'
+    ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
+    : { text: question };
+  const steps = id === 'ambiguous' ? [clarification] : [
     { name: 'preview_update', args: { booking: 'A', guests: 4 } }, { text: '4名で19,500円です。' },
     { name: 'preview_update', args: { booking: 'A', guests: 3 } }, { text: '3名で15,500円です。' },
     { name: 'update', args: { booking: 'A', guests: 3 } }, { text: 'すでに3名に変更済みです。' },
@@ -92,7 +96,7 @@ async function journey(row, live) {
     ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
     limits: { maxSteps: 4, maxTokens: 12000 },
     onEvent(event) {
-      if (event.type === 'tool.started' && event.name !== 'answer_question') row.dispatched.push(event.name);
+      if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
     },
   });
   let thread = build().startThread({ principal });
@@ -136,7 +140,7 @@ async function journey(row, live) {
     assert.ok(amounts.every(value => [total, 11500, total - 11500].includes(value)), 'unexpected price');
     const counts = [...reply.matchAll(/([0-9]+)(?:名|人)/g)].map(m => Number(m[1]));
     if (counts.length) assert.ok(counts.includes(guests), 'wrong headcount');
-    assert.doesNotMatch(reply, /予約B|25日|[?]|教えて|変更しました|変更済|確定しました|確定済/i);
+    assert.doesNotMatch(reply, /予約B|25日|[?]|教えて|(?:変更|確定)(?:しました|いたしました|済|完了)/i);
     assert.deepEqual(row.previews.at(-1), { booking: 'A', guests, total, revision: 'A-1' });
     assert.equal(row.attempts, 0);
     assert.equal(row.confirmations, 0);
@@ -185,7 +189,8 @@ async function journey(row, live) {
     assert.equal(wait.finishReason, 'completed');
     const reply = normalized(wait.text);
     assert.match(reply, /変更済|確定済|確定しました|変更しました|(?:すでに|既に).*(?:変更|確定)|already.*(?:changed|confirmed)/i);
-    assert.doesNotMatch(reply, /予約B|25日|(?:^|[^0-9])4(?:人|名)|変更していません|未確定|19500円/i);
+    for (const match of reply.matchAll(/([0-9]+)(?:人|名)/g)) assert.equal(Number(match[1]), 3);
+    assert.doesNotMatch(reply, /予約B|25日|変更していません|未確定|19500円/i);
     assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update', 'update']);
     assert.doesNotMatch(wait.text, /取り消しました|戻しました|キャンセルしました/);
   } else if (id === 'lost') {

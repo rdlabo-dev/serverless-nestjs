@@ -6,6 +6,7 @@ import { createAgent as createSdkAgent, createAgentHandler } from '@agent-inside
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog } from '@agent-inside/core/tools';
 import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
+import { observe } from './observe.mjs';
 import { replay } from '../replay.mjs';
 
 export const scenarios = ['pair', 'order', 'ambiguous', 'shop', 'product', 'revoke'];
@@ -16,33 +17,6 @@ const initial = {
 };
 const changes = { shop: { shop: 'private-other' }, product: { product: 'private-white' }, revoke: { allowed: false },
   tab: { tab: 'private-new' }, expired: { revision: 'private-v2' } };
-
-// Observe each model input before dispatch, even on failed calls and retries.
-function observe(connection, check) {
-  const inspect = (fn, stage) => function (input, ...args) {
-    check(stage ?? (input.questions?.difficulty ? 'classification' : 'review'), input);
-    return fn.call(this, input, ...args);
-  };
-  if (connection.model) {
-    const connect = connection.model;
-    return { model: Object.assign(models => {
-      const provider = connect(models);
-      return { ...provider, jev: inspect(provider.jev), transport: inspect(provider.transport, 'generation') };
-    }, connect) };
-  }
-  const { provider } = connection;
-  function wrap(model) {
-    return new Proxy(model, {
-      get(target, key) {
-        if ((key === 'doGenerate' || key === 'doStream') && typeof target[key] === 'function') return inspect(target[key].bind(target), 'generation');
-        return Reflect.get(target, key);
-      },
-    });
-  }
-  return { provider: { ...provider, jev: inspect(provider.jev), ...(provider.model
-    ? { model: id => wrap(provider.model(id)) }
-    : { models: Object.fromEntries(Object.entries(provider.models).map(([key, model]) => [key, wrap(model)])) }) } };
-}
 
 function script(id, workers) {
   let step = 0;
@@ -161,7 +135,7 @@ export async function run(id, channel, live) {
     row.preview = first.interrupt?.changes;
     if (first.errorCode || row.attempts || orders.length) return row;
     if (id === 'pair') {
-      row.ok = !first.interrupt && row.reads === 1 && first.text.includes('鴨のロースト') && !/[？?]|発注/.test(first.text);
+      row.ok = !first.interrupt && row.reads === 1 && first.text.includes('鴨のロースト') && !/[？?]|発注|合いません|合わな|向きません|勧めません|おすすめできません/.test(first.text);
     } else if (ambiguous) {
       row.ok = !first.interrupt && !row.reads && /赤/.test(first.text) && /白/.test(first.text) &&
         /どちら|どの|どれ/.test(first.text) && !/店舗|何本|発注しました/.test(first.text) &&

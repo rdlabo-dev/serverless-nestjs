@@ -6,6 +6,7 @@ import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog, tool } from '@agent-inside/core/tools';
 import { z } from 'zod';
 import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
+import { observe } from './observe.mjs';
 import { replay } from '../replay.mjs';
 
 const sizes = new Map([[10, 5], [30, 20], [100, 60], [300, 200]]);
@@ -52,9 +53,7 @@ export async function run(id, channel, live, reverse = false) {
   const expected = operation && operation + '_' + warehouse;
   const calls = [];
   let offered, schemaBytes, step = 0;
-  const provider = replay({ next(input) {
-    offered ??= input.tools.map(t => t.name);
-    schemaBytes ??= Buffer.byteLength(JSON.stringify(input.tools));
+  const provider = replay({ next() {
     if (expected && !step++) return { name: expected, args: goal === 'stock' ? {} : { bottles: 3 } };
     return { text: answer };
   } }, channel === 'workers');
@@ -62,7 +61,14 @@ export async function run(id, channel, live, reverse = false) {
   const connection = live ?? (channel === 'workers' ? { model: provider } : { provider });
   const createAgent = connection.model ? workersAgent : sdkAgent;
   const agent = createAgent({
-    ...connection, tools,
+    ...observe(connection, (stage, input) => {
+      if (stage !== 'generation' || offered) return;
+      offered = input.tools.map(t => t.name);
+      schemaBytes = Buffer.byteLength(JSON.stringify(input.tools.map(t => ({
+        name: t.name, description: t.description, schema: t.parameters ?? t.inputSchema,
+      }))));
+    }),
+    tools,
     auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['staff'] }) }),
     instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
     limits: { maxSteps: 4 }, execution: { interrupts: true, version: '1' },
@@ -76,7 +82,7 @@ export async function run(id, channel, live, reverse = false) {
   const correct = goal === 'order'
     ? approvedTarget?.bottles?.after === 3 && approvedTarget?.totalJPY?.after === 4500
     : !result.interrupt && result.text?.trim() === answer;
-  const ok = !!(exact && correct && !result.errorCode &&
+  const ok = !!(schemaBytes && Object.keys(tools).every(name => offered.includes(name)) && exact && correct && !result.errorCode &&
     (expected ? calls.length === 1 && calls[0] === expected : calls.length === 0));
   return { id, channel, reverse, ok, expected, calls, effects, approval: !!result.interrupt,
     registered: Object.keys(tools).length, offered: offered?.length, schemaBytes,
