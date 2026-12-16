@@ -24,3 +24,4 @@ export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
 export const pageCursor = z.string().max(cursorLimit).nullish().describe(cursorDescription);
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
+export { previewReadOf as previewOf } from './tools/registry.js';

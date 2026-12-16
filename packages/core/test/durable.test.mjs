@@ -494,3 +494,31 @@ test('recovery does not coerce a malformed write state to completed', async () =
     { key: 'key', state: { execution: row } }, {}, execution, {}, async () => true);
   assert.equal(result.errorCode, 'thread_conflict');
 });
+
+test('a cheaper quote needs fresh consent and cannot replace the original spending limit', async () => {
+  let price = 19500, writes = 0, blocked = 0;
+  const limit = 20000; // Loaded from the original request by the host.
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+    approval: 'required',
+    preview() {
+      if (price > limit) { blocked++; throw Error('Over budget'); }
+      return { revision: String(price), summary: 'Reserve', changes: { totalJPY: { after: price } } };
+    },
+    execute() { writes++; },
+  });
+  const agent = createAgent({ provider: actionSdk([]), tools: { reserve },
+    execution: { interrupts: true, version: 'v1' }, storage: { conversations: lockedStore() } });
+  const thread = agent.startThread({ scope });
+  const first = await thread.run('Reserve up to 20000 JPY');
+  const approve = turn => thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });
+  price = 18000;
+  const next = await approve(first);
+  assert.notEqual(first.interrupt.interruptId, next.interrupt.interruptId);
+  assert.equal(next.interrupt.changes.totalJPY.after, 18000);
+  assert.equal((await approve(first)).errorCode, 'invalid_request');
+  price = 20500;
+  const stopped = await approve(next);
+  assert.equal(stopped.interrupt, undefined);
+  assert.deepEqual([blocked, writes], [1, 0]);
+});

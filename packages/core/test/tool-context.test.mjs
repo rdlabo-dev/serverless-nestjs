@@ -108,3 +108,39 @@ for (const approval of ['required', 'not_required']) {
     }
   });
 }
+
+test('a preview is a scoped read even for actions with no approval gate', async () => {
+  const { createToolCatalog, previewOf } = await import('@agent-inside/core/tools');
+  let writes = 0, consumed = 0;
+  const change = tool({
+    kind: 'action', description: 'Change stock', approval: 'not_required',
+    inputSchema: z.object({ sku: z.string().trim().min(1) }),
+    preview({ sku }, request) {
+      assert.equal(request.idempotencyKey, undefined);
+      return { revision: 'private', summary: sku, changes: { stock: { after: 0 } } };
+    },
+    execute() { writes++; },
+  });
+  const [read] = bindTools(createToolCatalog({ check: { tool: previewOf(change), permissions: ['stock'] } }));
+  const access = { context: {}, permissions: ['stock'], consumeApproval: async () => { consumed++; } };
+  await assert.rejects(read.execute({ sku: 'a' }, { ...access, permissions: [] }), /permission/);
+  assert.equal(await read.execute({ sku: ' ' }, access), undefined);
+  assert.deepEqual(await read.execute({ sku: ' a ' }, access), { summary: 'a', changes: { stock: { after: 0 } } });
+  assert.deepEqual([writes, consumed], [0, 0]);
+});
+
+test('authorization and preview use the same normalized target even when a schema reuses an object', async () => {
+  const { createToolCatalog, previewOf } = await import('@agent-inside/core/tools');
+  const shared = {};
+  const quote = previewOf(tool({
+    kind: 'action', description: 'Change stock', approval: 'required',
+    inputSchema: inputSchema.transform(value => Object.assign(shared, value)),
+    preview({ sku }) { return { summary: sku, revision: 'private', changes: {} }; },
+    execute() { assert.fail('Unexpected write'); },
+  }));
+  const catalog = createToolCatalog({ quote: { tool: quote, permissions: ['stock'] } }, {
+    visible: () => true,
+    async authorize(_, input) { assert.equal(input.sku, 'red'); shared.sku = 'blue'; },
+  });
+  assert.equal((await catalog.read(quote, { sku: 'red' }, {})).summary, 'red');
+});

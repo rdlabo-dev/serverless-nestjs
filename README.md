@@ -142,6 +142,37 @@ An MCP client can call `stock` directly, without a model.
 See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 [shared permissions example](examples/shared.mjs).
 
+## What happens if I reserve a bottle?
+
+Register the [reservation action](examples/approval.mjs) once in a
+permission catalog for chat and MCP.
+
+```ts
+import { createToolCatalog } from '@agent-inside/core/tools';
+
+const tools = createToolCatalog({
+  reserve: {
+    tool: reserve,
+    permissions: ['booking.write'],
+    preview: { permissions: ['booking.view'] },
+  },
+});
+```
+
+A viewer can ask what would change through `preview_reserve`. Someone
+with both grants can request a reservation directly. The framework
+explains the available choices to the model. The app still checks
+access, shows the current terms and confirms the write. Omit the read
+grant if the preview is private.
+
+The scripted demo uses a standalone read for the question, then a
+separate approval flow. “Preview only. Reserved bottles: 0 → 1” leaves
+zero bookings saved.
+
+Run `node examples/approval.mjs` after building to try the [two steps](examples/approval.mjs).
+See [what callers may see](docs/tools.md#ask-what-would-change) and
+[how to handle a lost response](packages/mcp/README.md#bound-tool-results).
+
 ## What we didn't build
 
 - **A chat UI you have to adopt.** Show a reply in your existing screen,

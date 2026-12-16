@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileThreads } from './file-threads.mjs';
+import { previewOf } from '@agent-inside/core/tools';
 import { tool, ToolKind } from '@agent-inside/core';
 import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -42,6 +43,19 @@ const reserve = tool({
     reservations.add(idempotencyKey);
   },
 });
+// The person is exploring. Only the read is available, even if the
+// scripted model or reviewer were to choose the wrong operation.
+const explore = createAgent({
+  tools: { quote: previewOf(reserve) },
+  provider: skuProvider('quote', ({ changes }) =>
+    'Preview only. Reserved bottles: ' + changes.reserved.before + ' → ' + changes.reserved.after),
+});
+const quote = await explore.run('red');
+assert.equal(quote.text, 'Preview only. Reserved bottles: 0 → 1');
+assert.equal(reservations.size, 0);
+console.log(quote.text, 'Bookings saved:', reservations.size);
+
+// The person now explicitly requests the reservation.
 const directory = await mkdtemp(join(tmpdir(), 'approval-'));
 const conversations = await fileThreads(directory);
 // A private demo directory with one writer. Reject concurrent attempts.
@@ -73,7 +87,7 @@ const client = createAgentClient({
 const early = await client.send('red');
 assert.equal(early.finishReason, 'completed');
 assert.equal(early.meta.usage.totalTokens, 0);
-console.log(early.data.message);
+console.log('Without a shop:', early.data.message);
 
 shop = 'north';
 const result = await client.send('red');
@@ -88,5 +102,5 @@ assert.equal(confirmed.finishReason, 'completed');
 assert.equal(confirmed.text, 'Action completed.');
 assert.equal(confirmed.usage.totalTokens, 0);
 assert.equal(reservations.size, 1);
-console.log(confirmed.text);
+console.log(confirmed.text, 'Bookings saved:', reservations.size);
 await rm(directory, { recursive: true });

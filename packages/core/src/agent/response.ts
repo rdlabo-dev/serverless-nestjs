@@ -1,3 +1,4 @@
+import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
 import { required, delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
@@ -183,6 +184,7 @@ export function textPlan(
     operations.push({
       name: tool.name,
       description: tool.description,
+      ...(pairedDescription in tool && { [pairedDescription]: descriptionOf(tool) }),
       parameters: tool.parameters,
       strict: tool.strict,
       validate: tool.validate,

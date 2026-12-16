@@ -212,7 +212,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           activeHosted = Object.create(null);
           for (const name of allowed) if (Object.hasOwn(hosted, name)) activeHosted[name] = hosted[name];
         }
-        const selection = managedTools(active, progress, review, invocation?.maxParallelReads);
+        const selection = managedTools(active, progress, review, ledger.observation.requireApproval, invocation?.maxParallelReads);
         const decide = createJevClassifier(classify, {
           ...(readQuestion && { questions: { read: readQuestion }, minimumConfidence: { read: routingConfidence.read } }),
           context:

@@ -287,6 +287,11 @@ For a user who can edit just one of several shops, use these checks.
    `approvedAction` because the catalog already consumes the receipt.
 4. After approval, the runtime checks access again before dispatch. Use
    `execute(input, { context, idempotencyKey })` to apply the approved change.
+5. During recovery the catalog rechecks visibility and grants inside
+   `scope`. The original input may no longer be available. The host's
+   `reconcile` must look up the key in the authenticated tenant and check
+   the current user's access to that receipt. The original target check in
+   `authorize` does not grant access to a receipt.
 
 Enforce ownership, revisions and idempotency in the business transaction.
 Select public fields for standalone and MCP calls with `toModelOutput`.
@@ -383,3 +388,65 @@ For actions, `outputSchema` validates only the fields explicitly selected by
 and MCP calls receive only `{ status: 'completed' }`. For chat, use an
 [Action reply](conversations.md#actions-and-existing-tools).
 Proposals cannot have an output schema.
+
+## Ask what would change
+
+When chat and MCP share a permission catalog, register each action once.
+Use a separate read grant only where the display is safe to share.
+
+```ts
+const booking = {
+  permissions: ['booking.change'],
+  preview: { permissions: ['booking.view'] },
+} as const;
+
+const tools = createToolCatalog({
+  update: { tool: update, ...booking },
+  cancel: { tool: cancel, ...booking },
+});
+```
+
+The callback on the action computes the effects. The catalog's `preview`
+policy publishes a read named `preview_update` or `preview_cancel`.
+Omit the policy to keep an approval display private. Name collisions
+fail registration. In a scoped catalog, give the read its own scopes
+and check the target in the shared `authorize` callback for both names.
+See [project access](../examples/access.mjs).
+
+With both operations available, the framework explains that an explicit
+change can go straight to the action and that a prior preview is unnecessary.
+It mentions required confirmation when known. With just the read, there
+is no invitation to call a hidden action. No prompt configuration is needed.
+These descriptions guide selection. They cannot establish the user's intent.
+Withhold immediate writes until the host has established an execution request.
+Keep consequential changes behind approval.
+
+For a custom name, a standalone forecast, or a read passed to
+`catalog.read`, derive `quote: previewOf(update)` before registering
+permissions. Import `previewOf` from `@agent-inside/core/tools`.
+Explicit aliases have independent descriptions.
+
+The read runs the same input validation, approval policy and preview. It
+returns only summary, changes and warnings. It never consumes an approval
+or calls execute, including when approval is optional. Treat those display
+fields as public to each recipient. Omit the read wherever that is unsafe.
+Supply read-only services to the policy and preview. A callback is application
+code and the library cannot prevent it from sending mail or charging a card.
+
+Use `summary` for the target. Put facts that affect a decision into
+`changes`. Each entry has a `before`, an `after`, or both. A nested value
+keeps a deadline together with its time zone and fee. Use `warnings` for
+uncertainty, such as delivery that cannot be guaranteed. Omit unknown
+values rather than estimating them as zero. For example:
+
+```js
+const changes = {
+  guests: { before: 2, after: 4 },
+  totalJPY: { before: 3500, after: 19500 },
+  notification: { after: { channel: 'email', recipients: 3 } },
+  cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
+}
+```
+
+The extra charge is 16,000 JPY. Compare a spending limit with the total
+19,500 JPY in the host, even if the model reports a different number.

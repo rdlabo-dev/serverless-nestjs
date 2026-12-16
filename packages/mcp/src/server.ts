@@ -131,7 +131,7 @@ function buildServer<T extends PortableTools>(
   let oldest = 0;
   const origins = new Set(options.allowedOrigins);
   const catalog = bindTools(options.tools, { auth }).map(
-    ({ name, title, description, kind, parameters, outputSchema, execute, permits }) => {
+    ({ name, title, description, describe, kind, parameters, outputSchema, execute, permits }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
       if (annotations === null) throw new TypeError('Invalid MCP annotations: ' + name);
@@ -172,7 +172,7 @@ function buildServer<T extends PortableTools>(
       // Core owns argument validation and transforms. The SDK needs the wire
       // shape for its HTTP header checks before it invokes the callback.
       const input = headers.size ? z.unknown().meta(inputSchema) : undefined;
-      return { tool, input, execute, permits, action, validate: outputValidator(schema) };
+      return { tool, describe, input, execute, permits, action, validate: outputValidator(schema) };
     },
   );
 
@@ -187,10 +187,14 @@ function buildServer<T extends PortableTools>(
     const permissions = access.permissions;
     const names = 'allowedTools' in access ? access.allowedTools : undefined;
     const grants = permissions && [...permissions];
-    const visible = catalog.filter(
+    const permitted = catalog.filter(
       ({ tool, permits }) =>
         permits(grants) && (!names || names.some((name: string) => name === tool.name)),
     );
+    const offered = new Set(permitted.map(entry => entry.tool.name));
+    const visible = permitted.map(entry => entry.describe
+      ? { ...entry, tool: { ...entry.tool, description: entry.describe(offered) } }
+      : entry);
     const sdk = target ?? (factory
       ? factory(structuredClone(serverInfo), { context, permissions: grants?.slice(), allowedTools: visible.map(entry => entry.tool.name) })
       : new SdkServer(serverInfo));
@@ -257,6 +261,8 @@ function buildServer<T extends PortableTools>(
           },
         });
         abortSignal.throwIfAborted();
+        if (action && value && typeof value === 'object' && 'status' in value && value.status === 'not_executed')
+          return failure('Action was not executed. Submit a new request to proceed.');
         // The client may request a recheck. Only the host can consume an approval.
         const envelope = mcpReq.envelope as Record<string, ClientCapabilities> | undefined;
         if (!responses && action &&
