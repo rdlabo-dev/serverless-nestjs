@@ -199,3 +199,17 @@ pub fn reviewed(accepted: bool, index: usize, count: usize) -> Reviewed {
         Reviewed::Dispatch
     }
 }
+
+// The host measures its own wire representation. Only sizes and JSON types
+// cross the npm boundary, keeping projected values and key order local.
+pub fn compact_output(bytes: usize) -> bool {
+    bytes >= 192
+}
+
+pub fn retain_field(boolean: bool, number: bool, text: bool, utf16: usize) -> bool {
+    boolean || number || (text && utf16 <= 64)
+}
+
+pub fn keep_summary(original: usize, summary: usize, fields: usize) -> bool {
+    fields > 0 && summary.saturating_mul(2) < original
+}

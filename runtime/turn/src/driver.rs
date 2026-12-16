@@ -423,6 +423,15 @@ impl State {
     pub fn repeated(&mut self, key: u32) -> bool {
         self.flow.rejected.contains(&key)
     }
+    pub fn compact_output(&self, bytes: usize) -> bool {
+        engine::compact_output(bytes)
+    }
+    pub fn retain_field(&self, boolean: bool, number: bool, text: bool, utf16: usize) -> bool {
+        engine::retain_field(boolean, number, text, utf16)
+    }
+    pub fn keep_summary(&self, original: usize, summary: usize, fields: usize) -> bool {
+        engine::keep_summary(original, summary, fields)
+    }
     pub fn evidence(&mut self) -> bool {
         !self.flow.completed.is_empty()
     }

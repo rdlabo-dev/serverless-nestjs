@@ -62,7 +62,7 @@ export function structuredTools<Context extends object, Reply>(options: {
           () => {
             for (let i = start; i < rows.length; i++) {
               const fact = rows[i]!;
-              const result = compactResult(fact.result);
+              const result = compactResult(fact.result, false, progress.core);
               if (!result) continue;
               const next = rows.slice();
               next[i] = { ...fact, result };
@@ -72,7 +72,7 @@ export function structuredTools<Context extends object, Reply>(options: {
           () => ({
             role: 'user',
             content: JSON.stringify({
-              evidence: visible.map((f) => ({ ...f, result: compactResult(f.result, true) ?? f.result })),
+              evidence: visible.map((f) => ({ ...f, result: compactResult(f.result, true, progress.core) ?? f.result })),
             }),
           }),
         );

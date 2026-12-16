@@ -282,7 +282,7 @@ export function modelAssistant<T extends object>(
                     continue;
                   const original = part.output.value;
                   const reduce = (omit = false) => {
-                    const value = compactResult(original, omit);
+                    const value = compactResult(original, omit, boundary.core);
                     return value
                       ? { ...message, content: [{ ...part, output: { type: 'json' as const, value } }] }
                       : message;
