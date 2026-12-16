@@ -22,6 +22,8 @@ def assemble():
     files = {
         "LICENSE": root / "LICENSE",
         "packages/core/src/loop/prompts.ts": root / "packages/core/src/loop/prompts.ts",
+        "packages/core/src/loop/policy.ts": root / "packages/core/src/loop/policy.ts",
+        "packages/core/src/tools/write-policy.ts": root / "packages/core/src/tools/write-policy.ts",
         "README.md": runtime / "BUNDLE.md",
         "lib/" + native: runtime / "target/native/release" / native,
     }

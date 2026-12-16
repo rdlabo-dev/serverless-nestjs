@@ -20,9 +20,7 @@ export function managedTools(
     if (isRead(tool)) {
       return {
         ...tool,
-        async validate(call) {
-          return (await tool.validate?.(call)) !== false && !progress.completed(call);
-        },
+        validate: progress.validate(tool),
         execute: tool.read.bind(tool),
       };
     }

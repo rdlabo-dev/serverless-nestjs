@@ -30,7 +30,14 @@ impl Turn {
             return conflict;
         }
         if self.operation.is_some() {
-            if saved == self.record(&call, "pending") {
+            let Some(state) = saved["state"].as_str() else {
+                return conflict;
+            };
+            if saved != self.record(&call, state) {
+                return conflict;
+            }
+            let recovery = super::policy::recover(state);
+            if recovery == "approve" {
                 if self.usage.exhausted() {
                     return json!({"stop":"budget_exceeded"});
                 }
@@ -38,7 +45,7 @@ impl Turn {
                 self.phase = Phase::Approve(call);
                 return request;
             }
-            if saved != self.record(&call, "claimed") {
+            if recovery != "reconcile" {
                 return conflict;
             }
         } else if saved.get("state").is_some() || saved.get("operation").is_some() {

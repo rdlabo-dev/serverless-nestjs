@@ -1,3 +1,4 @@
+import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
@@ -286,13 +287,14 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const approved = await options.approve(input, request);
       request.abortSignal?.throwIfAborted();
       if ((ctx as { [proposalOnly]?: boolean })?.[proposalOnly] && typeof approved !== 'object') return;
-      if (approved !== true) {
+      const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
+      const step = policy.approval[approved === true ? 'approved' : 'pending'][journal ? 'journaled' : 'direct'];
+      if (step === 'confirm') {
         const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
         if (approved && typeof approved === 'object') waiting.set(outcome, confirm(approved));
         return outcome;
       }
-      const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
-      const key = journal ? await journal.claim(receiptKeys.get(request)) : undefined;
+      const key = step === 'claim' ? await journal!.claim(receiptKeys.get(request)) : undefined;
       if (journal && (request.abortSignal?.aborted || Date.now() >= journal.expiresAt)) {
         throw new Error('Cancelled or expired before dispatch');
       }

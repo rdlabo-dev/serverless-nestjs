@@ -118,10 +118,7 @@ export function structuredTools<Context extends object, Reply>(options: {
             ...tool,
             terminal: !(lookup in tool),
             reviewKind: replyKind(tool),
-            async validate(call: Parameters<typeof tool.execute>[0]) {
-              if ((await tool.validate?.(call)) === false) return false;
-              return !progress.completed(call);
-            },
+            validate: progress.validate(tool),
             async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & AnswerStep) {
               if (lookup in tool) {
                 const result = await tool.execute(call, ctx);

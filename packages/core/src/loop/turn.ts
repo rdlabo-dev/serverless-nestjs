@@ -1,3 +1,4 @@
+import policy from './policy.js';
 import type { Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
 import { signature } from '../tools/arguments.js';
@@ -184,13 +185,13 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent', options.calendar)) };
     // 'single' counts every proposed call — provider-executed calls are the
     // exception: they were never proposed for local dispatch.
-    const parallel =
-      result.calls.length > 1 &&
-      result.calls.length <= (options.maxParallelReads ?? 1) &&
-      result.calls.every((call) => {
-        const tool = query.tools.find((t) => t.name === call.name);
-        return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
-      });
+    const withinLimit = result.calls.length <= (options.maxParallelReads ?? 1);
+    const readsOnly = result.calls.length > 1 && withinLimit && result.calls.every((call) => {
+      const tool = query.tools.find((t) => t.name === call.name);
+      return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
+    });
+    const parallel = result.calls.length > 1 &&
+      policy.batch[withinLimit ? 'within' : 'over'][readsOnly ? 'reads' : 'mixed'] === 'parallel';
     const singleViolation =
       !parallel &&
       (options.dispatch ?? 'single') === 'single' &&
@@ -274,13 +275,15 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     )
       options.onRejected?.('unavailable');
     else if (verdicts.includes('invalid')) options.onRejected?.('invalid_arguments');
-    if (
-      parallel &&
-      (verdicts.some((v) => v !== 'execute') || new Set(result.calls.map(signature)).size !== result.calls.length)
-    ) {
-      if (verdicts.every((v) => v === 'execute')) options.onRejected?.('multiple_calls');
-      recordRest(0);
-      continue;
+    if (parallel) {
+      const valid = verdicts.every(v => v === 'execute');
+      const duplicate = valid && new Set(result.calls.map(signature)).size !== result.calls.length;
+      const rejection = policy.rejection.fresh[duplicate ? 'duplicate' : 'distinct'];
+      if (!valid || rejection) {
+        if (rejection) options.onRejected?.('multiple_calls');
+        recordRest(0);
+        continue;
+      }
     }
     if (options.review && verdicts.includes('execute')) {
       const calls = result.calls.filter((_, index) => verdicts[index] === 'execute');

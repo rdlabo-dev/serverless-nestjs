@@ -481,3 +481,106 @@ fn classification_needs_a_generation_and_token_capacity() {
         assert!(!turn.can_classify());
     }
 }
+
+#[test]
+fn completed_reads_reject_the_entire_batch_until_steering() {
+    let mut turn = inventory();
+    let red = json!({"name":"stock","args":{"sku":"red"}});
+    let blue = json!({"name":"stock","args":{"sku":"blue"}});
+    turn.advance(Value::Null).unwrap();
+    turn.advance(json!({"calls":[red]})).unwrap();
+    turn.advance(json!("accept")).unwrap();
+    turn.advance(json!([12])).unwrap();
+    for calls in [json!([red]), json!([blue, red])] {
+        let next = turn.advance(json!({"calls":calls})).unwrap();
+        assert_eq!(next["rejection"], "completed_read");
+        assert!(next.get("review").is_none());
+    }
+    turn.redirect("check again".into()).unwrap();
+    assert_eq!(turn.advance(json!({"calls":[red]})).unwrap()["review"], red);
+}
+
+#[test]
+fn retry_preserves_the_required_read_after_a_lookup() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    turn.advance(json!({"text":"guess"})).unwrap();
+    turn.advance(json!("lookup")).unwrap();
+    let red = json!({"name":"stock","args":{"sku":"red"}});
+    turn.advance(json!({"calls":[red]})).unwrap();
+    let next = turn.advance(json!("retry")).unwrap();
+    assert_eq!(next["generate"]["replies"], false);
+    assert_eq!(next["generate"]["tools"], json!(["stock"]));
+}
+
+#[test]
+fn only_machine_signals_authorize_a_bounded_generation_retry() {
+    for (mut failure, reason, expected) in [
+        (
+            json!({"status":401,"code":"server_error"}),
+            Some("authentication"),
+            None,
+        ),
+        (json!({"status":403}), Some("authentication"), None),
+        (json!({"status":400}), Some("invalid_request"), None),
+        (json!({"status":422}), Some("invalid_request"), None),
+        (json!({"status":429}), Some("rate_limit"), None),
+        (
+            json!({"status":429,"retryAfterMs":1000}),
+            Some("rate_limit"),
+            Some(1000),
+        ),
+        (
+            json!({"code":"rate_limit_exceeded","retryAfterMs":1001}),
+            Some("rate_limit"),
+            None,
+        ),
+        (json!({"status":503}), Some("transient"), Some(100)),
+        (
+            json!({"code":"ECONNRESET","retryAfterMs":0}),
+            Some("transient"),
+            Some(0),
+        ),
+        (
+            json!({"code":"ETIMEDOUT","retryAfterMs":-1}),
+            Some("transient"),
+            None,
+        ),
+        (
+            json!({"code":"server_error","retryAfterMs":0.1}),
+            Some("transient"),
+            None,
+        ),
+        (
+            json!({"code":"invalid_api_key","status":502}),
+            Some("authentication"),
+            None,
+        ),
+        (json!({"message":"retry server_error"}), None, None),
+        (
+            json!({"reason":"context_length_exceeded"}),
+            Some("context_length_exceeded"),
+            None,
+        ),
+        (
+            json!({"reason":"transient","replaySafe":false}),
+            Some("transient"),
+            None,
+        ),
+    ] {
+        assert_eq!(failure::reason(&failure), reason, "{failure}");
+        if failure["replaySafe"].is_null() {
+            failure["replaySafe"] = json!(true);
+        }
+        let mut turn = inventory();
+        turn.step_json(r#"{"value":null}"#).unwrap();
+        let receipt = json!({"value":null,"failure":failure,"tokens":1}).to_string();
+        let mut next: Value = serde_json::from_str(&turn.step_json(&receipt).unwrap()).unwrap();
+        if let Some(ms) = expected {
+            assert_eq!(next["generate"]["delayMs"], ms, "{failure}");
+            next = serde_json::from_str(&turn.step_json(&receipt).unwrap()).unwrap();
+        }
+        assert_eq!(next["stop"], "unavailable", "{failure}");
+        assert_eq!(next["totalTokens"], if expected.is_some() { 2 } else { 1 });
+    }
+}

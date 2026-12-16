@@ -7,7 +7,9 @@ decision in Rust once.
 
 The [shared Rust core](src/lib.rs) serves Workers through Wasm and Python
 through PyO3. The [published TypeScript runtime](../../packages/core/src/README.md)
-runs independently during migration for the next release. Native Rust,
+uses [Rust decisions](src/policy.rs) as generated finite tables. This lets the
+same synchronous npm code run in Node and Workers without dynamic compilation.
+Native Rust,
 Swift and Kotlin replays verify the same decisions. The table describes
 ownership across the runtime and its hosts.
 
@@ -41,7 +43,7 @@ ownership across the runtime and its hosts.
 
 | Remaining code | Reason to keep it and condition for removal |
 | --- | --- |
-| Published [managed tools](../../packages/core/src/agent/managed-tools.ts), [structured tools](../../packages/core/src/agent/structured-tools.ts) and [progress](../../packages/core/src/loop/progress.ts) | Both public paths need duplicate suppression, transformed signatures, steering and recovery. Remove their checks together after both paths use the same Rust decisions and cover resumed reads, retries and cancellation in conformance tests. |
+| Published turn bindings | The JS host still owns the provider conversation, structured reply tools, native signature sets, asynchronous dispatch and history. Both public paths apply the generated transitions after native argument validation. Keep the binding tests for transformed inputs, resumed reads, cancellation and shared buffers. |
 | Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
 | Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
 | Private host catalog and receipt handling | Workers direct execution is read-only. Python can approve writes and use the journal. Native probes replay fixed proposals. Extend the shared contract and test each host before removing these restrictions. |
