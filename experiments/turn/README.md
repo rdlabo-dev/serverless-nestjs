@@ -1,6 +1,6 @@
 # Can two hosts share turn decisions?
 
-This is a private, offline experiment outside the npm workspaces. Keep shipping
+This is a private, offline-by-default experiment outside the npm workspaces. Keep shipping
 the TypeScript runtime. The question is whether a local Python tool can get
 the same decisions without copying retry and dispatch policy into Python.
 See [who owns each decision](BOUNDARIES.md) before moving a rule.
@@ -231,7 +231,7 @@ transforms, signatures, recovery and user steering work on both bindings.
 The [existing journeys](../../eval/README.md) cover corrections, fresh
 lookups, clarification and stale approvals on TypeScript. Keep those and
 the [conformance suite](../../test/README.md) as regression checks.
-These fixed proposals cannot measure live accuracy or latency. Streaming,
+These fixed proposals cannot measure live accuracy or latency. Answer text streaming,
 settlement, persisted conversation history and read recovery remain outside the probe.
 
 ## Progress and interruption
@@ -245,3 +245,17 @@ another review or dispatch. The comparison leaves streaming off for both runs.
 In Python cancel the task running `Agent.run`. Pending cancellation is delivered
 between steps, including after a synchronous approval. Cancellation cannot undo
 a remote commit. Resume an interrupted write with its original journal and ID.
+
+## Protected operations without a model
+
+[access.test.mjs](access.test.mjs) uses the existing MCP server and an
+in-process client. It compares listings and direct calls with the same Rust
+selection available in the private Python wheel. No turn or model is needed.
+
+For each request the host serializes a protected catalog of names and
+required permissions, verified token scopes and current application grants.
+Rust keeps operations whose every requirement is present in both sets.
+A prior listing grants nothing. Recompute the selection for calls. The
+host still verifies credentials, tenant, expiry and current membership,
+checks inputs and owns final dispatch. Manual grants and token issuance
+remain outside this probe. Never pass client-supplied JSON as a grant.

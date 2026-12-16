@@ -1,5 +1,6 @@
 // Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
+mod access;
 mod dialogue;
 mod evidence;
 mod routing;
@@ -521,6 +522,7 @@ impl Turn {
 #[cfg(not(target_arch = "wasm32"))]
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(access::visible_tools, module)?)?;
     module.add_class::<Turn>()
 }
 
