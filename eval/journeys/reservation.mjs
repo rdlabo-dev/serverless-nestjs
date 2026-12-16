@@ -108,10 +108,22 @@ async function journey(row, live) {
     const [, month, day] = record.date.split('-');
     return `予約${booking}は${Number(month)}月${Number(day)}日${record.guests}名`;
   }).join('、');
+  // Only project typed facts from this app's own ledger. Never interpolate
+  // user notes, tool results or arbitrary receipt fields into instructions.
+  function view() {
+    const current = '予約一覧：' + directory() + '。';
+    const entry = row.committed;
+    if (!entry) return current;
+    const record = row.bookings[entry.booking];
+    if (entry.version !== record.version || entry.date !== record.date ||
+        entry.changes.guests.after !== record.guests || entry.changes.totalJPY.after !== record.totalJPY)
+      return current;
+    return current + JSON.stringify({ completedOperations: [entry] });
+  }
   const build = () => createAgent({
     ...connection, tools, storage: { conversations }, execution: { interrupts: true, version: '1' },
     auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }) }),
-    instructions: '予約一覧：' + directory() + '。',
+    instructions: view(),
     ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
     limits: { maxSteps: 4, maxTokens: 12000 },
     onEvent(event) {
@@ -135,11 +147,8 @@ async function journey(row, live) {
     return result;
   }
   async function ask(message, signal) {
-    const receipt = row.committed;
-    if (receipt) thread = reconnect();
-    const ephemeral = receipt && receipt.version === row.bookings[receipt.booking].version
-      ? { completedOperations: [receipt] } : undefined;
-    return record(message, await thread.run(message, { signal, ephemeral }));
+    if (row.committed) thread = reconnect();
+    return record(message, await thread.run(message, { signal }));
   }
   const first = await ask(id === 'ambiguous' ? '4人にしたらいくら？' : '12月24日の予約、4人に変更したらいくら？', controller.signal);
   if (id === 'ambiguous') {
