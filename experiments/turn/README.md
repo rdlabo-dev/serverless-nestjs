@@ -61,6 +61,10 @@ Use a bare OpenAI model ID without the provider prefix. Each command runs 24
 turns, alternating the engine order. Each turn allows five generations,
 12,000 reported tokens and a 60-second deadline. A generation may propose
 one call by default or two with `--parallel`. Reviews remain individual.
+Run `node experiments/turn/workers.mjs --parallel` without credentials to
+replay the two N005 reads in one generation. The serial run proposes them
+in separate generations. Both check the actual requests against Core.
+Scripted latency and usage do not predict live performance.
 The fixed model and local routing decision remove classifier calls. Both
 engines use the same Workers transport, Jev reviewer and read-only tools.
 

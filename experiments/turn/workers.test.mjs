@@ -408,3 +408,14 @@ test('agent evidence preserves the public JSON projection of native arguments', 
     assert.doesNotMatch(JSON.stringify([messages, reviews]), /privateField|hidden/);
   }
 });
+
+test('offline parallel comparison proposes independent reads in one generation', async () => {
+  const rows = await compare(undefined, undefined, 'offline', 2);
+  for (const row of rows) {
+    assert.ok(row.success, row.id);
+    if (row.id !== 'N005') continue;
+    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'review', 'review', 'generate', 'review']);
+    assert.deepEqual(row.events[0].proposals.map(p => p.name), ['active', 'cancelled']);
+    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
+  }
+});

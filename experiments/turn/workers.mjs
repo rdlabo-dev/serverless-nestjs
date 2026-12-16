@@ -69,7 +69,7 @@ async function runCase(task, engine, { binding, gateway, model, limits }, wire) 
   const base = binding ? workersProvider(binding, gateway, { deadlineMs: 60000 })
     : replay(task.expected.ask ? {
       next: () => ({ name: 'ask_user', args: { message: JSON.stringify(task.expected), options: [], clarification: 'none' } }),
-    } : script(task, calls), true);
+    } : script(task, calls, limits.maxParallelReads), true);
   const provider = fixed(base, model, events, wire);
   const tools = fixture(task, calls);
   const question = task.context + '\n' + task.question;
