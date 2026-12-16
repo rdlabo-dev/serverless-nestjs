@@ -24,6 +24,7 @@ export function scriptedProvider() {
   const verdicts = ['arguments', 'accept', 'accept', 'accept', 'accept', 'accept', 'accept'];
   const choice = (value) => ({ type: 'choice', choice: value, confidence: 1 });
   const prompts = [];
+  const proposed = [];
   const model = (modelId) =>
     new MockLanguageModelV3({
       modelId,
@@ -31,6 +32,7 @@ export function scriptedProvider() {
         prompts.push(prompt);
         const part = steps.shift();
         assert.ok(part);
+        if (part.type === 'tool-call') proposed.push(JSON.parse(part.input).sku);
         return {
           content: [part],
           finishReason: { unified: part.type === 'tool-call' ? 'tool-calls' : 'stop', raw: undefined },
@@ -55,6 +57,7 @@ export function scriptedProvider() {
   return {
     provider,
     prompts,
+    proposed,
     get decisions() {
       return decisions;
     },

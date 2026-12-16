@@ -13,10 +13,12 @@ import { inventoryScreen, history } from '../examples/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
 
-test('the authenticated offline example prints both results documented in the README', () => {
+test('the authenticated offline example prints both results documented in the examples guide', () => {
   const cwd = new URL('../', import.meta.url);
-  const readme = readFileSync(new URL('README.md', cwd), 'utf8');
-  const expected = readme.split('## Try it offline')[1].split('```text\n')[1].split('```')[0].trim();
+  const guide = readFileSync(new URL('docs/examples.md', cwd), 'utf8');
+  const expected = Array.from(guide.matchAll(/^```text\r?\n([\s\S]*?)^```/gm), match => match[1].trim())
+    .find(block => block.startsWith('Chat:') && block.includes('\nMCP:'));
+  assert.ok(expected, 'Document the Chat and MCP output of examples/shared.mjs');
   const output = execFileSync(
     process.execPath,
     [

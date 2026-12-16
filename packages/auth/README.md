@@ -4,8 +4,11 @@ Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
 tenant and scope, and supplies a fresh set of services and permissions.
 
+For the shared chat and MCP example, install the packages together. For
+authentication alone, install only `@agent-inside/auth`.
+
 ```sh
-npm install @agent-inside/auth@0.1.0
+npm install @agent-inside/auth @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 ```
 
 ## Choose an authentication boundary
@@ -22,6 +25,9 @@ accepts `activeScopes` for delegation. TypeScript checks the combinations,
 and the same constraints apply to JavaScript callers at setup.
 
 ## Define your policy
+
+The TypeScript example uses your application's `./app` module for membership,
+inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/shared.mjs) for a working local setup.
 
 ```ts
 import { definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
@@ -79,7 +85,7 @@ ownership, current permissions at write time and Action approval.
 
 For both entry points, use the same resource-enabled auth object. Here
 `storage` is a [personal token store](#personal-tokens-and-existing-oauth-servers).
-The [offline example](../../examples/shared.mjs) includes a local implementation.
+The [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/shared.mjs) includes a local implementation.
 
 ```ts
 import { createAgent } from '@agent-inside/core';
@@ -245,7 +251,7 @@ on each PAT use. Include every configured `requiredScopes` entry in the requeste
 PAT scopes. The adapter rejects an incomplete grant before storing a token. Omit `storage` for OAuth alone. Account for the consistency of
 the backing stores and recheck sensitive writes at the business API.
 
-The [workerd integration test](test/cloudflare.test.mjs) uses a local client,
+The [workerd integration test](https://github.com/rdlabo-dev/agent-inside/blob/main/packages/auth/test/cloudflare.test.mjs) uses a local client,
 PKCE, refresh and revocation. Its fixture simulates consent and must never be deployed.
 
 ## A workspace on Cloudflare Workers

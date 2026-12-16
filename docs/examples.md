@@ -1,0 +1,161 @@
+# Examples
+
+After [setting up the demo](../README.md#try-it-offline), run these examples
+from the repository root. They use local data and need no API key.
+
+| Start with | Run from the repository root | What to look for |
+| --- | --- | --- |
+| [Chat only](../examples/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
+| [MCP only](../examples/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
+| [Chat and MCP with shared tools](../examples/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
+| [Chat and MCP with shared permissions](../examples/shared.mjs) | `npm run example:shared` | A signed-in user and a scoped token use the same inventory policy. |
+| [Server and device history](../examples/history.mjs) | `node examples/history.mjs` | Compare a fresh stock lookup with a prior answer retrieved after a page retry. |
+| [Early reply and approval](../examples/approval.mjs) | `node examples/approval.mjs` | Handle a shop selection prompt and an approval request in one typed client. Resume the write on the server. |
+| [Restaurant order estimate](../examples/restaurant/) | `node examples/restaurant/index.mjs` | Check an order estimate over HTTP and MCP with separate business and token budgets. |
+
+For a server integration, try the [Workers AI handler with Hono](providers/cloudflare.md#use-the-handler-with-hono)
+or the [NestJS inventory demo](../examples/serverless-nestjs/README.md#inventory-demo).
+Both guides include a local check with scripted model responses.
+
+The [authenticated example](../examples/shared.mjs) prints the following counts.
+
+```text
+Chat: red: 12 bottles
+MCP: red: 12 bottles
+```
+
+Try a second read with `npm run example:shared -- shortage`. Both paths
+return `{"sku":"red","missing":8}` for a target of 20 bottles.
+To try your own lookup, add a read beside `shortage` in
+[staff-tools.mjs](../examples/support/staff-tools.mjs) and pass its name after `--`.
+The offline model sends `{ sku: 'red' }` to the selected read. Both reads require
+`inventory.read`. The MCP token grants only that permission.
+
+Use `npm run playground -- --shared shortage` to try the same read interactively
+with literal SKUs. For natural language, `npm run playground -- --shared --openrouter`
+or `npm run playground -- --shared --vercel` sends **paid requests** with the
+shared tools. Use synthetic data only. The example signs in as a demo user.
+For a separate project, install the [provider dependencies](providers/README.md) first.
+
+Run the standalone examples with `npm run example` for chat or
+`npm run example:mcp` for MCP. [The chat example](../examples/example.mjs) prints `red: 12 bottles`. Change 12 to 24
+in [inventory.mjs](../examples/support/inventory.mjs) and run it again. The answer comes
+from the tool. Run `npm run playground` and enter `red` or `blue`, then `/new` to start
+over or `/exit` to quit. The [offline fixture](../examples/support/local-provider.mjs)
+accepts literal SKUs, always approves and simulates token counts.
+
+For natural language, set the corresponding server key and explicitly run
+`npm run playground -- --openrouter` or `npm run playground -- --vercel`.
+These modes **make paid requests**. Try “How many red bottles?” followed by
+“If we use six of those, how many remain?”
+
+## Inspect a correction
+
+Run `npm run demo` from the checkout. The scripted model proposes blue even though the question asks for red. The reviewer asks for a correction before the inventory tool runs.
+
+```text
+How many red bottles are in stock?
+routine (rejected arguments) → routine (accept) → called stock → routine (accept)
+12 red bottles in stock. · 25 tokens
+Rejected blue before execution. Inventory reads: red
+```
+
+The 25 simulated tokens include the rejected attempt. The demo then answers
+a follow-up, blocks an unconfirmed write and stops an over-budget request.
+
+## Confirm a write or get typed data
+
+Continue with the [first conversation](../README.md#first-conversation). For writes, [pause for confirmation](confirmation.md) and use
+`thread.resume({ interruptId, approved })` to decide the exact reviewed action.
+The runtime rechecks permissions and returns the [Action reply](conversations.md#actions-and-existing-tools)
+without another model call.
+
+See [execution controls](execution.md) for recovery, steering, cancellation and parallel reads.
+
+For a typed answer, pass a schema and [per-run limits](invocation.md).
+
+```ts
+const result = await thread.run('How many red bottles remain?', {
+  output: z.object({ remaining: z.number().int() }),
+  limits: { maxSteps: 4, maxTokens: 2000 },
+});
+if (result.finishReason === 'completed') console.log(result.output.remaining);
+```
+
+### Observe the loop
+
+Run `npm run demo` offline. Each review points to the generation it checked.
+The first attempt selects blue, the reviewer requests an argument correction,
+and only the red lookup runs. The same events work in your application.
+
+```ts
+const agent = createAgent({
+  provider,
+  tools,
+  onEvent(event) {
+    if (event.type === 'tool.completed') {
+      console.log(event.runId, event.name, event.status, event.durationMs);
+    }
+  },
+});
+```
+
+[Event and trace fields](api.md#observing-a-run) exclude messages and tool data.
+Keep authorization and confirmation checks in your policy and tools.
+
+### Watch a turn
+
+`runStreamed()` streams execution progress. Only the reviewed final answer is returned to the user.
+Draft text and token deltas stay out of the progress stream.
+
+```js
+const { events, result } = thread.runStreamed('How many blue bottles?');
+for await (const event of events) console.log(event.type);
+const turn = await result;
+if (turn.finishReason === 'completed') console.log(turn.text);
+```
+
+[Streaming contract](api.md#streaming) · [Share tools without an agent](tools.md#portable-tools) · [Control action output](conversations.md#actions-and-existing-tools)
+
+## Serve a request
+
+This example uses manual authorization for chat only. For a shared policy, use
+[the authenticated example](../examples/shared.mjs).
+
+**Once at server startup**, define the tools and connect storage. Handlers
+receive their private services at execution time.
+
+```js
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Read the current bottle count for a SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: async ({ sku }, { context }) => ({ sku, count: await context.inventory.count(sku) }),
+});
+const agent = createAgent({ provider, tools: { stock }, storage });
+```
+
+**On each authenticated request**, pass the authorized inventory service,
+the owner of this chat and the current allowance. Serialize requests per chat before reading the session ID, including the first turn. Validate the message first. The client sends only
+`{ "message": "..." }`.
+
+```js
+const turn = await agent.run(message, {
+  signal: request.signal,
+  scope: [tenantId, userId],
+  threadId: session.threadId,
+  context: { inventory },
+  allowedTools: user.canReadStock ? ['stock'] : [],
+  budget: { limitTokens, usedTokens },
+});
+if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
+if (turn.errorCode === 'thread_not_found') delete session.threadId;
+return turn.toResponse();
+```
+
+Omit `threadId` for a new conversation. A different owner or a change to
+[allowed tools](http.md#per-user-tool-permissions) makes the previous
+ID return HTTP 404 before inference. Start a fresh chat when access changes. By default, the request budget covers all chats
+in that scope. Use durable conversation and usage stores across workers.
+
+[Server example](../examples/server.mjs) · [Typed request context](http.md#share-one-agent) · [Storage and concurrency](conversations.md#continue-a-thread)

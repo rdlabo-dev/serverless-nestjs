@@ -1,24 +1,51 @@
 # @agent-inside/core
 
-**Define tools once. Use them in your app and over MCP.**
+Give a JavaScript or TypeScript chat access to your own data. Register a tool
+once and let the agent check each proposed call before it runs.
 
-A valid tool call can still ask for the wrong item. In the
-[offline demo](../../README.md#watch-a-mistake-get-caught), the reviewer catches
-a blue bottle lookup and only the requested red lookup reaches inventory.
+## First lookup with OpenRouter
 
-- [Start a conversation](../../README.md#first-conversation) with a complete
-  single-file example using OpenRouter.
-- [Share tools and permissions](../../examples/shared.mjs) across chat and MCP.
-- [Choose a provider](../../docs/providers/README.md) for your app.
-
-## Install Core
+Use Node.js 20 or newer on the server. Install the dependencies together.
 
 ```sh
-npm install @agent-inside/core@0.1.0
+npm install @agent-inside/core 'ai@^6.0.191' 'zod@^4.5.4' '@openrouter/ai-sdk-provider@^2.9.1' '@openrouter/sdk@^1.4.25'
 ```
 
-The root entry works with custom providers without AI SDK or Zod. Add
-`zod@^4.5.4` for Workers AI. For AI SDK models, install `ai@^6.0.191` and
-`zod@^4.5.4` and import `createAgent` from `@agent-inside/core/ai-sdk`.
+**Running this example sends paid requests to OpenRouter.** To try it without
+a key, use the [offline examples](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#try-it-offline).
 
-[Public API](../../docs/api.md) · [Peer dependencies](../../docs/README.md#compatibility-before-10) · [Source map](src/README.md)
+Save this file as `first.mjs`, set `OPENROUTER_API_KEY` in your server environment
+and run `node first.mjs`.
+
+```js
+import { tool, ToolKind } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { openRouter } from '@agent-inside/core/openrouter';
+import { z } from 'zod';
+
+const key = process.env.OPENROUTER_API_KEY;
+if (!key) throw new Error('Set OPENROUTER_API_KEY');
+
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Look up the number of bottles in stock by color.',
+  inputSchema: z.strictObject({ color: z.enum(['red', 'white']) }),
+  execute: ({ color }) => ({ color, count: color === 'red' ? 12 : 4 }),
+});
+
+const agent = createAgent({ provider: openRouter(key), tools: { stock } });
+const turn = await agent.run('Use stock to check how many red bottles we have.');
+if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
+console.log(turn.text);
+```
+
+Expect **12 red bottles**. Change the count in `execute` and run again to see
+the answer follow your data. Model wording can vary.
+
+## Next steps
+
+- [Continue the conversation](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#first-conversation) with a follow-up question.
+- [Choose a provider](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/providers/README.md). Custom providers can use the root entry with Core alone.
+- [Share tools and permissions](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/shared.mjs) across chat and MCP.
+
+[Public API](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/api.md) · [Peer dependencies](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/README.md#compatibility-before-10) · [Source map](https://github.com/rdlabo-dev/agent-inside/blob/main/packages/core/src/README.md)
