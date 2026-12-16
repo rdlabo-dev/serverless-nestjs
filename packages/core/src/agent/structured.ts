@@ -1,3 +1,4 @@
+import { automaticDecisions } from '../routing/model-decisions.js';
 import { reviewHistory } from '../conversation/control.js';
 import { toolAdmission } from '../usage/policy.js';
 import { checkPlanLimits } from '../usage/invocation.js';
@@ -173,6 +174,7 @@ export function prepareStructured(settings: {
   return {
     limits,
     outputBytes,
+    automatic: automaticDecisions.has(connection.jev),
     limitedModels: connection.limitedModels,
     jev: connection.jev.bind(connection),
     transport: connection.transport.bind(connection),
@@ -294,13 +296,17 @@ export function structuredRuntime<Reply, Context extends object>(
         checkpoint = await advance(options.memory, signal, inference.summarize);
         if (signal?.aborted) return aborted();
         if (!ledger.canStart()) return exhausted();
+        // Skip only a built-in difficulty prediction with no observable routing choice.
+        const singleModel = new Set(Object.values(options.models)).size === 1;
+        const skipClassification = prepared?.automatic && singleModel && !config.classification &&
+          !Object.keys(classification.options.questions).length;
         const route = await routeModel(
           {
             models: options.models,
             rates: options.rates,
             onRoute: ledger.route,
             reasoningSignal: options.reasoningSignal,
-            classify: createJevClassifier(classify, classification.options),
+            classify: skipClassification ? undefined : createJevClassifier(classify, classification.options),
           },
           question,
           {

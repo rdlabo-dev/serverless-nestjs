@@ -24,7 +24,7 @@ export async function parseReply(
   const { usage, budget, checkpoint, threadId } = raw.meta;
   if (threadId !== null && (typeof threadId !== 'string' || !threadId.trim())) throw new TypeError();
   if (!record(usage)) throw new TypeError();
-  const metadata: ResponseMetadata = { threadId, usage: { totalTokens: count(usage.totalTokens) } };
+  const metadata: ResponseMetadata = { threadId, usage: { totalTokens: usage.totalTokens === null ? null : count(usage.totalTokens) } };
   const payload = raw.data;
   if (budget !== undefined) {
     if (!record(budget)) throw new TypeError();

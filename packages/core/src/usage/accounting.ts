@@ -17,6 +17,7 @@ export interface Sample {
   difficulty?: Tier;
   /** Provider failure, without transport details. */
   failure?: FailureReason;
+  retryAfterMs?: number;
   /** Review outcome for proposed work. */
   verdict?: 'accept' | Repair;
   /** Unknown means no reliable token count, even when the numeric placeholder is zero. */
@@ -84,7 +85,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   // the threshold, including work completed during cancellation.
   function canStart() {
     if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
-    if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
+    if (maxTurnTokens !== undefined && (tokens >= maxTurnTokens || samples.some(s => s.usageStatus === 'unknown'))) observation.budgetStopped = true;
     return !observation.budgetStopped;
   }
   let difficulty: Tier | undefined;
@@ -103,6 +104,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     sample = { ...sample };
     for (const field of ['inputTokens', 'outputTokens', 'cachedInputTokens'] as const)
       if (tokenCount(sample[field]) === undefined) delete sample[field];
+    if (tokenCount(sample.retryAfterMs) === undefined) delete sample.retryAfterMs;
     if (typeof sample.model !== 'string') delete sample.model;
     if (sample.usageStatus !== undefined && !['reported', 'estimated', 'unknown'].includes(sample.usageStatus))
       sample.usageStatus = 'unknown';

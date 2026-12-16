@@ -1,3 +1,4 @@
+import { modelDecisions } from './routing/model-decisions.js';
 import { chatCompletions } from './providers/chat-completions.js';
 import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
 
@@ -10,7 +11,7 @@ export interface ProviderOptions<Id extends string> {
   readonly models: Id | Readonly<Record<Tier, Id>>;
   readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
   readonly generate: StructuredTransport;
-  readonly decide: JevDecision;
+  readonly decide?: JevDecision;
 }
 
 export interface DirectProvider<Id extends string> {
@@ -21,8 +22,8 @@ export interface DirectProvider<Id extends string> {
 /** Connect a model service to the built-in reviewed tool loop. */
 export function defineProvider<const Id extends string>(options: ProviderOptions<Id>): DirectProvider<Id> {
   const { models, capabilities, decide, generate } = options;
-  if (typeof decide !== 'function' || typeof generate !== 'function')
-    throw new TypeError('A provider needs decide and generate');
+  if ((decide !== undefined && typeof decide !== 'function') || typeof generate !== 'function')
+    throw new TypeError('Expected provider functions');
   const configured = typeof models === 'string' ? { routine: models, reasoning: models, advanced: models } : models;
   const eligible = new Map<string, boolean>();
   // Even a text-only answer uses a terminal tool. Promote unsupported tiers
@@ -53,7 +54,7 @@ export function defineProvider<const Id extends string>(options: ProviderOptions
       const mid = limited(selected.reasoning, top);
       const low = limited(selected.routine, mid);
       const limitedModels = top && mid && low ? { routine: low, reasoning: mid, advanced: top } : undefined;
-      return { jev: decide, transport: generate, ...(limitedModels && { limitedModels }) };
+      return { jev: decide ?? modelDecisions(generate, selected.routine), transport: generate, ...(limitedModels && { limitedModels }) };
     },
     {
       models: Object.freeze({ routine, reasoning, advanced }),

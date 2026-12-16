@@ -31,6 +31,8 @@ export interface DecisionInput {
 export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<
   | {
       answers: unknown;
+      failure?: FailureReason;
+      retryAfterMs?: number;
       tokens: number;
       usageStatus?: UsageStatus;
       cost?: number;

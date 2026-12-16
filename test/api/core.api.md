@@ -587,7 +587,13 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
 } & Durability<C> & (object extends C ? Pick<O, 'tools'> : {
     tools: Record<N, Entry>;
 }) : never;
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectAssistantOptions, C, Name>;
+type ModelOptions = Omit<DirectAssistantOptions, 'provider' | 'models'> & {
+    model: Provider;
+    reviewer?: Provider;
+    provider?: never;
+    models?: never;
+};
+export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectAssistantOptions | ModelOptions, C, Name>;
 type LocalHistory = {
     storage?: {
         conversations?: never;
@@ -1099,6 +1105,7 @@ export declare const registrationKeys: readonly [
     "timeZone",
     "auth",
     "provider",
+    "reviewer",
     "models",
     "tools",
     "jev",
@@ -1285,7 +1292,8 @@ export declare const FinishReason: Readonly<{
     readonly Error: "error";
 }>;
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
-export type Usage = Pick<TurnUsage, 'totalTokens' | 'cost' | 'calls'> & {
+export type Usage = Pick<TurnUsage, 'cost' | 'calls'> & {
+    totalTokens: number | null;
     entries: readonly import('../usage/records.js').UsageRecord[];
     inputTokens: number | null;
     outputTokens: number | null;
@@ -2048,7 +2056,7 @@ export type EventBody = ProgressEvent | Readonly<{
     durationMs: number;
     status: FinishReason;
     errorCode?: AgentErrorCode;
-    totalTokens: number;
+    totalTokens: number | null;
 }>;
 export type Observer = (event: AgentEvent) => void;
 export type TraceTiming = Timing & {
@@ -2698,7 +2706,7 @@ export interface ProviderOptions<Id extends string> {
     readonly models: Id | Readonly<Record<Tier, Id>>;
     readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
     readonly generate: StructuredTransport;
-    readonly decide: JevDecision;
+    readonly decide?: JevDecision;
 }
 export interface DirectProvider<Id extends string> {
     readonly models: Readonly<Record<Tier, Id>>;
@@ -2875,6 +2883,8 @@ export interface DecisionInput {
 }
 export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<{
     answers: unknown;
+    failure?: FailureReason;
+    retryAfterMs?: number;
     tokens: number;
     usageStatus?: UsageStatus;
     cost?: number;
@@ -2922,7 +2932,7 @@ export type StructuredTransport = (query: StructuredQuery & {
 }>;
 
 // providers/failure.d.ts
-export type FailureReason = 'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request';
+export type FailureReason = 'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
 
 // providers/openrouter/decisions.d.ts
 import type { DecisionInput, JevDecision } from '../../routing/jev.js';
@@ -4184,7 +4194,7 @@ export interface TokenBudget {
 }
 export interface TokenReport {
     usage: {
-        totalTokens: number;
+        totalTokens: number | null;
     };
     budget: TokenBudget;
 }
@@ -4245,6 +4255,7 @@ export interface Sample {
     model?: string;
     difficulty?: Tier;
     failure?: FailureReason;
+    retryAfterMs?: number;
     verdict?: 'accept' | Repair;
     usageStatus?: UsageStatus;
     costStatus?: UsageStatus;
@@ -4290,6 +4301,7 @@ export interface MonthlyAccount {
     tokens: number;
     usd: string;
     unpriced: number;
+    incompleteTokens?: boolean;
     holds: Record<string, {
         tokens: number;
         usd: number;

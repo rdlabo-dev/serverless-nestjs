@@ -61,13 +61,14 @@ export function decisions(
           return undefined;
         }
         if (result) {
-          const { tokens, inputTokens, outputTokens, cost, model, usageStatus } = result;
+          const { tokens, inputTokens, outputTokens, cost, model, usageStatus, failure, retryAfterMs } = result;
           ledger.add(
-            { stage, tokens, inputTokens, outputTokens, cost, model, usageStatus },
-            turnSignal?.aborted ? 'cancelled' : undefined,
+            { stage, tokens, inputTokens, outputTokens, cost, model, usageStatus,
+              ...(failure && { failure }), ...(retryAfterMs !== undefined && { retryAfterMs }) },
+            turnSignal?.aborted ? 'cancelled' : failure ? 'failed' : undefined,
           );
         } else ledger.add({ stage, tokens: 0, usageStatus: 'unknown' }, 'failed');
-        return result;
+        return result?.failure ? undefined : result;
       });
     };
   }

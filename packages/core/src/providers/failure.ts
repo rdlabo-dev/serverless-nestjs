@@ -3,7 +3,7 @@ import { tokenCount, reportedCost } from '../usage/cost.js';
 // Normalize machine-readable provider signals only. Free-form messages can
 // contain user text and must never authorize a replay.
 export type FailureReason =
-  'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request';
+  'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -26,7 +26,7 @@ export function providerFailure(error: unknown) {
     status: 'unavailable' as const,
     ...failureUsage(error),
     reason,
-    ...(retryAfterMs !== undefined && { retryAfterMs }),
+    ...(retryAfterMs !== undefined && Number.isSafeInteger(retryAfterMs) && { retryAfterMs }),
   };
 }
 // A partial report is a lower bound, independent of retry eligibility.

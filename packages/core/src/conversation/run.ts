@@ -8,7 +8,7 @@ import type { Observer } from './event-types.js';
 import type { StreamSignal } from './events.js';
 
 interface Outcome {
-  usage: { totalTokens: number; budgetStopped?: boolean };
+  usage: { totalTokens: number | null; budgetStopped?: boolean };
   finishReason?: FinishReason;
   errorCode?: AgentErrorCode;
   maxStepsReached?: boolean;
@@ -63,7 +63,7 @@ export async function observeRun<T extends Outcome>(
       status,
       ...(errorCode && { errorCode }),
       durationMs: run.elapsed(),
-      totalTokens: result?.usage.totalTokens ?? run.tokens,
+      totalTokens: result ? result.usage.totalTokens : run.tokens,
     });
     stream?.(end);
   }

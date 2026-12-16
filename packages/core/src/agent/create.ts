@@ -74,7 +74,13 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         ? Pick<O, 'tools'>
         : { tools: Record<N, Entry> })
   : never;
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectAssistantOptions, C, Name>;
+type ModelOptions = Omit<DirectAssistantOptions, 'provider' | 'models'> & {
+  model: Provider;
+  reviewer?: Provider;
+  provider?: never;
+  models?: never;
+};
+export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectAssistantOptions | ModelOptions, C, Name>;
 
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
@@ -154,7 +160,20 @@ export function agentFactory<Options, Scoped, Connection extends { budget?: unkn
   return ((input: object) => registerAgent(input, connect)) as AgentFactory<Options, Scoped>;
 }
 
-export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectAssistantOptions) => {
+export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectAssistantOptions | ModelOptions) => {
+  if ('model' in config) {
+    const { model, reviewer, ...settings } = config;
+    if ('provider' in config || 'models' in config) throw new TypeError('Choose model or provider');
+    if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
+      throw new TypeError('Expected direct models from @agent-inside/core/provider');
+    if (!reviewer) return directAssistant({ ...settings, provider: model });
+    const judge = typeof reviewer === 'function' ? reviewer(reviewer.models) : reviewer;
+    const provider: Provider = Object.assign((selected: Provider['models']) => {
+      const primary = typeof model === 'function' ? model(selected) : model;
+      return { ...primary, transport: primary.transport.bind(primary), jev: judge.jev };
+    }, { models: model.models });
+    return directAssistant({ ...settings, provider });
+  }
   if (!isDirect(config)) throw new TypeError('Use @agent-inside/core/ai-sdk for AI SDK models');
   return directAssistant(config);
 });

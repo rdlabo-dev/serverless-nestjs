@@ -40,7 +40,7 @@ export type EventBody =
           durationMs: number;
           status: FinishReason;
           errorCode?: AgentErrorCode;
-          totalTokens: number;
+          totalTokens: number | null;
         }
     >;
 export type Observer = (event: AgentEvent) => void;
