@@ -1146,13 +1146,15 @@ test('manual MCP grants consume a single receipt for the normalized input and fu
     },
   });
   const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
-  let approved;
+  const context = { shop: 'east', user: 'alice' };
+  let approved, now = 0;
+  const approve = () => ({ target: inspected.at(-1), expires: now + 60 });
   const client = await connect(t, server, {
-    context: { shop: 'east' }, allowedTools: ['reserve'],
+    context, allowedTools: ['reserve'],
     async consumeApproval(name, input, current) {
-      const target = { name, input, current };
+      const target = { ...context, name, input, current };
       inspected.push(target);
-      if (!isDeepStrictEqual(approved, target)) return;
+      if (!approved || approved.expires <= now || !isDeepStrictEqual(approved.target, target)) return;
       approved = undefined;
       return 'private-key';
     },
@@ -1161,14 +1163,23 @@ test('manual MCP grants consume a single receipt for the normalized input and fu
   const run = async () => (await call(client, 'reserve', { wine: ' red ' })).structuredContent;
   assert.deepEqual(await run(), pending);
   assert.deepEqual(inspected, [{
-    name: 'reserve', input: { wine: 'red' },
+    shop: 'east', user: 'alice', name: 'reserve', input: { wine: 'red' },
     current: { revision: 'private-version', summary: 'Reserve red', changes: { fee: { after: 0 } }, warnings: ['private warning'] },
   }]);
-  approved = inspected.at(-1);
+  approved = approve();
+  context.user = 'bob';
+  assert.deepEqual(await run(), pending);
+  context.user = 'alice';
+  context.shop = 'west';
+  assert.deepEqual(await run(), pending);
+  context.shop = 'east';
+  now = 60;
+  assert.deepEqual(await run(), pending);
+  approved = approve();
   fee = 3;
   assert.deepEqual(await run(), pending);
   assert.deepEqual(writes, []);
-  approved = inspected.at(-1);
+  approved = approve();
   assert.deepEqual(await run(), { status: 'completed' });
   assert.deepEqual(await run(), pending);
   assert.deepEqual(writes, [['east', 'red', 'private-version', 'private-key']]);
@@ -1296,4 +1307,82 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   assert.deepEqual(writes, ['approved']);
   assert.equal(db.prepare('SELECT guests FROM reservations WHERE receipt=?').get('approved')?.guests, input.guests);
   assert.equal(requests.mock.callCount(), 0);
+});
+
+test('a quote-only grant publishes the display schema and cannot commit even with an approval', async t => {
+  const { previewOf } = await import('@agent-inside/core/tools');
+  let effects = 0;
+  const reserve = tool({ kind: 'action', inputSchema, description: 'Reserve wine',
+    approval: 'required', preview, execute() { effects++; } });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve, quote: previewOf(reserve) } });
+  for (const mode of ['legacy', { pin: '2026-07-28' }]) {
+    const client = await connect(t, server, { context: {}, allowedTools: ['quote'],
+      async consumeApproval() { effects++; return 'private-key'; },
+    }, mode);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(tool => tool.name), ['quote']);
+    assert.equal(tools[0].annotations.readOnlyHint, true);
+    assert.deepEqual(tools[0].outputSchema.required, ['summary', 'changes']);
+    const result = await call(client, 'quote');
+    assert.deepEqual(result.structuredContent, { summary: 'Reserve red', changes: { red: { after: 1 } } });
+    assert.doesNotMatch(JSON.stringify(result), /private-|revision/);
+    await assert.rejects(call(client, 'reserve'), { code: -32602 });
+  }
+  assert.equal(effects, 0);
+});
+
+test('after dispatch MCP reconciles the consumed key without resending the write', async t => {
+  const writes = [], checks = [];
+  let key, status;
+  const reserve = tool({
+    kind: 'action', description: 'Reserve wine', inputSchema, approval: 'required', preview,
+    execute(_, { idempotencyKey }) { writes.push(idempotencyKey); throw Error('Lost reply'); },
+    reconcile({ idempotencyKey, context }) {
+      checks.push([context.shop, idempotencyKey]);
+      if (status === 'offline') throw Error('Offline');
+      return status;
+    },
+  });
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools: { reserve } }), {
+    context: { shop: 'east' }, allowedTools: ['reserve'],
+    async consumeApproval() { const receipt = key; key = undefined; return receipt; },
+  });
+  for (status of ['completed', 'unknown', 'offline', 'not_executed']) {
+    key = 'private-' + status;
+    const response = await call(client, 'reserve');
+    assert.doesNotMatch(JSON.stringify(response), /private-|Lost reply|Offline/);
+    if (status === 'completed') assert.equal(response.structuredContent.status, 'completed');
+    else if (status === 'not_executed') {
+      assert.equal(response.isError, true);
+      assert.match(response.content[0].text, /not executed/);
+    } else assert.equal(response.structuredContent.status, 'outcome_unknown');
+    assert.equal((await call(client, 'reserve')).structuredContent.status, 'confirmation_required');
+  }
+  assert.deepEqual(writes, ['private-completed', 'private-unknown', 'private-offline', 'private-not_executed']);
+  assert.deepEqual(checks, writes.map(key => ['east', key]));
+});
+
+test('deferred catalog writes reconcile inside the current scope only', async () => {
+  let allowed = true, inside = false;
+  const checks = [];
+  const catalog = createToolCatalog({
+    expense: { permissions: ['member'], scopes: ['submit'],
+      tool: tool({ kind: 'action', approval: 'not_required', description: 'Submit', inputSchema,
+        execute({ wine }) { if (wine === 'blue') allowed = false; throw Error('Disconnected'); },
+        reconcile({ idempotencyKey }) {
+          assert.equal(inside, true);
+          checks.push(idempotencyKey);
+          return 'completed';
+        },
+      }),
+    },
+  }, {
+    grantedScopes: () => allowed ? ['submit'] : [], visible: () => true, async authorize() {},
+    async scope(_, work) { inside = true; try { return await work(); } finally { inside = false; } },
+  });
+  const [expense] = bindTools(catalog.tools);
+  const run = wine => expense.execute({ wine }, catalog.access({}, async () => wine));
+  assert.equal((await run('red')).status, 'completed');
+  await assert.rejects(run('blue'));
+  assert.deepEqual(checks, ['red']);
 });

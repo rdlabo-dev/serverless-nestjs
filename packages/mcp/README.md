@@ -322,10 +322,21 @@ authorize each page. Bound database work before serialization. A completed
 Action retains its completed status with `outputOmitted: true`. Never
 resubmit a write to retrieve additional details. Use a separate Read.
 
-If an action throws after dispatch, check for `isError` and
+If execution throws after dispatch and the host supplied a business key,
+Core calls the action's optional `reconcile` once with that key. A confirmed
+commit returns `completed` with `outputOmitted: true`. A definitive
+`not_executed` returns a tool error. Neither case repeats the write.
+The host must authorize receipt access. Missing evidence, lookup failure
+or an interrupted request can still leave the outcome uncertain.
+
+For an uncertain outcome, check for `isError` and
 `structuredContent.status === 'outcome_unknown'`. Check the business operation
 before retrying, including when a connection drops without a response.
-Approval failures before dispatch do not carry this status.
+Approval failures before dispatch do not carry this status. Keep the claim
+and key in durable app storage. For a repeat request, read the saved receipt
+before issuing any new approval. When the outcome remains unclear, tell the
+person “We could not confirm the booking. Check your reservations before
+trying again.” Never infer non-execution from an absent or delayed receipt.
 
 ## Explain what a connection can do
 
@@ -364,3 +375,14 @@ outcome. Check the operation status before retrying.
 
 Use the same portable tool definitions as chat. A host can consume an exact approval on the authenticated request.
 See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).
+
+### Explore a change
+
+For a question, derive `quote: previewOf(update)` from the same action
+using `@agent-inside/core/tools`. Give the caller access only to quote.
+It is a normal read with input and output schemas and a text fallback.
+A client needs no custom mode or extension. The app must authorize access
+to all displayed fields. Never put private identifiers in the summary.
+Grant update separately after establishing intent. InputRequiredResult
+on update asks the client to check an approval already made in the app.
+A quote does not authorize anything.

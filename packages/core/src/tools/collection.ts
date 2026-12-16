@@ -197,7 +197,12 @@ export function ownedCatalog<C extends object>(
         ...action,
         ...(reconcile && {
           reconcile: (request: Parameters<typeof reconcile>[0] & { context: CatalogRequest<C> }) =>
-            reconcile({ ...request, context: request.context.services }),
+            scope(request.context.services, async () => {
+              const { services, approve } = request.context;
+              if (!evaluate(services, typeof approve === 'function')(rule).allowed)
+                throw new Error('Operation not permitted');
+              return reconcile({ ...request, context: services });
+            }),
         }),
         ...(definition.reply && { reply: definition.reply }),
         ...(project && { toModelOutput: project }),
