@@ -242,7 +242,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           signal,
         });
 
-        const system = thread?.output ? guidance + '\n' + thread.output.instructions : guidance;
+        const system = [guidance, ledger.observation.approvalEvidence, thread?.output?.instructions]
+          .filter(Boolean).join('\n');
         const assistant = modelAssistant<Observation>(
           {
             tools: active,

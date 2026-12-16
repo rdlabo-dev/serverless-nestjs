@@ -78,6 +78,10 @@ export async function prepareTurn(
     );
   }
   if (blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
+  if (execution?.interrupts && !state?.execution) {
+    const status = state?.interrupt?.state;
+    if (status === 'completed' || status === 'declined') observation.previousApproval = status;
+  }
   if (state && pendingApproval(state.interrupt)) {
     // A new run can replace a pending command only after its deadline.
     state = {

@@ -142,6 +142,12 @@ the claim after a write or automatically replay its callback is unsuitable.
 | Claimed | The durable claim precedes the write. Never retry an uncertain result. |
 | Completed | Duplicate approval returns `Action completed.` while the receipt remains current. A subsequent turn replaces the receipt. |
 
+When the next question arrives on the same authorized thread, Workers and
+AI SDK pass the last completed or declined approval status to generation
+and review. This signal contains no approval ID, arguments or result.
+A request to stop cannot undo a completed operation. Show the recorded
+outcome and request fresh approval for any reversal.
+
 After worker loss or a failed receipt save, a claimed thread rejects new
 work. Reconcile the interrupt ID against the business API under the same
 store lock before marking the record completed or invalidated.

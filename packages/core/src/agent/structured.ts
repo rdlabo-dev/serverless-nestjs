@@ -343,6 +343,8 @@ export function structuredRuntime<Reply, Context extends object>(
         }
         const context = live.render(restored);
         function withMemory(input: unknown[]) {
+          const approval = observation.approvalEvidence;
+          if (approval) input = [{ role: 'system', content: approval }, ...input];
           if (observation.ephemeral) {
             const first = input[0];
             const position = first && typeof first === 'object' && 'role' in first && first.role === 'system' ? 1 : 0;
