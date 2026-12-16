@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { planCompaction, fitMemory, memoryReserveBytes } from './index.js';
+import { decisions } from '../loop/decisions.js';
+import { measureHandoff } from './compaction.js';
 
 const batch = { through: '2', ids: ['1', '2'], turns: ['old', 'new'] };
 
@@ -60,4 +62,35 @@ it('never bypasses a caller veto when switching to named options', () => {
   const turns = [{ id: 'a', text: 'older' }];
   expect(planCompaction(turns, undefined, { recentTurns: 0, compaction: { turns: 1 } }, false).batch).toBeUndefined();
   expect(planCompaction(turns, undefined, 0, false).incomplete).toBe(true);
+});
+
+it('sizes a short handoff against the actual escaped history before generation', async () => {
+  const previous = { through: '1', summary: 'Earlier "question"', constraints: ['Keep ¥ prices'] };
+  const memory = {
+    checkpoint: previous,
+    batch: { through: '3', turns: [JSON.stringify({ user: '4名の見積りは？', assistant: '合計19,500円です。' })] },
+    pending: [{ text: 'not part of this batch'.repeat(30) }],
+  };
+  const { beforeBytes, afterBytes } = measureHandoff(memory, { ...previous, through: '3', summary: '' });
+  const available = beforeBytes - afterBytes - 1;
+  const driver = decisions('next', {
+    jev: async () => ({ answers: { review: { type: 'choice', choice: 'accept' } }, tokens: 1 }),
+  });
+  const result = await driver.checkpoint(memory, undefined, async (system) => {
+    expect(system).toContain(available + ' UTF-8 bytes');
+    return '4名見積り19,500円';
+  });
+  expect(result).toEqual({ ...previous, through: '3', summary: '4名見積り19,500円' });
+  // Even a reviewed draft at byte parity must fall back to raw history.
+  const expanded = await driver.checkpoint(memory, undefined, async () => 'x'.repeat(available + 1));
+  expect(expanded).toEqual(previous);
+});
+
+it('keeps the transcript without buying a handoff when even its envelope cannot shrink', async () => {
+  const driver = decisions('next', { jev: async () => undefined });
+  const memory = { batch: { through: '1', turns: ['x'] } };
+  const result = await driver.checkpoint(memory, undefined, async () => {
+    throw Error('impossible to shrink');
+  });
+  expect(result).toBeUndefined();
 });

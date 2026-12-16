@@ -494,3 +494,33 @@ it('prevents hidden SDK retries after a retryable model failure', async () => {
   expect(doGenerate).toHaveBeenCalledOnce();
   expect(search).not.toHaveBeenCalled();
 });
+
+it('keeps rejected drafts in the trace without presenting them as delivered answers', async () => {
+  const drafts = ['unseen-first', 'unseen-second', 'Current booking: 3'];
+  const prompts: ModelMessage[][] = [];
+  const reviews: ModelMessage[][] = [];
+  const session = createModelAssistant({
+    tools: {},
+    maxSteps: 3,
+    async infer({ messages, step }) {
+      prompts.push(messages);
+      return { status: 'answer', answer: drafts[step], tokens: 1 };
+    },
+    async review(proposal, messages) {
+      reviews.push(messages);
+      return 'answer' in proposal && proposal.answer === drafts[2];
+    },
+  }).open();
+  expect(await session.send('Wait')).toBe(drafts[2]);
+  expect(session.items).toMatchObject([
+    { kind: 'answer', value: drafts[0], rejected: true },
+    { kind: 'answer', value: drafts[1], rejected: true },
+    { kind: 'answer', value: drafts[2] },
+  ]);
+  expect(prompts).toHaveLength(3);
+  expect(reviews).toHaveLength(3);
+  for (const draft of drafts.slice(0, 2)) {
+    expect(JSON.stringify(prompts)).not.toContain(draft);
+    expect(JSON.stringify(reviews)).not.toContain(draft);
+  }
+});

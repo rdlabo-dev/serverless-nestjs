@@ -48,6 +48,13 @@ export class Observation {
   interrupts = false;
   requireApproval = false;
   reviewPreview?: import('../tools/confirmation.js').ExecutionConfig['reviewPreview'];
+  // The previous turn's durable resolution is evidence, never a receipt
+  // for the current run. Do not copy the interrupt ID, arguments or results.
+  previousApproval?: 'completed' | 'declined';
+  get approvalEvidence() {
+    if (!this.previousApproval) return;
+    return JSON.stringify({ previousApproval: { status: this.previousApproval, pending: false } });
+  }
   receipt?: string;
   control?: import('./control.js').Control;
   tokens = 0;
