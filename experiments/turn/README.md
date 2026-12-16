@@ -162,7 +162,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   `cachedInputTokens`, `outputTokens` and the actual model's `rate` per
   million tokens. Selection success rates never change the bill. One
   unpriced model call makes `result.cost` unknown. Decimal arithmetic
-  precedes conversion to a numeric total. There is no monetary settlement.
+  precedes conversion to a numeric total. An optional private account can settle these charges.
 - A transport adapter can return `ProviderFailure(reason, retry_after_ms,
   replay_safe=True)` on a failed generation or review, optionally inside `Metered`.
   Rust allows one retry per turn for a replay-safe generation. A transient
@@ -177,6 +177,32 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   result is `confirmation_required` with no saved approval. The application
   enforces permissions and idempotency. A write returns its display string
   directly. Exceptions propagate without an automatic retry.
+
+## Reserve and settle a private test account
+
+The Workers adapter and Python run accept an optional `budget`. Its
+`policy` has `tokenLimit`, `costLimit` (USD), `reserveTokens` and
+`reserveCost` (USD). All are numbers. Both reserves must be positive.
+Bind the budget to a single authenticated account and accounting period
+for the entire invocation. Implement `update(change)` as a transaction
+that passes the stored JSON object (or null for a new account) to
+`change`, commits the returned `account` atomically and returns the whole
+result. The callback performs no I/O. The settlement result includes
+per-attempt tokens and exact USD strings. See [budget.test.mjs](budget.test.mjs).
+
+Rust subtracts active holds and actual usage before granting a reservation.
+It charges the full response, including failed and cancelled attempts.
+Reaching either reserve stops new work. A provider can exceed a reserve
+in one response. Missing charges block later reservations until the host
+reconciles them. An interrupted process can leave an open hold. Reconcile
+it before releasing capacity. A saved write receipt requires no new inference.
+
+Use a `routing` callback for paid classification so admission precedes
+the request. Return a Python `Metered` or Workers `{ value, tokens, cost }`
+where value is the routing policy including the classification. Static
+routing facts require no callback. If no cost is reported, pass input,
+cached input and output counts with per-million rates keyed by the selected
+generation tier, `classify` or `review`. Use the actual billed model's rates.
 
 ## Recover a lost write response
 
@@ -285,7 +311,7 @@ The [existing journeys](../../eval/README.md) cover corrections, fresh
 lookups, clarification and stale approvals on TypeScript. Keep those and
 the [conformance suite](../../test/README.md) as regression checks.
 These fixed proposals cannot measure live accuracy or latency. Answer text streaming,
-settlement, persisted conversation history and read recovery remain outside the probe.
+production billing, persisted conversation history and read recovery remain outside the probe.
 
 ## Context and corrections
 

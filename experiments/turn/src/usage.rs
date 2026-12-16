@@ -1,20 +1,25 @@
 use bigdecimal::BigDecimal;
 use serde_json::Value;
 
-const MAX: u64 = (1 << 53) - 1;
+pub(super) const MAX: u64 = (1 << 53) - 1;
 
+#[derive(Clone, Default)]
 pub struct Usage {
     pub tokens: Option<u64>,
+    pub known_tokens: u64,
+    pub known_cost: BigDecimal,
+    pub unpriced: bool,
+    pub attempts: Vec<Value>,
+    pub rates: Value,
     limit: Option<u64>,
-    cost: Option<BigDecimal>,
+    usd_limit: Option<BigDecimal>,
 }
 
 impl Usage {
     pub fn new() -> Self {
         Self {
             tokens: Some(0),
-            limit: None,
-            cost: Some(BigDecimal::from(0)),
+            ..Default::default()
         }
     }
 
@@ -22,33 +27,68 @@ impl Usage {
         if limit > MAX {
             return Err("invalid token limit");
         }
-        self.limit = Some(limit);
+        self.limit = Some(self.limit.map_or(limit, |n| n.min(limit)));
         Ok(())
     }
 
-    pub fn add(&mut self, tokens: Option<u64>, charge: &Value) -> Result<(), &'static str> {
-        self.tokens = match (self.tokens, tokens) {
-            (_, Some(n)) if n > MAX => return Err("invalid token count"),
-            (Some(total), Some(n)) if n <= MAX - total => Some(total + n),
-            (_, None) if self.limit.is_some() => return Err("missing token count"),
-            (None, _) | (_, None) => None,
-            _ => return Err("invalid token count"),
-        };
-        // Never publish a partial sum when an attempt has no price.
-        self.cost = self
-            .cost
-            .take()
-            .and_then(|total| Some(total + price(charge)?));
+    pub fn grant(&mut self, grant: &Value) -> Result<(), &'static str> {
+        self.limit(grant["tokens"].as_u64().ok_or("invalid grant")?)?;
+        self.usd_limit = Some(decimal(&grant["cost"]).ok_or("invalid grant")?);
+        Ok(())
+    }
+
+    pub fn record(
+        &mut self,
+        stage: &str,
+        tokens: Option<u64>,
+        charge: &Value,
+    ) -> Result<(), &'static str> {
+        if let Some(n) = tokens {
+            if n > MAX - self.known_tokens {
+                return Err("invalid token count");
+            }
+            self.known_tokens += n;
+            self.tokens = self.tokens.map(|_| self.known_tokens);
+        } else {
+            self.tokens = None;
+        }
+        let cost = price(charge, &self.rates[stage]);
+        if let Some(n) = &cost {
+            self.known_cost += n;
+        } else {
+            self.unpriced = true;
+        }
+        // A classifier may fail before its grant metadata can be decoded.
+        self.attempts.push(serde_json::json!({"stage":stage,"tokens":tokens,"usd":cost.map(|n|n.normalized().to_plain_string())}));
+        Ok(())
+    }
+
+    pub fn add(
+        &mut self,
+        stage: &str,
+        tokens: Option<u64>,
+        charge: &Value,
+    ) -> Result<(), &'static str> {
+        self.record(stage, tokens, charge)?;
+        if tokens.is_none() && self.limit.is_some() {
+            return Err("missing token count");
+        }
         Ok(())
     }
 
     pub fn exhausted(&self) -> bool {
-        matches!((self.tokens, self.limit), (Some(n), Some(limit)) if n >= limit)
+        matches!((self.tokens,self.limit),(Some(n),Some(limit)) if n>=limit)
+            || self
+                .usd_limit
+                .as_ref()
+                .is_some_and(|limit| self.unpriced || &self.known_cost >= limit)
     }
 
     pub fn cost(&self) -> Option<f64> {
-        self.cost
-            .as_ref()?
+        if self.unpriced {
+            return None;
+        }
+        self.known_cost
             .to_string()
             .parse::<f64>()
             .ok()
@@ -58,12 +98,12 @@ impl Usage {
 
 // Match Core's decimal spelling of finite provider numbers. Never parse an
 // arbitrary gateway exponent directly into an unbounded decimal.
-fn decimal(value: &Value) -> Option<BigDecimal> {
+pub(super) fn decimal(value: &Value) -> Option<BigDecimal> {
     let n = value.as_f64().filter(|n| *n >= 0.0)?;
     serde_json::to_string(&n).ok()?.parse().ok()
 }
 
-fn price(charge: &Value) -> Option<BigDecimal> {
+fn price(charge: &Value, fallback: &Value) -> Option<BigDecimal> {
     let reported = &charge["cost"];
     let parsed = reported
         .as_str()
@@ -83,7 +123,7 @@ fn price(charge: &Value) -> Option<BigDecimal> {
     let cached = count("cachedInputTokens")
         .filter(|n| *n <= input)
         .unwrap_or(0);
-    let rate = &charge["rate"];
+    let rate = charge.get("rate").unwrap_or(fallback);
     let normal = decimal(&rate["input"])?;
     let hit = decimal(rate.get("cachedInput").unwrap_or(&rate["input"]))?;
     let amount = normal * (input - cached) + hit * cached + decimal(&rate["output"])? * output;

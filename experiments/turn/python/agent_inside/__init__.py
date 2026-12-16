@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import inspect
 import json
+import uuid
 from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
@@ -155,11 +156,48 @@ class Agent:
         ])
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
-                  max_parallel_reads=None, steering=None, operation=None) -> Result:
+                  max_parallel_reads=None, steering=None, operation=None, budget=None) -> Result:
+        if max_tokens is not None and (type(max_tokens) is not int or not 0 <= max_tokens < 2**53):
+            raise ValueError("invalid token limit")
         turn = Turn(max_steps, self._catalog)
+        if callable(routing) and (max_tokens == 0 or max_steps == 0):
+            routing = None
+        saved = await _invoke(journal.load) if journal is not None else None
+        grant = None
+        active = {}
+
+        async def update(**data):
+            def change(account):
+                return json.loads(turn.budget(json.dumps(dict(account=account, id=key, **data), allow_nan=False)))
+            return await _invoke(budget.update, change)
+
+        if budget is not None and saved is None:
+            key = str(uuid.uuid4())
+            reservation = await update(policy=budget.policy)
+            if not reservation["granted"]:
+                return Result(None, "budget_exceeded", 0, 0)
+            grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
+        try:
+            return await self._drive(turn, question, max_tokens, routing, journal, saved, prior,
+                                     max_parallel_reads, grant, active, operation, steering)
+        finally:
+            if grant:
+                await asyncio.shield(update(pending=active.get("pending")))
+
+    async def _drive(self, turn, question, max_tokens, routing, journal, saved, prior,
+                     max_parallel_reads, grant, active, operation, steering):
         history = []
         request = {}
+        classify = callable(routing)
+        if classify:
+            active["pending"] = {}
+            routing = await _invoke(routing) if saved is None else None
         response, usage = _unpack(routing)
+        if grant:
+            if classify and not usage:
+                raise ValueError("A budgeted classifier must report usage")
+            active["pending"] = usage.copy() if usage else None
+            usage["grant"] = grant
         if max_parallel_reads is not None:
             usage["maxParallelReads"] = max_parallel_reads
         if prior:
@@ -167,7 +205,7 @@ class Agent:
         if operation is not None:
             usage["operation"] = operation
         if journal is not None:
-            usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
+            usage["journal"] = {"question": question, "saved": saved}
         while True:
             # Deliver pending cancellation before claiming or dispatching work,
             # even when the preceding callback was synchronous.
@@ -175,7 +213,9 @@ class Agent:
             receipt = {"value": response, "maxTokens": max_tokens, **usage}
             if request.get("steerable") and steering is not None and "failure" not in usage:
                 receipt["steer"] = steering.peek()
-            request = json.loads(turn.step(_wire(receipt)))
+            encoded = _wire(receipt)
+            active.clear()
+            request = json.loads(turn.step(encoded))
             usage, max_tokens = {}, None
             if "generate" in request:
                 data = request["generate"]
@@ -191,11 +231,13 @@ class Agent:
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
                 offered = {name: self._tools[name] for name in data["tools"]}
+                active["pending"] = {}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
                     history=_visible(history, view, generation=True), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
+                active["pending"] = usage
                 if "failure" in usage:
                     continue
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
@@ -218,11 +260,13 @@ class Agent:
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]
+                active["pending"] = {}
                 response = await _invoke(
                     self._provider.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(self._tools), history=_visible(history, view),
                 )
                 response, usage = _unpack(response)
+                active["pending"] = usage
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
             elif "approve" in request:
