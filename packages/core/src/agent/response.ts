@@ -29,7 +29,7 @@ import { prepareStructured, structuredRuntime } from './structured.js';
 import type { Tier } from '../routing/route-model.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
-type Context = Observer & { progress?: Progress; experimental_context?: object };
+type Context = Observer & { progress?: Progress; context?: object };
 
 type BoundPlan<Reply extends object> = Omit<
   ConnectedPlan<Reply | Response, Context>,
@@ -189,7 +189,7 @@ export function textPlan(
         const result = await execute(call, {
           progress: context.progress,
           abortSignal: context.abortSignal,
-          experimental_context: context.experimental_context,
+          context: context.context,
         });
         const message = operationReceipt(result);
         return message ? { message } : undefined;
@@ -354,7 +354,7 @@ function connect<Reply extends object>(
   return structuredRuntime<Reply | Response, Context>(
     {
       ...plan,
-      context: { progress, [observations]: facts, experimental_context: context },
+      context: { progress, [observations]: facts, context: context },
       onProgress: progress,
       aborted: () => agentError('cancelled'),
       exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),

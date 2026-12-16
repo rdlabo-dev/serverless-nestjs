@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { asTool, ToolKind, createBudget } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { z } from 'zod';
 import { localProvider, skuProvider } from '../../../examples/support/local-provider.mjs';

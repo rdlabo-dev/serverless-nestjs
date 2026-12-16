@@ -55,8 +55,8 @@ it('preserves permission declarations and scopes error handling to one group', a
   expect(op!.permits([])).toBe(false);
   expect(op!.permits(['read'])).toBe(true);
   const bind = prepareReads({ ...chat, reply });
-  expect(await bind(context, [], [])).toEqual([]);
-  const [first, second] = await bind(context, [], ['read']);
+  expect(await bind(context, [])).toEqual([]);
+  const [first, second] = await bind(context, ['read']);
   expect(await first!.execute({ name: 'first', args: { shop: 'east' } }, {})).toEqual(reply('Try again'));
   await expect(second!.execute({ name: 'second', args: {} }, {})).rejects.toThrow('unavailable');
   expect(onError).toHaveBeenCalledOnce();
@@ -138,7 +138,7 @@ it('keeps guarded drafting private to chat while sharing the permissioned source
   expect(await op!.execute({ shop: 'west' }, access)).toBe('Denied');
   const bind = prepareReads({ ...chat, reply });
   expect(await bind(context)).toEqual([]);
-  const [read] = await bind(context, [], access.permissions);
+  const [read] = await bind(context, access.permissions);
   const run = (shop: string) => read!.execute({ name: 'stock', args: { shop } }, {});
   expect(await run('west')).toEqual(reply('Denied'));
   const evidence = await run('east');
@@ -146,4 +146,39 @@ it('keeps guarded drafting private to chat while sharing the permissioned source
   const answer = vi.fn(async () => '12');
   expect(await evidence.resolve(answer)).toEqual(reply('12'));
   expect(answer).toHaveBeenCalledWith('Explain', { count: 12 }, { includeQuestion: false });
+});
+
+it('types stream consumers against the last yield and validates it before formatting', async () => {
+  async function* execute(): AsyncGenerator<number> {
+    yield 1;
+    yield 12;
+  }
+  const read = tool({ ...base, execute });
+  formatReply(read, value => {
+    expectTypeOf(value).toEqualTypeOf<number | undefined>();
+    return reply(value?.toFixed() ?? 'empty');
+  });
+  // @ts-expect-error The schema must accept the yielded value.
+  tool({ ...base, execute, outputSchema: z.string() });
+  const checked = tool({ ...base, execute: async () => execute(), outputSchema: z.number().transform(String) });
+  formatReply(checked, value => {
+    expectTypeOf(value).toEqualTypeOf<string>();
+    return reply(value);
+  });
+  const [operation] = bindTools({ checked });
+  expect(await operation!.execute({}, { context })).toBe('12');
+  tool({
+    ...base,
+    kind: 'action',
+    approve: () => true,
+    execute,
+    reply(value) {
+      expectTypeOf(value).toEqualTypeOf<number | undefined>();
+      return String(value);
+    },
+    toModelOutput(value) {
+      expectTypeOf(value).toEqualTypeOf<number | undefined>();
+      return { count: value ?? 0 };
+    },
+  });
 });

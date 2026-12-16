@@ -160,7 +160,7 @@ function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
   const source = ctx && typeof ctx === 'object' ? ctx : {};
   return {
     toolCallId: id || crypto.randomUUID(),
-    context: 'experimental_context' in source ? source.experimental_context : undefined,
+    context: 'context' in source ? source.context : undefined,
     ...('progress' in source &&
       typeof source.progress === 'function' && { progress: source.progress as ToolContext<unknown>['progress'] }),
     abortSignal: 'abortSignal' in source && source.abortSignal instanceof AbortSignal ? source.abortSignal : undefined,

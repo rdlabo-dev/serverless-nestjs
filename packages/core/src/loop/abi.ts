@@ -95,9 +95,6 @@ export interface Runtime {
   scope(): Scope;
   required(): 0 | 1;
   select(): 0 | 1;
-  propose_legacy(key: number): 0 | 1;
-  dispatched(): void;
-  seal(): 0 | 1;
   redirect(): void;
   generation(): number;
   outcome(): Outcome;

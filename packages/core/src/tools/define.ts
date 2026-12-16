@@ -12,7 +12,7 @@ export const ToolKind = Object.freeze({
 export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
 
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
-export type Operation<S extends ToolInput, T, C = unknown> =
+export type Operation<S extends ToolInput, T, C = unknown, Value = T> =
   | { kind: typeof ToolKind.Read; execute: Handle<S, T, C>; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
   | { kind: typeof ToolKind.Proposal; execute?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
   | {
@@ -21,8 +21,8 @@ export type Operation<S extends ToolInput, T, C = unknown> =
       execute: (args: ArgumentsOf<S>, options: ActionContext<C>) => T | Promise<T>;
       reconcile?: import('./confirmation.js').Reconcile<C>;
       /** Public chat receipt after successful execution. */
-      reply?: (result: T) => string;
-      toModelOutput?: ActionProjection<T>;
+      reply?: (result: Value) => string;
+      toModelOutput?: ActionProjection<Value>;
     };
 
 // Never silently discard policies when an SDK tool is spread into a catalog.
@@ -31,7 +31,7 @@ function checkToolOptions(options: object) {
   if ('outputSchema' in options) throw new TypeError('Use a portable tool for outputSchema');
   if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
   if ('needsApproval' in options)
-    throw new TypeError('Pass AI SDK tools through the tools map or use kind "action" with approve');
+    throw new TypeError('Use kind "action" with approve for application writes');
   if ('constraints' in options)
     throw new TypeError('Use structured reply controls for constraints');
 }

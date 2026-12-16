@@ -70,7 +70,7 @@ never executes a local handler that requires SDK approval.
 
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `createAgent`             | Portable operations at the root. The `/ai-sdk` factory also accepts SDK tools. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
+| `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | `handleAgent` from `/http` | Run a registered agent with a validated message | Authenticate and limit request size before calling the handler |
 | `createAgentHandler` from `/ai-sdk` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |

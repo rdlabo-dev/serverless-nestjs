@@ -1,8 +1,7 @@
 import { bindReads, requestPlan, bindRequestHandler } from './index.js';
 import { createAgentHandler as appAssistant } from './register.js';
-import { tool } from '../ai-sdk.js';
-import { tool as portable } from '../tools/registry.js';
-import { toolContext } from '../ai-sdk.js';
+import { tool } from '../tools/registry.js';
+import type { ToolContext } from '../tools/terminal.js';
 import { preparePlan } from '../agent/structured-plan.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -324,7 +323,7 @@ it('rejects a lookup with no supporting record instead of offering unrelated too
 });
 
 it('keeps presentation tools off direct read paths by default', async () => {
-  const card = tool({ description: 'Display card', inputSchema: z.strictObject({}), execute: () => 'card' });
+  const card = tool({ kind: 'read', description: 'Display card', inputSchema: z.strictObject({}), execute: () => 'card' });
   const assistant = appAssistant({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
@@ -344,10 +343,12 @@ it('assembles a restricted lookup only when its primary is available, with the v
   const lookup = vi.fn(({ shop }: Shop) => ({ key: 'inventory', data: { shop } }));
   const run = vi.fn();
   const stock = tool({
+    kind: 'read',
     description: 'Available stock',
     inputSchema: z.strictObject({}),
-    execute(_, options) {
-      run(options.messages, toolContext<Shop>(options).shop);
+    execute(_, options: ToolContext<Shop>) {
+      expect(options).not.toHaveProperty('messages');
+      run(options.context.shop);
       return '12';
     },
   });
@@ -389,7 +390,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
     { name: 'stock', args: {} },
     { answer: async () => undefined, compose: async () => undefined },
   );
-  expect(run).toHaveBeenCalledWith([{ role: 'user', content: 'stock?' }], 'north');
+  expect(run).toHaveBeenCalledWith('north');
 });
 
 it('rejects competing primary lookups before inference', async () => {
@@ -407,17 +408,17 @@ it('rejects competing primary lookups before inference', async () => {
   await expect(assistant.plan({})).rejects.toThrow('one primary lookup');
 });
 
-it('uses only server-provided scope and budget with an SDK registry on HTTP', async () => {
+it('uses only server-provided scope and budget with portable reads on HTTP', async () => {
   const transport = vi.fn(generate);
-  const execute = vi.fn((_input: object, sdk: import('ai').ToolExecutionOptions) => {
-    expect(toolContext<{ user: string }>(sdk).user).toBe('private-owner');
-    expect(sdk.messages).toEqual([{ role: 'user', content: 'stock?' }]);
+  const execute = vi.fn((_input: object, request: ToolContext<{ user: string }>) => {
+    expect(request.context.user).toBe('private-owner');
+    expect(request).not.toHaveProperty('messages');
     return '7';
   });
   const assistant = appAssistant({
     provider: { models, jev: decide, transport },
     schema: z.object({ message: z.string().min(1) }),
-    tools: { stock: tool({ description: 'Read stock', inputSchema: z.strictObject({}), execute }) },
+    tools: { stock: tool({ kind: 'read', description: 'Read stock', inputSchema: z.strictObject({}), execute }) },
     budget: { limitTokens: 20, usedTokens: 2 },
     instructions: 'Read inventory',
     reply: (message) => ({ message }),
@@ -440,7 +441,7 @@ it('uses only server-provided scope and budget with an SDK registry on HTTP', as
 });
 
 it('offers only explicit renderers without scope and rejects collisions even with disabled tools', async () => {
-  const card = tool({ inputSchema: z.strictObject({}), execute: () => 'display' });
+  const card = tool({ kind: 'read', description: 'Read', inputSchema: z.strictObject({}), execute: () => 'display' });
   const app = appAssistant({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
@@ -448,7 +449,7 @@ it('offers only explicit renderers without scope and rejects collisions even wit
     reply: (message) => ({ message }),
     prepare: ({ message }) => ({ message, context: null }),
     presentation: ({ message }) => ({
-      [message]: portable({
+      [message]: tool({
         kind: 'read',
         description: 'Display',
         inputSchema: z.strictObject({}),
@@ -514,7 +515,7 @@ it('projects prior dialogue before routing and generation without interpreting a
   const assistant = appAssistant({
     provider: { models, jev, transport },
     schema: z.object({}),
-    tools: { stock: tool({ inputSchema: z.strictObject({}), execute: () => '7' }) },
+    tools: { stock: tool({ kind: 'read', description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
     reply: (message) => ({ message }),
     prepare: () => ({
       message: 'stock?',
@@ -536,7 +537,7 @@ it('shares the application reply format between acknowledgements and follow-up t
   const assistant = appAssistant({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
-    tools: { stock: tool({ inputSchema: z.strictObject({}), execute: () => '7' }) },
+    tools: { stock: tool({ kind: 'read', description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
     policies: { stock: { lookup: { key: 'inventory' } } },
     reply: (message) => ({ message, kind: 'notice' }),
     prepare: () => ({

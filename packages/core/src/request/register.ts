@@ -9,7 +9,8 @@ import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, snapshotOptions } from '../agent/admission.js';
 import type { GuardFields } from '../tools/guard.js';
 import { bindRequestHandler, type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
-import { prepareReads, type RequestTool, type ReadRegistry } from './policies.js';
+import type { ChatRead } from '../tools/rendering.js';
+import { prepareReads, type ReadRegistry } from './policies.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
 import { immediate } from './immediate.js';
 
@@ -19,7 +20,7 @@ export type RequestAgentOptions<
   R extends object,
   Facts extends object = object,
   Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
   Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 > = RequestConnection<I, R> &
@@ -43,7 +44,7 @@ export type RequestAgentOptions<
      * Read-only renderers offered even without an authorized context. They run outside
      * the shared guard — use only authorized data in their closures.
      */
-    presentation?(input: NoInfer<I>, context: C | null): Record<string, RequestTool<object, R>> | undefined;
+    presentation?(input: NoInfer<I>, context: C | null): Record<string, ChatRead<object, R>> | undefined;
   };
 
 // Contextually type prepare(input, question) even when the transcript arrives via an object spread.
@@ -53,7 +54,7 @@ export function createAgentHandler<
   R extends object = Step,
   Facts extends object = object,
   Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
   Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 >(
@@ -65,7 +66,7 @@ export function createAgentHandler<
   R extends object = Step,
   Facts extends object = object,
   Scope = string,
-  T extends Record<string, RequestTool<C, R>> = Record<string, RequestTool<C, R>>,
+  T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
   Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
 >(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
@@ -126,21 +127,18 @@ function bindRequestAgent(options: RequestAgentOptions<object, object, object>) 
       const admitted = await admitTurn(prepared, budget);
       if (admitted instanceof Response) return admitted;
       const { turn, context, permissions, calendar, facts, selectedRecord } = admitted;
-      const messages = turn.history?.length
-        ? turn.history.map(({ role, content }) => ({ role, content }))
-        : [{ role: 'user' as const, content: turn.message }];
       const anchor = calendarAnchor(calendar, timeZone);
       if (calendar || timeZone !== undefined) {
         turn.sharedData = { today: anchor.today, timeZone: anchor.timeZone, ...turn.sharedData };
       }
-      const reads = context === null ? [] : await bind(context, messages, permissions, anchor);
+      const reads = context === null ? [] : await bind(context, permissions, anchor);
       const cards = presentation?.call(options, input, context);
       if (cards) {
         for (const name of Object.keys(cards)) {
           if (Object.hasOwn(tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);
         }
         const render = prepareReads({ tools: cards, reply });
-        for (const card of await render({}, messages, undefined, anchor))
+        for (const card of await render({}, undefined, anchor))
           reads.push({ ...card, presentation: true, read: false });
       }
       return {

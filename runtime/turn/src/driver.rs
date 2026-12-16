@@ -19,8 +19,6 @@ pub struct State {
     outcome: Outcome,
     promotions: u32,
     pending: bool,
-    legacy: Option<u32>,
-    dispatched: Vec<u32>,
 }
 
 impl State {
@@ -40,8 +38,6 @@ impl State {
             outcome: Outcome::Accept,
             promotions: 0,
             pending: false,
-            legacy: None,
-            dispatched: vec![],
         }
     }
     pub fn next(&mut self, aborted: bool) -> Command {
@@ -343,32 +339,9 @@ impl State {
         self.flow.scope = Access::Required;
         true
     }
-    // An SDK handler with unknown effects cannot be retried. A correction
-    // can replace the proposal before the last steering check at dispatch.
-    pub fn propose_legacy(&mut self, key: u32) -> bool {
-        self.legacy = (key != 0).then_some(key);
-        if self.dispatched.contains(&key) {
-            self.seal();
-            return false;
-        }
-        true
-    }
-    pub fn dispatched(&mut self) {
-        if let Some(key) = self.legacy.take() {
-            self.dispatched.push(key);
-        }
-    }
-    pub fn seal(&mut self) -> bool {
-        if self.flow.scope == Access::Answer {
-            return false;
-        }
-        self.flow.scope = Access::Answer;
-        true
-    }
     pub fn redirect(&mut self) {
         if !self.stopped() {
             self.flow.redirect();
-            self.legacy = None;
             self.pending = false;
             self.outcome = Outcome::Accept;
         }
@@ -512,16 +485,15 @@ mod tests {
     }
 
     #[test]
-    fn steering_discards_only_undispatched_sdk_proposals() {
+    fn steering_clears_prior_evidence_and_pending_generation() {
         let mut turn = State::new();
-        assert!(turn.propose_legacy(7));
+        turn.observed(7);
+        assert!(turn.evidence());
+        assert_eq!(turn.generation(), 0);
         turn.redirect();
-        turn.dispatched();
-        assert!(turn.propose_legacy(7));
-        turn.dispatched();
-        turn.redirect();
-        assert!(!turn.propose_legacy(7));
-        assert_eq!(turn.scope(), Scope::Answer);
+        assert!(!turn.evidence());
+        assert_eq!(turn.generation(), 0);
+        assert_eq!(turn.scope(), Scope::All);
     }
 
     #[test]
