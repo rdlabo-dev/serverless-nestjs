@@ -95,6 +95,7 @@ export interface Runtime {
   scope(): Scope;
   required(): 0 | 1;
   select(): 0 | 1;
+  preview_matches(saved: number, current: number): 0 | 1;
   redirect(): void;
   generation(): number;
   outcome(): Outcome;

@@ -514,15 +514,25 @@ that output schema before comparing duplicates or requesting review. Keep
 unsupported schemas on a compatible path selected before starting the turn.
 Increment the version whenever the meaning of a saved call changes.
 
-A versioned action requires an operation ID and trusted journal. For a
-preview, return a nonempty string `revision` and a `changes` object, such
-as `{"revision":"r1","changes":{"from":2,"to":3}}`. Show the user the
-normalized call and this diff. Return false to defer approval. Otherwise
-return the exact pending record under `approved`, with `authorized` and
-`valid` set from current permission and consent expiry checks, and the
-current revision for a preview. Repeat those checks when claiming and
-return the atomically acquired claim under `claimed` with the same facts.
-The host must enforce the revision and permission at commit time and protect
-the journal from client edits. A recovered claim requests reconciliation.
+A versioned action requires an operation ID and trusted journal. Return a
+preview such as `{"revision":"r1","summary":"Add one guest","changes":{"guests":{"before":2,"after":3}}}`.
+Both text fields must be nonblank. Each change contains `before`, `after`
+or both. The only optional field is `warnings`, an array of strings. The
+compact UTF-8 JSON must fit in 16 KiB.
+
+Show the normalized call and preview to the user. Return false to defer
+approval. On resume, recompute the preview from current business data. A
+changed preview stops with `confirmation_required` and a new pending record.
+Only object key order is ignored. Return the exact pending record under
+`approved`, with `authorized` and `valid` set from current permission and
+consent expiry checks, and the current revision for a preview. Repeat those
+checks when claiming and return the atomically acquired claim under
+`claimed` with the same facts.
+
+The host must protect the journal from client edits, enforce permission at
+commit time and use `expectedVersion` from the dispatch for conditional writes.
+Return `{"status":"version_conflict"}` only when that condition prevented the
+write. A retry needs a new operation, preview and consent. An uncertain
+outcome requires reconciliation. A recovered claim requests reconciliation.
 Legacy actions retain their boolean receipts. These extensions are covered
 by a mock host and do not enable writes in the direct Workers adapter.
