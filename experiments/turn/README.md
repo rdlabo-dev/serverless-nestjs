@@ -1,8 +1,8 @@
-# Can two hosts share turn decisions?
+# Shared Rust turn experiment
 
 This is a private, offline-by-default experiment outside the npm workspaces. Keep shipping
-the TypeScript runtime. The question is whether a local Python tool can get
-the same decisions without copying retry and dispatch policy into Python.
+the TypeScript runtime. The probe compares Rust decisions across Wasm,
+Python, native Rust, Swift and Kotlin against an independent Core baseline.
 See [who owns each decision](BOUNDARIES.md) before moving a rule.
 
 ## Reproduce
@@ -51,6 +51,16 @@ NUL as well as the scripted turns. All decisions run in Rust. The hosts
 move receipts and replies only. The native build disables the default
 Python feature and needs no Python library. These desktop probes do not
 cover mobile packaging, UI, lifecycle or device-specific behavior.
+
+## Inspect a local bundle
+
+After both build scripts, run `python3 experiments/turn/bundle.py` with
+Python 3.12 on Linux or macOS. Use a clean checkout with one wheel in
+`dist/python`. The command packages a private host-specific archive in
+`experiments/turn/dist` with a separate SHA-256 manifest. It checks every
+extracted file, checks the Rust source offline, runs the installed wheel example
+and starts native and Wasm turns outside the checkout. [The included guide](BUNDLE.md) explains the supported entry points.
+CI verifies the bundle locally and publishes nothing.
 
 ## Compare Core and Rust on Workers
 
