@@ -71,7 +71,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
   const evidence = [];
   let messages, pending, reduced;
   try {
-    let request = step(null, { maxTokens: limits.maxTokens });
+    let request = step(null, { maxTokens: limits.maxTokens, maxParallelReads: limits.maxParallelReads ?? 1 });
     for (;;) {
       signal.throwIfAborted();
       if (request.rejection) onRejected?.(request.rejection);
@@ -101,7 +101,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
           if (!signal.aborted && g.tools.includes(name)) await selected(name);
         });
         const result = await transport({ input, tools: offered, model: provider.models[g.tier],
-          required: g.required ?? undefined, maxParallelReads: limits.maxParallelReads, signal }, announce);
+          required: g.required ?? undefined, maxParallelReads: g.maxParallelReads, signal }, announce);
         signal.throwIfAborted();
         if (result.status === 'unavailable') {
           request = step(null, { ...receipt(result), failure: {
@@ -123,7 +123,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
         const rows = await Promise.all(request.execute.map(async approved => {
           const { tool, call } = pending.lookup(approved);
           signal.throwIfAborted();
-          return { name: call.name, args: call.args, result: await tool.read(call, {}) };
+          return { name: call.name, args: call.args, result: await tool.read(call, { abortSignal: signal }) };
         }));
         evidence.push(...rows);
         request = step(rows.map(row => row.result));

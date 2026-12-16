@@ -33,3 +33,24 @@ test('stream announces an offered tool only, then cancellation prevents review a
   assert.equal(requests[0].stream, true);
   assert.deepEqual(calls, []);
 });
+
+test('a running Workers read receives the signal and cancellation prevents another generation', async () => {
+  const controller = new AbortController();
+  const { defineTool } = await import('@agent-inside/core/structured');
+  const { z } = await import('zod');
+  const { replay } = await import('../../eval/replay.mjs');
+  let received, generations = 0;
+  const stock = defineTool({
+    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({}),
+    execute(_, { abortSignal }) {
+      received = abortSignal;
+      controller.abort();
+      return 1;
+    },
+  });
+  const provider = replay({ next() { generations++; return { name: 'stock', args: {} }; } }, true);
+  await assert.rejects(direct({ provider, tools: { stock }, instructions, question: 'Stock?',
+    limits: { maxSteps: 2 }, signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(received, controller.signal);
+  assert.equal(generations, 1);
+});

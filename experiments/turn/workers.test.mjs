@@ -354,6 +354,30 @@ test('retry preserves the reviewed question or blocker and its review criteria',
   }
 });
 
+test('Rust enforces the read limit even if a transport ignores it', async () => {
+  const reads = [], rejections = [];
+  const stock = defineTool({
+    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }) { reads.push(sku); return 1; },
+  });
+  const base = replay({ next: () => ({ text: 'Done' }) }, true);
+  const provider = Object.assign(models => {
+    const client = base(models);
+    let first = true;
+    return { ...client, transport(query) {
+      if (!first) return client.transport(query);
+      first = false;
+      return { status: 'calls', tokens: 1, calls: ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } })) };
+    } };
+  }, { models: base.models });
+  const result = await direct({ provider, tools: { stock }, instructions: 'Compare.', question: 'Total?',
+    limits: { maxSteps: 2, maxParallelReads: 1 }, signal: new AbortController().signal,
+    onRejected: reason => rejections.push(reason) });
+  assert.equal(result.text, 'Done');
+  assert.deepEqual(reads, []);
+  assert.deepEqual(rejections, ['multiple_calls']);
+});
+
 test('agent evidence preserves the public JSON projection of native arguments', async () => {
   class SKU {
     constructor(value) { this.value = value; this.privateField = 'hidden'; }
