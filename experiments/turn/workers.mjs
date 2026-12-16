@@ -61,7 +61,9 @@ const engines = {
 async function runCase(task, engine, { binding, gateway, model, limits }, wire) {
   const calls = [], events = [];
   const base = binding ? workersProvider(binding, gateway, { deadlineMs: 60000 })
-    : replay(script(task, calls), true);
+    : replay(task.expected.ask ? {
+      next: () => ({ name: 'ask_user', args: { message: JSON.stringify(task.expected), options: [], clarification: 'none' } }),
+    } : script(task, calls), true);
   const provider = fixed(base, model, events, wire);
   const tools = fixture(task, calls);
   const question = task.context + '\n' + task.question;
@@ -76,7 +78,10 @@ async function runCase(task, engine, { binding, gateway, model, limits }, wire) 
   }
   const ms = Math.round(performance.now() - start);
   const judged = grade(task, text, calls);
-  return { id: task.id, engine, ...judged, success: !error && judged.success, error,
+  const terminal = text && events.findLast(e => e.stage === 'generate')?.proposals?.[0]?.name;
+  const expected = task.expected.ask ? 'ask_user' : 'answer_question';
+  return { id: task.id, engine, ...judged, terminal, success: !error && judged.success && terminal === expected, error,
+    unnecessaryQuestion: judged.unnecessaryQuestion || (!task.expected.ask && terminal === 'ask_user'),
     tokens: sum(events, 'tokens'), cost: sum(events, 'cost'), ms, calls, events };
 }
 

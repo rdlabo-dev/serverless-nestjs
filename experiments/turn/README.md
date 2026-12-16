@@ -37,7 +37,7 @@ this code and neither the wheel nor the Wasm module is published.
 After the build, run `node experiments/turn/workers.mjs` locally. The default
 runs [12 synthetic tasks](../../eval/cases.mjs) on each engine, checks the
 generation inputs, tool declarations and review requests against each other,
-and grades actual read calls and answers. The scripted model returns each
+and grades actual read calls, answer content and the terminal tool (answer or clarification). The scripted model returns each
 read separately. A separate test rejects the second of two simultaneous reads
 and checks that neither runs. Offline timings include local mocks only.
 
