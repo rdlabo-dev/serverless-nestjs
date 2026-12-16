@@ -1,4 +1,3 @@
-import { toolAdmission } from '../usage/policy.js';
 import { mediaRouter, type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
 import type { ReservationLimits } from '../usage/invocation.js';
 import type { ThreadExecution, Runtime } from './conversation.js';
@@ -8,7 +7,7 @@ import { inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from '../providers/ai-sdk/inference.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
-import { turnGeneration, turnLimits } from '../loop/generation.js';
+import { turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/outputs.js';
 import { tokenAllowance, type TokenAllowance, type TokenGrant } from '../usage/budget.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
@@ -33,7 +32,7 @@ import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import { optionalPrice } from '../usage/cost.js';
 import { decisions } from '../loop/decisions.js';
-import { withSettlement } from '../usage/settlement.js';
+import { applyGrant, withSettlement } from '../usage/settlement.js';
 import type { Rates } from '../usage/accounting.js';
 
 /** A per-turn token admission check backed by a shared or reserved balance. */
@@ -174,6 +173,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       classify,
       progress,
       review,
+      generation: createGeneration,
       checkpoint: advance,
     } = decisions(
       question,
@@ -195,8 +195,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       admission ? (usage) => admission.settle(usage) : undefined,
       async () => {
         signal?.throwIfAborted();
-        if (admission) ledger.observation.admitTool = toolAdmission(admission, allowance);
-        if (admission?.grantedTokens !== undefined) ledger.limit(admission.grantedTokens);
+        if (admission) applyGrant(ledger, admission, allowance);
         if (prices && rates && maxTurnTokens !== 0) {
           // Catalog outages must not prevent a turn. Fall back to configured tiers.
           const catalog = (await optionalPrice(prices, 1000, signal)) ?? {};
@@ -231,15 +230,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             ? 'The assistant is unavailable.'
             : 'The assistant could not complete the request.';
         }
-        const generation = turnGeneration({
-          core: progress.core,
-          steps: generations,
-          maxRetries: invocation?.maxRetries,
-          ledger,
-          live,
-          limits,
-          signal,
-        });
+        const generation = createGeneration({ steps: generations, maxRetries: invocation?.maxRetries, live, limits });
         const inference = sdkInference({
           hasAttachments: !!thread?.media,
           generation,

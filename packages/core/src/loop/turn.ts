@@ -158,14 +158,15 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
 
   async function validate() {
     const ambiguous = invalidCallIds(calls.map(c => c.id));
-    const reads = calls.every(call => {
-      const tool = offered(call);
-      return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
+    // Share lookups within validation only. Review can change the offered tools.
+    const tools = calls.map(offered);
+    const reads = tools.every((tool, i) => {
+      return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !calls[i].providerExecuted;
     });
     host.begin(calls.length, calls.filter(c => c.providerExecuted !== true).length,
       options.maxParallelReads ?? 1, reads, options.dispatch === 'each');
     await Promise.all(calls.map(async (call, i) => {
-      const tool = offered(call);
+      const tool = tools[i];
       if (!host.check(i, call.id !== undefined && ambiguous.has(call.id), call.providerExecuted === true,
         call.invalid === true, !!tool)) return;
       try {

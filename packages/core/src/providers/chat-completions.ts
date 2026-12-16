@@ -1,6 +1,6 @@
 import type { Declaration, JevDecision, StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
-import { routingConfidence } from '../routing/questions.js';
+import { needsConfidence } from '../routing/questions.js';
 import { tokenCount } from '../usage/cost.js';
 
 function object(value: unknown): Record<string, unknown> {
@@ -83,7 +83,7 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
   const decide: JevDecision = async ({ questions, state, media }, signal) => {
     if (media?.length) throw new TypeError('Chat Completions review requires text input');
     const properties = Object.fromEntries(Object.entries(questions).map(([key, question]) => {
-      const confidence = key === 'difficulty' || Object.hasOwn(routingConfidence, key);
+      const confidence = needsConfidence(key);
       return [key, {
         type: 'object', additionalProperties: false,
         properties: {

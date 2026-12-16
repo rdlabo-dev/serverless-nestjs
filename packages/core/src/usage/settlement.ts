@@ -1,7 +1,13 @@
+import { toolAdmission } from './policy.js';
 import { InvalidUsage, type usageLedger } from './accounting.js';
 import type { TokenBudget, TokenGrant, TurnAccounting } from './budget.js';
 
 type Ledger = ReturnType<typeof usageLedger>;
+
+export function applyGrant(ledger: Ledger, grant: TokenGrant, budget: unknown) {
+  ledger.observation.admitTool = toolAdmission(grant, budget);
+  if (grant.grantedTokens !== undefined) ledger.limit(grant.grantedTokens);
+}
 
 /** Keep observed work attached to a failed turn, even when settlement itself fails. */
 export class TurnError extends Error implements TurnAccounting {
