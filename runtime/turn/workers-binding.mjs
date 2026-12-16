@@ -1,4 +1,7 @@
-// Read-only Workers binding for the shared Rust turn core.
+import { encode, record } from '../../packages/core/dist/json.js';
+import { readParameters } from './worker-schema.mjs';
+import { workerAction } from './worker-action.mjs';
+import { resumable } from '../../packages/core/dist/tools/confirmation.js';
 import { jsonBytes } from '../../packages/core/dist/context/outputs.js';
 import { wait } from '../../packages/core/dist/loop/generation.js';
 import { readChoice } from '../../packages/core/dist/routing/jev.js';
@@ -16,15 +19,15 @@ function invalid(code) {
 }
 
 // Rust compiles the portable shape. The registered validator still runs once.
-function bindReads(definitions) {
+function bindOperations(definitions, journal) {
   const entries = { ...definitions };
   if (needsOwner(entries)) invalid('unsupported_tool');
   agentPermissions(entries);
-  const reads = toolEntries(entries).map(({ name, operation }) => {
-    if (!operation || !isRead(operation)) invalid('unsupported_tool');
+  const operations = toolEntries(entries).map(({ name, operation }) => {
+    if (!operation || (!isRead(operation) && !(journal && resumable.has(operation)))) invalid('unsupported_tool');
     return [name, operation];
   });
-  const tools = Object.fromEntries(reads);
+  const tools = Object.fromEntries(operations);
   checkReads(Object.values(tools));
   return tools;
 }
@@ -67,16 +70,40 @@ function reviewInput(question, messages, request, tool, call) {
 
 /** @param {{ provider: Function, tools: object, instructions: string, limits: object,
  * question: string, signal: AbortSignal, selected?: Function, onRejected?: Function,
- * steering?: object, prior?: string[][], routing?: unknown, budget?: object, onEvent?: Function }} options */
-export async function direct({ provider, tools: definitions, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
+ * steering?: object, prior?: string[][], routing?: unknown, journal?: object, budget?: object, onEvent?: Function }} options */
+export async function direct({ provider, tools: definitions, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, journal, onEvent }) {
   // Non-numbers and non-finite values can disappear or become null in JSON.
   const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
   if (![maxSteps, maxParallelReads].every(Number.isFinite) ||
       (maxTokens !== undefined && !Number.isFinite(maxTokens))) invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
-  const tools = bindReads(definitions);
-  const catalog = Object.values(tools).map(({ name, parameters }) => ({ name, kind: 'read', parameters }));
+  const tools = bindOperations(definitions, journal);
+  if (journal) {
+    // Only an explicit null permits a new run. Reject lossy JSON before
+    // choosing whether to reserve funds or recover an existing operation.
+    const { operation, version, saved } = journal;
+    if (typeof operation !== 'string' || !operation.trim() ||
+        typeof version !== 'string' || !version.trim() ||
+        ['claim', 'approve', 'authorize'].some(key => typeof journal[key] !== 'function') ||
+        (budget && (typeof budget.scope !== 'string' || !budget.scope.trim())) ||
+        (saved !== null && !record(saved)) || steering) invalid('invalid_journal');
+    journal = {
+      operation, version, saved: JSON.parse(encode(saved)),
+      authorize: journal.authorize.bind(journal), approve: journal.approve.bind(journal), claim: journal.claim.bind(journal),
+    };
+  }
+  const recovery = journal && journal.saved !== null;
+  const initial = journal && {
+    operation: journal.operation,
+    journal: { question, saved: journal.saved, budgetScope: budget?.scope },
+  };
+  const catalog = Object.values(tools).map(tool => {
+    const { name, parameters } = tool;
+    return isRead(tool) ? { name, kind: 'read', parameters: readParameters(parameters) }
+      : { name, kind: 'action', parameters, contractVersion: journal.version,
+          capabilities: { approval: true, preview: true } };
+  });
   let turn;
   try {
     turn = Turn.configured(JSON.stringify({ maxSteps, maxTokens, maxParallelReads }), JSON.stringify(catalog));
@@ -105,18 +132,19 @@ export async function direct({ provider, tools: definitions, instructions, limit
   const evidence = [];
   let messages, pending, history = [];
   try {
-    if (budget) {
+    if (budget && !recovery) {
       const reservation = await update({ policy: budget.policy });
       if (!reservation.granted) return { errorCode: 'budget_exceeded' };
       grant = { tokens: reservation.tokens, cost: reservation.cost };
     }
     signal.throwIfAborted();
     pendingCharge = {};
+    if (recovery) routing = undefined;
     if (!turn.canClassify() && typeof routing === 'function') routing = undefined;
     const route = typeof routing === 'function' ? await routing(signal) : { value: routing ?? null };
     pendingCharge = typeof routing === 'function' ? receipt(route) : undefined;
     request = step(route.value, {
-      grant, ...pendingCharge,
+      ...initial, grant, ...pendingCharge,
       dialogue: prior.length ? { question, prior } : undefined,
       terminalInstructions: instructions ?? '',
     });
@@ -197,6 +225,8 @@ export async function direct({ provider, tools: definitions, instructions, limit
         const verdict = readChoice(result?.answers, 'review', input.questions.review)?.choice;
         if (!verdict) invalid('invalid_review');
         request = step(verdict, pendingCharge);
+      } else if (request.preview || request.reconcile) {
+        request = await workerAction(request, tools, pending, journal, signal, step);
       } else if (request.execute) {
         const reads = request.execute.map(pending.lookup);
         trackParallelReads(reads.map(({ call }) => call));
@@ -209,7 +239,7 @@ export async function direct({ provider, tools: definitions, instructions, limit
         const results = rows.map(row => row.result);
         request = step(results, { resultBytes: results.map(jsonBytes) });
       } else {
-        return { text: request.complete, errorCode: request.stop, usage: request };
+        return { text: request.complete, errorCode: request.stop, usage: request, ...(request.pending && { pending: request.pending }) };
       }
     }
   } catch (error) {

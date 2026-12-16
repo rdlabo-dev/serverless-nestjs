@@ -16,6 +16,9 @@ Use them to catch regressions in tool execution, repeated reviews and aggregatio
 The script deliberately assigns larger inputs to the routine model to exercise the accounting code.
 It checks which model ran and reports accuracy, cost and latency together for each strategy.
 
+The [user journey plan](user-journeys.md) covers goals spanning multiple
+requests and entry points. Keep these checks separate from the routing comparison.
+
 ## Offline coverage
 
 `npm run verify` runs the checks below. Use A01 through A10 to locate a failure. The comparison still has 12 questions.

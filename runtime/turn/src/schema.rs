@@ -10,7 +10,7 @@ pub enum Schema {
     Null,
     Choices(Vec<Value>),
     Bounded(Box<Schema>, i64, i64),
-    Nullable(Box<Schema>),
+    AnyOf(Vec<Schema>),
     Array(Box<Schema>),
     Object(BTreeMap<String, (bool, Schema)>),
 }
@@ -49,17 +49,15 @@ impl Schema {
     pub fn parse(node: &Value) -> Option<Self> {
         let fields = node.as_object()?;
         let shape = if let Some(any) = fields.get("anyOf") {
-            // Sibling constraints would also apply to the non-null branch.
+            // Every branch must compile. Sibling constraints would apply to every branch.
             if !Self::supported(node, &["anyOf"]) {
                 return None;
             }
-            let [a, b] = any.as_array()?.as_slice() else {
+            let branches = any.as_array()?;
+            if branches.is_empty() {
                 return None;
-            };
-            match (Self::parse(a)?, Self::parse(b)?) {
-                (Self::Null, other) | (other, Self::Null) => Self::Nullable(Box::new(other)),
-                _ => return None,
             }
+            Self::AnyOf(branches.iter().map(Self::parse).collect::<Option<_>>()?)
         } else if let Some(types) = node["type"].as_array() {
             let [a, b] = types.as_slice() else {
                 return None;
@@ -71,7 +69,7 @@ impl Schema {
             } else {
                 return None;
             };
-            Self::Nullable(Box::new(Self::typed(other.as_str()?, node)?))
+            Self::AnyOf(vec![Self::Null, Self::typed(other.as_str()?, node)?])
         } else {
             Self::typed(node["type"].as_str()?, node)?
         };
@@ -162,7 +160,7 @@ impl Schema {
                     }
             }
             Self::Choices(values) => values.contains(value),
-            Self::Nullable(inner) => value.is_null() || inner.accepts(value),
+            Self::AnyOf(branches) => branches.iter().any(|branch| branch.accepts(value)),
             Self::Array(item) => value
                 .as_array()
                 .is_some_and(|a| a.iter().all(|v| item.accepts(v))),
@@ -180,6 +178,24 @@ impl Schema {
 mod tests {
     use super::Schema;
     use serde_json::json;
+
+    #[test]
+    fn any_of_requires_a_valid_schema_for_every_branch_and_one_match_per_value() {
+        let schema = json!({"anyOf":[
+            {"type":"string","minLength":2},
+            {"type":"integer","minimum":1},
+            {"type":"null"}
+        ]});
+        let compiled = Schema::parse(&schema).unwrap();
+        for accepted in [json!("ok"), json!(1), json!(null)] {
+            assert!(compiled.accepts(&accepted));
+        }
+        for rejected in [json!("x"), json!(0), json!(true)] {
+            assert!(!compiled.accepts(&rejected));
+        }
+        assert!(Schema::parse(&json!({"anyOf":[]})).is_none());
+        assert!(Schema::parse(&json!({"anyOf":[schema, {"type":"string","unknown":1}]})).is_none());
+    }
 
     #[test]
     fn unsupported_constraints_fail_even_inside_nullable_and_nested_values() {

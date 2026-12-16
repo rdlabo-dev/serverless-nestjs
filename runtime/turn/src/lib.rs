@@ -94,6 +94,8 @@ struct Receipt {
 #[serde(deny_unknown_fields)]
 struct Journal {
     question: String,
+    #[serde(rename = "budgetScope")]
+    budget_scope: Option<String>,
     saved: Value,
 }
 
@@ -568,6 +570,11 @@ impl Turn {
             return Err("unexpected steering");
         }
         self.phase = Phase::End;
+        // Journal recovery owns neither a model route nor a new budget grant.
+        // Keep the correction queued and the original approval untouched.
+        if self.tiers.is_empty() {
+            return Ok(json!({"stop":"thread_conflict"}));
+        }
         self.flow.redirect();
         self.preview = None;
         self.required_reply = None;
@@ -647,6 +654,20 @@ impl Turn {
         {
             return Err("invalid rejection receipt");
         }
+        // Host authorization can change during a preview, atomic claim or
+        // reconciliation. Close the turn through the usual usage/event path.
+        if matches!(
+            self.phase,
+            Phase::Preview(_) | Phase::Claim(_) | Phase::Write | Phase::Reconcile
+        ) && receipt.value.is_null()
+            && matches!(
+                receipt.failure.as_str(),
+                Some("forbidden" | "thread_conflict")
+            )
+        {
+            self.phase = Phase::End;
+            return Ok(json!({"stop":receipt.failure}));
+        }
         if !receipt.failure.is_null() && (!(provider || classified) || !receipt.value.is_null()) {
             return Err("invalid failure receipt");
         }
@@ -661,6 +682,9 @@ impl Turn {
         if let Some(journal) = receipt.journal {
             if !matches!(self.phase, Phase::Start) {
                 return Err("unexpected journal");
+            }
+            if journal.budget_scope.is_some() && self.operation.is_none() {
+                return Err("missing operation");
             }
             self.journaled = true;
             if !journal.saved.is_null() {
