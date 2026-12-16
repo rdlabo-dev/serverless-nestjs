@@ -9,6 +9,7 @@ import {
   grant,
   snapshot,
   readVersion,
+  storedVersion,
   validId,
   type Access,
   type Policy,
@@ -36,14 +37,16 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
 };
 
 // Store a random consent link in both the protected props and the grant listing.
-export function workersGrant(principal: Principal, credentialVersion: string) {
+export function workersGrant(principal: Principal, credentialVersion: string, restriction?: string) {
   if (!validId(credentialVersion)) throw new TypeError('Expected credentialVersion');
+  if (restriction !== undefined && !validId(restriction)) throw new TypeError('Invalid restriction');
+  const selection = restriction === undefined ? {} : { restriction };
   const { userId, tenantId, scopeId } = snapshot(principal);
   const grantId = crypto.randomUUID();
   return {
     userId,
-    metadata: { grantId },
-    props: { credentialVersion, grantId, tenantId, scopeId },
+    metadata: { grantId, ...selection },
+    props: { credentialVersion: storedVersion(credentialVersion, restriction), grantId, tenantId, scopeId, ...selection },
   };
 }
 

@@ -41,6 +41,7 @@ if (!rejected) throw new Error('Workers OAuth must own the grant');
 
 export default createWorkersOAuthProvider({
   permissions,
+  restrictions: { apply: (ctx, value) => value === 'limited' ? { ...ctx, tenant: 'limited' } : null },
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   requiredScopes: ['mcp.access'],
   scopesSupported: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
@@ -59,7 +60,8 @@ export default createWorkersOAuthProvider({
       const grant = await env.OAUTH_PROVIDER.parseAuthRequest(request);
       const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
         request: grant,
-        ...workersGrant({ userId: 'alice', tenantId: 'shop', scopeId: 'paris' }, '1'),
+        ...workersGrant({ userId: 'alice', tenantId: 'shop', scopeId: 'paris' }, '1',
+          new URL(request.url).searchParams.get('state') === 'limited' ? 'limited' : undefined),
         scope: ['mcp.access', 'inventory.read', 'tokens.issue'],
       });
       return Response.redirect(redirectTo);

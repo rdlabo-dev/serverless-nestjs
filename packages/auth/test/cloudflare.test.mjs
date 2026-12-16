@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import { fileURLToPath } from 'node:url';
 
-test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in workerd', async (t) => {
+for (const mode of ['legacy', 'limited']) test('Workers OAuth Provider issues and refreshes a ' + mode + ' grant in workerd', async (t) => {
   const { origin, fetch, mf } = await worker(t, './worker.mjs');
   const resource = origin + '/mcp';
   const unauthenticated = await fetch('/mcp');
@@ -40,7 +40,7 @@ test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in w
         response_type: 'code',
         code_challenge,
         code_challenge_method: 'S256',
-        state: 'test',
+        state: mode,
       }),
   );
   const code = new URL(consent.headers.get('location')).searchParams.get('code');
@@ -86,7 +86,7 @@ test('Workers OAuth Provider discovers, issues and refreshes a scoped grant in w
       ['stock'],
     );
     const call = await client.callTool({ name: 'stock', arguments: {} });
-    assert.deepEqual(JSON.parse(call.content[0].text), { user: 'alice', tenant: 'shop' });
+    assert.deepEqual(JSON.parse(call.content[0].text), { user: 'alice', tenant: mode === 'limited' ? 'limited' : 'shop' });
     await assert.rejects(client.callTool({ name: 'reserve', arguments: {} }));
   }
   const kv = await mf.getKVNamespace('OAUTH_KV');
@@ -324,7 +324,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   const denied = await (await manage({ action: 'deny', query }, { 'test-invalid': '1' })).json();
   assert.equal(new URL(denied.redirectTo).searchParams.get('error'), 'access_denied');
   const { redirectTo } = await (
-    await manage({ action: 'allow', query, restriction: 'inventory' }, { 'test-restricted': '1' })
+    await manage({ action: 'allow', query: specific, restriction: 'inventory' }, { 'test-restricted': '1' })
   ).json();
   const code = new URL(redirectTo).searchParams.get('code');
   const token = async (fields) => {
@@ -363,6 +363,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   });
   assert.equal(delegated.status, 201);
   const child = await delegated.json();
+  assert.ok(next.scope.split(' ').includes('catalog.read'));
   assert.equal((await (await call(child.secret)).json()).restriction, 'inventory');
   assert.equal((await (await call(next.access_token)).json()).restriction, 'inventory');
   assert.equal((await (await manage()).json()).grants[0].restriction, 'inventory');

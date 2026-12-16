@@ -238,6 +238,12 @@ const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
 });
 ```
 
+For a restricted grant, pass the validated selection as the third argument to
+`workersGrant(principal, member.membershipId, restriction)`. The host must check
+the selection against the current membership and approved scopes before issuance.
+Omitting it creates a grant without a selection. Use only non-sensitive identifiers
+because the selection also appears in grant metadata.
+
 The provider owns discovery, code exchange, refresh and revocation. The adapter
 uses its verified identity and protected grant properties. With `storage` it
 also serves `POST /mcp/tokens` and checks the linked grant through the provider

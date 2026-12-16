@@ -214,12 +214,23 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
     authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
     storage?(env: Env): TokenStore;
 };
-export declare function workersGrant(principal: Principal, credentialVersion: string): {
+export declare function workersGrant(principal: Principal, credentialVersion: string, restriction?: string): {
     userId: string;
     metadata: {
+        restriction?: undefined;
+        grantId: string;
+    } | {
+        restriction: string;
         grantId: string;
     };
     props: {
+        restriction?: undefined;
+        credentialVersion: string;
+        grantId: string;
+        tenantId: string;
+        scopeId: string | null;
+    } | {
+        restriction: string;
         credentialVersion: string;
         grantId: string;
         tenantId: string;

@@ -231,12 +231,12 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (action !== 'allow' || !validRestriction(parsed.scope)) return invalid();
     const grant = workersGrant(
       principal,
-      storedVersion(access.credentialVersion, typeof restriction === 'string' ? restriction : undefined),
+      access.credentialVersion,
+      typeof restriction === 'string' ? restriction : undefined,
     );
     const { redirectTo } = await api.completeAuthorization({
       ...grant,
-      metadata: { ...grant.metadata, audience, restriction },
-      props: { ...grant.props, restriction },
+      metadata: { ...grant.metadata, audience },
       request: parsed,
       scope: parsed.scope,
     });
