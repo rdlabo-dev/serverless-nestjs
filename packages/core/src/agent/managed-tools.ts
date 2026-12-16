@@ -50,24 +50,24 @@ export function managedTools(
     onTool(name: string) {
       if (pending) dispatched.add(pending);
       // A repaired raw SDK call has no read-result observer.
-      if (typeof progress.scope !== 'object') return;
+      if (!progress.selection.required) return;
       const tool = catalog.find(candidate => candidate.name === name);
       if (!tool || (!isRead(tool) && !('confirmation' in tool && tool.confirmation))) progress.seal();
     },
     offer(tools: ToolSet) {
-      const scope = progress.scope;
-      const names = typeof scope === 'object' ? [scope.required] : scope === 'answer' ? [] : readNames;
-      advertised = scope === 'all' ? tools : Object.fromEntries(
+      const selection = progress.selection;
+      const names = selection.required ? [selection.required] : selection.reads ? readNames : [];
+      advertised = selection.all ? tools : Object.fromEntries(
         names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
       );
       const allowed = Object.keys(advertised);
-      const required = progress.requiresTool;
+      const required = !selection.replies;
       return {
         tools: advertised,
         hasTool: allowed.length > 0,
         required,
         restrict(inference: Inference) {
-          if (scope === 'all' || (!required && inference.status === 'answer')) return inference;
+          if (selection.all || (!required && inference.status === 'answer')) return inference;
           return restrictInference(inference, allowed, maxParallelReads);
         },
       };

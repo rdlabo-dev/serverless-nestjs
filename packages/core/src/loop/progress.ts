@@ -30,14 +30,13 @@ export function turnProgress(restoredReads = false) {
     return true;
   }
 
-  function scope() {
-    if (access === 'required') return { required: selected! };
-    return access === 'stop' ? 'answer' : access;
-  }
-
   return {
+    get selection() {
+      const { all, reads, replies, named } = policy.access[access].selection;
+      return { all, reads, replies, required: named ? selected : undefined };
+    },
     selectRead(name?: string) {
-      if (access === 'all' && name && name !== 'other') {
+      if (policy.access[access].selection.all && name && name !== 'other') {
         selected = name;
         access = 'required';
       }
@@ -86,16 +85,14 @@ export function turnProgress(restoredReads = false) {
     canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {
       if (next.status === 'stop') return false;
       // A text reply can satisfy a clarification, never a required lookup.
-      const needsCandidate = policy.access[access].requiresTool || (reply === 'tool' && next.status === 'repair');
+      const needsCandidate = !policy.access[access].selection.replies || (reply === 'tool' && next.status === 'repair');
       if (remaining > 0 && (hasTool || !needsCandidate)) return true;
       next = nextStep('exhausted');
       return false;
     },
-    get scope() {
-      return scope();
-    },
-    get requiresTool() {
-      return policy.access[access].requiresTool;
+    get replyOnly() {
+      const { all, reads, named } = policy.access[access].selection;
+      return !all && !reads && !named;
     },
     get repair() {
       return next.status === 'repair' ? next : undefined;

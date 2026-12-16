@@ -26,6 +26,16 @@ pub enum Event {
     Retry(Option<Kind>, bool),
 }
 
+// Keep names and concrete tool objects in the host. Both transports use
+// these same permissions to select from the host's authorized candidates.
+#[derive(Clone, Copy, Serialize)]
+pub struct Selection {
+    pub all: bool,
+    pub reads: bool,
+    pub named: bool,
+    pub replies: bool,
+}
+
 impl Access {
     pub fn next(self, event: Event) -> Self {
         use Access::*;
@@ -45,8 +55,14 @@ impl Access {
         }
     }
 
-    pub fn requires_tool(self) -> bool {
-        matches!(self, Self::Lookup | Self::Required)
+    pub fn selection(self) -> Selection {
+        use Access::*;
+        Selection {
+            all: self == All,
+            reads: matches!(self, All | Reads | Lookup),
+            named: self == Required,
+            replies: matches!(self, All | Reads | Answer),
+        }
     }
 }
 
@@ -140,7 +156,7 @@ mod export {
                     json!(scope.next(Event::Retry(kind, evidence == "present")))
                 });
             }
-            row["requiresTool"] = json!(scope.requires_tool());
+            row["selection"] = json!(scope.selection());
             row
         });
         let reasons: Vec<_> = failure::SIGNALS.iter().map(|row| row.0).collect();
@@ -178,5 +194,37 @@ mod export {
             source,
             "stale TypeScript turn policy"
         );
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::Access;
+    use crate::tool::Tool;
+    use serde_json::json;
+
+    #[test]
+    fn stopped_turn_cannot_offer_replies_or_operations() {
+        let tools: Vec<Tool> = serde_json::from_value(json!([
+            {"name":"read","kind":"read","fields":{}},
+            {"name":"write","kind":"action","fields":{}},
+            {"name":"draft","kind":"proposal","fields":{}},
+        ]))
+        .unwrap();
+        assert_eq!(Access::Stop.replies(Some("read")), (false, None));
+        for (scope, expected) in [
+            (Access::All, vec!["read", "write", "draft"]),
+            (Access::Reads, vec!["read"]),
+            (Access::Lookup, vec!["read"]),
+            (Access::Required, vec!["draft"]),
+            (Access::Answer, vec![]),
+            (Access::Stop, vec![]),
+        ] {
+            let actual: Vec<_> = scope
+                .offered(&tools, Some("draft"))
+                .map(|t| t.name.as_str())
+                .collect();
+            assert_eq!(actual, expected, "{scope:?}");
+        }
     }
 }

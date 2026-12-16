@@ -82,3 +82,18 @@ it('keeps the failed review reason when the JS generation budget is also exhaust
   expect(progress.canGenerate(0)).toBe(false);
   expect(progress.stopped).toBe('unavailable');
 });
+
+it('restricts candidates through selection, correction and a reply-only repair', () => {
+  const progress = turnProgress();
+  expect(progress.selection).toEqual({ all: true, reads: true, replies: true, required: undefined });
+  progress.selectRead('stock');
+  expect(progress.selection).toEqual({ all: false, reads: false, replies: false, required: 'stock' });
+  progress.record('retry', { name: 'stock', args: {} }, true);
+  expect(progress.selection).toEqual({ all: false, reads: true, replies: false, required: undefined });
+  progress.observed({ name: 'count', args: {} });
+  expect(progress.selection).toEqual({ all: false, reads: true, replies: true, required: undefined });
+  progress.record('clarify');
+  expect(progress.selection).toEqual({ all: false, reads: false, replies: true, required: undefined });
+  progress.record('lookup');
+  expect(progress.selection).toEqual({ all: false, reads: false, replies: false, required: undefined });
+});

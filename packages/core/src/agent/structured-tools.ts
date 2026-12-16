@@ -48,10 +48,8 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
-    if (catalog && !repair && required && required === metadata.read && progress.scope === 'all')
+    if (catalog && !repair && required && required === metadata.read)
       progress.selectRead(required);
-    const scope = progress.scope;
-    if (scope === 'reads') tools = tools.filter(tool => lookup in tool || replyKind(tool) !== undefined);
     const input = [...prepared.input];
     const facts = options.observation.journal?.restored;
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
@@ -86,19 +84,19 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (correction) input.unshift({ role: 'system', content: repairs[correction] });
     const available = catalog ?? tools;
     const reply = correction === 'clarify' ? ReplyTool.Ask : correction === 'blocked' ? ReplyTool.Blocker : undefined;
-    let target: string | undefined = replyRevision;
-    if (scope === 'lookup') {
-      tools = available.filter(tool => lookup in tool || plan?.isRead(tool));
-      required = undefined;
-    } else if (scope === 'answer') {
-      tools = tools.filter(tool => replyKind(tool) !== undefined);
-      target = reply ?? replyRevision;
-    } else if (typeof scope === 'object') {
-      target = scope.required;
+    const selection = progress.selection;
+    const lookupOnly = selection.reads && !selection.replies;
+    if (lookupOnly) required = undefined;
+    if (!selection.all) {
+      tools = (lookupOnly ? available : tools).filter(tool =>
+        (selection.reads && (lookup in tool || (lookupOnly && plan?.isRead(tool)))) ||
+        (selection.replies && replyKind(tool) !== undefined),
+      );
     }
+    const target = selection.required ?? (selection.replies ? reply ?? replyRevision : undefined);
     if (target) {
       const allowed =
-        available.find((t) => t.name === target && (typeof scope === 'object' || replyKind(t) !== undefined)) ??
+        available.find((t) => t.name === target && (selection.required !== undefined || replyKind(t) !== undefined)) ??
         (reply || replyRevision ? plan?.replyForRead(target, required) : undefined);
       if (allowed) {
         tools = [allowed];

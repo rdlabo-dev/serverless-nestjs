@@ -9,7 +9,6 @@ export default {
       "lookup": "lookup",
       "observed": "all",
       "redirect": "all",
-      "requiresTool": false,
       "retry": {
         "action": {
           "none": "all",
@@ -23,6 +22,12 @@ export default {
           "none": "all",
           "present": "lookup"
         }
+      },
+      "selection": {
+        "all": true,
+        "named": false,
+        "reads": true,
+        "replies": true
       }
     },
     "answer": {
@@ -33,7 +38,6 @@ export default {
       "lookup": "stop",
       "observed": "answer",
       "redirect": "all",
-      "requiresTool": false,
       "retry": {
         "action": {
           "none": "answer",
@@ -47,6 +51,12 @@ export default {
           "none": "answer",
           "present": "answer"
         }
+      },
+      "selection": {
+        "all": false,
+        "named": false,
+        "reads": false,
+        "replies": true
       }
     },
     "lookup": {
@@ -57,7 +67,6 @@ export default {
       "lookup": "lookup",
       "observed": "reads",
       "redirect": "all",
-      "requiresTool": true,
       "retry": {
         "action": {
           "none": "lookup",
@@ -71,6 +80,12 @@ export default {
           "none": "lookup",
           "present": "lookup"
         }
+      },
+      "selection": {
+        "all": false,
+        "named": false,
+        "reads": true,
+        "replies": false
       }
     },
     "reads": {
@@ -81,7 +96,6 @@ export default {
       "lookup": "lookup",
       "observed": "reads",
       "redirect": "all",
-      "requiresTool": false,
       "retry": {
         "action": {
           "none": "lookup",
@@ -95,6 +109,12 @@ export default {
           "none": "lookup",
           "present": "lookup"
         }
+      },
+      "selection": {
+        "all": false,
+        "named": false,
+        "reads": true,
+        "replies": true
       }
     },
     "required": {
@@ -105,7 +125,6 @@ export default {
       "lookup": "lookup",
       "observed": "reads",
       "redirect": "all",
-      "requiresTool": true,
       "retry": {
         "action": {
           "none": "lookup",
@@ -119,6 +138,12 @@ export default {
           "none": "lookup",
           "present": "lookup"
         }
+      },
+      "selection": {
+        "all": false,
+        "named": true,
+        "reads": false,
+        "replies": false
       }
     },
     "stop": {
@@ -129,7 +154,6 @@ export default {
       "lookup": "stop",
       "observed": "stop",
       "redirect": "stop",
-      "requiresTool": false,
       "retry": {
         "action": {
           "none": "stop",
@@ -143,6 +167,12 @@ export default {
           "none": "stop",
           "present": "stop"
         }
+      },
+      "selection": {
+        "all": false,
+        "named": false,
+        "reads": false,
+        "replies": false
       }
     }
   },
