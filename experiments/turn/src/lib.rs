@@ -324,9 +324,16 @@ impl Turn {
     }
 
     fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
-        let result = serde_json::from_str(response)
-            .map_err(|_| "invalid receipt")
-            .and_then(|receipt| self.receive(receipt));
+        // Serde also decodes structs from arrays. In particular, [true,null,null]
+        // must never count as an explicit approval. Parse directly to retain
+        // duplicate-field rejection.
+        let result = if response.trim_start().starts_with('{') {
+            serde_json::from_str(response)
+                .map_err(|_| "invalid receipt")
+                .and_then(|receipt| self.receive(receipt))
+        } else {
+            Err("invalid receipt")
+        };
         match result {
             Ok(mut request) => {
                 if matches!(self.phase, Phase::End) {
@@ -443,6 +450,30 @@ mod tests {
             }
             let write = json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]});
             assert!(turn.advance(write).is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_approval_receipts_close_the_turn() {
+        for receipt in [
+            r#"[true,null,null]"#,
+            r#"{"value":false,"value":true}"#,
+            "true",
+        ] {
+            let mut turn = inventory();
+            turn.step_json(r#"{"value":null}"#).unwrap();
+            turn.step_json(r#"{"value":{"calls":[{"name":"reserve","args":{"sku":"red"}}]}}"#)
+                .unwrap();
+            let approval = turn.step_json(r#"{"value":"accept"}"#).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&approval).unwrap()["approve"]["name"],
+                "reserve"
+            );
+            assert_eq!(turn.step_json(receipt).unwrap_err(), "invalid receipt");
+            assert_eq!(
+                turn.step_json(r#"{"value":true}"#).unwrap_err(),
+                "closed turn"
+            );
         }
     }
 
