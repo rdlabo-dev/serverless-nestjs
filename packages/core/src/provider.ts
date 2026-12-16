@@ -1,3 +1,4 @@
+import { chatCompletions } from './providers/chat-completions.js';
 import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
 
 export interface ModelCapabilities {
@@ -58,4 +59,19 @@ export function defineProvider<const Id extends string>(options: ProviderOptions
       models: Object.freeze({ routine, reasoning, advanced }),
     },
   );
+}
+
+/** Direct Chat Completions connection with independent routing and review requests. */
+export function openAICompatible<const Id extends string>(options: {
+  baseURL: string;
+  apiKey: string;
+  model: Id;
+  reviewer?: string;
+}): DirectProvider<Id> {
+  const { model } = options;
+  return defineProvider<Id>({
+    models: model,
+    capabilities: { [model]: { tools: true, maxOutputTokens: true } } as Record<Id, ModelCapabilities>,
+    ...chatCompletions(options),
+  });
 }

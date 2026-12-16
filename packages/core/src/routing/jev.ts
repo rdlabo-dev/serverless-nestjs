@@ -1,6 +1,5 @@
-import type { ChoiceQuestion, DecisionInput, JevDecision } from '../providers/contract.js';
+import type { ChoiceQuestion, DecisionInput, JevDecision, Tier } from '../providers/contract.js';
 export type { ChoiceQuestion, DecisionInput, JevDecision } from '../providers/contract.js';
-import type { Tier } from './route-model.js';
 
 // Recent text reaches the classifier only as bounded follow-up cues: at most
 // this many UTF-16 code units per message, on both turn drivers.
