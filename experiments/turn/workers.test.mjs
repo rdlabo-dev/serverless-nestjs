@@ -419,3 +419,66 @@ test('offline parallel comparison proposes independent reads in one generation',
     assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
   }
 });
+
+test('Workers and Rust use the same system messages without app instructions', async () => {
+  const inputs = [];
+  for (const engine of ['core', 'rust']) {
+    const stock = defineTool({ name: 'stock', description: 'Count stock',
+      inputSchema: z.strictObject({}), execute: () => 1 });
+    const provider = replay({ next(body) {
+      inputs.push(body.input.filter(m => m.role === 'system'));
+      return { text: 'Which day?' };
+    } }, true);
+    const options = { provider, tools: { stock }, limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent(options).run('Total?');
+    else await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+  }
+  assert.equal(inputs.length, 2);
+  assert.deepEqual(inputs[1], inputs[0]);
+});
+
+test('a reply without reads uses the same proposal and instructions on both engines', async () => {
+  const requests = [];
+  for (const engine of ['core', 'rust']) {
+    const provider = replay({
+      next() { return { text: 'Yes' }; },
+      review(_, input) { requests.push(input); return 'accept'; },
+    }, true);
+    const options = { provider, tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent(options).run('Ready?');
+    else await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+  }
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], requests[0]);
+});
+
+test('rejected steps add recovery guidance with or without a read catalog', async () => {
+  const stock = defineTool({ name: 'stock', description: 'Count stock',
+    inputSchema: z.strictObject({}), execute: () => 1 });
+  for (const tools of [{}, { stock }]) for (const reason of ['retry', 'clarify', 'blocked', 'invalid']) {
+    const traces = [];
+    for (const engine of ['core', 'rust']) {
+      const trace = { inputs: [], reviews: [] };
+      const provider = replay({
+        next(body) {
+          trace.inputs.push(body.input);
+          if (trace.inputs.length === 1) return reason === 'invalid' ? { calls: [] } : { text: 'Draft' };
+          if (reason === 'clarify') return { name: 'ask_user', args: { message: 'Which day?', options: [], clarification: 'none' } };
+          if (reason === 'blocked') return { name: 'explain_blocker', args: { message: 'Unavailable' } };
+          return { text: 'Done' };
+        },
+        review(_, input) {
+          trace.reviews.push(input);
+          return trace.inputs.length === 1 ? reason : 'accept';
+        },
+      }, true);
+      const options = { provider, tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
+      const result = engine === 'core' ? await createAgent(options).run('Ready?')
+        : await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+      assert.ok(result.text);
+      assert.equal(trace.inputs.length, 2);
+      traces.push(trace);
+    }
+    assert.deepEqual(traces[1], traces[0], reason);
+  }
+});

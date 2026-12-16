@@ -1,12 +1,14 @@
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{collections::HashMap, sync::LazyLock};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prompts {
-    pub language: String,
-    pub evidence: String,
-    pub repairs: HashMap<String, String>,
+    language: String,
+    retry_step: String,
+    evidence: String,
+    repairs: HashMap<String, String>,
     instructions: String,
     read: String,
     accepted: HashMap<String, String>,
@@ -46,6 +48,39 @@ struct Criteria<'a> {
 }
 
 impl Prompts {
+    // Terminal transports send separate system messages. Free-text hosts
+    // receive a single instruction string in the SDK's original order.
+    pub fn system(
+        &self,
+        terminal: Option<&str>,
+        has_tools: bool,
+        replies: bool,
+        correction: Option<&str>,
+        rejected_step: bool,
+    ) -> Value {
+        let repair = correction.map(|key| self.repairs[key].as_str());
+        let evidence = has_tools.then_some(self.evidence.as_str());
+        if let Some(app) = terminal {
+            let guidance = [
+                (!app.is_empty()).then_some(app),
+                evidence,
+                rejected_step.then_some(self.retry_step.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+            let messages = [
+                replies.then_some(self.language.as_str()),
+                repair,
+                (!guidance.is_empty()).then_some(guidance.as_str()),
+            ];
+            return json!(messages.into_iter().flatten().collect::<Vec<_>>());
+        }
+        let parts = [Some(self.language.as_str()), evidence, repair];
+        json!(parts.into_iter().flatten().collect::<Vec<_>>().join(" "))
+    }
+
     pub fn rubric(&self, kind: &str, read: bool) -> String {
         let c = &self.criteria;
         let question = Rubric {

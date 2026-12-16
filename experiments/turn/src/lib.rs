@@ -59,6 +59,7 @@ struct Receipt {
     tokens: Option<u64>,
     max_tokens: Option<u64>,
     max_parallel_reads: Option<usize>,
+    terminal_instructions: Option<String>,
     #[serde(default)]
     charge: Value,
     #[serde(default)]
@@ -97,11 +98,13 @@ pub struct Turn {
     phase: Phase,
     remaining: u32,
     max_parallel_reads: usize,
+    terminal_instructions: Option<String>,
     usage: usage::Usage,
     retried: bool,
     journaled: bool,
     tiers: Vec<&'static str>,
     correction: Option<String>,
+    rejected_step: bool,
     required_reply: Option<Reply>,
     scope: Scope,
     rejected: Vec<Call>,
@@ -127,16 +130,6 @@ impl Turn {
         }
         self.remaining -= 1;
         self.phase = Phase::Generate;
-        let mut system = PROMPTS.language.clone();
-        if !self.catalog.is_empty() {
-            system.push(' ');
-            system.push_str(&PROMPTS.evidence);
-        }
-        let repair = self.correction.as_ref().map(|key| &PROMPTS.repairs[key]);
-        if let Some(correction) = repair {
-            system.push(' ');
-            system.push_str(correction);
-        }
         let tools: Vec<_> = self
             .scope
             .offered(&self.catalog)
@@ -144,13 +137,20 @@ impl Turn {
             .map(|tool| &tool.name)
             .collect();
         let (replies, required) = self.scope.replies();
+        let system = PROMPTS.system(
+            self.terminal_instructions.as_deref(),
+            !self.catalog.is_empty(),
+            replies,
+            self.correction.as_deref(),
+            self.rejected_step,
+        );
         let required = self.required_reply.map(Reply::tool).or(required);
         let rejected = match self.scope {
             Scope::Correct(_) => self.rejected.last().map(|call| &call.args),
             _ => None,
         };
         json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
-            "maxParallelReads":self.max_parallel_reads, "replies":replies, "required":required, "repair":repair, "rejectedArguments":rejected}})
+            "maxParallelReads":self.max_parallel_reads, "replies":replies, "required":required, "rejectedArguments":rejected}})
     }
 
     fn promote(&mut self) {
@@ -203,6 +203,7 @@ impl Turn {
             }
             _ => return Err("unsupported verdict"),
         }
+        self.rejected_step = true;
         self.correction = verdict.as_str().map(str::to_owned);
         Ok(self.generate(Value::Null))
     }
@@ -220,6 +221,7 @@ impl Turn {
     // A generation that missed a required lookup or repeated a completed
     // read never reached review. Promote the next attempt in either case.
     fn regenerate(&mut self) -> Value {
+        self.rejected_step = true;
         self.promote();
         self.generate(Value::Null)
     }
@@ -258,7 +260,8 @@ impl Turn {
                     }
                 }
                 let kind = reply.unwrap_or(Reply::Answer).kind();
-                let request = json!({"review":{"text":text}, "rubric":PROMPTS.rubric(kind, false)});
+                let request = json!({"review":{"text":text}, "rubric":PROMPTS.rubric(kind, false),
+                    "reviewAsAnswer":kind == "answer" && !self.catalog.is_empty()});
                 self.phase = Phase::Answer(text, reply);
                 return Ok(request);
             }
@@ -423,6 +426,12 @@ impl Turn {
         if receipt.dialogue.is_some() && !matches!(self.phase, Phase::Start) {
             return Err("unexpected dialogue");
         }
+        if let Some(instructions) = receipt.terminal_instructions {
+            if !matches!(self.phase, Phase::Start) {
+                return Err("unexpected terminal instructions");
+            }
+            self.terminal_instructions = Some(instructions);
+        }
         if let Some(limit) = receipt.max_parallel_reads {
             if !matches!(self.phase, Phase::Start) || !(1..=2).contains(&limit) {
                 return Err("invalid parallel read limit");
@@ -502,11 +511,13 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         phase: Phase::Start,
         remaining,
         max_parallel_reads: 2,
+        terminal_instructions: None,
         usage: usage::Usage::new(),
         retried: false,
         journaled: false,
         tiers: Vec::new(),
         correction: None,
+        rejected_step: false,
         required_reply: None,
         scope: Scope::All,
         rejected: vec![],
