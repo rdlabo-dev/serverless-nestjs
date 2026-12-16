@@ -1,5 +1,6 @@
 import { createModelAssistant } from './model-session.js';
-import { tool } from 'ai';
+import { APICallError, tool } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import type { AssistantInfer } from './model-session.js';
 import type { ModelMessage } from 'ai';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -474,4 +475,21 @@ it('allows a raw read to validate into native arguments without requiring a JSON
   });
   expect(await assistant.open().send('read')).toBe('end');
   expect(read).toHaveBeenCalledOnce();
+});
+
+it('prevents hidden SDK retries after a retryable model failure', async () => {
+  const failure = new APICallError({
+    message: 'busy',
+    url: 'https://example.test',
+    requestBodyValues: {},
+    statusCode: 503,
+    isRetryable: true,
+    responseHeaders: { 'retry-after': '0' },
+  });
+  const doGenerate = vi.fn().mockRejectedValue(failure);
+  const model = new MockLanguageModelV3({ doGenerate });
+  const session = createModelAssistant({ model, tools }).open();
+  await expect(session.send('Find a wine')).rejects.toBe(failure);
+  expect(doGenerate).toHaveBeenCalledOnce();
+  expect(search).not.toHaveBeenCalled();
 });

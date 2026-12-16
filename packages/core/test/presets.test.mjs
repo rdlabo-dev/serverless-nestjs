@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { tools } from '../../../examples/support/inventory.mjs';
 
 // Exercise the supported hybrid setup: Workers Jev and AI SDK answer models.
-function fixture(difficulty = 'routine', { logs, textOnly, counts, cost } = {}) {
+function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups = 1 } = {}) {
   const calls = [];
   let generated = 0;
   const ai = {
@@ -45,11 +45,11 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost } = {}) 
       modelId,
       async doGenerate({ prompt }) {
         calls.push({ model: modelId, input: { messages: prompt } });
-        const lookup = !textOnly && !generated++;
+        const lookup = !textOnly && generated++ < lookups;
         const usage = textOnly ? counts : { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 };
         return {
           content: lookup
-            ? [{ type: 'tool-call', toolCallId: 'c1', toolName: 'stock', input: JSON.stringify({ sku: 'red' }) }]
+            ? [{ type: 'tool-call', toolCallId: 'c' + generated, toolName: 'stock', input: JSON.stringify({ sku: 'red' }) }]
             : [{ type: 'text', text: '12 bottles' }],
           finishReason: { unified: lookup ? 'tool-calls' : 'stop', raw: undefined },
           usage: {
@@ -438,5 +438,90 @@ test('Workers keeps the matching log charge for partial and rejected decisions',
     assert.equal(result.answers, undefined);
     assert.equal(result.usage.tokens, success ? 22 : 23);
     assert.equal(result.usage.cost, 0.01);
+  }
+});
+
+test('an SDK schema transforms once before review and the handler receives exactly the reviewed value', async () => {
+  const { provider, calls } = fixture();
+  let transforms = 0;
+  const executed = [];
+  const stock = tool({
+    description: 'Count stock',
+    inputSchema: z.strictObject({ sku: z.string() }).transform(({ sku }) => {
+      transforms++;
+      return { label: sku.toUpperCase() };
+    }),
+    execute(args) { executed.push(args); return 12; },
+  });
+  const result = await createAgent({ provider, tools: { stock } }).run('red stock?');
+  assert.equal(transforms, 1);
+  assert.deepEqual(executed, [{ label: 'RED' }]);
+  assert.deepEqual(calls.find(c => c.input.state?.proposal?.calls)?.input.state.proposal.calls[0].args, executed[0]);
+  assert.equal(result.text, '12 bottles');
+});
+
+test('SDK approval declarations stay offer-only and cannot trigger callbacks or validation', async () => {
+  for (const needsApproval of [true, async () => false]) {
+    const { provider } = fixture();
+    let attempts = 0;
+    const stock = tool({
+      inputSchema: z.object({ sku: z.string() }).transform(args => { attempts++; return args; }),
+      needsApproval,
+      execute() { attempts++; return 12; },
+    });
+    await createAgent({ provider, tools: { stock: { tool: stock } } }).run('red stock?');
+    assert.equal(attempts, 0);
+  }
+});
+
+test('an unclassified SDK operation cannot run a second time on a new model call ID', async () => {
+  const { provider } = fixture('routine', { lookups: 2 });
+  let attempts = 0;
+  const stock = tool({
+    inputSchema: z.strictObject({ sku: z.string() }),
+    needsApproval: false,
+    execute() { attempts++; return 12; },
+  });
+  await createAgent({ provider, tools: { stock } }).run('red stock?');
+  assert.equal(attempts, 1);
+});
+
+test('editing the source map after registration cannot remove SDK approval', async () => {
+  const { provider } = fixture();
+  let calls = 0;
+  const stock = tool({
+    inputSchema: z.strictObject({ sku: z.string() }),
+    needsApproval: true,
+    execute() { calls++; return 12; },
+  });
+  const agent = createAgent({ provider, tools: { stock: { tool: stock } } });
+  stock.needsApproval = false;
+  await agent.run('red stock?');
+  assert.equal(calls, 0);
+});
+
+test('SDK handler mutation cannot rewrite evidence for generation or final review', async () => {
+  const { provider, calls } = fixture();
+  class Filter {
+    constructor(sku) { this.sku = sku; this.privateField = 'hidden'; }
+    toJSON() { return { sku: this.sku }; }
+  }
+  const stock = tool({
+    description: 'Count stock',
+    inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => ({ filter: new Filter(sku) })),
+    execute(args) {
+      assert.equal(args.filter.sku, 'red');
+      args.filter.sku = 'blue';
+      return 12;
+    },
+  });
+  const result = await createAgent({ provider, tools: { stock } }).run('Stock?');
+  assert.equal(result.text, '12 bottles');
+  const review = calls.at(-1).input.state;
+  assert.equal(review.proposal.answer, result.text);
+  for (const messages of [calls.at(-2).input.messages, review.messages]) {
+    const [request, response] = messages.slice(-2);
+    assert.deepEqual(request.content[0].input, { filter: { sku: 'red' } });
+    assert.equal(response.content[0].output.value, 12);
   }
 });

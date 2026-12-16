@@ -1,6 +1,7 @@
 import type { Tool } from 'ai';
 import type { AssistantTool, AssistantToolSpec } from '../../agent/model-session.js';
 import { checkSdkOptions, checkBoundTool, type SdkOptions } from '../../tools/contract.js';
+import { providerTool } from './tool.js';
 import { checkReads } from '../../tools/reads.js';
 import { toolEntries, tool as portable, type AgentOperation } from '../../tools/registry.js';
 
@@ -32,9 +33,14 @@ export function registerTools(tools: AssistantTools = {}) {
       catalog.push(value);
       continue;
     }
-    if (!('inputSchema' in value) && Reflect.get(value, 'type') !== 'provider')
+    const definition = value as Tool & SdkOptions;
+    if (!providerTool(definition) && !('inputSchema' in value))
       throw new TypeError('Expected an AI SDK tool or defineTool: ' + name);
-    sdkTools[name] = entry as SdkEntry;
+    // Hold one registration across turns, including approval policies on
+    // inherited SDK properties. Never re-read a mutable retention wrapper.
+    const { type, inputSchema, needsApproval, execute, ...options } = definition;
+    const sdk = { ...options, type, inputSchema, needsApproval, execute } as Tool & SdkOptions;
+    sdkTools[name] = 'tool' in entry ? { tool: sdk, retain: entry.retain, references: entry.references } : sdk;
   }
   checkReads(catalog);
   return { catalog, sdkTools, names: names.sort() };

@@ -31,12 +31,15 @@ export function managedTools(
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
     if (!call) return review(proposal, messages);
+    const legacy = !catalog.some(tool => tool.name === call.name);
+    if (!progress.proposeLegacy(legacy ? call : undefined)) return false;
     return review(proposal, messages, undefined, advertised[call.name]?.description, reads.find(t => t.name === call.name)?.parameters);
   };
   return {
     tools,
     review: check,
     onTool(name: string) {
+      progress.core.dispatched();
       // A repaired raw SDK call has no read-result observer.
       if (typeof progress.scope !== 'object') return;
       const tool = catalog.find(candidate => candidate.name === name);
