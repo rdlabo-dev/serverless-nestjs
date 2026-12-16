@@ -25,12 +25,16 @@ export function dispatchCall(
 
 export function acceptArguments(call: ToolCall, parser: object, value: unknown) {
   if (prepared.has(call)) {
-    // Keep native values for execution. Neither a handler nor a validator
-    // retaining its output may rewrite the reviewed arguments in history.
-    call.args = structuredClone(value);
+    call.args = value;
     Object.assign(prepared.get(call)!, { parser, value });
   }
   return true;
+}
+
+// Preserve the native value in the parser cache. Detach its public JSON
+// representation before the handler can change evidence or replay keys.
+export function snapshotArguments(call: ToolCall) {
+  if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
 }
 
 export function agentInput(call: ToolCall) {

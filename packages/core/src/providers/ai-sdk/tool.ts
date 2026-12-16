@@ -1,6 +1,6 @@
 import { modelSchema } from '../../tools/schema.js';
 import { checkSdkOptions, type SdkOptions } from '../../tools/contract.js';
-import { acceptArguments, parsedArguments } from '../../tools/arguments.js';
+import { acceptArguments, parsedArguments, snapshotArguments } from '../../tools/arguments.js';
 import { asSchema } from 'ai';
 import type { Tool, ModelMessage, ToolExecutionOptions } from 'ai';
 import type { ToolDefinition } from '../../tools/terminal.js';
@@ -50,7 +50,10 @@ export async function fromAiSdkTool<Input, Reply = never>(
     ...wire,
     async validate(call: ToolCall) {
       const result = await validate(call.args);
-      return result.success && acceptArguments(call, schema, result.value);
+      if (!result.success) return false;
+      acceptArguments(call, schema, result.value);
+      snapshotArguments(call);
+      return true;
     },
     async execute(call: ToolCall, context: SdkContext) {
       context.abortSignal?.throwIfAborted();

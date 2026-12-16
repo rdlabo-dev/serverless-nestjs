@@ -502,9 +502,13 @@ test('editing the source map after registration cannot remove SDK approval', asy
 
 test('SDK handler mutation cannot rewrite evidence for generation or final review', async () => {
   const { provider, calls } = fixture();
+  class Filter {
+    constructor(sku) { this.sku = sku; this.privateField = 'hidden'; }
+    toJSON() { return { sku: this.sku }; }
+  }
   const stock = tool({
     description: 'Count stock',
-    inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => ({ filter: { sku } })),
+    inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => ({ filter: new Filter(sku) })),
     execute(args) {
       assert.equal(args.filter.sku, 'red');
       args.filter.sku = 'blue';
