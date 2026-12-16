@@ -1,7 +1,7 @@
 import { mediaContent, unsupported } from './media.js';
 import { generateText, Output, type LanguageModel } from 'ai';
 import { z } from 'zod';
-import { routingConfidence } from '../../routing/questions.js';
+import { needsConfidence } from '../../routing/questions.js';
 import type { JevDecision } from '../../routing/jev.js';
 import { FailedDecision } from '../failure.js';
 import { aiSdkUsage } from './messages.js';
@@ -19,7 +19,7 @@ export function aiSdkDecisions(model: LanguageModel): JevDecision {
       Object.entries(questions).map(([key, question]) => {
         const choice = z.enum(Object.keys(question.criteria));
         // Only routing uses a confidence threshold. Reviews stay categorical.
-        const schema = key === 'difficulty' || Object.hasOwn(routingConfidence, key)
+        const schema = needsConfidence(key)
           ? z.object({ choice, confidence: z.number().min(0).max(1).nullable() })
           : choice;
         return [key, schema];

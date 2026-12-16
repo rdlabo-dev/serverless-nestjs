@@ -3,6 +3,10 @@ import type { ChoiceQuestion, createJevClassifier } from './jev.js';
 
 export const routingConfidence = { read: 0.8, constraint: 0.9 };
 
+export function needsConfidence(key: string) {
+  return key === 'difficulty' || Object.hasOwn(routingConfidence, key);
+}
+
 export function lookupQuestion(candidates: readonly { name: string; description: string }[], guidance?: string) {
   const names = new Set(candidates.map((t) => t.name));
   if (names.size !== candidates.length || names.has('other') || names.has(''))

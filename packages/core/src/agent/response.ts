@@ -49,9 +49,10 @@ export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'
 };
 
 // Resolve storage and the shared allowance here. Each turn reserves and settles its own usage.
-function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
+function bindBudget<R extends object>(plan: ResponsePlan<R>, perRequest = false): BoundPlan<R> {
   const { budget, storage, ...rest } = plan;
-  checkBudget(budget);
+  if (perRequest) checkRequestBudget({ budget, storage });
+  else checkBudget(budget);
   return {
     ...rest,
     threads: rest.threads ?? storage?.conversations,
@@ -332,8 +333,7 @@ export async function structuredResponse<Reply extends object>(
   checkDelivery(delivery);
   plan = snapshotPlan(plan);
   checkNoRequest(plan);
-  checkRequestBudget(plan);
-  const bound = bindBudget(plan);
+  const bound = bindBudget(plan, true);
   return deliver(
     (signal, progress) =>
       observeRun(plan.onEvent, signal, (obs) =>
