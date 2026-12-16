@@ -385,6 +385,7 @@ impl Turn {
             }
         }
         if let Some(reason) = self.flow.rejection(&calls, |_| {}) {
+            self.flow.recover_read(Some(reason), calls.len());
             return Ok(self.reject(reason));
         }
         Ok(self.review(calls, 0, kind))

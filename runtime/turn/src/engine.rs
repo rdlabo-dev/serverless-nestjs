@@ -124,6 +124,7 @@ pub struct Flow<T> {
     pub scope: Access,
     pub completed: Vec<T>,
     pub rejected: Vec<T>,
+    revising_answer: bool,
 }
 
 pub enum Recovery {
@@ -140,6 +141,7 @@ impl<T> Flow<T> {
             scope: Access::All,
             completed: vec![],
             rejected: vec![],
+            revising_answer: false,
         }
     }
     // A second request may have spent the retry while the host was waiting.
@@ -154,8 +156,21 @@ impl<T> Flow<T> {
         true
     }
     pub fn transition(&mut self, event: Event) -> bool {
+        self.revising_answer = matches!(event, Event::Retry(None, true));
         self.scope = self.scope.next(event);
         self.scope != Access::Stop
+    }
+    // A rejected draft may need another fact. If its repair only repeats
+    // one completed read, spend the next generation on the reply. Never
+    // satisfy an explicit lookup request or discard a mixed batch this way.
+    pub fn recover_read(&mut self, reason: Option<&str>, count: usize) {
+        if self.revising_answer
+            && self.scope == Access::Reads
+            && reason == Some("completed_read")
+            && count == 1
+        {
+            self.scope = Access::Answer;
+        }
     }
     pub fn redirect(&mut self) {
         self.transition(Event::Redirect);

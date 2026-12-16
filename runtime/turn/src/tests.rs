@@ -868,3 +868,28 @@ fn preview_contract_bounds_compact_utf8_and_keeps_array_order() {
     exact["summary"] = json!(format!("Book€{}", "x".repeat(padding - 2)));
     assert!(!journal::valid_preview(&exact));
 }
+
+#[test]
+fn draft_repair_stops_repeating_a_completed_read_but_lookup_stays_required() {
+    for verdict in ["retry", "lookup"] {
+        let mut turn = inventory();
+        let red = json!({"name":"stock","args":{"sku":"red"}});
+        turn.advance(Value::Null).unwrap();
+        turn.advance(json!({"calls":[red]})).unwrap();
+        turn.advance(json!("accept")).unwrap();
+        turn.advance(json!([12])).unwrap();
+        turn.advance(json!({"text":"wrong"})).unwrap();
+        let next = turn.advance(json!(verdict)).unwrap();
+        assert_eq!(next["generate"]["tools"], json!(["stock"]));
+        let next = turn.advance(json!({"calls":[red]})).unwrap();
+        assert_eq!(next["rejection"], "completed_read");
+        let draft = verdict == "retry";
+        assert_eq!(next["generate"]["replies"], draft);
+        let tools = if draft { json!([]) } else { json!(["stock"]) };
+        assert_eq!(next["generate"]["tools"], tools);
+        if draft {
+            let reviewed = turn.advance(json!({"text":"12"})).unwrap();
+            assert_eq!(reviewed["review"]["text"], "12");
+        }
+    }
+}

@@ -313,6 +313,7 @@ impl State {
         if stale {
             return self.next(false);
         }
+        self.flow.recover_read(rejected, self.keys.len());
         self.reason = if self.single_violation && self.verdicts.len() > 1 {
             Reason::Multiple
         } else if self.missing {
