@@ -3243,7 +3243,7 @@ export declare function createJevClassifier(decide: JevDecision, options?: {
 }): (question: string, hasPriorContext: boolean) => Promise<{
     metadata: Record<string, string | undefined>;
     tokens: number;
-    choice?: "advanced" | "reasoning" | "routine" | undefined;
+    choice?: "advanced" | "routine" | "reasoning" | undefined;
     confidence?: number | undefined;
 } | undefined>;
 
