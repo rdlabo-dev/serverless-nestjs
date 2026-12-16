@@ -1,3 +1,4 @@
+export { defineRestrictions, resourceSet } from './restrictions.js';
 import { createSession } from './workspace-session.js';
 import { type TokenForm, type TokenOptions } from './workspace-policy.js';
 export {
@@ -10,6 +11,7 @@ export {
 } from './workspace-policy.js';
 
 interface Capabilities {
+  restriction?: string;
   canWrite: boolean;
   canIssue: boolean;
 }
@@ -25,6 +27,7 @@ export interface WorkspaceApproval {
   expiresAt: number;
 }
 export interface WorkspaceConnections {
+  choices?: unknown;
   endpoint: string;
   approvalMinutes: number;
   tokenOptions: TokenOptions | null;
@@ -32,6 +35,8 @@ export interface WorkspaceConnections {
   pending: readonly WorkspaceApproval[];
 }
 export interface WorkspaceConsent extends Capabilities {
+  requestedScopes?: readonly string[];
+  choices?: unknown;
   clientId: string;
   clientName: string;
   redirectUri: string;
@@ -73,7 +78,7 @@ export interface WorkspaceClient {
   open(fragment?: string): Promise<void>;
   close(): void;
   refresh(): Promise<void>;
-  decide(allow: boolean): Promise<string | undefined>;
+  decide(allow: boolean, restriction?: string): Promise<string | undefined>;
   copyUrl(): Promise<void>;
   withIssuer(show: (issuer: TokenIssuer) => Promise<unknown>): Promise<void>;
   revoke(connection: WorkspaceConnection): Promise<void>;
@@ -100,9 +105,9 @@ export function createWorkspaceClient<User extends object>(
     async refresh() {
       await active?.refresh();
     },
-    async decide(allow) {
+    async decide(allow, restriction) {
       const session = active;
-      const url = await session?.decide(allow);
+      const url = await session?.decide(allow, restriction);
       return active === session ? url : undefined;
     },
     async copyUrl() {

@@ -160,7 +160,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     resource = origin + path;
   const call = (secret, input) =>
     fetch(path, {
-      headers: { authorization: 'Bearer ' + secret },
+      headers: { authorization: 'Bearer ' + secret, 'test-restricted': '1' },
       ...(input && { method: 'POST', body: JSON.stringify(input) }),
     });
   const manage = (body, extra = {}) =>
@@ -169,6 +169,17 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
   const settings = await (await manage()).json();
+  for (const restriction of [undefined, 'invalid']) {
+    assert.equal(
+      (
+        await manage(
+          { action: 'issue', requestId: crypto.randomUUID(), write: false, label: 'test', restriction },
+          { 'test-restricted': '1' },
+        )
+      ).status,
+      400,
+    );
+  }
   assert.equal(settings.endpoint, resource);
   assert.deepEqual(settings.tokenOptions.lifetimes, [7, 30, 90, 'never']);
   assert.equal(settings.tokenOptions.canWrite, true);
@@ -201,7 +212,10 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
   const created = await replies.find((r) => r.ok).json();
   assert.equal((await (await manage()).json()).tokens.filter((t) => t.label === 'one').length, 1);
-  assert.equal((await manage({ action: 'revokeToken', id: created.id }, { 'test-invalid': '1' })).status, 200);
+  assert.equal(
+    (await manage({ action: 'revokeToken', id: created.id }, { 'test-invalid': '1' })).status,
+    200,
+  );
   assert.equal((await manage(once)).status, 409);
   const issuePersonal = (lifetime) =>
     manage({ action: 'issue', requestId: crypto.randomUUID(), label: 'read', write: false, lifetime });
@@ -297,6 +311,10 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
       }),
   );
   const query = decodeURIComponent(new URL(consent.headers.get('location')).hash.slice(1));
+  const specific = query.replace('workspace.read', 'workspace.read+catalog.read');
+  assert.equal((await manage({ action: 'describe', query: specific })).status, 403);
+  const requested = await manage({ action: 'describe', query: specific }, { 'test-restricted': '1' });
+  assert.ok((await requested.json()).scope.includes('catalog.read'));
   const description = await (await manage({ action: 'describe', query })).json();
   assert.equal(description.redirectUri, redirect_uri);
   assert.equal(
@@ -305,7 +323,9 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   );
   const denied = await (await manage({ action: 'deny', query }, { 'test-invalid': '1' })).json();
   assert.equal(new URL(denied.redirectTo).searchParams.get('error'), 'access_denied');
-  const { redirectTo } = await (await manage({ action: 'allow', query })).json();
+  const { redirectTo } = await (
+    await manage({ action: 'allow', query, restriction: 'inventory' }, { 'test-restricted': '1' })
+  ).json();
   const code = new URL(redirectTo).searchParams.get('code');
   const token = async (fields) => {
     const response = await fetch('/oauth/token', {
@@ -334,37 +354,67 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   assert.deepEqual(await (await call(next.access_token, selection)).json(), { approved: false });
   const delegated = await fetch('/mcp/workspace/tokens', {
     method: 'POST',
-    headers: { authorization: 'Bearer ' + next.access_token, 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer ' + next.access_token,
+      'content-type': 'application/json',
+      'test-restricted': '1',
+    },
     body: JSON.stringify({ label: 'delegated', expiresAt: Date.now() + 60000, scopes: ['workspace.read'] }),
   });
   assert.equal(delegated.status, 201);
   const child = await delegated.json();
-  assert.equal((await call(child.secret)).status, 200);
+  assert.equal((await (await call(child.secret)).json()).restriction, 'inventory');
+  assert.equal((await (await call(next.access_token)).json()).restriction, 'inventory');
+  assert.equal((await (await manage()).json()).grants[0].restriction, 'inventory');
+  const pat = await (
+    await manage(
+      {
+        action: 'issue',
+        requestId: crypto.randomUUID(),
+        write: false,
+        label: 'limited',
+        restriction: 'inventory',
+      },
+      { 'test-restricted': '1' },
+    )
+  ).json();
+  assert.equal((await (await call(pat.secret)).json()).restriction, 'inventory');
   const { grants } = await (await manage()).json();
-  assert.equal((await manage({ action: 'revokeGrant', id: grants[0].id }, { 'test-invalid': '1' })).status, 200);
+  assert.equal(
+    (await manage({ action: 'revokeGrant', id: grants[0].id }, { 'test-invalid': '1' })).status,
+    200,
+  );
   assert.equal((await call(next.access_token)).status, 401);
   assert.equal((await call(child.secret)).status, 401);
 });
 
 test('workspace records successful token use at dispatch without losing completed operations', async (t) => {
   const { fetch } = await worker(t, './workspace-worker.mjs');
-  const manage = (body) => fetch('/user/mcp', {
-    headers: { 'test-session': 'alice', 'test-short': '1', 'content-type': 'application/json' },
-    ...(body && { method: 'POST', body: JSON.stringify(body) }),
-  });
-  const issue = (lifetime) => manage({
-    action: 'issue', requestId: crypto.randomUUID(), write: false, label: 'reader', lifetime,
-  });
+  const manage = (body) =>
+    fetch('/user/mcp', {
+      headers: { 'test-session': 'alice', 'test-short': '1', 'content-type': 'application/json' },
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    });
+  const issue = (lifetime) =>
+    manage({
+      action: 'issue',
+      requestId: crypto.randomUUID(),
+      write: false,
+      label: 'reader',
+      lifetime,
+    });
   const settings = async () => (await manage()).json();
   assert.equal((await issue(90)).status, 400);
   const before = Date.now();
   const { id, secret } = await (await issue(0.25)).json();
-  const record = async () => (await settings()).tokens.find(token => token.id === id);
+  const record = async () => (await settings()).tokens.find((token) => token.id === id);
   const { expiresAt } = await record();
   assert.ok(expiresAt >= before + 21600000 && expiresAt <= Date.now() + 21600000);
-  const use = (mode) => fetch('/mcp/workspace/', {
-    method: 'POST', headers: { authorization: 'Bearer ' + secret, 'test-operation': mode },
-  });
+  const use = (mode) =>
+    fetch('/mcp/workspace/', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + secret, 'test-operation': mode },
+    });
   for (const mode of ['throw', 'reject', 'slow']) {
     const response = await use(mode);
     assert.equal(response.status, 201, mode);
@@ -379,12 +429,13 @@ test('workspace records successful token use at dispatch without losing complete
 
   const issuedAt = Date.now();
   const second = await (await issue()).json();
-  const latest = async () => (await settings()).tokens.find(token => token.id === second.id);
+  const latest = async () => (await settings()).tokens.find((token) => token.id === second.id);
   const defaultExpiry = (await latest()).expiresAt;
   assert.ok(defaultExpiry >= issuedAt + 2 * 86400000 && defaultExpiry <= Date.now() + 2 * 86400000);
-  const expire = () => fetch('/mcp/workspace/', {
-    headers: { authorization: 'Bearer ' + second.secret, 'test-operation': 'expire' },
-  });
+  const expire = () =>
+    fetch('/mcp/workspace/', {
+      headers: { authorization: 'Bearer ' + second.secret, 'test-operation': 'expire' },
+    });
   assert.equal((await expire()).status, 201);
   assert.ok((await latest()).expiresAt <= Date.now());
   assert.equal((await expire()).status, 401);

@@ -8,6 +8,7 @@ import OAuthProvider, {
 import {
   grant,
   snapshot,
+  readVersion,
   validId,
   type Access,
   type Policy,
@@ -28,6 +29,7 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
       access: { context: C; permissions: readonly string[]; identity: Identity },
     ) => Promise<Response>;
   };
+  restrictions?: Policy<C, P>['restrictions'];
   permissions?: Policy<C, P>['permissions'];
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
   storage?(env: Env): TokenStore;
@@ -48,7 +50,7 @@ export function workersGrant(principal: Principal, credentialVersion: string) {
 export function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(
   options: WorkersAuthOptions<Env, C, P>,
 ) {
-  const { mcp, authorize, permissions, storage: configure, ...provider } = options;
+  const { mcp, authorize, restrictions, permissions, storage: configure, ...provider } = options;
   if (mcp.authorization !== 'manual')
     throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
@@ -58,7 +60,11 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   const required = provider.requiredScopes ?? [];
   if (configure && required.includes('tokens.issue'))
     throw new TypeError('Personal tokens cannot require tokens.issue');
-  const policy = (env: Env) => ({ permissions, authorize: (p: Principal) => authorize(p, env) });
+  const policy = (env: Env) => ({
+    permissions,
+    restrictions,
+    authorize: (p: Principal) => authorize(p, env),
+  });
   const tokens = (env: Env) =>
     configure &&
     personalTokens(
@@ -115,17 +121,19 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
           // carry the verified token record from resolveExternalToken.
           let identity: Identity;
           if (auth.userId) {
-            const { tenantId, scopeId, grantId, credentialVersion } = props as Pick<
+            const { tenantId, scopeId, grantId, credentialVersion, restriction } = props as Pick<
               Principal,
               'tenantId' | 'scopeId'
             > & {
               grantId?: string;
+              restriction?: string;
               credentialVersion: string;
             };
             identity = {
               principal: { userId: auth.userId, tenantId, scopeId },
-              credentialVersion,
+              credentialVersion: readVersion(credentialVersion, restriction),
               scopes: auth.scope,
+              restriction,
               clientId: auth.clientId,
               grantId,
               expiresAt: auth.expiresAt === undefined ? undefined : auth.expiresAt * 1000,

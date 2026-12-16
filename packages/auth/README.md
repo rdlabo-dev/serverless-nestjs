@@ -383,3 +383,40 @@ For custom stores, keep `get` and `list(owner)` limited to live records.
 Only `list(owner, true)` may include recently expired personal tokens.
 An optional `recordTokenUse(id, at)` receives the token ID and a Unix timestamp
 in milliseconds. Preserve the latest timestamp if requests finish out of order.
+
+### Narrow a workspace connection
+
+Set `restrictions.choices(context)` to return the signed-in user's choices and
+`restrictions.apply(context, restriction, scopes)` to validate the selected
+string and return a **new, narrower** context or null. This makes the selection
+mandatory for new grants and personal tokens. Validate against current access
+both at consent and on each call. Never use a restriction to widen scopes.
+Existing credentials without a selection keep their original access.
+The client exposes choices on connections and consent. Pass the selection to
+`issuer.issue({ ...form, restriction })` or `client.decide(true, restriction)`.
+Refreshes and delegated tokens preserve the selection. Use identifiers only,
+as the selection also appears in the authenticated connection listing.
+
+The same policy is enforced by `createAuth`, the Workers OAuth provider and the
+workspace handler. Use `defineRestrictions(parseSelection, parseChoices)` from
+the client or root entry point to share validation between UI and server. The
+contract encodes a validated selection as JSON, decodes stored values, and
+adapts typed rules via `contract.policy({ choices, apply, contains, scopes })`.
+Treat the selection as untrusted input. Keep parsers synchronous and reject
+unknown fields. Return null to deny access. An unconfigured resource rejects
+credentials carrying restrictions.
+
+Additional workspace OAuth scopes must appear both in the policy's `scopes`
+and the current principal's permissions. The base `workspace.read` is still
+required. The application enforces the intersection of the selection and
+current scopes in `apply`. For a child token, omit `restriction` to inherit
+the original selection. A different selection must pass validation and
+`contains(parent, child)` must prove it is a subset. Child scopes and lifetime
+remain bounded by the grant. Keep the credential version namespace separate
+from the reserved `restricted-v1:` prefix.
+
+Use `resourceSet(context.projectIds, selection.projectIds)` in `apply` after
+parsing IDs. It returns a read-only set or null for an empty selection,
+duplicates or any unavailable ID. Filter the current context using `set.has(id)`.
+In `contains`, use `resourceSet(parent.projectIds, child.projectIds) !== null`
+alongside your permission comparison. Numeric and string IDs remain distinct.

@@ -16,10 +16,13 @@ Public
 - Policy
 - Principal
 - ResourceAuth
+- Restrictions
 - TokenInput
 - TokenOptions
 - TokenStore
 - createAuth
+- defineRestrictions
+- resourceSet
 
 ## @agent-inside/auth/cloudflare
 
@@ -53,6 +56,8 @@ Public
 - WorkspaceScope
 - WorkspaceState
 - createWorkspaceClient
+- defineRestrictions
+- resourceSet
 - workspacePolicy
 - workspaceRoutes
 
@@ -104,9 +109,11 @@ export interface WorkspaceStore {
 }
 
 // client.d.ts
+export { defineRestrictions, resourceSet } from './restrictions.js';
 import { type TokenForm, type TokenOptions } from './workspace-policy.js';
 export { WorkspaceScope, workspacePolicy, workspaceRoutes, type TokenForm, type TokenOptions, type TokenLifetime, } from './workspace-policy.js';
 interface Capabilities {
+    restriction?: string;
     canWrite: boolean;
     canIssue: boolean;
 }
@@ -129,6 +136,7 @@ export interface WorkspaceApproval {
     expiresAt: number;
 }
 export interface WorkspaceConnections {
+    choices?: unknown;
     endpoint: string;
     approvalMinutes: number;
     tokenOptions: TokenOptions | null;
@@ -136,6 +144,8 @@ export interface WorkspaceConnections {
     pending: readonly WorkspaceApproval[];
 }
 export interface WorkspaceConsent extends Capabilities {
+    requestedScopes?: readonly string[];
+    choices?: unknown;
     clientId: string;
     clientName: string;
     redirectUri: string;
@@ -176,7 +186,7 @@ export interface WorkspaceClient {
     open(fragment?: string): Promise<void>;
     close(): void;
     refresh(): Promise<void>;
-    decide(allow: boolean): Promise<string | undefined>;
+    decide(allow: boolean, restriction?: string): Promise<string | undefined>;
     copyUrl(): Promise<void>;
     withIssuer(show: (issuer: TokenIssuer) => Promise<unknown>): Promise<void>;
     revoke(connection: WorkspaceConnection): Promise<void>;
@@ -201,6 +211,7 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
             identity: Identity;
         }) => Promise<Response>;
     };
+    restrictions?: Policy<C, P>['restrictions'];
     permissions?: Policy<C, P>['permissions'];
     authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
     storage?(env: Env): TokenStore;
@@ -222,10 +233,11 @@ export { createWorkersWorkspace, WorkspaceScope, type WorkspaceOptions } from '.
 export type { WorkspaceStore, WorkspaceRecord, PendingAction } from './approvals.js';
 
 // index.d.ts
+export { defineRestrictions, resourceSet } from './restrictions.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { session, type Identity, type Policy, type Principal } from './policy.js';
 export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
-export type { Identity, Access, Policy, Principal } from './policy.js';
+export type { Identity, Access, Policy, Principal, Restrictions } from './policy.js';
 export interface OAuthVerifier {
     issuer: string;
     verify(token: string, resource: string): Promise<Identity | null>;
@@ -297,6 +309,7 @@ export interface Principal {
     readonly scopeId: string | null;
 }
 export interface Identity {
+    restriction?: string;
     credentialVersion: string;
     principal: Principal;
     scopes: readonly string[];
@@ -310,7 +323,12 @@ export interface Access<C extends object, P extends string = string> {
     accessVersion: string;
     credentialVersion?: string;
 }
+export interface Restrictions<C extends object> {
+    apply(context: C, value: string, permissions: readonly string[]): C | null;
+    contains?(parent: string, child: string): boolean;
+}
 export interface Policy<C extends object, P extends string = string> {
+    restrictions?: Restrictions<C>;
     permissions?: {
         isPermission(value: string): value is P;
     };
@@ -327,6 +345,25 @@ export declare function session<C extends object>(policy: Policy<C>, input: Prin
     } | null>;
 };
 
+// restrictions.d.ts
+export declare function defineRestrictions<Selection extends object, Choices>(parse: (input: unknown) => Selection | null, parseChoices: (input: unknown) => Choices | null): {
+    decode: (value: string) => Selection | null;
+    encode(value: Selection): string;
+    choices(input: unknown): Choices | null;
+    policy<C extends object>(rules: {
+        scopes?: readonly string[];
+        choices(context: C, requested: readonly string[]): Choices;
+        apply(context: C, selection: Selection, scopes: readonly string[]): C | null;
+        contains?(parent: Selection, child: Selection): boolean;
+    }): {
+        choices: (context: C, requested: readonly string[]) => Choices;
+        scopes: readonly string[] | undefined;
+        apply(context: C, value: string, scopes: readonly string[]): C | null;
+        contains(parent: string, child: string): boolean;
+    };
+};
+export declare function resourceSet<Id extends string | number>(available: readonly Id[], requested: readonly Id[]): ReadonlySet<Id> | null;
+
 // tokens.d.ts
 import { type Policy, type Principal, type Identity } from './policy.js';
 export interface Delegation {
@@ -339,6 +376,7 @@ export interface TokenOptions {
     activeScopes?(parent: Delegation): Promise<readonly string[] | null>;
 }
 export interface TokenInput {
+    restriction?: string;
     principal: Principal;
     scopes: readonly string[];
     label: string;
@@ -358,19 +396,20 @@ export interface TokenStore {
     list(principal: Principal): Promise<readonly PersonalToken[]>;
 }
 export declare function personalTokens<C extends object>(options: TokenOptions, resource: string, policy: Policy<C>): {
-    issue({ principal, scopes, label, expiresAt }: TokenInput): Promise<{
+    issue({ principal, scopes, label, expiresAt, restriction }: TokenInput): Promise<{
         id: string;
         secret: string;
     }>;
     list(principal: Principal): Promise<PersonalToken[]>;
     revoke(principal: Principal, id: string): Promise<void>;
     verify(secret: string): Promise<{
+        credentialVersion: string;
         expiresAt: number | undefined;
         lastUsedAt?: number;
-        credentialVersion: string;
         id: string;
         resource: string;
         parent?: Delegation;
+        restriction?: string;
         principal: Principal;
         scopes: readonly string[];
         label: string;
@@ -425,6 +464,7 @@ export interface TokenDurations {
     readonly defaultDays: number;
 }
 export interface TokenForm {
+    restriction?: string;
     label: string;
     write: boolean;
     lifetime: TokenLifetime;
@@ -438,7 +478,7 @@ export interface TokenOptions {
 
 // workspace.d.ts
 import { type WorkspaceStore } from './approvals.js';
-import { type Principal } from './policy.js';
+import { type Restrictions, type Principal } from './policy.js';
 import { WorkspaceScope, type TokenDurations } from './workspace-policy.js';
 export interface WorkspaceOptions<C extends object> {
     resource: string;
@@ -446,6 +486,10 @@ export interface WorkspaceOptions<C extends object> {
     managementPath: string;
     allowNonExpiringTokens?: boolean;
     tokenDurations?: TokenDurations;
+    restrictions?: Restrictions<C> & {
+        choices(context: C, requested: readonly string[]): unknown;
+        scopes?: readonly string[];
+    };
     store: WorkspaceStore;
     authorize(principal: Principal): Promise<{
         context: C;

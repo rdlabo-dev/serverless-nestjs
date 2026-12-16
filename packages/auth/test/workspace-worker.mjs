@@ -31,6 +31,13 @@ const options = {
   },
 };
 const workspace = createWorkspaceHandler(options);
+const restricted = createWorkspaceHandler({ ...options,
+  restrictions: {
+    scopes: ['catalog.read'],
+    choices: () => ['inventory'],
+    apply: (context, restriction) => restriction === 'inventory' ? { ...context, restriction } : null,
+  },
+});
 const shortLived = createWorkspaceHandler({
   ...options,
   tokenDurations: { days: [0.25, 2, 14], defaultDays: 2 },
@@ -50,6 +57,8 @@ const runtime = {
       );
     },
     async insert(key, owner, data) {
+      if (data.restriction && data.credentialVersion === membership)
+        throw new Error('An old server would accept this limited token without restrictions');
       if (records.has(key)) return false;
       records.set(key, data);
       return true;
@@ -81,7 +90,7 @@ const runtime = {
         ? [WorkspaceScope.Read]
         : scopeId === "reader"
           ? [WorkspaceScope.Read, WorkspaceScope.Issue]
-          : Object.values(WorkspaceScope);
+          : [...Object.values(WorkspaceScope), 'catalog.read'];
     return userId === "alice"
       ? { context: { userId }, credentialVersion: membership, permissions }
       : null;
@@ -93,7 +102,7 @@ export default {
     if (path !== workspace.managementPath && !workspace.paths.includes(path))
       return new Response(null, { status: 404 });
     membership = request.headers.get("test-membership") ?? "1";
-    const handler = request.headers.has("test-invalid") ? invalidDurations
+    const handler = request.headers.has("test-restricted") ? restricted : request.headers.has("test-invalid") ? invalidDurations
       : request.headers.has("test-short") ? shortLived : workspace;
     let finish;
     const response = await handler.handle(request, {

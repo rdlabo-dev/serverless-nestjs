@@ -31,6 +31,7 @@ export interface TokenDurations {
   readonly defaultDays: number;
 }
 export interface TokenForm {
+  restriction?: string;
   label: string;
   write: boolean;
   lifetime: TokenLifetime;
