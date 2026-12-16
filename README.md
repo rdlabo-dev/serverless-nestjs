@@ -86,14 +86,14 @@ function’s type hints and docstring to describe the tool to your provider.
 ```python
 from agent_inside import Agent
 
-async def compare(db, provider):
+async def compare(db, model):
     def stock(sku: str) -> int:
         """Count bottles on hand by SKU."""
         return db.execute(
             "SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)
         ).fetchone()[0]
 
-    agent = Agent(model=provider, tools=[stock])
+    agent = Agent(model=model, tools=[stock])
     return await agent.run("赤と白の在庫をそれぞれ教えて")
 ```
 

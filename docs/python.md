@@ -45,14 +45,18 @@ operating system and architecture.
 
 ## Connect application code
 
-Pass an authorized database connection and your provider to a function
+Use `Agent(model)` or `Agent(model=model)`. Replace the old `provider=` keyword with
+`model=`. Pass `None` explicitly for recovery without a model. If a turn needs
+generation, `Agent(None)` raises a `TypeError` at that point.
+
+Pass an authorized database connection and your model to a function
 like this one. The tool description and type hints become its schema.
 Keep credentials and tenant selection inside your application.
 
 ```python
 from agent_inside import Agent
 
-async def ask_stock(db, provider, question):
+async def ask_stock(db, model, question):
     def stock(sku: str) -> int:
         """Count bottles on hand for one SKU."""
         row = db.execute(
@@ -61,7 +65,7 @@ async def ask_stock(db, provider, question):
         ).fetchone()
         return row[0]
 
-    result = await Agent(model=provider, tools=[stock]).run(question)
+    result = await Agent(model=model, tools=[stock]).run(question)
     if result.finish_reason != "completed":
         raise RuntimeError(result.finish_reason)
     return result.text
@@ -74,13 +78,13 @@ Return JSON-compatible values and copy mutable buffers before returning.
 
 After installing the wheel, install the optional HTTP client with
 `python -m pip install 'httpx>=0.27,<1'`. Only the providers module needs it.
-For example, pass this provider to `ask_stock` above.
+For example, pass this model to `ask_stock` above.
 
 ```python
 import os
 from agent_inside.providers import openai_compatible
 
-provider = openai_compatible(
+model = openai_compatible(
     base_url="https://openrouter.ai/api/v1",
     api_key=os.environ["OPENROUTER_API_KEY"],
     model=os.environ["OPENROUTER_MODEL"],
