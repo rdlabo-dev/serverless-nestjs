@@ -3,8 +3,9 @@ on:
   workflow_call:
   pull_request:
     paths:
-      - 'runtime/turn/**'
-      - 'packages/core/src/loop/prompts.ts'
+      - 'runtime/**'
+      - 'sdk/python/**'
+      - 'examples/python/**'
       - 'test/fixtures/tool-contract/**'
       - 'package.json'
       - 'LICENSE'
@@ -45,8 +46,9 @@ jobs:
           fi
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
-          maturin build --release --locked --manifest-path runtime/turn/Cargo.toml \
-            --interpreter python --out wheels "$@"
+          cd sdk/python
+          maturin build --release --locked \
+            --interpreter python --out ../../wheels "$@"
       - name: Verify the installed wheel with and without the chat extra
         run: |
           python -m venv "$RUNNER_TEMP/consumer"
@@ -68,13 +70,13 @@ jobs:
               assert 'macosx_' in wheel.name and wheel.name.endswith('_arm64.whl')
           assert 'chat' in dist.metadata.get_all('Provides-Extra', [])
           PY
-          python -I runtime/turn/inventory.py
-          python -I runtime/turn/test_agent.py
-          python -I runtime/turn/recovery.py
+          python -I examples/python/inventory.py
+          python -I sdk/python/tests/test_agent.py
+          python -I examples/python/recovery.py
           python -m pip install "$1[chat]"
           python -m pip check
           python -I -c 'import httpx'
-          python -I runtime/turn/test_openai_compatible.py
+          python -I sdk/python/tests/test_openai_compatible.py
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ runner.os == 'Linux' && 'linux' || 'macos' }}

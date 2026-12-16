@@ -28,11 +28,11 @@ jobs:
         with:
           node-version: 26.15.0
           cache: npm
-          cache-dependency-path: examples/serverless-nestjs/package-lock.json
-      - run: npm ci --prefix examples/serverless-nestjs
-      - run: npm run build --prefix examples/serverless-nestjs
-      - run: node examples/serverless-nestjs/test/lambda.mjs
+          cache-dependency-path: examples/typescript/serverless-nestjs/package-lock.json
+      - run: npm ci --prefix examples/typescript/serverless-nestjs
+      - run: npm run build --prefix examples/typescript/serverless-nestjs
+      - run: node examples/typescript/serverless-nestjs/test/lambda.mjs
       - run: npm ci
       - run: node scripts/install-nest-example.mjs
-      - run: npm run build:inventory --prefix examples/serverless-nestjs
-      - run: ENABLE_INVENTORY=1 node examples/serverless-nestjs/test/lambda.mjs
+      - run: npm run build:inventory --prefix examples/typescript/serverless-nestjs
+      - run: ENABLE_INVENTORY=1 node examples/typescript/serverless-nestjs/test/lambda.mjs

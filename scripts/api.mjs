@@ -5,10 +5,10 @@ import ts from 'typescript';
 const write = process.argv.includes('--write');
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 const read = (file) => readFileSync(file, 'utf8');
-const packages = readdirSync('packages').sort();
+const packages = readdirSync('sdk/typescript').sort();
 if (write) mkdirSync('test/api', { recursive: true });
 for (const name of packages) {
-  const dir = resolve('packages', name);
+  const dir = resolve('sdk/typescript', name);
   const pkg = JSON.parse(read(dir + '/package.json'));
   const entries = Object.entries(pkg.exports).map(([key, value]) => [
     pkg.name + key.slice(1),

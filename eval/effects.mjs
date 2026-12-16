@@ -7,8 +7,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { createMcpServer } from '@agent-inside/mcp';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import * as core from '@agent-inside/core/tools';
-import { lockedStore } from '../packages/core/test/action-fixture.mjs';
-import { offlineProvider } from '../examples/support/local-provider.mjs';
+import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
+import { offlineProvider } from '../examples/typescript/support/local-provider.mjs';
 
 const scenarios = {
   cancel: '解約したらどうなる？', quote: '予約を4人に変更したら？', update: '予約を4人に変更して',

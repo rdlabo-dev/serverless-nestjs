@@ -6,14 +6,14 @@ import { createAgent } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
-import { connect, localAuth, principal } from '../examples/support/local-auth.mjs';
-import { Permission, permissions, tools } from '../examples/support/staff-tools.mjs';
-import { inventoryScreen, history } from '../examples/screen.mjs';
+import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
+import { Permission, permissions, tools } from '../examples/typescript/support/staff-tools.mjs';
+import { inventoryScreen, history } from '../examples/typescript/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { actionSdk, lockedStore } from '../packages/core/test/action-fixture.mjs';
+import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 
 test('chat and MCP use the current listener’s library on each request', () => {
-  const output = execFileSync(process.execPath, ['examples/music.mjs'], {
+  const output = execFileSync(process.execPath, ['examples/typescript/music.mjs'], {
     cwd: new URL('../', import.meta.url),
     encoding: 'utf8',
   });
@@ -24,7 +24,7 @@ test('chat and MCP use the current listener’s library on each request', () => 
 });
 
 test('a second permissioned read works offline without changing the model or MCP handler', () => {
-  const output = execFileSync(process.execPath, ['examples/shared.mjs', 'shortage'], {
+  const output = execFileSync(process.execPath, ['examples/typescript/shared.mjs', 'shortage'], {
     cwd: new URL('../', import.meta.url),
     encoding: 'utf8',
   });
@@ -335,7 +335,7 @@ test('MCP advertises the date inputs it can resolve in the configured time zone'
 });
 
 test('the shared playground retains permissions when starting a new thread', () => {
-  const output = execFileSync(process.execPath, ['examples/playground.mjs', '--shared', 'shortage'], {
+  const output = execFileSync(process.execPath, ['examples/typescript/playground.mjs', '--shared', 'shortage'], {
     cwd: new URL('../', import.meta.url), encoding: 'utf8', input: 'red\n/new\nblue\n/exit\n', env: {},
   });
   assert.match(output, /"missing":8.*New conversation.*"missing":12/s);

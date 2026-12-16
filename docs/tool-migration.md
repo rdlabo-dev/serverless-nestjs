@@ -33,13 +33,13 @@ deprecation period, compatibility adapter or intermediate package release.
    NestJS and OpenTelemetry keep their existing APIs. Check any custom
    auth store and delegation code. Preserve resource restrictions, validate
    them against current membership and reject grants you cannot enforce.
-   See [Auth](../packages/auth/README.md) for consent and OAuth step-up.
+   See [Auth](../sdk/typescript/auth/README.md) for consent and OAuth step-up.
 4. Check every MCP key against `^[A-Za-z0-9._-]{1,128}$`. Names are
    case-sensitive. Rename invalid keys in client calls, tool annotations
    and allowlists together. Include the eight characters of `preview_` in
    the limit. Keep old names on workers draining older operations.
    Reuse the MCP server across requests. Review the default limit of 100
-   calls per second and [wire behavior](../packages/mcp/README.md#wire-behavior).
+   calls per second and [wire behavior](../sdk/typescript/mcp/README.md#wire-behavior).
 5. Verify where routing data may go. An independent reviewer now handles
    review only. Classification uses the primary connection. Move explicit
    classification to `defineProvider({ ...options, decide })` if a wrapper
@@ -121,9 +121,9 @@ export const tools = createToolCatalog({
 });
 ```
 
-Use `{ getStock, updateStock }` directly only when catalog permissions are unnecessary. Every catalog entry requires a nonempty permission list. All listed permissions must be granted. Use the protected map with [agent authentication](../packages/auth/README.md) or [MCP authentication](../packages/mcp/README.md). Check target ownership in the service on every call.
+Use `{ getStock, updateStock }` directly only when catalog permissions are unnecessary. Every catalog entry requires a nonempty permission list. All listed permissions must be granted. Use the protected map with [agent authentication](../sdk/typescript/auth/README.md) or [MCP authentication](../sdk/typescript/mcp/README.md). Check target ownership in the service on every call.
 
-For an owner-bound catalog use `createToolCatalog(entries, { visible, authorize })`. Update callbacks to read `rule.permissions`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../packages/mcp/README.md#host-approval).
+For an owner-bound catalog use `createToolCatalog(entries, { visible, authorize })`. Update callbacks to read `rule.permissions`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../sdk/typescript/mcp/README.md#host-approval).
 
 ### Choose who may explore a change
 
@@ -161,4 +161,4 @@ During rollback, route unfinished operations to the runtime that created them.
 If that worker is unavailable, retain the record and check the business ledger.
 Never treat a failed lookup as a new request. See [rolling upgrades](execution.md#rolling-upgrades).
 
-See the [confirmation and recovery guide](confirmation.md) and [offline approval example](../examples/approval.mjs) for the full request and resume flow.
+See the [confirmation and recovery guide](confirmation.md) and [offline approval example](../examples/typescript/approval.mjs) for the full request and resume flow.

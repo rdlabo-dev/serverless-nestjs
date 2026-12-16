@@ -65,9 +65,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { fileThreads } from './examples/file-threads.mjs';
-import { tools } from './examples/support/inventory.mjs';
-import { localProvider as provider } from './examples/support/local-provider.mjs';
+import { fileThreads } from './examples/typescript/file-threads.mjs';
+import { tools } from './examples/typescript/support/inventory.mjs';
+import { localProvider as provider } from './examples/typescript/support/local-provider.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'stock-'));
 async function connect() {
@@ -83,7 +83,7 @@ try {
 }
 ```
 
-Expect `completed true`. The [Node file store](../examples/file-threads.mjs)
+Expect `completed true`. The [Node file store](../examples/typescript/file-threads.mjs)
 uses atomic file replacement with one writer and a versioned snapshot string.
 It stores plaintext. For production, control retention, protect stored data
 and coordinate writers across processes. Persist [usage](usage.md) separately.

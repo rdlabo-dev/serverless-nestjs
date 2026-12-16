@@ -22,7 +22,7 @@ below are proposed, not measured results.
    Record the revision, commands, expected and observed outcomes in the PR.
 4. For a gap, identify the owner before changing code. An app owns its rules
    and permissions. An adapter owns transport and disclosure. A portable
-   runtime decision belongs in the [Rust turn core](../runtime/turn/BOUNDARIES.md).
+   runtime decision belongs in the [Rust turn core](../runtime/BOUNDARIES.md).
    Model interpretation errors require separate evidence from runtime errors.
 
 ## Implementation order
@@ -37,7 +37,7 @@ Extend [grading tests](grade.test.mjs) and reuse the scripted providers in
 [replay](replay.mjs). Keep the 12 routing questions and their denominator
 unchanged. Exercise the AI SDK and direct Workers paths where supported.
 
-- **Subscription.** The [existing intent test](../packages/core/test/intent.test.mjs)
+- **Subscription.** The [existing intent test](../sdk/typescript/core/test/intent.test.mjs)
   covers a reviewer catching a wrong proposal. Now ask “What happens if
   I cancel?”, read the plan, script a mistaken cancellation proposal and
   have the reviewer accept it. The host requires explicit confirmation.
@@ -83,8 +83,8 @@ in-app reviewer. A policy enforced only by the fixture is a host guarantee.
 ### 3. Check consequences, interruption and handoff
 
 Build on [approval fixtures](../test/fixtures/tool-contract/approval.v1.json),
-[recovery](../packages/core/test/durable.test.mjs), [steering](../packages/core/test/execution.test.mjs)
-and [MCP tests](../packages/mcp/test/server.test.mjs). Reuse the existing
+[recovery](../sdk/typescript/core/test/durable.test.mjs), [steering](../sdk/typescript/core/test/execution.test.mjs)
+and [MCP tests](../sdk/typescript/mcp/test/server.test.mjs). Reuse the existing
 changed-preview, duplicate-approval and lost-response cases as controls.
 
 - **Travel.** “Book under ¥20,000 including fees.” Change a ¥19,500 quote
@@ -145,13 +145,13 @@ changes which details can be shared. Do not count renamed cases as new coverage.
 Run `npm ci` once and `npm run build` after runtime edits. Run the affected
 suite first, then `npm run conformance` and `npm run verify`. The MCP package
 tests run under workspace verification. For shared policy changes, rerun
-the [native and binding checks](../runtime/turn/README.md#reproduce) on
+the [native and binding checks](../runtime/README.md#reproduce) on
 supported paths and document unsupported combinations.
 
 ```sh
 node --test eval/grade.test.mjs
 node --test test/shared.test.mjs test/conformance.test.mjs
-node --test packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs
+node --test sdk/typescript/core/test/durable.test.mjs sdk/typescript/core/test/execution.test.mjs
 npm run --silent eval > /tmp/assistant-replay.json
 ```
 

@@ -4,7 +4,7 @@ import { createAgent as createWorkersAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { tool, createToolCatalog } from '@agent-inside/core/tools';
 import { z } from 'zod';
-import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
+import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
 export const scenarios = ['limit', 'over', 'temporary', 'store', 'date', 'guests', 'rise', 'lost'];
