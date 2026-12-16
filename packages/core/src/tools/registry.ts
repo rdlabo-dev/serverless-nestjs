@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
+import { inspectAction, type ToolPreview } from './preview.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
@@ -9,7 +10,7 @@ import type { SchemaView } from './schema.js';
 import { dispatchCall, toolOutcomes } from './arguments.js';
 import { actionStart, consumeApproval, modelOutput, readGrants, type ToolContext } from './terminal.js';
 import { checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
-import { bindOperation, ToolKind, type Operation } from './define.js';
+import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
@@ -32,6 +33,7 @@ export interface PortableRead<C extends object, R, Protected extends boolean = b
 > {
   readonly [readInput]?: { schema: S; value: Value };
   readonly [readDefinition]: {
+    [previewRead]?: boolean;
     description: string;
     inputSchema: ToolInput;
     prepare?(
@@ -78,6 +80,7 @@ export function guardReads(
           title: entry.title,
           description: source.description,
           inputSchema: bound.schema,
+          [previewRead]: source[previewRead],
           async execute(args: unknown, request: ToolContext<unknown>) {
             const checked = await prepare(args as Record<string, unknown>, request.context as object, request.abortSignal);
             if ('blocked' in checked) return checked.blocked;
@@ -189,6 +192,7 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     | { kind: 'proposal'; paginate?: never; outputSchema?: never },
     { kind: K }
   > & {
+    [previewRead]?: boolean;
     /** Human-readable label for app and MCP displays. */
     title?: string;
     description: string;
@@ -239,6 +243,26 @@ export function tool(options: object): unknown {
       finalOutput(execute(input, request), request.abortSignal);
   }
   return register(definition);
+}
+
+/** Register this read only where the preview display is safe to disclose. */
+export function previewOf<C extends object>(
+  action: PortableAction<C>,
+): PortableRead<C, Omit<ToolPreview, 'revision'>, false> {
+  const source = definitions.get(action);
+  if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
+    throw new TypeError('Expected an action with a preview before catalog registration');
+  return register({
+    kind: ToolKind.Read,
+    [previewRead]: true,
+    description: 'Preview only, without applying changes. ' + source.description,
+    inputSchema: source.inputSchema,
+    async execute(input: ArgumentsOf<ToolInput>, request: ToolContext<unknown>) {
+      const { preview } = await inspectAction(source, input, request);
+      const { revision: _, ...display } = preview!;
+      return display;
+    },
+  }) as PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
 }
 
 function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[], output?: StandardSchemaV1): ToolOperation {

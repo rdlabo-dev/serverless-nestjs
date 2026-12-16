@@ -5,6 +5,7 @@ import { cursorDescription, cursorLimit } from './tools/result-page.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export {
   tool,
+  previewOf,
   guardReads,
   definePermissions,
   bindTools,

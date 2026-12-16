@@ -310,6 +310,7 @@ Public
 - nextCalendarDay
 - pageCursor
 - pageToolResult
+- previewOf
 - previousRead
 - tool
 
@@ -3344,7 +3345,7 @@ export type { ToolCall } from './tools/call.js';
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
-export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
+export { tool, previewOf, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export { ToolKind } from './tools/define.js';
 export type { ActionContext, ToolContext, ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
@@ -3524,6 +3525,7 @@ import type { ActionPolicy } from './preview.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import { type ActionContext, type ActionProjection, type ToolContext } from './terminal.js';
+export declare const previewRead: unique symbol;
 export declare const ToolKind: Readonly<{
     readonly Read: "read";
     readonly Action: "action";
@@ -3558,6 +3560,7 @@ export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
     toModelOutput?: ActionProjection<Value>;
 });
 type Definition<S extends ToolInput, Name extends string> = {
+    [previewRead]?: boolean;
     name: Name;
     description: string;
     inputSchema: S;
@@ -3791,12 +3794,13 @@ export declare function approvedAction<T extends object, R, I extends object = o
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { type ToolInput, type ArgumentsOf } from './input.js';
+import { type ToolPreview } from './preview.js';
 import { pageToolResult } from './result-page.js';
 import { type GuardFields, type ReadGuard } from './guard.js';
 import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
-import { bindOperation, ToolKind, type Operation } from './define.js';
+import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 export declare const publicOutput: unique symbol;
 export declare const bind: unique symbol;
 export declare const actionDefinition: unique symbol;
@@ -3811,6 +3815,7 @@ export interface PortableRead<C extends object, R, Protected extends boolean = b
         value: Value;
     };
     readonly [readDefinition]: {
+        [previewRead]?: boolean;
         description: string;
         inputSchema: ToolInput;
         prepare?(args: Record<string, unknown>, context: C, signal?: AbortSignal): Promise<{
@@ -3865,6 +3870,7 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
 }, {
     kind: K;
 }> & {
+    [previewRead]?: boolean;
     title?: string;
     description: string;
     inputSchema: S;
@@ -3887,6 +3893,7 @@ export declare function tool<S extends ToolInput, Result, C extends object | und
 export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
+export declare function previewOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
 export interface PermissionCatalog<P extends string> {
     isPermission(value: string): value is P;
 }
