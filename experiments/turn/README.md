@@ -85,7 +85,13 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   Without complete reports, `result.total_tokens` is unknown. An optional
   `max_tokens` requires counts on all model calls. Rust charges the full
   response before admitting more work, including approval. Accepted final
-  text needs no further work. There is no monetary settlement in this probe.
+  text needs no further work.
+- `Metered(value, tokens, charge)` accepts optional provider metadata.
+  Rust uses reported USD `cost` first, then estimates from `inputTokens`,
+  `cachedInputTokens`, `outputTokens` and the actual model's `rate` per
+  million tokens. Selection success rates never change the bill. One
+  unpriced model call makes `result.cost` unknown. Decimal arithmetic
+  precedes conversion to a numeric total. There is no monetary settlement.
 - Register reads in `tools`. Register writes in `actions` and supply
   `approve(name, args)`. Only literal True permits dispatch. Otherwise the
   result is `confirmation_required` with no saved approval. The application
@@ -129,7 +135,8 @@ a denied write as a completed explanation. The private hosts surface
 `confirmation_required` with no text. Returned evidence is checked separately. The Node probe also compares complete
 retry sequences directly with Core's `routeModel`.
 The Rust hosts replay the SDK's individual synthetic usage reports and compare
-the total with the expected SDK count. Workers has its own fixed reference
+token totals and USD cost with Core. The probe receives raw token counts,
+reported costs and rates, with estimates withheld. Workers has its own fixed reference
 totals. These are accounting checks without live inference.
 
 ## What can be shared?

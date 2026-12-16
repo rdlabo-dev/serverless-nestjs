@@ -2,6 +2,7 @@
 // The host must authorize a write after review and before calling its handler.
 mod routing;
 mod tool;
+mod usage;
 use tool::{Kind, Tool};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,6 +57,8 @@ struct Receipt {
     value: Value,
     tokens: Option<u64>,
     max_tokens: Option<u64>,
+    #[serde(default)]
+    charge: Value,
 }
 
 enum Phase {
@@ -75,8 +78,7 @@ pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
     remaining: u32,
-    total: Option<u64>,
-    limit: Option<u64>,
+    usage: usage::Usage,
     tiers: Vec<&'static str>,
     correction: Option<&'static str>,
     scope: Scope,
@@ -285,38 +287,33 @@ impl Turn {
     }
 
     fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {
-        const MAX: u64 = (1 << 53) - 1;
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
         }
         if let Some(limit) = receipt.max_tokens {
-            if !matches!(self.phase, Phase::Start) || limit > MAX {
+            if !matches!(self.phase, Phase::Start) {
                 return Err("invalid token limit");
             }
-            self.limit = Some(limit);
+            self.usage.limit(limit)?;
         }
 
         let metered = match self.phase {
             Phase::Start => {
-                receipt.value.get("classification").is_some() || receipt.tokens.is_some()
+                receipt.value.get("classification").is_some()
+                    || receipt.tokens.is_some()
+                    || !receipt.charge.is_null()
             }
             Phase::Generate | Phase::Review(..) | Phase::Answer(_) => true,
             _ => false,
         };
         if metered {
-            self.total = match (self.total, receipt.tokens) {
-                (_, Some(n)) if n > MAX => return Err("invalid token count"),
-                (Some(total), Some(n)) if n <= MAX - total => Some(total + n),
-                (_, None) if self.limit.is_some() => return Err("missing token count"),
-                (None, _) | (_, None) => None,
-                _ => return Err("invalid token count"),
-            };
+            self.usage.add(receipt.tokens, &receipt.charge)?;
         }
 
         // Charge the full response, then gate further work. An approved
         // final answer needs no more work, even when its review hit the cap.
         let finished = matches!(self.phase, Phase::Answer(_)) && receipt.value == "accept";
-        if !finished && matches!((self.total, self.limit), (Some(n), Some(limit)) if n >= limit) {
+        if !finished && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
         }
@@ -337,7 +334,8 @@ impl Turn {
         match result {
             Ok(mut request) => {
                 if matches!(self.phase, Phase::End) {
-                    request["totalTokens"] = json!(self.total);
+                    request["totalTokens"] = json!(self.usage.tokens);
+                    request["cost"] = json!(self.usage.cost());
                 }
                 Ok(request.to_string())
             }
@@ -361,8 +359,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         catalog,
         phase: Phase::Start,
         remaining,
-        total: Some(0),
-        limit: None,
+        usage: usage::Usage::new(),
         tiers: Vec::new(),
         correction: None,
         scope: Scope::All,

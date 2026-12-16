@@ -3,7 +3,7 @@ import { createAgent, tool } from '@agent-inside/core/ai-sdk';
 import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
-import { replay } from '../../eval/replay.mjs';
+import { replay, rates } from '../../eval/replay.mjs';
 import { inventory } from './fixture.ts';
 import cases from './cases.json' with { type: 'json' };
 
@@ -57,7 +57,7 @@ async function run(scenario, workers) {
     }),
   };
   const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2, ...(scenario.maxTokens !== undefined && { maxTokens: scenario.maxTokens }) };
-  const turn = await createAgent({ provider, tools, limits }).run(scenario.question, { scope: ['owner'] });
+  const turn = await createAgent({ provider, tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
@@ -80,14 +80,24 @@ async function run(scenario, workers) {
   assert.equal(pending, scenario.approved === false);
   const outcome = pending ? { stop: 'confirmation_required' }
     : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
-  if (!workers) charges.push(turn.usage.calls.map(c => c.tokens));
-  return { approvals, calls, reviewed, offered, generations, outcome, prompts, rubrics };
+  if (!workers) {
+    // Replay raw counts and reported prices. Never feed the estimate back into Rust.
+    charges.push(turn.usage.calls.map(c => ({
+      tokens: c.tokens,
+      charge: {
+        cost: c.costStatus === 'reported' ? c.cost : undefined,
+        inputTokens: c.inputTokens, outputTokens: c.outputTokens,
+        cachedInputTokens: c.cachedInputTokens, rate: rates[c.model],
+      },
+    })));
+  }
+  return { approvals, calls, reviewed, offered, generations, outcome, prompts, rubrics, cost: turn.usage.cost };
 }
 
 export const reference = [];
 export const charges = [];
 for (const scenario of cases) {
-  const { prompts, rubrics, ...sdk } = await run(scenario, false);
-  assert.deepEqual(await run(scenario, true), { ...sdk, prompts: [], rubrics: [] }, scenario.question);
-  reference.push({ ...sdk, prompts, rubrics });
+  const { prompts, rubrics, cost, ...sdk } = await run(scenario, false);
+  assert.deepEqual(await run(scenario, true), { ...sdk, prompts: [], rubrics: [], cost: null }, scenario.question);
+  reference.push({ ...sdk, prompts, rubrics, cost });
 }

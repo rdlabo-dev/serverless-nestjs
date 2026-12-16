@@ -5,7 +5,7 @@ import type cases from './cases.json';
 
 import { inventory } from './fixture.ts';
 
-export async function replay(scenario: typeof cases[number] & { charges: number[] }) {
+export async function replay(scenario: typeof cases[number] & { charges: { tokens: number, charge: object }[] }) {
   const turn = new Turn(scenario.maxSteps ?? 5, JSON.stringify([
     { name: 'stock', kind: 'read', fields: { sku: 'string' } },
     { name: 'reserve', kind: 'action', fields: { sku: 'string' } },
@@ -20,23 +20,23 @@ export async function replay(scenario: typeof cases[number] & { charges: number[
   const evidence = [];
   const offered: string[][] = [];
   const charges = scenario.charges.values();
-  let tokens = charges.next().value;
+  let usage = charges.next().value;
   let maxTokens = scenario.maxTokens;
   let response: unknown = null;
   try {
     for (;;) {
-      const request = JSON.parse(turn.step(JSON.stringify({ value: response, tokens, maxTokens })));
+      const request = JSON.parse(turn.step(JSON.stringify({ value: response, ...usage, maxTokens })));
       maxTokens = undefined;
-      tokens = undefined;
+      usage = undefined;
       if ('generate' in request) {
-        tokens = charges.next().value;
+        usage = charges.next().value;
         prompts.push(request.generate.system);
         offered.push(request.generate.tools);
         generations.push(request.generate.tier);
         if (request.generate.evidence) evidence.push(request.generate.evidence);
         response = scenario.steps[generations.length - 1];
       } else if ('review' in request) {
-        tokens = charges.next().value;
+        usage = charges.next().value;
         rubrics.push(request.rubric);
         const p = request.review;
         reviewed.push(p.text ?? p.name + ':' + p.args.sku);
@@ -49,8 +49,8 @@ export async function replay(scenario: typeof cases[number] & { charges: number[
           (call: { name: keyof typeof tools; args: { sku: string } }) => tools[call.name](call.args),
         ));
       } else {
-        const { totalTokens, ...outcome } = request;
-        return { approvals, calls, reviewed, prompts, rubrics, offered, generations, evidence, totalTokens, outcome };
+        const { totalTokens, cost, ...outcome } = request;
+        return { approvals, calls, reviewed, prompts, rubrics, offered, generations, evidence, totalTokens, cost, outcome };
       }
     }
   } finally {
