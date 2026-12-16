@@ -93,6 +93,18 @@ pub struct Turn {
     completed: Vec<Call>,
 }
 
+fn has_text(text: &str) -> bool {
+    !text.trim().is_empty()
+}
+
+fn action_receipt(text: &Value) -> Value {
+    if text.as_str().is_some_and(has_text) {
+        json!({"complete":text})
+    } else {
+        json!({"stop":"thread_conflict"})
+    }
+}
+
 impl Turn {
     fn generate(&mut self, evidence: Value) -> Value {
         if self.remaining == 0 {
@@ -209,6 +221,9 @@ impl Turn {
             Proposal::Answer { .. } if matches!(self.scope, Scope::Lookup) => {
                 return Ok(self.regenerate())
             }
+            Proposal::Answer { text } if !has_text(&text) => {
+                return Ok(self.reject("empty_generation"))
+            }
             Proposal::Answer { text } if !matches!(self.scope, Scope::Correct(_)) => {
                 let request = json!({"review":{"text":text}, "rubric":PROMPTS.answer});
                 self.phase = Phase::Answer(text);
@@ -286,11 +301,7 @@ impl Turn {
             Phase::Approve(_) => json!({"stop":"confirmation_required"}),
             Phase::Claim(_) => json!({"stop":"thread_conflict"}),
             Phase::Reconcile => match input["status"].as_str() {
-                Some("completed")
-                    if input["text"].as_str().is_some_and(|s| !s.trim().is_empty()) =>
-                {
-                    json!({"complete":input["text"]})
-                }
+                Some("completed") => action_receipt(&input["text"]),
                 Some("not_executed") => json!({"stop":"not_executed"}),
                 _ => json!({"stop":"thread_conflict"}),
             },
@@ -300,7 +311,7 @@ impl Turn {
                     Some([Value::String(_)])
                 ) =>
             {
-                json!({"complete":input[0]})
+                action_receipt(&input[0])
             }
             Phase::Answer(text) if input == "accept" => json!({"complete":text}),
             Phase::Answer(_) => self.repair(&input, None)?,

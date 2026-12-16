@@ -24,6 +24,39 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blank_receipt_never_completes_or_repeats_a_write(self):
+        writes = []
+
+        def reserve():
+            writes.append(True)
+            return "  "
+
+        class Journal:
+            saved = None
+
+            def load(self):
+                return self.saved
+
+            def claim(self, question, call):
+                self.saved = {"question": question, "call": call}
+                return True
+
+            def reconcile(self, call):
+                return {"status": "completed", "text": "  "}
+
+        journal = Journal()
+        agent = Agent(Script({"calls": [call("reserve")]}), actions=[reserve], approve=lambda *_: True)
+        for _ in range(2):
+            result = await agent.run("Reserve", journal=journal)
+            self.assertEqual(result.finish_reason, "thread_conflict")
+        self.assertEqual(writes, [True])
+
+    async def test_blank_answer_is_corrected_before_review(self):
+        provider = Script({"text": "  "}, {"text": "Hello"})
+        result = await Agent(provider).run("Hi")
+        self.assertEqual(result.text, "Hello")
+        self.assertEqual(provider.reviews, [{"text": "Hello"}])
+
     async def test_read_results_are_captured_before_the_next_handler_reuses_them(self):
         shared = {}
 
