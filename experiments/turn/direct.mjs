@@ -6,7 +6,6 @@ import { initSync, Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools, languageInstructions } from '../../packages/core/dist/tools/replies.js';
 import { agentInput, dispatchCall, signature } from '../../packages/core/dist/tools/arguments.js';
 import { checkReads, evidenceInstructions, isRead } from '../../packages/core/dist/tools/reads.js';
-import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
 import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
 
 initSync({ module: readFileSync(new URL('./dist/turn_probe_bg.wasm', import.meta.url)) });
@@ -41,7 +40,8 @@ async function prepare(result, offered) {
     pending.push({ tool, call });
   }
   const first = pending[0];
-  const proposal = replyKind(first.tool) ? { text: first.call.args.message }
+  const reply = replyKind(first.tool);
+  const proposal = reply ? { text: first.call.args.message, reply }
     : { calls: pending.map(({ call }) => ({ name: call.name, args: call.args })) };
   const lookup = approved => 'text' in approved ? first
     : pending.find(({ call }) => signature(call) === signature(approved));
@@ -50,7 +50,7 @@ async function prepare(result, offered) {
 
 function reviewInput(question, messages, request, tool, call) {
   const kind = replyKind(tool);
-  const review = kind && kind !== 'answer' ? reviewQuestion(kind) : JSON.parse(request.rubric);
+  const review = JSON.parse(request.rubric);
   const proposal = kind === 'answer' ? { answer: request.review.text } : { calls: [structuredClone(call)] };
   const state = { question, messages, proposal, description: tool.description };
   if (!kind) {

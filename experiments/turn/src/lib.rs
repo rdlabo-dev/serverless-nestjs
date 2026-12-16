@@ -4,39 +4,51 @@ mod access;
 mod bindings;
 mod dialogue;
 mod evidence;
+mod prompts;
 mod routing;
 mod tool;
 mod usage;
 use tool::{Call, Kind, Scope, Tool};
 
+use prompts::PROMPTS;
 #[cfg(not(target_arch = "wasm32"))]
 use pyo3::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::LazyLock;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
-#[derive(Deserialize)]
-struct Prompts {
-    language: String,
-    evidence: String,
-    repairs: std::collections::HashMap<String, String>,
-    read: String,
-    action: String,
-    answer: String,
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Reply {
+    Answer,
+    Question,
+    Limitation,
 }
 
-static PROMPTS: LazyLock<Prompts> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/prompts.json")))
-        .expect("invalid prompt catalog")
-});
+impl Reply {
+    fn tool(self) -> &'static str {
+        match self {
+            Self::Question => "ask_user",
+            Self::Limitation => "explain_blocker",
+            Self::Answer => "answer_question",
+        }
+    }
+
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Question => "question",
+            Self::Limitation => "limitation",
+            Self::Answer => "answer",
+        }
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Proposal {
     Calls { calls: Vec<Call> },
-    Answer { text: String },
+    Answer { text: String, reply: Option<Reply> },
 }
 
 // Usage comes from the host, outside the model-authored proposal.
@@ -68,7 +80,7 @@ enum Phase {
     Start,
     Generate,
     Review(Vec<Call>, usize, Kind),
-    Answer(String),
+    Answer(String, Option<Reply>),
     Read(Vec<Call>),
     Approve(Call),
     Claim(Call),
@@ -88,6 +100,7 @@ pub struct Turn {
     journaled: bool,
     tiers: Vec<&'static str>,
     correction: Option<String>,
+    required_reply: Option<Reply>,
     scope: Scope,
     rejected: Vec<Call>,
     completed: Vec<Call>,
@@ -125,9 +138,11 @@ impl Turn {
         let tools: Vec<_> = self
             .scope
             .offered(&self.catalog)
+            .filter(|_| self.required_reply.is_none())
             .map(|tool| &tool.name)
             .collect();
-        let (replies, required) = self.scope.replies(self.correction.as_deref());
+        let (replies, required) = self.scope.replies();
+        let required = self.required_reply.map(Reply::tool).or(required);
         let rejected = match self.scope {
             Scope::Correct(_) => self.rejected.last().map(|call| &call.args),
             _ => None,
@@ -148,13 +163,21 @@ impl Turn {
         rejected: Option<(&Call, Kind)>,
     ) -> Result<Value, &'static str> {
         match verdict.as_str() {
-            Some("clarify" | "blocked") => self.scope = Scope::Reply,
+            Some(reason @ ("clarify" | "blocked")) => {
+                self.scope = Scope::Reply;
+                self.required_reply = Some(if reason == "clarify" {
+                    Reply::Question
+                } else {
+                    Reply::Limitation
+                });
+            }
             Some("lookup") => {
                 if matches!(self.scope, Scope::Reply)
                     || !self.catalog.iter().any(|t| t.kind == Kind::Read)
                 {
                     return Ok(json!({"stop":"max_steps"}));
                 }
+                self.required_reply = None;
                 self.scope = Scope::Lookup;
             }
             Some("arguments") => {
@@ -186,11 +209,7 @@ impl Turn {
         if self.rejected.contains(&calls[index]) {
             return json!({"stop": if self.remaining == 0 {"max_steps"} else {"error"}});
         }
-        let rubric = if kind == Kind::Read {
-            &PROMPTS.read
-        } else {
-            &PROMPTS.action
-        };
+        let rubric = PROMPTS.rubric("operation", kind == Kind::Read);
         let request = json!({"review":calls[index], "rubric":rubric});
         self.phase = Phase::Review(calls, index, kind);
         request
@@ -221,15 +240,30 @@ impl Turn {
             Proposal::Answer { .. } if matches!(self.scope, Scope::Lookup) => {
                 return Ok(self.regenerate())
             }
-            Proposal::Answer { text } if !has_text(&text) => {
+            Proposal::Answer { text, .. } if !has_text(&text) => {
                 return Ok(self.reject("empty_generation"))
             }
-            Proposal::Answer { text } if !matches!(self.scope, Scope::Correct(_)) => {
-                let request = json!({"review":{"text":text}, "rubric":PROMPTS.answer});
-                self.phase = Phase::Answer(text);
+            Proposal::Answer { text, reply } if !matches!(self.scope, Scope::Correct(_)) => {
+                // A retry of a typed terminal reply keeps its rubric even when
+                // the provider omits the kind. Untyped SDK replies stay generic.
+                let reply = match self.correction.as_deref() {
+                    Some("retry") => reply.or(self.required_reply),
+                    _ => reply,
+                };
+                if let (Some(required), Some(kind)) = (self.required_reply, reply) {
+                    if required != kind {
+                        return Ok(self.reject("unavailable"));
+                    }
+                }
+                let kind = reply.unwrap_or(Reply::Answer).kind();
+                let request = json!({"review":{"text":text}, "rubric":PROMPTS.rubric(kind, false)});
+                self.phase = Phase::Answer(text, reply);
                 return Ok(request);
             }
             Proposal::Answer { .. } => return Err("expected corrected arguments"),
+            Proposal::Calls { .. } if self.required_reply.is_some() => {
+                return Err("unavailable tool")
+            }
             Proposal::Calls { calls } => calls,
         };
         let kind = self.scope.validate(&self.catalog, &calls)?;
@@ -313,8 +347,13 @@ impl Turn {
             {
                 action_receipt(&input[0])
             }
-            Phase::Answer(text) if input == "accept" => json!({"complete":text}),
-            Phase::Answer(_) => self.repair(&input, None)?,
+            Phase::Answer(text, _) if input == "accept" => json!({"complete":text}),
+            Phase::Answer(_, reply) => {
+                if input == "retry" {
+                    self.required_reply = reply.filter(|kind| *kind != Reply::Answer);
+                }
+                self.repair(&input, None)?
+            }
             _ => return Err("unexpected response or closed turn"),
         })
     }
@@ -388,7 +427,7 @@ impl Turn {
 
         let provider = matches!(
             self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(_)
+            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
         );
         if receipt.rejection.is_some()
             && (!matches!(self.phase, Phase::Generate)
@@ -420,7 +459,7 @@ impl Turn {
 
         // Charge the full response, then gate further work. An approved
         // final answer needs no more work, even when its review hit the cap.
-        let finished = matches!(self.phase, Phase::Answer(_)) && receipt.value == "accept";
+        let finished = matches!(self.phase, Phase::Answer(..)) && receipt.value == "accept";
         if !finished && !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
@@ -456,6 +495,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         journaled: false,
         tiers: Vec::new(),
         correction: None,
+        required_reply: None,
         scope: Scope::All,
         rejected: vec![],
         completed: vec![],

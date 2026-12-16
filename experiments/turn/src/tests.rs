@@ -21,7 +21,19 @@ fn reply_only_survives_retries_and_cannot_reopen_tools() {
         for response in [verdict, "retry"] {
             let request = turn.advance(json!(response)).unwrap();
             assert_eq!(request["generate"]["tools"], json!([]));
-            turn.advance(answer.clone()).unwrap();
+            let required = if verdict == "clarify" {
+                "ask_user"
+            } else {
+                "explain_blocker"
+            };
+            assert_eq!(request["generate"]["required"], required);
+            let reply = if verdict == "clarify" {
+                "question"
+            } else {
+                "limitation"
+            };
+            turn.advance(json!({"text":"Which wine?", "reply":reply}))
+                .unwrap();
         }
         assert_eq!(
             turn.advance(json!("lookup")).unwrap(),
@@ -171,4 +183,54 @@ fn rejected_generation_obeys_budget_and_cannot_replace_approval() {
     turn.advance(json!("accept")).unwrap();
     assert!(turn.step_json(receipt).is_err());
     assert!(turn.step_json(r#"{"value":true}"#).is_err());
+}
+
+#[test]
+fn retry_rejects_a_different_terminal_kind_before_review() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    let question = json!({"text":"Which wine?", "reply":"question"});
+    turn.advance(question.clone()).unwrap();
+    let next = turn.advance(json!("retry")).unwrap();
+    assert_eq!(next["generate"]["tools"], json!([]));
+    assert_eq!(next["generate"]["required"], "ask_user");
+    let wrong = turn
+        .advance(json!({"text":"12", "reply":"answer"}))
+        .unwrap();
+    assert_eq!(wrong["rejection"], "unavailable");
+    assert_eq!(wrong["generate"]["required"], "ask_user");
+    turn.advance(question).unwrap();
+    let next = turn.advance(json!("lookup")).unwrap();
+    assert_eq!(next["generate"]["tools"], json!(["stock"]));
+    assert!(next["generate"]["required"].is_null());
+}
+
+#[test]
+fn typed_retry_cannot_drop_its_review_kind() {
+    for reply in ["question", "limitation"] {
+        for missing in [json!({"text":"12"}), json!({"text":"12","reply":null})] {
+            let mut turn = inventory();
+            turn.advance(Value::Null).unwrap();
+            let first = turn
+                .advance(json!({"text":"More?", "reply":reply}))
+                .unwrap();
+            turn.advance(json!("retry")).unwrap();
+            let next = turn.advance(missing).unwrap();
+            assert_eq!(next["rubric"], first["rubric"]);
+        }
+    }
+}
+
+#[test]
+fn untyped_retries_keep_the_sdk_rubric() {
+    for reason in ["clarify", "blocked"] {
+        let mut turn = inventory();
+        turn.advance(Value::Null).unwrap();
+        let text = json!({"text":"Which day?"});
+        let first = turn.advance(text.clone()).unwrap();
+        turn.advance(json!(reason)).unwrap();
+        turn.advance(text.clone()).unwrap();
+        turn.advance(json!("retry")).unwrap();
+        assert_eq!(turn.advance(text).unwrap()["rubric"], first["rubric"]);
+    }
 }

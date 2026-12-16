@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'experiments/turn/**'
+      - 'packages/core/src/loop/prompts.ts'
+      - 'packages/core/src/loop/repair.ts'
       - '.github/workflows/turn-probe.yml'
 permissions:
   contents: read
