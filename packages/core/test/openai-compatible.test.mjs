@@ -100,7 +100,7 @@ test('single model skips difficulty prediction but independently reviews the ans
       ? { difficulty: { choice: 'routine', confidence: 1 } }
       : { review: { choice: 'accept' } }));
   });
-  const result = await createAgent({ provider }).run('Stock?');
+  const result = await createAgent({ model: provider }).run('Stock?');
   assert.equal(result.text, '12 bottles');
   assert.equal(result.usage.totalTokens, 20);
   assert.deepEqual(requests, ['gen', 'judge']);

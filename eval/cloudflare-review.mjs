@@ -18,7 +18,7 @@ async function capture(task) {
       return 'accept';
     },
   }, true);
-  const agent = createAgent({ provider, tools: fixture(task, calls), instructions, limits: { maxSteps: 5 } });
+  const agent = createAgent({ model: provider, tools: fixture(task, calls), instructions, limits: { maxSteps: 5 } });
   const turn = await agent.run(task.context + '\n' + task.question);
   assert.ok(grade(task, turn.text, calls).success, task.id);
   assert.equal(request.state.proposal.answer, turn.text);

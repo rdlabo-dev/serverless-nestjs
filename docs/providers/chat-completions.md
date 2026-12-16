@@ -43,7 +43,11 @@ It requires no AI SDK or OpenRouter client. For Python, follow the
 Use `createAgent({ model, reviewer })` to connect two direct models. Each may
 use its own API root, model identifier and credentials. Only choose a trusted
 review endpoint that may receive the question, conversation and evidence.
-The existing `createAgent({ provider })` form still supports tier overrides.
+For the root entry, migrate `createAgent({ provider })` to `createAgent({ model: provider })`.
+The old key is rejected. Keep `provider` for `@agent-inside/core/ai-sdk` and
+the lower-level structured APIs. For a tiered connection, use
+`createAgent({ model, models: { routine: 'small', reasoning: 'medium', advanced: 'large' } })`
+with IDs declared by that connection.
 
 For built-in decisions a single effective model skips difficulty prediction
 when there are no additional routing questions. A simple answer now takes

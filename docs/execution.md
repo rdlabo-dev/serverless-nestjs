@@ -5,7 +5,7 @@ checkpoints on a trusted thread with a persistent, locking conversation store.
 
 ```ts
 const agent = createAgent({
-  provider, tools, auth,
+  model, tools, auth,
   storage: { conversations },
   execution: { version: 'inventory-v1', checkpoints: true },
 });

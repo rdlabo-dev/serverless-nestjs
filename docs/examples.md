@@ -90,7 +90,7 @@ and only the red lookup runs. The same events work in your application.
 
 ```ts
 const agent = createAgent({
-  provider,
+  model,
   tools,
   onEvent(event) {
     if (event.type === 'tool.completed') {
@@ -132,7 +132,7 @@ const stock = tool({
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: async ({ sku }, { context }) => ({ sku, count: await context.inventory.count(sku) }),
 });
-const agent = createAgent({ provider, tools: { stock }, storage });
+const agent = createAgent({ model, tools: { stock }, storage });
 ```
 
 **On each authenticated request**, pass the authorized inventory service,

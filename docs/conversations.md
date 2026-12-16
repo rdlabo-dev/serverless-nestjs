@@ -122,7 +122,7 @@ const reserve = tool({
     inventory.reserveOnce(user, args, { idempotencyKey, expectedVersion }),
   reply: result => `Reserved. ${result.quantity} bottles remain.`,
 });
-const agent = createAgent({ provider, tools: { stock, reserve } });
+const agent = createAgent({ model, tools: { stock, reserve } });
 ```
 
 An Action ends the turn. After `execute` succeeds, the runtime returns
