@@ -116,10 +116,12 @@ it('maps a thrown error after progress to a status without exposing internal det
   const { config, settle } = plan(async () => {
     throw new Error('private');
   });
-  const response = await structuredResponse('stock?', config, { stream: true, errorStatus: () => 502 });
+  const onEvent = vi.fn();
+  const response = await structuredResponse('stock?', { ...config, onEvent }, { stream: true, errorStatus: () => 502 });
   const body = await response.text();
   expect(body).toContain('event: error\ndata: {"status":502,"code":"internal_error"');
   expect(body).not.toContain('private');
+  expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
   expect(settle).toHaveBeenCalledOnce();
 });
 

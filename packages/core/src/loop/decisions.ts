@@ -3,6 +3,7 @@ import { record } from '../json.js';
 import { FailedDecision, failureUsage } from '../providers/failure.js';
 import type { Observation } from '../conversation/observation.js';
 import { reviewQuestion } from './repair.js';
+import { turnGeneration } from './generation.js';
 import { turnProgress } from './progress.js';
 import type { ReviewKind } from './repair.js';
 import type { ToolCall } from './turn.js';
@@ -99,6 +100,9 @@ export function decisions(
     progress,
     ledger,
     classify: decision('classify'),
+    generation(options: Pick<Parameters<typeof turnGeneration>[0], 'steps' | 'maxRetries' | 'live' | 'limits'>) {
+      return turnGeneration({ ...options, core: progress.core, ledger, signal: turnSignal });
+    },
     async checkpoint(
       memory: Memory | undefined,
       signal: AbortSignal | undefined,
@@ -156,10 +160,12 @@ export function decisions(
       kind: ReviewKind = 'answer' in proposal ? 'answer' : 'operation',
       description?: string,
       readSchema?: object,
+      clarifyRead?: (name: string) => boolean,
     ) {
       const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
       if (progress.stopped) return false;
-      if (call && progress.repeated(call)) return progress.record('exhausted');
+      if (call && progress.repeated(call))
+        return clarifyRead?.(call.name) ? progress.record('clarify', call) : progress.record('exhausted');
       if (output && kind === 'answer') {
         const args = call?.args;
         const candidate =

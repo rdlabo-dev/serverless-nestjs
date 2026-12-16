@@ -1,5 +1,5 @@
 import type { Declaration, JevDecision, StructuredTransport } from '../providers/contract.js';
-import { routingConfidence } from './questions.js';
+import { needsConfidence } from './questions.js';
 
 export const automaticDecisions = new WeakSet<JevDecision>();
 
@@ -8,7 +8,7 @@ export function modelDecisions(generate: StructuredTransport, reviewer: string):
   const decide: JevDecision = async ({ questions, state, media }, signal) => {
     if (media?.length) throw new TypeError('Chat Completions review requires text input');
     const properties = Object.fromEntries(Object.entries(questions).map(([key, question]) => {
-      const confidence = key === 'difficulty' || Object.hasOwn(routingConfidence, key);
+      const confidence = needsConfidence(key);
       return [key, {
         type: 'object', additionalProperties: false,
         properties: {

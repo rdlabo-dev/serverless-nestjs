@@ -165,33 +165,30 @@ describe('execution policy', () => {
     expect(items.filter((i) => i.kind === 'output')).toMatchObject([{ error: 'invalid' }, { error: 'invalid' }]);
   });
 
-  it('each marks a bad-argument call invalid before dispatching', async () => {
+  it('each validates the current tool even if a sibling replaces it before dispatch', async () => {
     const items: Item[] = [];
     const executed: string[] = [];
+    const run = async (name: string) => {
+      executed.push(name);
+      return 'ran';
+    };
+    const offered = [
+      {
+        name: 'a',
+        validate: () => {
+          offered[1] = { name: 'b', validate: () => false, execute: () => run('replacement') };
+          return true;
+        },
+        execute: () => run('a'),
+      },
+      { name: 'b', validate: () => true, execute: () => run('b') },
+    ];
     await runTurn({
       ...base,
       dispatch: 'each',
       items,
       maxSteps: 1,
-      query: () => ({
-        tools: [
-          {
-            name: 'a',
-            execute: async () => {
-              executed.push('a');
-              return 'ran';
-            },
-          },
-          {
-            name: 'b',
-            validate: () => false,
-            execute: async () => {
-              executed.push('b');
-              return 'B';
-            },
-          },
-        ],
-      }),
+      query: () => ({ tools: offered }),
       infer: async () => ({
         tokens: 0,
         status: 'calls' as const,

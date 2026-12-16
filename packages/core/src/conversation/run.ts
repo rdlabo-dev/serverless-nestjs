@@ -57,6 +57,10 @@ export async function observeRun<T extends Outcome>(
     const status =
       interrupted ? 'interrupted' : result?.finishReason ??
       (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed');
+    const totalTokens = result
+      ? publicTokenTotal(result.usage)
+      : run.meter.snapshot().some(entry => entry.unit === 'token' && entry.status === 'unknown')
+        ? null : run.tokens;
     const end = run.notify({
       type: 'run.completed',
       runId,
@@ -64,7 +68,7 @@ export async function observeRun<T extends Outcome>(
       status,
       ...(errorCode && { errorCode }),
       durationMs: run.elapsed(),
-      totalTokens: result ? publicTokenTotal(result.usage) : run.tokens,
+      totalTokens,
     });
     stream?.(end);
   }

@@ -1,11 +1,10 @@
 import { automaticDecisions } from '../routing/model-decisions.js';
 import { reviewHistory } from '../conversation/control.js';
-import { toolAdmission } from '../usage/policy.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import type { OutputContract } from './output.js';
 import { Observation } from '../conversation/observation.js';
-import { withSettlement, rethrowCause } from '../usage/settlement.js';
+import { applyGrant, withSettlement, rethrowCause } from '../usage/settlement.js';
 import {
   checkNoRequest,
   checkHostAccess,
@@ -15,7 +14,7 @@ import {
 } from './admission.js';
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
-import { turnGeneration, turnLimits } from '../loop/generation.js';
+import { turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/outputs.js';
 import type { ThreadProgress } from '../conversation/events.js';
 import { structuredTools } from './structured-tools.js';
@@ -231,6 +230,7 @@ export function structuredRuntime<Reply, Context extends object>(
         classify,
         progress,
         review: inspect,
+        generation: createGeneration,
         checkpoint: advance,
       } = decisions(question, { ...config, maxTurnTokens }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
@@ -328,15 +328,7 @@ export function structuredRuntime<Reply, Context extends object>(
         }
         const live = liveHistory();
         // Default: two proposals plus one draft. Explicit limits include retries.
-        const generation = turnGeneration({
-          core: progress.core,
-          steps: generations,
-          maxRetries: invocation?.maxRetries,
-          ledger,
-          live,
-          limits,
-          signal,
-        });
+        const generation = createGeneration({ steps: generations, maxRetries: invocation?.maxRetries, live, limits });
         const generate = inference.generator(route.modelForAttempt, generation);
         const restored = resumeMemory(options.memory, checkpoint, options.visibleTurnIds);
         // A rejected oversized batch remains in storage. Bound its prompt fallback too.
@@ -427,11 +419,7 @@ export function structuredRuntime<Reply, Context extends object>(
         ledger,
         settle,
         async () => {
-          if (grant) {
-            ledger.requireMetering();
-            ledger.observation.admitTool = toolAdmission(grant, config.budget);
-            if (grant.grantedTokens !== undefined) ledger.limit(grant.grantedTokens);
-          }
+          if (grant) applyGrant(ledger, grant, config.budget);
           return run();
         },
         unavailable,

@@ -158,7 +158,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
 
   async function validate() {
     const ambiguous = invalidCallIds(calls.map(c => c.id));
-    const reads = calls.every(call => {
+    const reads = calls.length > 1 && calls.every(call => {
       const tool = offered(call);
       return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
     });
