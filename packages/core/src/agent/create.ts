@@ -173,7 +173,10 @@ export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agen
     const provider: Provider = Object.assign((selected: Provider['models']) => {
       const primary = typeof model === 'function' ? model(selected) : model;
       return { ...primary, transport: primary.transport.bind(primary), jev };
-    }, { models: model.models });
+    }, {
+      models: model.models,
+      ...(model.supportsMaxOutputTokens === true && { supportsMaxOutputTokens: true as const }),
+    });
     return directAssistant({ ...settings, provider });
   }
   if (!isDirect(config)) throw new TypeError('Use @agent-inside/core/ai-sdk for AI SDK models');

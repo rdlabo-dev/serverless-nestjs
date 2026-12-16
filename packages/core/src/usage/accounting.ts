@@ -80,12 +80,15 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   if (maxTurnTokens !== undefined && (!Number.isSafeInteger(maxTurnTokens) || maxTurnTokens < 0))
     throw new RangeError('maxTurnTokens must be a nonnegative integer');
   let tokens = 0;
+  let reserved = false;
 
   // Admission only. Always account for the complete response that crossed
   // the threshold, including work completed during cancellation.
   function canStart() {
     if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
-    if (maxTurnTokens !== undefined && (tokens >= maxTurnTokens || samples.some(s => s.usageStatus === 'unknown'))) observation.budgetStopped = true;
+    if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
+    if ((reserved || maxTurnTokens !== undefined) && samples.some(s => s.usageStatus === 'unknown'))
+      observation.budgetStopped = true;
     return !observation.budgetStopped;
   }
   let difficulty: Tier | undefined;
@@ -172,6 +175,10 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   return {
     add,
     observation,
+    // An estimated reservation requires metering without imposing a per-turn ceiling.
+    requireMetering() {
+      reserved = true;
+    },
     limit(tokens: number) {
       if (!Number.isSafeInteger(tokens) || tokens < 0) throw new InvalidGrant('Invalid turn grant');
       maxTurnTokens = Math.min(tokens, maxTurnTokens ?? Infinity);

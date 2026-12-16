@@ -428,6 +428,7 @@ export function structuredRuntime<Reply, Context extends object>(
         settle,
         async () => {
           if (grant) {
+            ledger.requireMetering();
             ledger.observation.admitTool = toolAdmission(grant, config.budget);
             if (grant.grantedTokens !== undefined) ledger.limit(grant.grantedTokens);
           }

@@ -173,3 +173,51 @@ test('a generate-only provider still classifies when the answer model can change
   assert.equal(result.usage.totalTokens, 30);
   assert.deepEqual(sent, ['small', 'large', 'small']);
 });
+
+test('an independent reviewer preserves the generation preset output limit capability', async t => {
+  const { createAgent } = await import('@agent-inside/core');
+  const reviewer = openAICompatible({ baseURL: 'https://two.example', apiKey: 'two', model: 'judge' });
+  const limits = [];
+  const model = {
+    models: { routine: 'gen', reasoning: 'gen', advanced: 'gen' },
+    supportsMaxOutputTokens: true,
+    jev: async () => assert.fail('expected independent review'),
+    transport: async query => {
+      limits.push(query.maxOutputTokens);
+      return { status: 'calls', tokens: 10, calls: [{ name: 'answer_question', args: { message: 'ok' } }] };
+    },
+  };
+  const send = t.mock.method(globalThis, 'fetch', async () => response('decide', '{"review":{"choice":"accept"}}'));
+  const result = await createAgent({ model, reviewer }).run('Stock?', { limits: { maxOutputTokens: 50 } });
+  assert.equal(result.finishReason, 'completed');
+  assert.deepEqual(limits, [50]);
+  assert.equal(send.mock.callCount(), 1);
+});
+
+test('estimated external reservations stop on unknown usage and settle the full hold', async t => {
+  const { createAgent } = await import('@agent-inside/core');
+  const { reservedResponseTokens } = await import('@agent-inside/core/structured');
+  const model = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
+  let reserved;
+  const settled = [];
+  const budget = reservedResponseTokens({
+    scope: 'team', period: () => 'month', limitTokens: 1000000,
+    store: {
+      async reserve(scope, period, tokens) {
+        reserved = tokens;
+        return { status: 'reserved', id: 'hold' };
+      },
+      async settle(scope, period, id, tokens) { settled.push(tokens); },
+    },
+  });
+  const send = t.mock.method(globalThis, 'fetch', async () => {
+    const { choices } = await response('answer_question', '{"message":"draft"}').json();
+    return Response.json({ choices, usage: { prompt_tokens: 7 } });
+  });
+  const result = await createAgent({ model, budget }).run('Stock?');
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(result.finishReason, 'budget_exceeded');
+  assert.equal(result.usage.totalTokens, null);
+  assert.ok(reserved > 7);
+  assert.deepEqual(settled, [reserved]);
+});
