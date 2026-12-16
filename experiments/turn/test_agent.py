@@ -220,6 +220,62 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await Agent(script, tools=[page]).run("red")
         self.assertEqual(result.text, "fresh")
 
+    async def test_resume_authorizes_exact_saved_action_and_losing_claim_stops(self):
+        writes = []
+
+        def reserve(sku: str):
+            writes.append(sku)
+            return "Reserved"
+
+        class Journal:
+            saved = None
+            authorized = False
+
+            def load(self):
+                return self.saved
+
+            def pending(self, record):
+                self.saved = record
+                return True
+
+            claims = 0
+
+            def claim(self, record):
+                self.claims += 1
+                if not self.authorized or self.saved != {**record, "state": "pending"}:
+                    return False
+                self.saved = record
+                return True
+
+            def reconcile(self, action):
+                return {"status": "completed", "text": "Reserved"}
+
+        journal = Journal()
+        args = {"journal": journal, "operation": "order-1"}
+        proposal = {"calls": [call("reserve", sku="red")]}
+        first = Agent(Script(proposal), actions=[reserve])
+        self.assertEqual((await first.run("Reserve", **args)).finish_reason, "confirmation_required")
+        approvals = []
+
+        def approve(name, values):
+            approvals.append((name, values["sku"]))
+            values["sku"] = "blue"
+            return True
+
+        resumed = Agent(None, actions=[reserve], approve=approve)
+        exhausted = await resumed.run("Reserve", max_tokens=0, **args)
+        self.assertEqual(exhausted.finish_reason, "budget_exceeded")
+        self.assertEqual((approvals, journal.claims, writes), ([], 0, []))
+        self.assertEqual((await resumed.run("Other", **args)).finish_reason, "thread_conflict")
+        self.assertEqual((await resumed.run("Reserve", **args)).finish_reason, "thread_conflict")
+        self.assertEqual(writes, [])
+        journal.authorized = True
+        self.assertEqual((await resumed.run("Reserve", **args)).text, "Reserved")
+        self.assertEqual((await resumed.run("Reserve", max_tokens=0, **args)).text, "Reserved")
+        self.assertEqual(journal.claims, 2)
+        self.assertEqual(writes, ["red"])
+        self.assertEqual(approvals, [("reserve", "red")] * 2)
+
     async def test_serial_turn_rejects_a_pair_and_accepts_a_single_retry(self):
         reads = []
 

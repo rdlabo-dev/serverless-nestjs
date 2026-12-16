@@ -354,3 +354,54 @@ fn steering_cannot_reopen_a_terminal_provider_failure() {
         .unwrap();
     assert!(stop.contains("unavailable"));
 }
+
+#[test]
+fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
+    let action = json!({"name":"reserve","args":{"sku":"red"}});
+    let start_request = |saved: Value| {
+        json!({"value":null, "journal":{
+        "question":"Reserve", "saved":saved}, "operation":"order-1"})
+    };
+    let step = |turn: &mut Turn, request: Value| -> Value {
+        serde_json::from_str(&turn.step_json(&request.to_string()).unwrap()).unwrap()
+    };
+    let mut turn = inventory();
+    step(&mut turn, start_request(Value::Null));
+    step(&mut turn, json!({"value":{"calls":[action]}}));
+    assert_eq!(
+        step(&mut turn, json!({"value":"accept"}))["approve"],
+        action
+    );
+    let pending = step(&mut turn, json!({"value":false}))["pending"].clone();
+    assert_eq!(pending["call"], action);
+    assert_eq!(pending["operation"], "order-1");
+    let mut other = pending.clone();
+    other["operation"] = json!("other");
+    assert_eq!(
+        step(&mut inventory(), start_request(other))["stop"],
+        "thread_conflict"
+    );
+    let mut resumed = inventory();
+    assert_eq!(
+        step(&mut resumed, start_request(pending.clone()))["approve"],
+        action
+    );
+    let claim = step(&mut resumed, json!({"value":true}))["claim"].clone();
+    assert_eq!(claim["call"], action);
+    assert_eq!(claim["state"], "claimed");
+    assert_eq!(
+        step(&mut resumed, json!({"value":false}))["stop"],
+        "thread_conflict"
+    );
+    assert_eq!(
+        step(&mut inventory(), start_request(claim))["reconcile"],
+        action
+    );
+    let mut winner = inventory();
+    step(&mut winner, start_request(pending));
+    step(&mut winner, json!({"value":true}));
+    assert_eq!(
+        step(&mut winner, json!({"value":true}))["execute"],
+        json!([action])
+    );
+}

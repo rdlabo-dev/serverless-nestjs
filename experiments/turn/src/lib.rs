@@ -4,6 +4,7 @@ mod access;
 mod bindings;
 mod dialogue;
 mod evidence;
+mod journal;
 mod prompts;
 mod routing;
 mod schema;
@@ -70,6 +71,7 @@ struct Receipt {
     steer: Option<String>,
     result_bytes: Option<Vec<usize>>,
     journal: Option<Journal>,
+    operation: Option<String>,
     dialogue: Option<dialogue::Dialogue>,
 }
 
@@ -106,6 +108,7 @@ pub struct Turn {
     usage: usage::Usage,
     retried: bool,
     journaled: bool,
+    operation: Option<journal::Operation>,
     tiers: Vec<&'static str>,
     correction: Option<String>,
     rejected_step: bool,
@@ -351,13 +354,16 @@ impl Turn {
                 self.generate(input)
             }
             Phase::Approve(call) if self.journaled && input == true => {
-                let request = json!({"claim":call});
+                let request = json!({"claim":self.record(&call, "claimed")});
                 self.phase = Phase::Claim(call);
                 request
             }
             Phase::Approve(call) | Phase::Claim(call) if input == true => {
                 self.phase = Phase::Write;
                 json!({"execute":[call]})
+            }
+            Phase::Approve(call) if self.operation.is_some() && input == false => {
+                json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
             }
             Phase::Approve(_) => json!({"stop":"confirmation_required"}),
             Phase::Claim(_) => json!({"stop":"thread_conflict"}),
@@ -383,24 +389,6 @@ impl Turn {
             }
             _ => return Err("unexpected response or closed turn"),
         })
-    }
-
-    fn recover(&mut self, journal: Journal) -> Value {
-        self.phase = Phase::End;
-        let mut saved = journal.saved;
-        if saved["question"] != journal.question || !saved["call"].is_object() {
-            return json!({"stop":"thread_conflict"});
-        }
-        let Ok(call) = serde_json::from_value::<Call>(saved["call"].take()) else {
-            return json!({"stop":"thread_conflict"});
-        };
-        if !self.catalog.iter().any(|tool| {
-            tool.kind == Kind::Action && tool.name == call.name && tool.accepts(&call.args)
-        }) {
-            return json!({"stop":"thread_conflict"});
-        }
-        self.phase = Phase::Reconcile;
-        json!({"reconcile":call})
     }
 
     // Only generation may be retried. Reuse the same tier and existing
@@ -457,6 +445,10 @@ impl Turn {
         self.rejected_step = false;
         self.completed.clear();
         self.rejected.clear();
+        if let Some(op) = &mut self.operation {
+            op.question.push('\n');
+            op.question.push_str(&text);
+        }
         self.snapshots = Default::default();
         let mut next = self.generate(Value::Null);
         if let Some(generate) = next.get_mut("generate") {
@@ -520,6 +512,9 @@ impl Turn {
             self.usage.add(receipt.tokens, &receipt.charge)?;
         }
 
+        if let Some(id) = receipt.operation {
+            self.bind(id, receipt.journal.as_ref().ok_or("missing journal")?)?;
+        }
         if let Some(journal) = receipt.journal {
             if !matches!(self.phase, Phase::Start) {
                 return Err("unexpected journal");
@@ -580,6 +575,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         usage: usage::Usage::new(),
         retried: false,
         journaled: false,
+        operation: None,
         tiers: Vec::new(),
         correction: None,
         rejected_step: false,

@@ -202,6 +202,28 @@ before disclosing or writing data.
 The single-shop example assumes a trusted local database. No persistent
 protection is provided without a journal. This covers writes only.
 
+### Resume a pending approval
+
+Pass a trusted, nonblank `operation` ID with a journal to opt into resumable
+approval. Bind the ID to the authenticated caller, exact original request
+and permissions as above. Use a fresh ID when any of these change. Store
+only trusted records produced by Rust. Keep storage inaccessible to the model.
+The host implements `load()` and `reconcile(call)` as above, plus two atomic
+operations returning literal `True` on success.
+
+- `pending(record)` inserts a pending record or verifies an identical pending
+  record. Never replace a claim. A later run with the same ID and question
+  requests approval of that exact call without another model request.
+- `claim(record)` rechecks current authority and atomically consumes approval
+  for the exact operation. Insert a new claim or transition a matching pending
+  record once. The only permitted change is from pending to claimed. Reject
+  a stale decision, changed arguments, lost race or revoked permission.
+
+The approval callback must consult an authenticated decision for the same
+operation and arguments. Recheck permissions at the actual business commit
+and before disclosing a receipt. The host must enforce idempotency even if
+the process dies after claiming. A claimed record can only be reconciled.
+
 ## Evidence
 
 [Fourteen synthetic cases](cases.json) run through both [existing replay
