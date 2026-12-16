@@ -11,16 +11,22 @@ typed tools with your own provider.
 ## Next release migration
 
 The [Workers](direct.mjs) and [Python](python/agent_inside/__init__.py)
-bindings use the shared core today. The published TypeScript bindings consume
-[turn decisions](../../packages/core/src/loop/policy.ts) and [write decisions](../../packages/core/src/tools/write-policy.ts) for tool scope,
-batch eligibility, duplicate calls, failure classification, retries, approval
-and recovery. The hosts supply native facts and perform I/O. See
-[remaining boundaries](BOUNDARIES.md#remaining-migration-work-for-the-next-release).
+bindings exchange typed receipts with Rust. Both npm paths use the
+[command driver](src/driver.rs) with the same [engine](src/engine.rs).
+Each turn has its own Wasm instance. Only numeric facts and signature IDs
+cross the boundary. JS retains callback receivers, provider IDs, native
+values and cancellation signals.
 
-Change the [Rust policy](src/policy.rs) and its Rust tests together. From this
-directory, regenerate the npm tables with `UPDATE_TURN_POLICY=1 cargo test --locked typescript_policy`.
-Commit the tables with the source. Ordinary Cargo tests compare the entire export.
-No Rust tools or runtime binary are required to install or build the npm packages.
+Run `sh runtime/turn/npm.sh` from the repository root with Rust 1.100.1,
+rustfmt and the wasm32-unknown-unknown target. Commit the generated ABI
+and Wasm together. The same command with `--check` runs the Rust driver
+tests and checks both files. The ordinary npm build embeds the module for
+Node and browsers. Workers use the workerd export condition and a Wasm
+module loader. Consumers need no Rust installation or runtime downloads.
+
+The provider error vocabulary and standalone write rules remain generated
+from [Rust](src/policy.rs). Regenerate them from this directory with
+`UPDATE_TURN_POLICY=1 cargo test --locked typescript_policy`.
 
 Test portable behavior in Rust. Keep integration tests for native values and
 observable effects such as callback order, cancellation, persisted claims and

@@ -266,11 +266,12 @@ export function modelAssistant<T extends object>(
           let modelForAttempt: ((attempt: number) => LanguageModel) | undefined;
           const review = options.review;
           const boundary = progress ?? turnProgress();
-          let retries = 0;
+          let attempt = 0;
           let cursor = 0;
           return session.send<ModelContext, { tools: TurnTool<ModelContext, string>[]; messages: ModelMessage[] }>(
             text,
             {
+              ...boundary.binding,
               maxSteps: sendOptions?.maxSteps ?? options.maxSteps ?? 3,
               control: observation?.control,
               onRejected: observation?.rejected,
@@ -285,12 +286,8 @@ export function modelAssistant<T extends object>(
                   boundary.redirect();
                 }
                 history ??= historyMessages(text ?? '');
-                if (
-                  !progress &&
-                  step &&
-                  !items.slice(cursor).some((item) => item.kind === 'output' && item.error === undefined)
-                ) {
-                  retries++;
+                if (!progress) {
+                  attempt = boundary.core.raw_attempt(items.slice(cursor).some(item => item.kind === 'output' && item.error === undefined));
                 }
                 cursor = items.length;
                 const evidence = currentPages(observation?.journal?.items(items) ?? items);
@@ -333,12 +330,8 @@ export function modelAssistant<T extends object>(
                   const question = current?.role === 'user' && current.content === text ? current : undefined;
                   const messages = reviewHistory(query.messages, question, observation?.control);
                   const accepted = await review(proposal, messages);
-                  if (
-                    !accepted &&
-                    'answer' in proposal &&
-                    session.items.some((item) => item.kind === 'output' && item.error === undefined)
-                  ) {
-                    if (boundary.selection.all) boundary.seal();
+                  if ('answer' in proposal) {
+                    boundary.core.answer_scope(accepted, session.items.some(item => item.kind === 'output' && item.error === undefined));
                   }
                   return accepted;
                 }),
@@ -358,7 +351,7 @@ export function modelAssistant<T extends object>(
                   if (route.tokens) options.onUsage?.(route.tokens);
                   signal?.throwIfAborted();
                 }
-                const model = modelForAttempt?.(progress?.generation() ?? retries) ?? options.model;
+                const model = modelForAttempt?.(progress?.generation() ?? attempt) ?? options.model;
                 const input = {
                   ...(model !== undefined && { model }),
                   ...(options.system !== undefined && { system: options.system }),

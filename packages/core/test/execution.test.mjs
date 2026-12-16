@@ -1242,3 +1242,16 @@ test('a mutating validator cannot alter the original command during approval', a
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(written, ['red-validated']);
 });
+
+test('an SDK provider tool prevents replay of a transient generation failure', async () => {
+  const provider = actionSdk([]);
+  const attempts = [];
+  provider.models.routine.doGenerate = async ({ tools }) => {
+    attempts.push(tools.map(tool => tool.type));
+    throw Object.assign(new Error('unavailable'), { statusCode: 503, responseHeaders: { 'retry-after': '0' } });
+  };
+  const search = sdkTool({ type: 'provider', id: 'sample.search', args: {}, inputSchema: z.object({}) });
+  const result = await createAgent({ provider, tools: { search } }).run('search', { scope: ['owner'] });
+  assert.equal(result.errorCode, 'unavailable');
+  assert.deepEqual(attempts, [['provider']]);
+});

@@ -1,3 +1,4 @@
+import { Draft } from './abi.js';
 import type { decisions } from './decisions.js';
 import type { turnGeneration } from './generation.js';
 import { repairs } from './repair.js';
@@ -14,30 +15,32 @@ export function draftComposer(options: {
   signal?: AbortSignal;
 }) {
   const { generation, generate, progress, review, withMemory, signal } = options;
-  let drafted = false;
+  const core = progress.core;
   async function compose<T>(input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined) {
-    drafted = true;
-    progress.seal();
+    core.compose();
     input = withMemory(input);
-    while (!signal?.aborted && progress.canGenerate(generation.remaining)) {
+    const aborted = () => !!signal?.aborted;
+    while (core.draft(generation.remaining, aborted()) === Draft.Generate) {
       const correction = progress.repair?.reason;
-      const draftInput =
-        correction ? [{ role: 'system', content: repairs[correction] }, ...input] : input;
+      const draftInput = correction ? [{ role: 'system', content: repairs[correction] }, ...input] : input;
       const result = await generate({ tools: [tool], required: tool.name, input: draftInput }, progress.generation());
-      if (signal?.aborted || result.status === 'unavailable') return;
-      const call = result.calls.length === 1 ? result.calls[0] : undefined;
-      if (!call || call.invalid || (call.id !== undefined && !call.id.trim())) continue;
-
+      const calls = result.status === 'calls' ? result.calls : [];
+      const call = calls[0];
+      const next = core.drafted(aborted(), result.status === 'unavailable', calls.length,
+        !!call && !call.invalid && (call.id === undefined || !!call.id.trim()));
+      if (next === Draft.Stop) return;
+      if (next !== Draft.Parse) continue;
       const answer = parse(call.args);
-      if (signal?.aborted) return;
-      if (answer !== undefined && (await review({ answer }, draftInput))) return signal?.aborted ? undefined : answer;
+      if (core.parsed(aborted(), answer !== undefined) !== Draft.Review) continue;
+      const accepted = await review({ answer }, draftInput);
+      if (core.assessed(aborted(), accepted) === Draft.Accept) return answer;
     }
   }
 
   return {
     compose,
     get started() {
-      return drafted;
+      return !!core.composing();
     },
   };
 }

@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize, PartialEq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind {
+#[serde(remote = "Kind")]
+enum KindDef {
     Read,
     Proposal,
     Action,
 }
+pub use crate::engine::Kind;
 
 // Unlike Option<T> on its own, only omission selects the default. Explicit
 // null must pass the same type or schema checks as any other supplied value.
@@ -34,6 +36,7 @@ struct Capabilities {
 #[serde(rename_all = "camelCase")]
 struct Definition {
     name: String,
+    #[serde(with = "KindDef")]
     kind: Kind,
     #[serde(default, rename = "description")]
     _description: String,
@@ -139,7 +142,7 @@ pub struct Call {
     pub args: Value,
 }
 
-use crate::policy::Access;
+use crate::engine::Access;
 
 impl Access {
     pub fn offered<'a>(
@@ -289,6 +292,38 @@ mod tests {
                 }
                 assert!(from_value::<Tool>(invalid.clone()).is_err(), "{invalid}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::Access;
+    use crate::tool::Tool;
+    use serde_json::json;
+
+    #[test]
+    fn stopped_turn_cannot_offer_replies_or_operations() {
+        let tools: Vec<Tool> = serde_json::from_value(json!([
+            {"name":"read","kind":"read","fields":{}},
+            {"name":"write","kind":"action","fields":{}},
+            {"name":"draft","kind":"proposal","fields":{}},
+        ]))
+        .unwrap();
+        assert_eq!(Access::Stop.replies(Some("read")), (false, None));
+        for (scope, expected) in [
+            (Access::All, vec!["read", "write", "draft"]),
+            (Access::Reads, vec!["read"]),
+            (Access::Lookup, vec!["read"]),
+            (Access::Required, vec!["draft"]),
+            (Access::Answer, vec![]),
+            (Access::Stop, vec![]),
+        ] {
+            let actual: Vec<_> = scope
+                .offered(&tools, Some("draft"))
+                .map(|t| t.name.as_str())
+                .collect();
+            assert_eq!(actual, expected, "{scope:?}");
         }
     }
 }

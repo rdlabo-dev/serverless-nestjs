@@ -461,6 +461,22 @@ it('standalone model sessions only cap tool output when explicitly requested', a
   }
 });
 
+it('allows a raw read to validate into native arguments without requiring a JSON signature', async () => {
+  const read = vi.fn(async () => 'ok');
+  const catalog = [{
+    name: 'read', description: 'read', parameters: { type: 'object', properties: {} },
+    validate(call: { args: unknown }) { call.args = { n: 1n }; return true; },
+    read,
+  }];
+  const assistant = createModelAssistant({
+    tools: catalog,
+    infer: async ({ step }) => step ? { status: 'answer', tokens: 1, answer: 'end' } :
+      { status: 'calls', calls: [{ name: 'read', id: 'x', args: {} }], tokens: 1 },
+  });
+  expect(await assistant.open().send('read')).toBe('end');
+  expect(read).toHaveBeenCalledOnce();
+});
+
 it('prevents hidden SDK retries after a retryable model failure', async () => {
   const failure = new APICallError({
     message: 'busy',

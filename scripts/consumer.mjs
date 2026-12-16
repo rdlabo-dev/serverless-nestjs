@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { checkWorker } from './worker-consumer.mjs';
 import { checkPackage } from './packages.mjs';
 
 // The consumer must resolve only the installed tarballs and their declared dependencies.
@@ -83,6 +84,7 @@ try {
         mkdirSync(join(cwd, dirname(file)), { recursive: true });
         copyFileSync(file, join(cwd, file));
       }
+      if (name === 'tools') await checkWorker(cwd);
       const tests = name === 'tools' ? [worker] : ['examples/approval.mjs', 'examples/history.mjs', 'examples/restaurant/journey.mjs'];
       execFileSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit' });
       continue;

@@ -103,6 +103,7 @@ export function structuredInference(
 
       const allowed = query.tools.map((tool) => tool.name);
       return restrictInference(
+        generation.core,
         result,
         query.required ? allowed.filter((name) => name === query.required) : allowed,
         maxParallelReads,

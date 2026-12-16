@@ -3,8 +3,7 @@ import type { AssistantTool, AiAssistantOptions } from './model-session.js';
 import type { Inference } from '../loop/turn.js';
 import { restrictInference } from '../loop/generation.js';
 import type { decisions } from '../loop/decisions.js';
-import { signature } from '../tools/arguments.js';
-import { completedRead, isRead } from '../tools/reads.js';
+import { isRead } from '../tools/reads.js';
 
 // Each turn owns its own selection. Review may narrow the offered catalog,
 // but an action that has run can never be offered again through a repair.
@@ -17,16 +16,11 @@ export function managedTools(
   const reads = catalog.filter(isRead);
   const readNames = reads.map((read) => read.name);
   let advertised: ToolSet = {};
-  // Legacy SDK handlers have no declared effect. Record dispatch only after
-  // the last steering check, since a correction can replace a reviewed call.
-  const dispatched = new Set<string>();
-  let pending: string | undefined;
   function bindTool(tool: AssistantTool) {
     if (isRead(tool)) {
       return {
         ...tool,
         validate: tool.validate?.bind(tool),
-        [completedRead]: progress.completed,
         execute: tool.read.bind(tool),
       };
     }
@@ -37,18 +31,15 @@ export function managedTools(
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
     if (!call) return review(proposal, messages);
-    pending = catalog.some(tool => tool.name === call.name) ? undefined : signature(call);
-    if (pending && dispatched.has(pending)) {
-      progress.seal();
-      return false;
-    }
+    const legacy = !catalog.some(tool => tool.name === call.name);
+    if (!progress.proposeLegacy(legacy ? call : undefined)) return false;
     return review(proposal, messages, undefined, advertised[call.name]?.description, reads.find(t => t.name === call.name)?.parameters);
   };
   return {
     tools,
     review: check,
     onTool(name: string) {
-      if (pending) dispatched.add(pending);
+      progress.core.dispatched();
       // A repaired raw SDK call has no read-result observer.
       if (!progress.selection.required) return;
       const tool = catalog.find(candidate => candidate.name === name);
@@ -68,7 +59,7 @@ export function managedTools(
         required,
         restrict(inference: Inference) {
           if (selection.all || (!required && inference.status === 'answer')) return inference;
-          return restrictInference(inference, allowed, maxParallelReads);
+          return restrictInference(progress.core, inference, allowed, maxParallelReads);
         },
       };
     },
