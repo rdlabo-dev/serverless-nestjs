@@ -1,4 +1,4 @@
-// Read-only Workers binding for the private turn experiment.
+// Read-only Workers binding for the shared Rust turn core.
 import { jsonBytes } from '../../packages/core/dist/context/outputs.js';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';

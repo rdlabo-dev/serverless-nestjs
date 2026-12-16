@@ -11,8 +11,8 @@ import tempfile
 import zipfile
 
 root = Path(__file__).resolve().parents[2]
-probe = root / "experiments/turn"
-out = probe / "dist"
+runtime = root / "runtime/turn"
+out = runtime / "dist"
 
 
 def assemble():
@@ -22,15 +22,15 @@ def assemble():
     files = {
         "LICENSE": root / "LICENSE",
         "packages/core/src/loop/prompts.ts": root / "packages/core/src/loop/prompts.ts",
-        "README.md": probe / "BUNDLE.md",
-        "lib/" + native: probe / "target/native/release" / native,
+        "README.md": runtime / "BUNDLE.md",
+        "lib/" + native: runtime / "target/native/release" / native,
     }
     for name in ["Cargo.toml", "Cargo.lock", "pyproject.toml", "python/agent_inside/__init__.py",
                  "native/turn.h", "native/module.modulemap", "native/main.rs",
                  "native/main.swift", "native/Replay.kt", "native/jni.c", "inventory.py", "recovery.py"]:
-        files["experiments/turn/" + name] = probe / name
-    for source in sorted((probe / "src").glob("*.rs")):
-        files["experiments/turn/src/" + source.name] = source
+        files["runtime/turn/" + name] = runtime / name
+    for source in sorted((runtime / "src").glob("*.rs")):
+        files["runtime/turn/src/" + source.name] = source
     for name in ["package.json", "turn_probe.js", "turn_probe.d.ts",
                  "turn_probe_bg.wasm", "turn_probe_bg.wasm.d.ts"]:
         files["wasm/" + name] = out / name
@@ -49,13 +49,13 @@ def smoke(unpacked):
     env = unpacked / ".venv"
     wheel, = unpacked.glob("*.whl")
     with zipfile.ZipFile(wheel) as built:
-        source = unpacked / "experiments/turn/python/agent_inside/__init__.py"
+        source = unpacked / "runtime/turn/python/agent_inside/__init__.py"
         if built.read("agent_inside/__init__.py") != source.read_bytes():
             raise ValueError("Wheel contains a stale Python binding")
     subprocess.run([sys.executable, "-m", "venv", str(env)], check=True)
     python = env / "bin/python"
     subprocess.run([python, "-I", "-m", "pip", "install", "--no-index", str(wheel)], check=True)
-    subprocess.run([python, "-I", "experiments/turn/inventory.py"], cwd=unpacked, check=True)
+    subprocess.run([python, "-I", "runtime/turn/inventory.py"], cwd=unpacked, check=True)
     library, = (unpacked / "lib").glob("libturn_probe.*")
     abi = ctypes.CDLL(str(library))
     abi.turn_open.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
@@ -86,7 +86,7 @@ def verify(archive, expected):
             raise ValueError("Unexpected archive contents")
         smoke(unpacked)
         subprocess.run(["cargo", "check", "--offline", "--locked", "--no-default-features", "--lib"],
-                       cwd=unpacked / "experiments/turn", check=True)
+                       cwd=unpacked / "runtime/turn", check=True)
         subprocess.run(["node", "--input-type=module", "-e", """
             import { readFileSync } from 'node:fs';
             import { initSync, Turn } from './wasm/turn_probe.js';

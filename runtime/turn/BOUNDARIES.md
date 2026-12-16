@@ -5,11 +5,11 @@ adapts types and performs I/O. The application owns business facts and permissio
 to act. If adding another language would require copying a decision, put that
 decision in Rust once.
 
-Today the [published TypeScript runtime](../../packages/core/src/README.md)
-runs independently. The [private experiment](README.md) exercises
-[Rust](src/lib.rs) through Wasm and PyO3, and checks native replay via
-Rust, Swift and Kotlin. The table describes the intended division of work.
-All published entry points still use their existing implementations.
+The [shared Rust core](src/lib.rs) serves Workers through Wasm and Python
+through PyO3. The [published TypeScript runtime](../../packages/core/src/README.md)
+runs independently during migration for the next release. Native Rust,
+Swift and Kotlin replays verify the same decisions. The table describes
+ownership across the runtime and its hosts.
 
 | Area | Rust decides | Binding, package or application supplies |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ All published entry points still use their existing implementations.
 | MCP | Shared tool contract, allowed operations and result mapping | Protocol SDK, session and transport. Direct calls stay usable without a model or a chat loop |
 | Events | Ordering, public failure categories and retry safety | Native exceptions, cancellation, delivery, OpenTelemetry export and framework integration |
 
-## What the private bindings share
+## What the bindings share
 
 - Workers and Python construct the turn with validated limits before budget
   reservation or classification. Rust checks the step range, token limit and
@@ -37,7 +37,7 @@ All published entry points still use their existing implementations.
   bytes, preserve native argument order and format the selected entries for
   their providers. Python keeps proposal and verdict pairs together.
 
-## What still has a second implementation
+## Remaining migration work for the next release
 
 | Remaining code | Reason to keep it and condition for removal |
 | --- | --- |
@@ -45,7 +45,7 @@ All published entry points still use their existing implementations.
 | Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
 | Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
 | Private host catalog and receipt handling | Workers direct execution is read-only. Python can approve writes and use the journal. Native probes replay fixed proposals. Extend the shared contract and test each host before removing these restrictions. |
-| Published auth and MCP | The experiment tests scope selection and delegation. Protocol, authentication and direct execution still use the host. Verify live membership changes and revocation on direct calls before replacing existing scope checks. |
+| Published auth and MCP | The Rust tests cover scope selection and delegation. Protocol, authentication and direct execution still use the host. Verify live membership changes and revocation on direct calls before replacing existing scope checks. |
 
 Keep the TypeScript runtime available until supported package formats load the
 replacement without a new installation requirement. Run the [conformance
@@ -73,5 +73,5 @@ Reproduce a user-visible difference. Keep a single decision in Rust for both
 bindings. Compare the offered tools, calls, evidence, cost and result against
 the existing paths. For model-facing changes compare live quality separately.
 Remove the old implementation when the replacement covers its consumers,
-including recovery and deployment. Keep the experiment out of the default
-install until then. The internal JSON exchange is free to change.
+including recovery and deployment. Keep verification tools outside the default
+install. The internal JSON exchange is free to change.

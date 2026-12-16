@@ -1,16 +1,32 @@
-# Shared Rust turn experiment
+# Shared Rust turn runtime
 
-This is a private, offline-by-default experiment outside the npm workspaces. Keep shipping
-the TypeScript runtime. The probe compares Rust decisions across Wasm,
-Python, native Rust, Swift and Kotlin against an independent Core baseline.
+The [Rust core](src/lib.rs) owns portable turn decisions. It selects the
+next step, checks proposed calls, projects evidence, handles approval and
+recovery, and accounts for usage. Bindings supply native types and I/O.
 See [who owns each decision](BOUNDARIES.md) before moving a rule.
+
+## Next release migration
+
+The [Workers](direct.mjs) and [Python](python/agent_inside/__init__.py)
+bindings use the shared core today. Integrating the core into the published
+packages is still in progress. Current npm entry points continue to run
+TypeScript. Switch each consumer after verifying API compatibility, recovery,
+deployment and field performance.
+
+## Verification only
+
+[Scripted comparisons](compare.mjs), [Workers evaluation](workers.mjs),
+[native replays](native/check.sh) and the [local bundle](BUNDLE.md) test
+the migration. They run offline by default. Swift and Kotlin exercise
+desktop bindings. Internal artifacts retain their `probe` names for
+compatibility with existing build and replay tools.
 
 ## Reproduce
 
 After `npm ci` at the root, the reference check only needs Node:
 
 ```sh
-node experiments/turn/baseline.mjs
+node runtime/turn/baseline.mjs
 ```
 
 For the comparison use Linux, Node 22.23.3 or newer, Python 3.12 with venv,
@@ -20,7 +36,7 @@ and stable Rust with rustfmt. Install the build tools in a disposable environmen
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.105 --locked
 python3 -m pip install maturin==1.16.0
-sh experiments/turn/build.sh
+sh runtime/turn/build.sh
 ```
 
 Cargo embeds the [shared prompt catalog](../../packages/core/src/loop/prompts.ts)
@@ -36,7 +52,7 @@ this code and neither the wheel nor the Wasm module is published.
 
 ## Replay native Rust, Swift and Kotlin
 
-Run `sh experiments/turn/native/check.sh` after the main probe build.
+Run `sh runtime/turn/native/check.sh` after the runtime build.
 The harness replays the same receipts through native Rust and compares
 every JSON response with Wasm. It also exercises the private [C ABI](native/turn.h)
 from Swift when `swiftc` is installed, and Kotlin/JVM over JNI when both
@@ -54,17 +70,17 @@ cover mobile packaging, UI, lifecycle or device-specific behavior.
 
 ## Inspect a local bundle
 
-After both build scripts, run `python3 experiments/turn/bundle.py` with
+After both build scripts, run `python3 runtime/turn/bundle.py` with
 Python 3.12 on Linux or macOS. Use a clean checkout with one wheel in
 `dist/python`. The command packages a private host-specific archive in
-`experiments/turn/dist` with a separate SHA-256 manifest. It checks every
+`runtime/turn/dist` with a separate SHA-256 manifest. It checks every
 extracted file, checks the Rust source offline, runs the installed wheel example
 and starts native and Wasm turns outside the checkout. [The included guide](BUNDLE.md) explains the supported entry points.
 CI verifies the bundle locally and publishes nothing.
 
 ## Compare Core and Rust on Workers
 
-After the build, run `node experiments/turn/workers.mjs` locally. The default
+After the build, run `node runtime/turn/workers.mjs` locally. The default
 runs [12 synthetic tasks](../../eval/cases.mjs) on each engine, checks the
 generation inputs, tool declarations and review requests against each other,
 and grades actual read calls, answer content and the terminal tool (answer or clarification). The default serial script returns each
@@ -81,15 +97,15 @@ to the model. For a TypeScript module, use Node
 24 or a Node version with type stripping enabled. From the repo root:
 
 ```sh
-node experiments/turn/workers.mjs --live "$QA_MODULE" "$GATEWAY" "$MODEL" > serial.json
-node experiments/turn/workers.mjs --parallel --live "$QA_MODULE" "$GATEWAY" "$MODEL" > parallel.json
+node runtime/turn/workers.mjs --live "$QA_MODULE" "$GATEWAY" "$MODEL" > serial.json
+node runtime/turn/workers.mjs --parallel --live "$QA_MODULE" "$GATEWAY" "$MODEL" > parallel.json
 ```
 
 Use a bare OpenAI model ID without the provider prefix. Each command runs 24
 turns, alternating the engine order. Each turn allows five generations,
 12,000 reported tokens and a 60-second deadline. A generation may propose
 one call by default or two with `--parallel`. Reviews remain individual.
-Run `node experiments/turn/workers.mjs --parallel` without credentials to
+Run `node runtime/turn/workers.mjs --parallel` without credentials to
 replay the two N005 reads in one generation. The serial run proposes them
 in separate generations. Both check the actual requests against Core.
 Scripted latency and usage do not predict live performance.
@@ -117,7 +133,7 @@ dialogue and streaming have separate offline checks.
 
 ## Assess a saved Workers comparison
 
-After the build, run `node experiments/turn/assessment.mjs serial.json`
+After the build, run `node runtime/turn/assessment.mjs serial.json`
 or pass `parallel.json` separately. This command uses only the local report
 and a fresh scripted replay at the same read limit. It makes no provider
 requests. Keep the report with the revision that produced it.
@@ -142,7 +158,7 @@ tests for actual permissions, writes, recovery and field performance.
 
 ## Use the installed Python wheel
 
-Run `experiments/turn/.venv/bin/python -I experiments/turn/inventory.py` from
+Run `runtime/turn/.venv/bin/python -I runtime/turn/inventory.py` from
 the repository root after the build. The [SQLite example](inventory.py)
 uses a scripted provider and queries a local database for the actual counts.
 
@@ -189,7 +205,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   This budget excludes tool traffic and provider framing. Both generation
   and review see the pairs as `{"user": ..., "assistant": ...}` at the start
   of history. They confer no approval and do not count as current tool results.
-- By default no classifier is called. The private Python probe accepts
+- By default no classifier is called. The Python binding accepts
   `run(question, routing=...)` with optional facts from the host. Omit
   `classification` when no classifier ran and pass `None` for an inconclusive
   result. A classification can supply `choice` and `confidence`. Rust applies

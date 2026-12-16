@@ -177,12 +177,12 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     const value = lookup(args, options);
     if (!snapshot) return value;
     // Snapshot synchronous results before a sibling read can reuse the same object.
-    const asynchronous = value instanceof Promise;
+    const asynchronous = typeof (value as PromiseLike<unknown> | null)?.then === 'function';
     const capture = (result: unknown) => {
       checkReadOutput(snapshot, result, asynchronous);
       return wireValue(result);
     };
-    return asynchronous ? value.then(capture) : capture(value);
+    return asynchronous ? Promise.resolve(value).then(capture) : capture(value);
   }
   const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io);
   return {

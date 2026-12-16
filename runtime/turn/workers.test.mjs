@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { createAgent } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -246,13 +247,14 @@ test('a transient failure preserves the rejected arguments for the correction', 
   assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
 });
 
-for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'copy']) {
+for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
   test(`${engine} handles parallel reads using a shared buffer (${mode})`, async () => {
     const shared = { count: 0 };
     const stock = defineTool({
       name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
       execute({ sku }) {
         shared.count = sku === 'red' ? 1 : 2;
+        if (mode === 'cross-realm') return runInNewContext('Promise.resolve(shared)', { shared });
         return mode === 'sync' ? shared : Promise.resolve(mode === 'copy' ? { ...shared } : shared);
       },
     });
@@ -273,7 +275,7 @@ for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cop
       limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 } };
     const run = () => engine === 'core' ? createAgent(options).run('Total?')
       : direct({ ...options, question: 'Total?', signal: new AbortController().signal });
-    if (mode === 'async') {
+    if (mode === 'async' || mode === 'cross-realm') {
       if (engine === 'core') assert.equal((await run()).finishReason, 'error');
       else await assert.rejects(run, /parallel reads/i);
       assert.equal(evidence, undefined);
