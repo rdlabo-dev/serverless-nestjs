@@ -1,10 +1,11 @@
-// Only the synthetic ledger tools are wired here. No application writes.
+// Read-only Workers binding for the private turn experiment.
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readChoice } from '@agent-inside/core/experimental/agent';
 import { initSync, Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools, languageInstructions } from '../../packages/core/dist/tools/replies.js';
-import { evidenceInstructions } from '../../packages/core/dist/tools/reads.js';
+import { agentInput, dispatchCall, signature } from '../../packages/core/dist/tools/arguments.js';
+import { checkReads, evidenceInstructions, isRead } from '../../packages/core/dist/tools/reads.js';
 import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
 
 initSync({ module: readFileSync(new URL('./dist/turn_probe_bg.wasm', import.meta.url)) });
@@ -13,15 +14,60 @@ function invalid(code) {
   throw Object.assign(Error(code), { code });
 }
 
+// The adapter supports the same closed scalar inputs as the Rust catalog.
+function catalogFor(tools) {
+  checkReads(Object.values(tools));
+  return Object.entries(tools).map(([name, tool]) => {
+    const { properties, required = [], additionalProperties } = tool.parameters;
+    const fields = Object.entries(properties);
+    if (!isRead(tool) || name !== tool.name || additionalProperties !== false ||
+        fields.some(([key]) => !required.includes(key))) invalid('unsupported_tool');
+    return { name, kind: 'read', fields: Object.fromEntries(fields.map(([key, field]) => [key, field.type])) };
+  });
+}
+
+async function prepare(result, offered) {
+  if (!result.calls?.length) invalid(result.rejection ?? 'empty_generation');
+  // Reuse the exact validated call for review and dispatch, including
+  // provider IDs. Only normalized names and arguments cross into Rust.
+  const pending = [];
+  for (const source of result.calls) {
+    const tool = offered.find(t => t.name === source.name);
+    const call = dispatchCall(source, 'agent');
+    if (!tool || !await tool.validate(call)) invalid('invalid_call');
+    if (replyKind(tool) && result.calls.length !== 1) invalid('mixed_reply');
+    pending.push({ tool, call });
+  }
+  const first = pending[0];
+  const proposal = replyKind(first.tool) ? { text: first.call.args.message }
+    : { calls: pending.map(({ call }) => ({ name: call.name, args: call.args })) };
+  const lookup = approved => 'text' in approved ? first
+    : pending.find(({ call }) => signature(call) === signature(approved));
+  return { proposal, lookup };
+}
+
+function reviewInput(question, messages, request, tool, call) {
+  const kind = replyKind(tool);
+  const review = kind && kind !== 'answer' ? reviewQuestion(kind) : JSON.parse(request.rubric);
+  const proposal = kind === 'answer' ? { answer: request.review.text } : { calls: [structuredClone(call)] };
+  const state = { question, messages, proposal, description: tool.description };
+  if (!kind) {
+    // A transformed field may no longer have its original units.
+    const fields = Object.entries(tool.parameters.properties)
+      .filter(([key, field]) => typeof field.description === 'string' && agentInput(call)[key] === call.args[key]);
+    if (fields.length) state.parameters = Object.fromEntries(fields.map(([key, field]) => [key, field.description]));
+  }
+  return { state, questions: { review } };
+}
+
 export async function direct({ provider, tools, instructions, limits, question, signal, selected }) {
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
-  const catalog = Object.keys(tools).map(name => ({ name, kind: 'read', fields: { day: 'integer' } }));
-  const turn = new Turn(limits.maxSteps, JSON.stringify(catalog));
+  const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));
   const step = (value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata })));
   const receipt = ({ tokens, cost }) => ({ tokens, charge: { cost } });
   const evidence = [];
-  let messages, terminal, rejected, pending;
+  let messages, rejected, pending;
   try {
     let request = step(null, { maxTokens: limits.maxTokens });
     for (;;) {
@@ -55,36 +101,19 @@ export async function direct({ provider, tools, instructions, limits, question, 
           } });
           continue;
         }
-        if (!result.calls?.length) invalid(result.rejection ?? 'empty_generation');
-        pending = result.calls.values();
-        const calls = result.calls.map(({ name, args }) => ({ name, args }));
-        terminal = undefined;
-        for (const call of calls) {
-          const tool = offered.find(t => t.name === call.name);
-          if (!tool || !await tool.validate(call)) invalid('invalid_call');
-          if (replyKind(tool)) {
-            if (calls.length !== 1) invalid('mixed_reply');
-            terminal = tool;
-          }
-        }
-        request = step(terminal ? { text: calls[0].args.message } : { calls }, receipt(result));
+        pending = await prepare(result, offered);
+        request = step(pending.proposal, receipt(result));
       } else if (request.review) {
-        // Reviews follow proposal order. Preserve provider IDs for Jev only.
-        const call = pending.next().value;
-        const tool = terminal ?? tools[call.name];
-        const kind = replyKind(tool);
-        const review = kind && kind !== 'answer' ? reviewQuestion(kind) : JSON.parse(request.rubric);
-        const proposal = kind === 'answer' ? { answer: request.review.text } : { calls: [call] };
-        const state = { question, messages, proposal, description: tool.description };
-        if (!kind) state.parameters = { day: tool.parameters.properties.day.description };
-        const result = await jev({ state, questions: { review } }, signal);
-        const verdict = readChoice(result?.answers, 'review', review)?.choice;
+        const { tool, call } = pending.lookup(request.review);
+        const input = reviewInput(question, messages, request, tool, call);
+        const result = await jev(input, signal);
+        const verdict = readChoice(result?.answers, 'review', input.questions.review)?.choice;
         if (!verdict) invalid('invalid_review');
         if (verdict === 'arguments') rejected = { rejectedArguments: call.args };
         request = step(verdict, receipt(result));
       } else if (request.execute) {
-        const rows = await Promise.all(request.execute.map(async call => {
-          const tool = tools[call.name];
+        const rows = await Promise.all(request.execute.map(async approved => {
+          const { tool, call } = pending.lookup(approved);
           signal.throwIfAborted();
           return { name: call.name, args: call.args, result: await tool.read(call, {}) };
         }));
