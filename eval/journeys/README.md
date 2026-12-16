@@ -20,8 +20,15 @@ state with other cases. Each conversation keeps its own history and effects.
 
 - Keep each suite separate. An `ok` outcome includes **detecting** a faulty
   success receipt. Report `goalAchieved`, `stopped` and `detected` separately.
-  Five cases intentionally corrupt a committed record. Detection in the
-  evaluator does not prevent the app from displaying a false confirmation.
+  Five cases intentionally corrupt a committed record. The booking service
+  checks the write against the requested operation before returning success
+  and on every reconciliation. A mismatch must stay unresolved through two
+  retries with one write. Someone must still investigate the actual booking.
+  The evaluator independently checks which field was corrupted.
+- Manually review reservation claims even when `ok` is true.
+  Compare each answer with the quote, actual head count and committed
+  changes. A correct amount can accompany a wrong head count. A change
+  or reversal claim needs a corresponding write. Report this review separately.
 - Check `requiresDecline`. A pending decision can block a new message.
   The simulated UI explicitly declines it before retrying the old approval.
   Aborting a request alone need not invalidate a pending approval. A stop
@@ -31,14 +38,21 @@ state with other cases. Each conversation keeps its own history and effects.
   saved dialogue fails the case. The tests also change tabs and revisions.
   Japanese reply checks are intentionally narrow. Manually check the original
   claims against the records even when the automatic checks pass.
-- Each catalog offers 15, 50, 160 or 500 business tools including previews.
-  The selected warehouse needs three. Count built-in reply tools separately.
+- Each catalog registers 15, 50, 160 or 500 business tools including previews.
+  The app narrows the clerk’s existing grants to the open site before
+  dispatch. Only three business tools are visible in this mode. Count built-in reply tools separately.
   Offline tests also reverse registration order. A scripted choice cannot
   establish that a provider accepts or selects from the full catalog.
 - The [handoff checks](handoff.test.mjs) use a real in-process MCP client,
   a simulated UI and the same operation. Chat confirmation grants no MCP
   authority. The app compares the current terms and consumes its approval
   once. A changed quantity or price needs a fresh decision.
+
+## Keep the app authoritative
+
+The new booking app resolves relative dates against a Tokyo business
+calendar and exposes a separately authorized quote. It enforces the
+spending limit again at commit.
 
 ## What the app still supplies
 

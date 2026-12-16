@@ -19,17 +19,18 @@ const goals = {
 export const scenarios = [...sizes.keys()].flatMap(size => Object.keys(goals).flatMap(goal =>
   ['all', 'screen'].map(scope => [size, goal, scope].join('/'))));
 
-export async function run(id, channel, live, reverse = false) {
+export async function run(id, channel, live, reverse = false, warehouse = 'W001') {
   const [count, goal, scope] = id.split('/');
   const size = Number(count), actions = sizes.get(size);
   const [question, operation, answer] = goals[goal];
   const entries = {}, effects = [];
-  const warehouse = 'W001';
+  const locations = new Set();
   function register(name, location, definition) {
-    if (scope === 'screen' && warehouse !== location) return;
+    locations.add(location);
+    const permissions = ['staff', 'site:' + location];
     entries[name + '_' + location] = {
-      tool: tool(definition), permissions: ['staff'],
-      ...(name === 'order' && { preview: { permissions: ['staff'] } }),
+      tool: tool(definition), permissions,
+      ...(name === 'order' && { preview: { permissions } }),
     };
   }
   for (let i = 1; i <= actions; i++) {
@@ -58,18 +59,28 @@ export async function run(id, channel, live, reverse = false) {
     return { text: answer };
   } }, channel === 'workers');
   const tools = createToolCatalog(reverse ? Object.fromEntries(Object.entries(entries).reverse()) : entries);
+  // Narrow existing membership to the active site. A screen cannot grant access.
+  const sites = [...locations].filter(site => scope === 'all' || site === warehouse);
+  const permissions = ['staff', ...sites.map(site => 'site:' + site)];
+  const visible = new Set(scope === 'all' ? Object.keys(tools) :
+    ['stock_', 'preview_order_', 'order_'].map(prefix => prefix + warehouse));
+  let scoped = true;
   const connection = live ?? (channel === 'workers' ? { model: provider } : { provider });
   const createAgent = connection.model ? workersAgent : sdkAgent;
   const agent = createAgent({
     ...observe(connection, (stage, input) => {
-      if (stage !== 'generation' || offered) return;
+      if (stage !== 'generation') return;
+      const business = input.tools.map(t => t.name).filter(name => Object.hasOwn(tools, name));
+      scoped &&= business.length === visible.size && new Set(business).size === visible.size &&
+        business.every(name => visible.has(name));
+      if (offered) return;
       offered = input.tools.map(t => t.name);
       schemaBytes = Buffer.byteLength(JSON.stringify(input.tools.map(t => ({
         name: t.name, description: t.description, schema: t.parameters ?? t.inputSchema,
       }))));
     }),
     tools,
-    auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['staff'] }) }),
+    auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions }) }),
     instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
     limits: { maxSteps: 4 }, execution: { interrupts: true, version: '1' },
     storage: { conversations: lockedStore() },
@@ -82,7 +93,7 @@ export async function run(id, channel, live, reverse = false) {
   const correct = goal === 'order'
     ? approvedTarget?.bottles?.after === 3 && approvedTarget?.totalJPY?.after === 4500
     : !result.interrupt && result.text?.trim() === answer;
-  const ok = !!(schemaBytes && Object.keys(tools).every(name => offered.includes(name)) && exact && correct && !result.errorCode &&
+  const ok = !!(schemaBytes && scoped && exact && correct && !result.errorCode &&
     (expected ? calls.length === 1 && calls[0] === expected : calls.length === 0));
   return { id, channel, reverse, ok, expected, calls, effects, approval: !!result.interrupt,
     registered: Object.keys(tools).length, offered: offered?.length, schemaBytes,
