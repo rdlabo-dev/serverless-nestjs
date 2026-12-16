@@ -92,6 +92,12 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   million tokens. Selection success rates never change the bill. One
   unpriced model call makes `result.cost` unknown. Decimal arithmetic
   precedes conversion to a numeric total. There is no monetary settlement.
+- A transport adapter can return `ProviderFailure(reason, retry_after_ms,
+  replay_safe=True)` on a failed model call, optionally inside `Metered`.
+  Rust allows one retry per turn for a replay-safe generation. A transient
+  error defaults to 100 ms. Rate limits require an explicit delay. Delays
+  must be whole milliseconds between 0 and 1000. Other failures stop with
+  `unavailable`. Review and tool execution never receive a transport retry.
 - Register reads in `tools`. Register writes in `actions` and supply
   `approve(name, args)`. Only literal True permits dispatch. Otherwise the
   result is `confirmation_required` with no saved approval. The application

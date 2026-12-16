@@ -2,7 +2,7 @@ import asyncio
 from enum import IntEnum
 import unittest
 
-from agent_inside import Agent, Metered
+from agent_inside import Agent, Metered, ProviderFailure
 
 
 class Script:
@@ -149,6 +149,42 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         agent = Agent(provider, actions=[reserve], approve=approve)
         self.assertEqual((await agent.run("reserve red")).text, "Reserved red")
         self.assertEqual(writes, ["red"])
+
+    async def test_retry_reuses_read_and_counts_the_failure(self):
+        reads, attempts = [], []
+
+        def stock(sku: str):
+            reads.append(sku)
+            return 12
+
+        class Provider(Script):
+            def generate(self, question, *, history, tier, **kwargs):
+                attempts.append((history, tier))
+                return next(self.steps)
+
+        provider = Provider(
+            Metered({"calls": [call("stock", sku="red")]}, 3, {"cost": 0.01}),
+            Metered(ProviderFailure("transient", 0, replay_safe=True), 2, {"cost": 0.02}),
+            Metered({"text": "12"}, 4, {"cost": 0.01}),
+            verdict=Metered("accept", 1, {"cost": 0.01}),
+        )
+        result = await Agent(provider, tools=[stock]).run("red")
+        self.assertEqual((result.text, result.total_tokens, result.cost), ("12", 11, 0.06))
+        self.assertEqual(reads, ["red"])
+        self.assertEqual(attempts[1], attempts[2])
+
+    async def test_budget_and_review_failures_prevent_approval(self):
+        failure = Metered(ProviderFailure("transient", 0, replay_safe=True), 4)
+        stopped = await Agent(Script(failure)).run("red", max_tokens=4)
+        self.assertEqual(stopped.finish_reason, "budget_exceeded")
+
+        def reserve():
+            self.fail("unexpected write")
+
+        provider = Script({"calls": [call("reserve")]}, verdict=failure)
+        agent = Agent(provider, actions=[reserve], approve=lambda *_: self.fail("unexpected approval"))
+        self.assertEqual((await agent.run("reserve")).finish_reason, "unavailable")
+        self.assertEqual(len(provider.reviews), 1)
 
     async def test_no_retry_on_uncertain_write(self):
         writes = []

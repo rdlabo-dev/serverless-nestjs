@@ -6,6 +6,7 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 import fixtures from './cases.json' with { type: 'json' };
+import { generationGate } from '../../packages/core/dist/loop/generation.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
 import { reference, charges } from './baseline.mjs';
 
@@ -52,6 +53,30 @@ for (const policy of [
       turn.step('{"value":{"text":"12"}}');
       request = JSON.parse(turn.step('{"value":"retry"}'));
     }
+  } finally {
+    turn.free();
+  }
+}
+
+// Replay safe transport failures against Core. Both attempts consume a step.
+for (const [reason, retryAfterMs, replaySafe] of [
+  ['transient', 0, true], ['rate_limit', 0, true], ['rate_limit', undefined, true],
+  ['rate_limit', 1001, true], ['authentication', 0, true], ['transient', 0, false],
+]) {
+  const gate = generationGate(3, () => true);
+  await gate.run(async () => ({ status: 'unavailable', reason, retryAfterMs }), () => false, replaySafe);
+  const turn = new Turn(3, '[]');
+  try {
+    let request = JSON.parse(turn.step('{"value":null}'));
+    let attempts = 0;
+    while (request.generate) {
+      attempts++;
+      const failure = { reason, retryAfterMs, replaySafe };
+      request = JSON.parse(turn.step(JSON.stringify({ value: null, failure, tokens: 1 })));
+    }
+    assert.equal(attempts, 3 - gate.remaining);
+    assert.equal(request.totalTokens, attempts);
+    assert.equal(request.stop, 'unavailable');
   } finally {
     turn.free();
   }
