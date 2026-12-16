@@ -410,3 +410,25 @@ test('a Workers read cannot use the membership that offered it after revocation'
   assert.equal(reads, 0);
   assert.equal(result.errorCode, 'forbidden');
 });
+
+test('a grant revoked while checking a shared input guard stops the underlying read', async () => {
+  const { guardReads } = await import('@agent-inside/core/tools');
+  let granted = true, reads = 0;
+  const auth = createAuth({ authorize: async () => granted ? policy : null });
+  const guarded = guardReads({
+    fields: {},
+    async check() { granted = false; },
+  }, createToolCatalog({
+    stock: {
+      permissions: ['inventory.read'],
+      tool: tool({
+        kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }),
+        execute: ({ sku }) => ({ sku, count: ++reads }),
+      }),
+    },
+  }));
+  const result = await createAgent({ provider, auth, tools: guarded }).run('red', { principal });
+  assert.equal(granted, false);
+  assert.equal(reads, 0);
+  assert.equal(result.errorCode, 'forbidden');
+});

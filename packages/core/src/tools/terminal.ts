@@ -167,6 +167,9 @@ function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
   };
 }
 
+// Keep host authorization callbacks off the public invocation object.
+export const readGrants = new WeakMap<ToolContext<unknown>, () => Promise<void>>();
+
 // A read supplies model-visible evidence. It is never a terminal HTTP reply.
 export interface ReadTool extends ToolDeclaration {
   validate: ToolDefinition<unknown, unknown>['validate'];
@@ -199,10 +202,14 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
       snapshotArguments(call);
       return true;
     },
-    read: (call, ctx) => execute(call, {
-      options: executionContext(ctx, call.id),
-      snapshot: io === 'model' && agentInput(call) !== undefined ? call : undefined,
-    }),
+    read(call, ctx) {
+      const options = executionContext(ctx, call.id);
+      const snapshot = io === 'model' && agentInput(call) !== undefined ? call : undefined;
+      const reauthorize = toolOutcomes.get(call)?.reauthorize;
+      if (!reauthorize) return execute(call, { options, snapshot });
+      readGrants.set(options, reauthorize);
+      return execute(call, { options, snapshot }).finally(() => readGrants.delete(options));
+    },
   };
 }
 
@@ -335,7 +342,10 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       let started = false;
       const context = observer ? {
         ...(ctx as object),
-        [actionStart]: () => { started = true; },
+        [actionStart]: () => {
+          started = true;
+          (ctx as { [actionStart]?: () => void } | undefined)?.[actionStart]?.();
+        },
         [proposalOnly]: delegatedProposals.has(call),
         [boundary]: journal,
       } : ctx;

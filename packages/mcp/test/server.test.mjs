@@ -655,3 +655,40 @@ test('a bearer grant revoked during action approval cannot dispatch a write', as
   assert.equal(result.isError, true);
   assert.doesNotMatch(JSON.stringify(result), /outcome_unknown/);
 });
+
+test('a bearer grant revoked during input guarding stops the underlying read', async t => {
+  let granted = true, reads = 0;
+  const tools = guardReads({
+    fields: {},
+    async check() { granted = false; },
+  }, createToolCatalog({ stock: { tool: read(() => ++reads), permissions: ['read'] } }));
+  const server = createMcpServer({
+    name: 'shop', version: '1', tools,
+    auth: { async authenticate() { return { context: {}, permissions: granted ? ['read'] : [] }; } },
+  });
+  const result = await call(await connect(t, server), 'stock');
+  assert.equal(granted, false);
+  assert.equal(reads, 0);
+  assert.equal(result.isError, true);
+});
+
+test('a bearer action that loses its response after dispatch has an unknown outcome', async t => {
+  let writes = 0;
+  const server = createMcpServer({
+    name: 'shop', version: '1',
+    auth: { async authenticate() { return { context: {}, permissions: ['write'] }; } },
+    tools: createToolCatalog({
+      reserve: {
+        permissions: ['write'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema,
+          approve: () => true,
+          execute() { writes++; throw new Error('connection lost'); },
+        }),
+      },
+    }),
+  });
+  const result = await call(await connect(t, server), 'reserve');
+  assert.equal(writes, 1);
+  assert.deepEqual(result.structuredContent, { status: 'outcome_unknown' });
+});

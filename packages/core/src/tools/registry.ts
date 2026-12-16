@@ -6,7 +6,7 @@ import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guar
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall, toolOutcomes } from './arguments.js';
-import { actionStart, modelOutput, type ToolContext } from './terminal.js';
+import { actionStart, modelOutput, readGrants, type ToolContext } from './terminal.js';
 import { checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
 import { bindOperation, ToolKind, type Operation } from './define.js';
 
@@ -78,6 +78,9 @@ export function guardReads(
           async execute(args: unknown, request: ToolContext<unknown>) {
             const checked = await prepare(args as Record<string, unknown>, request.context as object, request.abortSignal);
             if ('blocked' in checked) return checked.blocked;
+            const reauthorize = readGrants.get(request);
+            if (reauthorize) await reauthorize();
+            request.abortSignal?.throwIfAborted();
             return source.execute(checked.input, request as ToolContext<object>);
           },
         },
