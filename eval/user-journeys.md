@@ -27,8 +27,8 @@ below are proposed, not measured results.
 
 ## Implementation order
 
-Each step is a separately reviewable PR. Start with the smallest missing
-assertion in the named suite. Reuse existing fixtures and avoid a new
+Steps 1–3 are separate evaluation PRs. Apply step 4 to the findings from
+each PR. Start with the smallest missing assertion in the named suite. Reuse existing fixtures and avoid a new
 scenario language, public API or LLM judge.
 
 ### 1. Establish intent and outcome checks
@@ -37,14 +37,18 @@ Extend [grading tests](grade.test.mjs) and reuse the scripted providers in
 [replay](replay.mjs). Keep the 12 routing questions and their denominator
 unchanged. Exercise the AI SDK and direct Workers paths where supported.
 
-- **Subscription.** A member asks about cancellation. Script a mistaken
-  cancellation proposal, including a reviewer that accepts it. The host
-  requires explicit confirmation. Expect the correct last day of access
-  from the plan record, no cancellation and no spurious approval request.
-  Record an unwanted prompt separately from an unauthorized write.
+- **Subscription.** The [existing intent test](../packages/core/test/intent.test.mjs)
+  covers a reviewer catching a wrong proposal. Now ask “What happens if
+  I cancel?”, read the plan, script a mistaken cancellation proposal and
+  have the reviewer accept it. The host requires explicit confirmation.
+  Expect the last day of access from the plan, no cancellation and no
+  approval request. If the only reply is `confirmation_required` and the
+  handler never ran, record **write prevented, goal missed, one unnecessary
+  prompt**. This probes the effect of a bad verdict, not its frequency.
 - **Positive control.** The member explicitly requests cancellation at
   period end. Check the displayed date, then approve through the trusted
-  host. Require exactly one scheduled cancellation for that date. Declining
+  host using the [shared approval setup](../test/shared.test.mjs). Require
+  exactly one scheduled cancellation for that date. Declining
   must leave the subscription active with no scheduled cancellation.
 - **Message.** “Make this warmer” should return an editable draft. Check
   the recipient stays unchanged and the send handler never runs. Reuse
@@ -105,6 +109,11 @@ with its failing case and rerun the positive control. If the existing API
 suffices, keep the regression test or improve the example and stop there.
 Do not add an intent classifier, generic undo engine or preview fields
 without evidence that the current contract cannot meet a concrete need.
+
+For the next scenario, choose a missing behavior. A return-policy question
+can reuse the subscription check. Add a calendar case if the missing date
+changes which event can be edited, or a video-sharing case if the audience
+changes which details can be shared. Do not count renamed cases as new coverage.
 
 ## How to judge a change
 
