@@ -32,7 +32,7 @@ export function draftComposer(options: {
       if (next !== Draft.Parse) continue;
       const answer = parse(call.args);
       if (core.parsed(aborted(), answer !== undefined) !== Draft.Review) continue;
-      const accepted = await review({ answer }, draftInput);
+      const accepted = await review({ answer }, draftInput, 'answer');
       if (core.assessed(aborted(), accepted) === Draft.Accept) return answer;
     }
   }

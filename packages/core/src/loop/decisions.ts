@@ -145,7 +145,8 @@ export function decisions(
     async review(
       proposal: { calls: ToolCall[] } | { answer: unknown },
       messages: unknown[],
-      kind: ReviewKind = 'answer' in proposal ? 'answer' : 'operation',
+      kind: ReviewKind = 'calls' in proposal ? 'operation'
+        : progress.core.retry_question() ? 'question' : 'answer',
       description?: string,
       readSchema?: object,
       clarifyRead?: (name: string) => boolean,
