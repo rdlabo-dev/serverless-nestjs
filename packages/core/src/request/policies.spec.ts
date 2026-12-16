@@ -316,7 +316,7 @@ it('rejects portable actions even when passed from JavaScript', () => {
     kind: 'action',
     description: 'Stock',
     inputSchema,
-    approve: () => true,
+    approval: 'not_required',
     execute: () => 'ok',
   });
   // @ts-expect-error Actions are not screen reads.
