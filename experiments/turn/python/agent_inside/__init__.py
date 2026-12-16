@@ -30,9 +30,11 @@ class Metered:
 
 @dataclass(frozen=True)
 class ProviderFailure:
-    reason: str
+    reason: str | None = None
     retry_after_ms: int | None = None
     replay_safe: bool = False
+    status: int | None = None
+    code: str | None = None
 
 
 def _wire(value):
@@ -46,7 +48,7 @@ def _unpack(result):
         result = result.value
     if isinstance(result, ProviderFailure):
         metadata["failure"] = {"reason": result.reason, "retryAfterMs": result.retry_after_ms,
-                               "replaySafe": result.replay_safe}
+                               "replaySafe": result.replay_safe, "status": result.status, "code": result.code}
         return None, metadata
     return result, metadata
 
@@ -156,10 +158,20 @@ class Agent:
         ])
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
-                  max_parallel_reads=None, steering=None, operation=None, budget=None) -> Result:
+                  max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None) -> Result:
         if max_tokens is not None and (type(max_tokens) is not int or not 0 <= max_tokens < 2**53):
             raise ValueError("invalid token limit")
         turn = Turn(max_steps, self._catalog)
+        if on_event is not None:
+            turn.watch()
+
+        async def publish(events):
+            for event in events:
+                try:
+                    await _invoke(on_event, event)
+                except Exception:
+                    pass  # Diagnostic observers cannot change dispatch.
+
         if callable(routing) and (max_tokens == 0 or max_steps == 0):
             routing = None
         saved = await _invoke(journal.load) if journal is not None else None
@@ -178,13 +190,16 @@ class Agent:
                 return Result(None, "budget_exceeded", 0, 0)
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
-            return await self._drive(turn, question, max_tokens, routing, journal, saved, prior,
+            return await self._drive(turn, publish, question, max_tokens, routing, journal, saved, prior,
                                      max_parallel_reads, grant, active, operation, steering)
+        except BaseException as error:
+            await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
+            raise
         finally:
             if grant:
                 await asyncio.shield(update(pending=active.get("pending")))
 
-    async def _drive(self, turn, question, max_tokens, routing, journal, saved, prior,
+    async def _drive(self, turn, publish, question, max_tokens, routing, journal, saved, prior,
                      max_parallel_reads, grant, active, operation, steering):
         history = []
         request = {}
@@ -216,6 +231,7 @@ class Agent:
             encoded = _wire(receipt)
             active.clear()
             request = json.loads(turn.step(encoded))
+            await publish(request.get("events", ()))
             usage, max_tokens = {}, None
             if "generate" in request:
                 data = request["generate"]

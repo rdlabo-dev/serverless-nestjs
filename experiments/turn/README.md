@@ -349,6 +349,16 @@ only a tentative offered read name. Never treat progress as a completed read
 or display unreviewed answer fragments. Abort the signal to stop before
 another review or dispatch. The comparison leaves streaming off for both runs.
 
+Workers `onEvent` and Python `on_event` observe the same optional metadata
+stream. Rust orders run, stage and tool transitions and rejects selections
+from prior generations. Each event carries a per-turn sequence. Tool names
+are tentative until execution and no event includes arguments or answers.
+The host owns cancellation signals, clocks, identifiers and delivery. A
+cancelled write in flight has an unknown outcome until reconciliation.
+For provider failures the host can supply a normalized reason or native
+HTTP status and machine code. Rust classifies these signals before checking
+retry safety. Exception text is never used to authorize a retry.
+
 In Python cancel the task running `Agent.run`. Pending cancellation is delivered
 between steps, including after a synchronous approval. Cancellation cannot undo
 a remote commit. Resume an interrupted write with its original journal and ID.
@@ -364,5 +374,14 @@ required permissions, verified token scopes and current application grants.
 Rust keeps operations whose every requirement is present in both sets.
 A prior listing grants nothing. Recompute the selection for calls. The
 host still verifies credentials, tenant, expiry and current membership,
-checks inputs and owns final dispatch. Manual grants and token issuance
-remain outside this probe. Never pass client-supplied JSON as a grant.
+checks inputs and owns final dispatch. An optional `required` list checks endpoint
+scopes on the credential. For manual grants, provide `allowedTools` and
+a catalog of unprotected names only. Never combine manual grants with
+permissions or pass client-supplied JSON as a grant.
+
+The private `can_delegate` check compares requested scopes with the verified
+token, current membership and active parent grant, including the issuance
+permission and expiry ceiling. The host validates identity, credential
+versions, request shape and current revocation state, and owns any token
+issuance. The offline test compares these decisions with Core's Auth package
+using an in-memory store.

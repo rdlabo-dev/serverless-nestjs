@@ -7,6 +7,7 @@ import { initSync, Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../packages/core/dist/tools/replies.js';
 import { agentInput, dispatchCall, signature } from '../../packages/core/dist/tools/arguments.js';
 import { checkReads, isRead } from '../../packages/core/dist/tools/reads.js';
+import { observe } from '../../packages/core/dist/observe.js';
 import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
 
 initSync({ module: readFileSync(new URL('./dist/turn_probe_bg.wasm', import.meta.url)) });
@@ -60,7 +61,7 @@ function reviewInput(question, messages, request, tool, call) {
   return { state, questions: { review } };
 }
 
-export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget }) {
+export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
   // Wasm coerces steps to u32 and JSON maps non-finite numbers to null.
   // Reject lossy inputs before Rust applies the turn policy.
   if (!Number.isInteger(limits.maxSteps) || limits.maxSteps < 1 || limits.maxSteps > 0xffffffff ||
@@ -69,6 +70,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));
+  if (selected || onEvent) turn.watch();
   let request;
   const id = budget && crypto.randomUUID();
   let grant, pendingCharge;
@@ -78,7 +80,9 @@ export async function direct({ provider, tools, instructions, limits, question, 
     const steer = request?.steerable && !metadata?.failure ? steering?.peek() : undefined;
     const input = JSON.stringify({ value, ...metadata, steer });
     pendingCharge = undefined;
-    return JSON.parse(turn.step(input));
+    const next = JSON.parse(turn.step(input));
+    for (const event of next.events ?? []) observe(onEvent, Object.freeze(event));
+    return next;
   };
   const receipt = ({ tokens, cost, inputTokens, outputTokens, cachedInputTokens, usageStatus } = {}) => ({
     tokens: budget && usageStatus === 'unknown' ? undefined : tokens,
@@ -136,21 +140,34 @@ export async function direct({ provider, tools, instructions, limits, question, 
           input.push(rejected);
         }
         // A selection is tentative. Do not expose partial arguments or answer text.
+        const id = request.events?.at(-1)?.stepId;
+        let open = true;
         const announce = selected && (async name => {
-          if (!signal.aborted && g.tools.includes(name)) await selected(name);
+          if (!open || signal.aborted || typeof name !== 'string') return;
+          const event = turn.selection(id, name);
+          if (!event) return;
+          observe(onEvent, Object.freeze(JSON.parse(event)));
+          if (!signal.aborted) await selected(name);
         });
         pendingCharge = {};
-        const result = await transport({ input, tools: offered, model: provider.models[g.tier],
-          required: g.required ?? undefined, maxParallelReads: g.maxParallelReads, signal }, announce);
+        let result;
+        try {
+          result = await transport({ input, tools: offered, model: provider.models[g.tier],
+            required: g.required ?? undefined, maxParallelReads: g.maxParallelReads, signal }, announce);
+        } finally {
+          open = false; // Late callbacks must never cross a freed Wasm handle.
+        }
         pendingCharge = receipt(result);
         signal.throwIfAborted();
         if (result.status === 'unavailable') {
           request = step(null, { ...pendingCharge, failure: {
-            reason: result.reason, retryAfterMs: result.retryAfterMs, replaySafe: true,
+            reason: result.reason, status: result.statusCode, code: result.code,
+            retryAfterMs: result.retryAfterMs, replaySafe: true,
           } });
           continue;
         }
         pending = await prepare(result, offered);
+        signal.throwIfAborted();
         request = step(pending.proposal ?? null, { ...pendingCharge, rejection: pending.rejection });
       } else if (request.review) {
         const { tool, call } = pending.lookup(request.review);
@@ -158,6 +175,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
         pendingCharge = {};
         const result = await jev(input, signal);
         pendingCharge = receipt(result);
+        signal.throwIfAborted();
         const verdict = readChoice(result?.answers, 'review', input.questions.review)?.choice;
         if (!verdict) invalid('invalid_review');
         request = step(verdict, pendingCharge);
@@ -167,6 +185,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
           signal.throwIfAborted();
           return { name: call.name, args: call.args, result: await tool.read(call, { abortSignal: signal }) };
         }));
+        signal.throwIfAborted();
         evidence.push(...rows);
         const results = rows.map(row => row.result);
         request = step(results, { resultBytes: results.map(jsonBytes) });
@@ -174,6 +193,9 @@ export async function direct({ provider, tools, instructions, limits, question, 
         return { text: request.complete, errorCode: request.stop, usage: request };
       }
     }
+  } catch (error) {
+    for (const event of JSON.parse(turn.finish(signal.aborted))) observe(onEvent, Object.freeze(event));
+    throw error;
   } finally {
     try {
       if (grant) await update({ pending: pendingCharge });
