@@ -1,5 +1,6 @@
 // Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
+mod dialogue;
 mod evidence;
 mod routing;
 mod tool;
@@ -63,6 +64,7 @@ struct Receipt {
     #[serde(default)]
     failure: Value,
     journal: Option<Journal>,
+    dialogue: Option<dialogue::Dialogue>,
 }
 
 // Supplied only at start. The host binds the journal to one authorized
@@ -375,6 +377,9 @@ impl Turn {
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
         }
+        if receipt.dialogue.is_some() && !matches!(self.phase, Phase::Start) {
+            return Err("unexpected dialogue");
+        }
         if let Some(limit) = receipt.max_tokens {
             if !matches!(self.phase, Phase::Start) {
                 return Err("invalid token limit");
@@ -417,7 +422,11 @@ impl Turn {
         if !receipt.failure.is_null() {
             return Ok(self.failure(receipt.failure));
         }
-        self.advance(receipt.value)
+        let mut request = self.advance(receipt.value)?;
+        if let (Some(dialogue), Some(generate)) = (receipt.dialogue, request.get_mut("generate")) {
+            generate["prior"] = json!(dialogue.recent());
+        }
+        Ok(request)
     }
 
     fn step_json(&mut self, response: &str) -> Result<String, &'static str> {

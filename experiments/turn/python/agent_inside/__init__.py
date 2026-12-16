@@ -88,11 +88,13 @@ class Agent:
             for name, tool in self._tools.items()
         ])
 
-    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None) -> Result:
+    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=()) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
         reduced = {}
         response, usage = _unpack(routing)
+        if prior:
+            usage["dialogue"] = {"question": question, "prior": prior}
         if journal is not None:
             usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
         while True:
@@ -101,6 +103,8 @@ class Agent:
             usage, max_tokens = {}, None
             if "generate" in request:
                 data = request["generate"]
+                for user, assistant in data.get("prior", ()):
+                    history.append({"user": user, "assistant": assistant})
                 if data.get("delayMs"):
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:

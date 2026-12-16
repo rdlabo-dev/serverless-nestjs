@@ -65,6 +65,14 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   proposal. Each run has its own history of proposals, verdicts and results.
   The host maps `tier` to a model ID. Rust selects `routine`, `reasoning` or
   `advanced` on each attempt and stays at the highest eligible tier once reached.
+- For a follow-up, pass completed text pairs oldest first, e.g.
+  `run("今は何本？", prior=[("赤の在庫は？", "12本です")])`. The host loads
+  only dialogue the caller can still access. Rust reserves the question and
+  retains the newest whole pairs in Core's 16,384-byte packed text envelope.
+  If the question alone exceeds that size it passes through with no prior pairs.
+  This budget excludes tool traffic and provider framing. Both generation
+  and review see the pairs as `{"user": ..., "assistant": ...}` at the start
+  of history. They confer no approval and do not count as current tool results.
 - By default no classifier is called. The private Python probe accepts
   `run(question, routing=...)` with optional facts from the host. Omit
   `classification` when no classifier ran and pass `None` for an inconclusive
@@ -112,8 +120,10 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 [recovery.py](recovery.py) closes SQLite after committing a reservation,
 then reopens it and retrieves the receipt without a model. The optional
 `run(question, journal=...)` accepts a host journal bound to one operation ID.
-The host must scope the ID to the authenticated caller, budget and application
-version and recheck current permissions before disclosing or writing data.
+The host must bind the ID to the authenticated caller, budget, application
+version and original request including its dialogue snapshot. A new follow-up
+needs a new ID even when the question is identical. Recheck current permissions
+before disclosing or writing data.
 
 - `load()` returns the saved question and call, or `None` only for a new ID.
   Storage errors must propagate.

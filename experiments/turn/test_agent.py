@@ -24,6 +24,32 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_followup_uses_dialogue_but_reads_fresh_stock(self):
+        prior = [("old", "x" * 16384), ("赤の在庫は？", "12本です")]
+        question = "今は何本？"
+        reads = []
+
+        def stock(sku: str):
+            reads.append(sku)
+            return 8
+
+        class Provider:
+            def generate(self, text, *, history, **kw):
+                assert text == question
+                assert history[0] == {"user": "赤の在庫は？", "assistant": "12本です"}
+                if len(history) == 1:
+                    history.clear()
+                    return {"calls": [call("stock", sku="red")]}
+                return {"text": f'{history[-1]["results"][0]}本です'}
+
+            def review(self, text, proposal, *, history, **kw):
+                assert history[0]["assistant"] == "12本です"
+                return "accept"
+
+        result = await Agent(Provider(), tools=[stock]).run(question, prior=prior)
+        self.assertEqual(result.text, "8本です")
+        self.assertEqual(reads, ["red"])
+
     async def test_distinct_functions_and_concurrent_requests(self):
         def stock(sku: str):
             """Count bottles."""
