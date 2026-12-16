@@ -3466,6 +3466,7 @@ export declare function createToolCatalog<C extends object, P extends string>(op
     register: readonly ((add: RegisterTool<C, P>) => void)[];
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
     grantedScopes?(services: C): readonly string[] | null;
+    defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
     visible(rule: Readonly<Rule<P>>, context: C): boolean;
     authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }): ToolCatalog<C, P>;

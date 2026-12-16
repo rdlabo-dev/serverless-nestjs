@@ -129,7 +129,12 @@ inspection results or treat them as authorization to perform a write.
 For example, check an expense limit in `authorize` even if the submit tool is
 visible. This check runs again after approval.
 
-Optionally set `recoveryTool: 'getAccess'` on the MCP server. Failed calls can
-then point to this read when it is visible. The hint never identifies hidden
-tools, exposes internal exceptions or recommends retrying a dispatched change
-whose outcome is unknown.
+For standard Workspace delegation, opt into
+`defaultScopes: { read: ['workspace.read'], action: ['workspace.write'] }`
+alongside `grantedScopes`. This also delegates future tools by kind. Explicit
+tool scopes replace the default. Leave defaults unset for a closed catalog.
+
+The Workspace OAuth handler can challenge a denied tool call when the host
+opts into step-up. Mixed tool batches retain their individual results. Hidden operations otherwise return the same unknown-tool
+error as an unregistered name. A failure after dispatch remains an unknown
+outcome. Check the operation status before retrying.

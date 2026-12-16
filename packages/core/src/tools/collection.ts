@@ -109,6 +109,8 @@ export function createToolCatalog<C extends object, P extends string>(options: {
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
   /** Return null only for an explicitly unrestricted session. */
   grantedScopes?(services: C): readonly string[] | null;
+  /** Opt in to delegating unannotated tools by kind, including new registrations. */
+  defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
   visible(rule: Readonly<Rule<P>>, context: C): boolean;
   authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }): ToolCatalog<C, P> {
@@ -147,7 +149,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
     for (const key of unsupported) {
       if (key in definition) throw new TypeError('Unsupported catalog option ' + key + ' on ' + name);
     }
-    const scopes = definition.scopes;
+    const scopes = definition.scopes === undefined ? options.defaultScopes?.[kind] : definition.scopes;
     if (scopes !== undefined && (typeof grantedScopes !== 'function' || !Array.isArray(scopes)))
       throw new TypeError('Catalog scopes require a grantedScopes policy and a scope list');
     const rule = Object.freeze({

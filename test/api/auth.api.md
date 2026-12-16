@@ -472,6 +472,7 @@ export interface TokenDurations {
     readonly defaultDays: number;
 }
 export interface TokenForm {
+    scopes?: readonly string[];
     restriction?: string;
     label: string;
     write: boolean;
@@ -498,6 +499,7 @@ export interface WorkspaceOptions<C extends object> {
         choices(context: C, requested: readonly string[]): unknown;
         scopes?: readonly string[];
     };
+    stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
     store: WorkspaceStore;
     authorize(principal: Principal): Promise<{
         context: C;
@@ -506,7 +508,7 @@ export interface WorkspaceOptions<C extends object> {
     } | null>;
     mcp: {
         readonly authorization: 'catalog';
-        handle: (request: Request, context: C, approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>) => Promise<Response>;
+        handle: (request: Request, context: C, approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>, challenge?: (tool: string) => Promise<Response | undefined>) => Promise<Response>;
     };
 }
 export declare function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>): {

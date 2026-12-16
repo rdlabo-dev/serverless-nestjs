@@ -649,7 +649,7 @@ test('project grants, discovery and dynamic expense approval share one catalog',
       if (input.amount > c.limit) throw new Error('private business rule');
     },
   });
-  const server = createMcpServer({ name: 'projects', version: '1', catalog, recoveryTool: 'projects' });
+  const server = createMcpServer({ name: 'projects', version: '1', catalog });
   const approve = async () => { approvals++; ctx.limit = 0; return 'key'; };
   const client = await connect(t, { handle: (req, c) => server.handle(req, c, approve) }, ctx);
   const list = async () => (await client.listTools()).tools.map(tool => tool.name);
@@ -658,14 +658,14 @@ test('project grants, discovery and dynamic expense approval share one catalog',
   const expense = () => catalog.inspect(ctx, true).find(entry => entry.rule.name === 'expense');
   assert.deepEqual(expense().missingScopes, ['expenses.submit']);
   await assert.rejects(call(client, 'private'), /Unknown tool/);
-  await assert.rejects(call(client, 'expense', { amount: 10 }), /projects/);
+  await assert.rejects(call(client, 'expense', { amount: 10 }), /Unknown tool/);
   ctx.scopes.push('expenses.submit');
   assert.deepEqual(await list(), ['projects', 'expense']);
   assert.equal(expense().allowed, true);
   assert.equal(catalog.inspect(ctx, false).find(x => x.rule.name === 'expense').approvalUnavailable, true);
   const rejected = await call(client, 'expense', { amount: 60 });
   assert.equal(rejected.isError, true);
-  assert.equal(rejected.structuredContent.recoveryTool, 'projects');
+  assert.doesNotMatch(JSON.stringify(rejected), /projects/);
   assert.doesNotMatch(JSON.stringify(rejected), /private business rule/);
   assert.equal(approvals, 0);
   await call(client, 'expense', { amount: 10 });
@@ -710,4 +710,65 @@ test('legacy read-only discovery does not invoke action predicates', async () =>
     async authorize() {},
   });
   assert.deepEqual(catalog.access({}).allowedTools, []);
+});
+
+for (const mode of ['legacy', { pin: '2026-07-28' }]) {
+  test('only registered, denied operations can request OAuth step-up ' + (mode.pin ?? mode), async t => {
+    const { createToolCatalog } = await import('@agent-inside/core/tools');
+    const catalog = createToolCatalog({
+      register: [add => {
+        add({ name: 'stock', permission: 'member', kind: 'read', description: 'Read', inputSchema,
+          async execute() { return 'ok'; } });
+        add({ name: 'update', permission: 'member', kind: 'action', description: 'Write', inputSchema,
+          async execute() { assert.fail(); } });
+        add({ name: 'private', permission: 'member', kind: 'read', scopes: ['private'], description: 'Private',
+          inputSchema, async execute() { assert.fail(); } });
+      }],
+      grantedScopes: c => c.scopes,
+      defaultScopes: { read: ['workspace.read'], action: ['workspace.write'] },
+      visible: () => true, async authorize() {},
+    });
+    const server = createMcpServer({ name: 'scopes', version: '1', catalog });
+    const ctx = { scopes: ['workspace.read'] };
+    const requests = [];
+    const statuses = [];
+    const client = await connect(t, { async handle(req) {
+      const result = await server.handle(req, ctx, async () => 'ok', async name => {
+        requests.push(name);
+        if (name === 'update') return new Response('Forbidden', { status: 403 });
+      });
+      statuses.push(result.status);
+      return result;
+    } }, ctx, mode);
+    assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['stock']);
+    await assert.rejects(call(client, 'unknown'), /Unknown tool/);
+    await assert.rejects(call(client, 'private'), /Unknown tool/);
+    await assert.rejects(call(client, 'update'));
+    assert.equal(statuses.at(-1), 403);
+    assert.deepEqual(requests, ['private', 'update']);
+  });
+}
+
+test('a denied operation never replaces completed results in a legacy batch', async () => {
+  const { createToolCatalog } = await import('@agent-inside/core/tools');
+  const catalog = createToolCatalog({
+    register: [add => {
+      for (const name of ['stock', 'detail']) add({
+        name, permission: 'member', kind: 'read', description: name, inputSchema,
+        async execute() { return { quantity: 12 }; },
+      });
+    }],
+    visible: rule => rule.name === 'stock', async authorize() {},
+  });
+  const server = createMcpServer({ name: 'batch', version: '1', catalog });
+  const response = await server.handle(new Request(url, {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify(['stock', 'detail'].map((name, id) => ({
+      jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: { wine: 'red' } },
+    }))),
+  }), {}, undefined, async () => new Response('Forbidden', { status: 403 }));
+  assert.equal(response.status, 200);
+  const output = await response.text();
+  assert.match(output, /quantity/);
+  assert.match(output, /Unknown tool/);
 });

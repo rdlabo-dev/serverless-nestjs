@@ -412,7 +412,7 @@ Treat the selection as untrusted input. Keep parsers synchronous and reject
 unknown fields. Return null to deny access. An unconfigured resource rejects
 credentials carrying restrictions.
 
-Additional workspace OAuth scopes must appear both in the policy's `scopes`
+Additional workspace OAuth and personal token scopes must appear both in the policy's `scopes`
 and the current principal's permissions. The base `workspace.read` is still
 required. The application enforces the intersection of the selection and
 current scopes in `apply`. For a child token, omit `restriction` to inherit
@@ -420,3 +420,15 @@ the original selection. A different selection must pass validation and
 `contains(parent, child)` must prove it is a subset. Child scopes and lifetime
 remain bounded by the grant. Keep the credential version namespace separate
 from the reserved `restricted-v1:` prefix.
+
+For personal tokens, pass the full set, for example
+`issuer.issue({ label: 'Report', lifetime: 7, write: false, scopes: ['workspace.read', 'reports.read'], restriction })`.
+Omit `scopes` for the existing read or read/write preset. The set must agree
+with `write`. Personal tokens cannot request `tokens.issue`.
+
+To offer OAuth step-up, supply `stepUp(context, tool, granted)` on the workspace.
+Return the required scopes only for operations the caller may discover and
+obtain with renewed consent. Return undefined for private tools, role denials
+and resource restrictions. A missing scope produces HTTP 403 with a Bearer
+challenge after checking current permissions. Personal tokens never trigger
+an OAuth challenge. Existing credentials retain their original selection.

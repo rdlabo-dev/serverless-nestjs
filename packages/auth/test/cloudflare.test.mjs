@@ -337,6 +337,14 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     return result;
   };
   const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
+  const challenge = (secret, name) => fetch(path, { headers: {
+    authorization: 'Bearer ' + secret, 'test-restricted': '1', 'test-step-up': name,
+  } });
+  const missing = await challenge(initial.access_token, 'details');
+  assert.equal(missing.status, 403);
+  assert.match(missing.headers.get('www-authenticate'), /Bearer error="insufficient_scope", scope="workspace.read catalog.detail", resource_metadata="https:/);
+  assert.equal((await challenge(initial.access_token, 'list')).status, 404);
+  assert.equal((await challenge(initial.access_token, 'private')).status, 404);
   const selection = { qty: 4, target: { id: 10, sku: 'red' } };
   assert.deepEqual(await (await call(initial.access_token, selection)).json(), { approved: false });
   const item = (await (await manage()).json()).pending.find((p) => p.input.qty === 4);
@@ -374,13 +382,23 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
         requestId: crypto.randomUUID(),
         write: false,
         label: 'limited',
+        scopes: ['workspace.read', 'catalog.read'],
         restriction: 'inventory',
       },
       { 'test-restricted': '1' },
     )
   ).json();
   assert.equal((await (await call(pat.secret)).json()).restriction, 'inventory');
-  const { grants } = await (await manage()).json();
+  const { grants, tokens: issuedTokens } = await (await manage()).json();
+  assert.equal((await challenge(pat.secret, 'details')).status, 404);
+  assert.equal((await challenge(child.secret, 'details')).status, 404);
+  assert.deepEqual(issuedTokens.find(t => t.label === 'limited').scopes, ['workspace.read', 'catalog.read']);
+  for (const scopes of [['catalog.read'], ['workspace.read', 'unknown'], ['workspace.read', 'tokens.issue'],
+    ['workspace.read', 'workspace.write'], ['workspace.read', 'workspace.read'], 'workspace.read']) {
+    const denied = await manage({ action: 'issue', requestId: crypto.randomUUID(), label: 'invalid',
+      restriction: 'inventory', write: false, scopes }, { 'test-restricted': '1' });
+    assert.equal(denied.status, 400);
+  }
   assert.equal(
     (await manage({ action: 'revokeGrant', id: grants[0].id }, { 'test-invalid': '1' })).status,
     200,

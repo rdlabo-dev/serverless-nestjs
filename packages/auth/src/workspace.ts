@@ -33,6 +33,8 @@ export interface WorkspaceOptions<C extends object> {
     choices(context: C, requested: readonly string[]): unknown;
     scopes?: readonly string[];
   };
+  /** Return the complete required scopes only for operations safe to disclose to this OAuth client. */
+  stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
   store: WorkspaceStore;
   authorize(
     principal: Principal,
@@ -43,6 +45,7 @@ export interface WorkspaceOptions<C extends object> {
       request: Request,
       context: C,
       approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>,
+      challenge?: (tool: string) => Promise<Response | undefined>,
     ) => Promise<Response>;
   };
 }
@@ -81,6 +84,11 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (!access) return forbidden();
     const choices = (requested: readonly string[]) =>
       restrictions ? { choices: restrictions.choices(access.context, requested) } : {};
+    const mayGrant = (requested: unknown): requested is string[] =>
+      Array.isArray(requested) &&
+      requested.includes(WorkspaceScope.Read) &&
+      new Set(requested).size === requested.length &&
+      requested.every(name => scopes.includes(name) && access.permissions.includes(name));
     const owner = principal.userId;
     const audience = audienceOf(principal);
     const pendingAudience = actionAudience(principal, access.credentialVersion);
@@ -164,7 +172,11 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       };
       if (!validToken(form, policy)) return invalid();
       if (form.write && !policy.canWrite) return forbidden();
-      const requested = form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read];
+      const requested = body.scopes === undefined
+        ? (form.write ? [WorkspaceScope.Read, WorkspaceScope.Write] : [WorkspaceScope.Read])
+        : body.scopes;
+      if (!mayGrant(requested) || requested.includes(WorkspaceScope.Issue) ||
+          requested.includes(WorkspaceScope.Write) !== form.write) return invalid();
       if (!validRestriction(requested)) return invalid();
       // Reserve before minting. A lost response must never cause a second mint.
       const { requestId } = body;
@@ -220,11 +232,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     )
       return invalid();
     if (!parsed.scope.length) parsed.scope = [WorkspaceScope.Read];
-    if (
-      !parsed.scope.includes(WorkspaceScope.Read) ||
-      !parsed.scope.every((s) => scopes.some((scope) => scope === s) && access.permissions.includes(s))
-    )
-      return forbidden();
+    if (!mayGrant(parsed.scope)) return forbidden();
     if (action === 'describe')
       return json({ ...(await api.describeConsent(parsed)), ...choices(parsed.scope) });
     if (action === 'deny') return json({ redirectTo: authorizationErrorRedirect(parsed, 'access_denied') });
@@ -275,7 +283,22 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
               : undefined;
           // Use dispatch time even if the token expires while the operation runs.
           const started = Date.now();
-          const response = await options.mcp.handle(request, context, approve);
+          const { stepUp } = options;
+          const challenge = stepUp && !('id' in identity) ? async (tool: string) => {
+            const needed = stepUp(context, tool, identity.scopes);
+            if (!needed?.length || needed.includes(WorkspaceScope.Issue) || !needed.some(name => !identity.scopes.includes(name))) return;
+            const current = await authorize(identity.principal);
+            if (!current || current.credentialVersion !== identity.credentialVersion ||
+                !needed.every(name => scopes.includes(name) && current.permissions.includes(name))) return;
+            const requested = [...new Set([WorkspaceScope.Read, ...needed])].join(' ');
+            const metadata = new URL(routes.resourceMetadata, resource).href;
+            return new Response('Forbidden', { status: 403, headers: {
+              'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="' + requested +
+                '", resource_metadata="' + metadata + '"',
+              'Cache-Control': 'no-store',
+            } });
+          } : undefined;
+          const response = await options.mcp.handle(request, context, approve, challenge);
           const personal = 'id' in identity && !('parent' in identity && identity.parent);
           if (response.ok && personal && typeof identity.id === 'string' && store.recordTokenUse) {
             // A bookkeeping failure must never turn a completed mutation into a retry.

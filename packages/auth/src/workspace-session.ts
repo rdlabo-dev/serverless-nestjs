@@ -271,6 +271,7 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
                   requestId,
                   label: input.label.trim(),
                   write: input.write,
+                  scopes: input.scopes,
                   lifetime: input.lifetime,
                   restriction: input.restriction,
                 },

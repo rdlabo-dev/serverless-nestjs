@@ -23,12 +23,13 @@ type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOpti
   tools?: never;
   catalog: { tools: T; access: (context: C, approve?: Approval) => McpRequestOptions<T> };
 };
+type Challenge = (tool: string) => Promise<Response | undefined>;
 type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
 export function createMcpServer<T extends PortableTools, C extends object>(
   options: CatalogOptions<T, C>,
 ): {
   readonly authorization: 'catalog';
-  handle: (request: Request, context: C, approve?: Approval) => Promise<Response>;
+  handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
 };
 export function createMcpServer<T extends ProtectedTools>(
   options: AuthenticatedMcpServerOptions<T>,
@@ -43,10 +44,10 @@ export function createMcpServer<T extends PortableTools, C extends object>(
     const server = buildServer<T>({ ...config, tools: catalog.tools });
     return {
       authorization: 'catalog' as const,
-      handle(request: Request, context: C, approve?: Approval) {
+      handle(request: Request, context: C, approve?: Approval, challenge?: Challenge) {
         if (!context || typeof context !== 'object')
           return Promise.resolve(new Response('Forbidden', { status: 403 }));
-        return server.handle(request, catalog.access(context, approve));
+        return server.handle(request, catalog.access(context, approve), challenge);
       },
     };
   }
@@ -77,7 +78,7 @@ function buildServer<T extends PortableTools>(
   const authorization = auth ? ('bearer' as const) : ('manual' as const);
   return {
     authorization,
-    async handle(request: Request, supplied?: McpRequestOptions<T>): Promise<Response> {
+    async handle(request: Request, supplied?: McpRequestOptions<T>, challenge?: Challenge): Promise<Response> {
       const origin = request.headers.get('origin');
       if (origin !== null && !origins.has(origin)) return new Response('Forbidden', { status: 403 });
       // When configured, only the authenticator may supply a grant.
@@ -101,16 +102,23 @@ function buildServer<T extends PortableTools>(
         ({ tool, permits }) =>
           permits(grants) && (!names || names.some((name: string) => name === tool.name)),
       );
-      const recovery = visible.find(entry =>
-        entry.tool.name === options.recoveryTool && entry.kind === ToolKind.Read)?.tool.name;
-      return createMcpHandler(() => {
+      // A legacy batch can also contain a successful change. Never replace its result with a retry challenge.
+      let operations = 0;
+      let denied: string | undefined;
+      const response = await createMcpHandler(() => {
         const server = new Server({ name, version }, { capabilities: { tools: {} } });
-        server.setRequestHandler('tools/list', () => ({ tools: visible.map(({ tool }) => tool) }));
+        server.setRequestHandler('tools/list', () => {
+          operations++;
+          return { tools: visible.map(({ tool }) => tool) };
+        });
         server.setRequestHandler('tools/call', async ({ params }, { mcpReq }) => {
+          operations++;
           // Never trust a prior listing. Only this authenticated request's catalog exists here.
           const operation = visible.find(({ tool }) => tool.name === params.name);
-          if (!operation) throw new ProtocolError(ProtocolErrorCode.InvalidParams,
-            recovery ? 'Unknown tool. Check ' + recovery + '.' : 'Unknown tool');
+          if (!operation) {
+            if (challenge && catalog.some(entry => entry.tool.name === params.name)) denied = params.name;
+            throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
+          }
           const abortSignal = AbortSignal.any([request.signal, mcpReq.signal]);
           let invalid: string[] | undefined;
           let dispatched = false;
@@ -143,16 +151,19 @@ function buildServer<T extends PortableTools>(
               ...failure('Action outcome unknown. Check the operation status before retrying.'),
               structuredContent: { status: 'outcome_unknown' },
             };
-            if (!abortSignal.aborted && recovery && recovery !== operation.tool.name)
-              return bounded({
-                ...failure('Tool execution failed. Check ' + recovery + ' before retrying.'),
-                structuredContent: { status: 'failed', recoveryTool: recovery },
-              }, maxResultBytes, false);
             return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
           }
         });
         return server;
       }).fetch(request);
+      if (operations === 1 && denied && challenge) {
+        const stepUp = await challenge(denied);
+        if (stepUp) {
+          await response.body?.cancel();
+          return stepUp;
+        }
+      }
+      return response;
     },
   };
 }

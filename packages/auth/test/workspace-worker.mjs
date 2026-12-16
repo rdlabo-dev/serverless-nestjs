@@ -13,7 +13,10 @@ const options = {
   consentPage: "https://app.example/connect",
   mcp: {
     authorization: "catalog",
-    async handle(request, context, approve) {
+    async handle(request, context, approve, challenge) {
+      if (request.headers.has('test-step-up')) {
+        return (await challenge?.(request.headers.get('test-step-up'))) ?? new Response(null, { status: 404 });
+      }
       if (request.headers.has("test-operation")) {
         const started = Date.now();
         await new Promise((resolve) => setTimeout(resolve, 10));
@@ -32,8 +35,9 @@ const options = {
 };
 const workspace = createWorkspaceHandler(options);
 const restricted = createWorkspaceHandler({ ...options,
+  stepUp: (_, name) => name === 'details' ? ['catalog.detail'] : name === 'list' ? ['catalog.read'] : undefined,
   restrictions: {
-    scopes: ['catalog.read'],
+    scopes: ['catalog.read', 'catalog.detail'],
     choices: () => ['inventory'],
     apply: (context, restriction) => restriction === 'inventory' ? { ...context, restriction } : null,
   },
@@ -90,7 +94,7 @@ const runtime = {
         ? [WorkspaceScope.Read]
         : scopeId === "reader"
           ? [WorkspaceScope.Read, WorkspaceScope.Issue]
-          : [...Object.values(WorkspaceScope), 'catalog.read'];
+          : [...Object.values(WorkspaceScope), 'catalog.read', 'catalog.detail'];
     return userId === "alice"
       ? { context: { userId }, credentialVersion: membership, permissions }
       : null;
