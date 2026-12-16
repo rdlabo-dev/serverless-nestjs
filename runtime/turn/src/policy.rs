@@ -25,6 +25,23 @@ pub fn recover(saved: &str, has_receipt: bool) -> &'static str {
     }
 }
 
+// Only a definitive business receipt can resolve a claimed write.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Resolution {
+    Completed,
+    Invalidated,
+    Conflict,
+}
+
+pub fn reconcile(status: Option<&str>) -> Resolution {
+    match status {
+        Some("completed") => Resolution::Completed,
+        Some("not_executed") => Resolution::Invalidated,
+        _ => Resolution::Conflict,
+    }
+}
+
 #[cfg(test)]
 mod export {
     use super::*;
@@ -50,6 +67,7 @@ mod export {
             json!({
                 "approval": table(&["approved","pending"], |state| table(&["journaled","direct"], |mode|
                     json!(approval(state=="approved", mode=="journaled")))),
+                "reconcile": table(&["completed","not_executed","unknown"], |status| json!(reconcile(Some(status)))),
                 "recover": table(&["pending","claimed","completed","declined","expired","invalidated"], |state| json!(recover(state, true))),
             }),
         );

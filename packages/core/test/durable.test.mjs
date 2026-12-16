@@ -146,6 +146,9 @@ for (const [approval, checkpoints] of [
       };
       const count = log.length;
       assert.equal((await retry()).errorCode, 'thread_conflict');
+      // Native callback results must not gain authority through JS key coercion.
+      status = ['completed'];
+      assert.equal((await retry()).errorCode, 'thread_conflict');
       assert.equal((await thread.run('other')).errorCode, 'thread_conflict');
       status = outcome;
       const save = store.save;
@@ -162,7 +165,7 @@ for (const [approval, checkpoints] of [
       assert.deepEqual([...store.rows.values()][0].recent, []);
       assert.equal(keys.length, 1);
       assert.ok(keys[0]);
-      assert.deepEqual(lookups, Array(3).fill(keys[0]));
+      assert.deepEqual(lookups, Array(4).fill(keys[0]));
     });
   }
 

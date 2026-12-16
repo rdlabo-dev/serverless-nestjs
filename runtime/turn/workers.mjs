@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { fixture, grade, tasks } from '../../eval/cases.mjs';
+import { fixture, grade, ledgerReplies, tasks } from '../../eval/cases.mjs';
 import { replay, script } from '../../eval/replay.mjs';
 import { ReplyTool } from '../../packages/core/dist/tools/replies.js';
 import { amount } from '../../packages/core/dist/usage/decimal.js';
@@ -11,11 +11,12 @@ import { direct } from './direct.mjs';
 
 // Same output contract for all synthetic tasks. Never include the target or the ledger.
 const instructions =
+  'First identify a unique business date or week from the request and context. ' +
   'Read each requested count once. When the evidence is complete, call answer_question. ' +
   'Set message to a JSON string with only the requested integer fields (active, guests, pending, cancelled). ' +
   'If the date or week is unclear, skip all reads and call ask_user. Set message to the JSON string ' +
   '{"ask":"date"} or {"ask":"week"} for the missing detail. Set options to [] and clarification to "none". ' +
-  'Use only the JSON object in message, without prose or Markdown.';
+  'Use a compact JSON object in message even for a single number. Omit spaces, prose and Markdown.';
 
 // Invalid proposals can stop a turn before it returns a usage object.
 // Use the same provider receipts for both engines, including failed attempts.
@@ -51,6 +52,7 @@ function fixed(base, model, events, wire) {
     const client = base(models);
     return {
       async transport(query, selected) {
+        query = { ...query, tools: ledgerReplies(query.tools) };
         wire?.push(structuredClone({ input: query.input, model: query.model, required: query.required,
           tools: query.tools.map(({ name, description, parameters }) => ({ name, description, parameters })) }));
         const result = await client.transport(query, selected);

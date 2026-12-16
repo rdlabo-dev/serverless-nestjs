@@ -1,5 +1,5 @@
 import { Journal, matchesCheckpoint, type Policy } from '../conversation/checkpoint.js';
-import { blocksNewRun, pendingApproval, recovery, type StateStore, type ThreadState } from '../conversation/thread-store.js';
+import { blocksNewRun, needsReconciliation, pendingApproval, recovery, type StateStore, type ThreadState } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
@@ -36,12 +36,7 @@ export async function prepareTurn(
   const policy = execution?.checkpoints;
   if (command.kind === 'resume' && !execution?.interrupts)
     return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-  if (
-    command.kind !== 'start' &&
-    state &&
-    execution &&
-    (recovery(state.interrupt?.state) === 'reconcile' || recovery(state.execution?.write?.state) === 'reconcile')
-  ) {
+  if (command.kind !== 'start' && state && execution && needsReconciliation(state)) {
     const target = command.kind === 'resume' ? command.decision : { runId: command.runId };
     return execution.reconcile(id, key, state, target, allowedTools, context, observation, signal, budgetScope);
   }
@@ -83,7 +78,7 @@ export async function prepareTurn(
     );
   }
   if (blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
-  if (state?.interrupt?.state === 'pending') {
+  if (state && pendingApproval(state.interrupt)) {
     // A new run can replace a pending command only after its deadline.
     state = {
       ...state,

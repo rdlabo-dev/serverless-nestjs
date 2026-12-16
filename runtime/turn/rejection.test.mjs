@@ -14,11 +14,11 @@ function repeat(output, parallel = 1, choice = 'accept', tokens = 10) {
   }, 'qa', 'test', parallel);
 }
 
-test('a duplicate pair records one rejection per generation with its original reason', async () => {
+test('a duplicate pair records one rejection per generation with the same public reason', async () => {
   for (const row of await repeat([read, read], 2)) {
     assert.equal(row.error, 'exhausted');
     assert.deepEqual(row.calls, []);
-    const reason = row.engine === 'core' ? 'multiple_calls' : 'duplicate_call';
+    const reason = 'multiple_calls';
     assert.deepEqual(row.events.map(e => e.rejection), Array(5).fill(reason), row.engine);
   }
 });
@@ -26,7 +26,7 @@ test('a duplicate pair records one rejection per generation with its original re
 test('a completed read rejects later proposals without a second dispatch', async () => {
   for (const row of await repeat([read])) {
     assert.equal(row.calls.length, 1);
-    const reason = row.engine === 'core' ? 'invalid_arguments' : 'completed_read';
+    const reason = 'invalid_arguments';
     assert.deepEqual(row.events.filter(e => e.stage === 'generate').map(e => e.rejection),
       [undefined, reason, reason, reason, reason], row.engine);
   }
@@ -80,7 +80,7 @@ test('completed evidence guides retries and still permits a missing read', async
       assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled'], row.engine);
       if (batch.length === 2 && batch.every(call => call === read)) {
         const rejection = row.events.filter(e => e.stage === 'generate')[1].rejection;
-        assert.equal(rejection, row.engine === 'core' ? 'multiple_calls' : 'duplicate_call', row.engine);
+        assert.equal(rejection, 'multiple_calls', row.engine);
       }
       assert.equal(row.success, true, row.engine);
     }

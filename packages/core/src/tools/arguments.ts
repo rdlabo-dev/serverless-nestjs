@@ -1,3 +1,4 @@
+import { record } from '../json.js';
 import type { ToolCall } from './call.js';
 export type { ToolCall } from './call.js';
 
@@ -35,6 +36,21 @@ export function acceptArguments(call: ToolCall, parser: object, value: unknown) 
 // representation before the handler can change evidence or replay keys.
 export function snapshotArguments(call: ToolCall) {
   if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
+}
+
+// Use only descriptions of supplied fields from the model-facing schema.
+export function reviewParameters(schema: object, call: ToolCall) {
+  const input = agentInput(call);
+  const { args } = call;
+  if (!('properties' in schema) || !record(schema.properties) || !record(input) || !record(args)) return;
+  const parameters: Record<string, string> = Object.create(null);
+  for (const name of Object.keys(args)) {
+    // A transformed value may use different units, and defaults were not proposed.
+    const field = schema.properties[name];
+    if (!record(field) || typeof field.description !== 'string' || !Object.hasOwn(input, name)) continue;
+    if (canonicalJson(input[name]) === canonicalJson(args[name])) parameters[name] = field.description;
+  }
+  if (Object.keys(parameters).length) return { parameters };
 }
 
 export function agentInput(call: ToolCall) {
