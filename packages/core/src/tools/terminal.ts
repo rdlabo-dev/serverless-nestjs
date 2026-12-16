@@ -1,3 +1,4 @@
+import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, receiptApprovals, receiptKeys } from './receipt.js';
@@ -172,7 +173,13 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
   lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
   io: SchemaView = 'model',
 ): ReadTool & { name: Name } {
-  const { execute, ...definition } = defineTerminalTool(name, description, schema, lookup, undefined, io);
+  function read(args: ArgumentsOf<S>, options: ToolContext<unknown>) {
+    const value = lookup(args, options);
+    // Snapshot synchronous results before a sibling read can reuse the same object.
+    if (io !== 'model') return value;
+    return value instanceof Promise ? value.then(wireValue) : wireValue(value);
+  }
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io);
   return { ...definition, read: (call, ctx) => execute(call, executionContext(ctx)) };
 }
 

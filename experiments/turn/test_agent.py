@@ -24,6 +24,45 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_read_results_are_captured_before_the_next_handler_reuses_them(self):
+        shared = {}
+
+        def stock(sku: str):
+            shared["count"] = 1 if sku == "red" else 2
+            return shared
+
+        class Provider(Script):
+            def review(self, question, proposal, *, history, **kwargs):
+                if "text" in proposal:
+                    self.results = history[-2]["results"]
+                return "accept"
+
+        provider = Provider({"calls": [call("stock", sku="red"), call("stock", sku="blue")]}, {"text": "3"})
+        result = await Agent(provider, tools=[stock]).run("Total?")
+        self.assertEqual(result.text, "3")
+        self.assertEqual(provider.results, [{"count": 1}, {"count": 2}])
+
+    async def test_history_review_and_execution_share_the_original_proposal(self):
+        seen = []
+
+        def reserve(sku: str):
+            seen.append(sku)
+            return "Reserved"
+
+        class Provider:
+            def generate(self, question, **kwargs):
+                item = call("reserve", sku="red")
+                asyncio.get_running_loop().call_soon(item["args"].update, {"sku": "blue"})
+                return {"calls": [item]}
+
+            def review(self, question, proposal, *, history, **kwargs):
+                seen.extend([history[-1]["proposal"]["calls"][0]["args"]["sku"], proposal["args"]["sku"]])
+                return "accept"
+
+        agent = Agent(Provider(), actions=[reserve], approve=lambda *_: True)
+        await agent.run("reserve red")
+        self.assertEqual(seen, ["red"] * 3)
+
     async def test_scoped_catalog_drops_revoked_and_partial_grants(self):
         import json
         from agent_inside._turn import visible_tools
