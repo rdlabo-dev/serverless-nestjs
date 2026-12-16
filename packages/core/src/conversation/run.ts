@@ -1,3 +1,4 @@
+import { publicTokenTotal } from '../usage/cost.js';
 import { Pause } from '../tools/confirmation.js';
 import { failureReason, type FinishReason } from '../agent/turn.js';
 import { responseCode, type AgentErrorCode } from '../transport/errors.js';
@@ -63,7 +64,7 @@ export async function observeRun<T extends Outcome>(
       status,
       ...(errorCode && { errorCode }),
       durationMs: run.elapsed(),
-      totalTokens: result ? result.usage.totalTokens : run.tokens,
+      totalTokens: result ? publicTokenTotal(result.usage) : run.tokens,
     });
     stream?.(end);
   }

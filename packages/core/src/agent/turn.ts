@@ -1,3 +1,4 @@
+import { publicTokenTotal } from '../usage/cost.js';
 import { projectedResponse, type JsonBody } from '../transport/projection.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
@@ -75,7 +76,7 @@ export function finishTurn(
     threadId,
     trace,
     usage: {
-      totalTokens: calls.some(call => call.usageStatus === 'unknown') ? null : usage?.totalTokens ?? 0,
+      totalTokens: usage ? publicTokenTotal(usage) : 0,
       inputTokens: tokenTotal(calls, 'inputTokens'),
       outputTokens: tokenTotal(calls, 'outputTokens'),
       cost: usage ? usage.cost : 0,

@@ -559,3 +559,20 @@ it('bounds live evidence for generation and review but saves the complete observ
   expect(lookup).toHaveBeenCalledOnce();
   expect(JSON.stringify(save.mock.calls)).toContain(data);
 });
+
+it.each([false, true])('keeps incomplete totals null in structured replies and completion events (stream=%s)', async stream => {
+  const { config } = plan(async () => ({
+    status: 'calls', calls: [{ name: 'read', args: {} }], tokens: 7, inputTokens: 7, usageStatus: 'unknown',
+  }));
+  const onEvent = vi.fn();
+  const { models, provider, tools } = config;
+  const response = await structuredResponse('stock?', { models, provider, tools, onEvent }, { stream });
+  expect(response.ok).toBe(true);
+  if (stream) {
+    expect(response.headers.get('Content-Type')).toBe('text/event-stream');
+    expect(await response.text()).toContain('"usage":{"totalTokens":null}');
+  } else {
+    expect(await response.json()).toMatchObject({ meta: { usage: { totalTokens: null } } });
+  }
+  expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
+});
