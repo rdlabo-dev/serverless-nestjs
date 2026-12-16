@@ -684,3 +684,23 @@ it('recovers only the failing draft and settles both attempts without re-running
   expect(settle).toHaveBeenCalledOnce();
   expect(settle.mock.calls[0]?.[0].totalTokens).toBe(9);
 });
+
+it.each([undefined, 2])('respects the question budget after repeated rejected read arguments with maxSteps %s', async (maxSteps) => {
+  const execute = vi.fn(() => 'unexpected');
+  const read = defineTerminalTool('stock', 'Stock', z.object({}), execute);
+  const transport = vi.fn<StructuredTransport>()
+    .mockResolvedValueOnce(call('stock'))
+    .mockResolvedValueOnce(call('stock'))
+    .mockResolvedValueOnce(call('ask_user', { message: 'Which day?' }));
+  const decide = vi.fn<JevDecision>()
+    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
+  const result = await createStructuredAssistant<string | { message: string }>({
+    ...common, tools: [replyTools().ask], directReads: { tools: [read] }, maxSteps, transport, jev: decide,
+  }).ask('stock?');
+  expect(execute).not.toHaveBeenCalled();
+  expect(transport).toHaveBeenCalledTimes(maxSteps ?? 3);
+  if (maxSteps) expect(result.reply).toBe('exhausted');
+  else expect(result.reply).toMatchObject({ message: 'Which day?' });
+});
