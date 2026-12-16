@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { createBudget, createToolCatalog, definePermissions, ToolKind, tool } from '@agent-inside/core';
+import { createBudget, memoryBudgetStore, createToolCatalog, definePermissions, ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
@@ -214,12 +214,13 @@ for (const channel of ['sdk', 'workers']) describe(channel + ' reservation', () 
         execution: { interrupts: true, version: '1' },
       });
       const limits = [{ metric: 'tool.dispatch', period: 'day', limit: 2, reserve: 1 }];
-      const allowance = accountId => ({ accountId, limitTokens: 50000 });
+      const store = memoryBudgetStore();
+      const allowance = accountId => ({ accountId, limitTokens: 50000, store });
       const dispatch = createBudget({ scope: JSON.stringify(['agent', false, JSON.stringify({ accountId: 'original' })]), limits });
       const budget = kind === 'dispatch' ? dispatch : allowance('original');
       const replacements = kind === 'dispatch'
         ? [createBudget({ scope: 'other', limits }), allowance('original'), undefined]
-        : [allowance('other'), undefined];
+        : [allowance('other'), { accountId: 'original', monthlyTokens: 50000, store }, undefined];
       const scope = ['restaurant', 'staff'];
       const host = account => kind === 'run' ? agent() : agent(account);
       const options = account => kind === 'run' ? { budget: account } : {};
@@ -228,16 +229,19 @@ for (const channel of ['sdk', 'workers']) describe(channel + ' reservation', () 
       assert.equal(first.finishReason, 'interrupted');
       const decision = { interruptId: first.interrupt.interruptId, approved: true };
       const resume = account => host(account).resumeThread(thread.id, { scope }).resume(decision, options(account));
+      const moved = () => kind === 'dispatch' ? resume(budget)
+        : kind === 'agent' ? agent().resumeThread(thread.id, { scope }).resume(decision, { budget })
+        : agent(budget).resumeThread(thread.id, { scope }).resume(decision);
       const calls = log.length;
       for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
       assert.deepEqual(writes, []);
-      await resume(budget);
+      await moved();
       assert.equal(db.prepare('SELECT guests FROM reservations WHERE receipt=?').get(decision.interruptId)?.guests,
         approval.input.guests);
       for (const other of replacements)
         assert.equal((await resume(other)).errorCode, 'thread_conflict');
       assert.deepEqual(lookups, []);
-      for (const result of await Promise.all([resume(budget), resume(budget)]))
+      for (const result of await Promise.all([moved(), resume(budget)]))
         assert.equal(result.text, 'Action completed.');
       assert.deepEqual(writes, [decision.interruptId]);
       assert.deepEqual(lookups, [decision.interruptId]);
