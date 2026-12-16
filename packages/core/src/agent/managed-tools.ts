@@ -3,7 +3,7 @@ import type { AssistantTool, AiAssistantOptions } from './model-session.js';
 import type { Inference } from '../loop/turn.js';
 import { restrictInference } from '../loop/generation.js';
 import type { decisions } from '../loop/decisions.js';
-import { completedRead, isRead } from '../tools/reads.js';
+import { isRead } from '../tools/reads.js';
 
 // Each turn owns its own selection. Review may narrow the offered catalog,
 // but an action that has run can never be offered again through a repair.
@@ -21,7 +21,6 @@ export function managedTools(
       return {
         ...tool,
         validate: tool.validate?.bind(tool),
-        [completedRead]: progress.completed,
         execute: tool.read.bind(tool),
       };
     }
@@ -57,7 +56,7 @@ export function managedTools(
         required,
         restrict(inference: Inference) {
           if (scope === 'all' || (!required && inference.status === 'answer')) return inference;
-          return restrictInference(inference, allowed, maxParallelReads);
+          return restrictInference(progress.core, inference, allowed, maxParallelReads);
         },
       };
     },

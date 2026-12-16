@@ -232,6 +232,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             : 'The assistant could not complete the request.';
         }
         const generation = turnGeneration({
+          core: progress.core,
           steps: generations,
           maxRetries: invocation?.maxRetries,
           ledger,

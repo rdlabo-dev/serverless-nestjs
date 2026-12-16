@@ -5,10 +5,11 @@ adapts types and performs I/O. The application owns business facts and permissio
 to act. If adding another language would require copying a decision, put that
 decision in Rust once.
 
-The [shared Rust core](src/lib.rs) serves Workers through Wasm and Python
-through PyO3. The [published TypeScript runtime](../../packages/core/src/README.md)
-uses [Rust decisions](src/policy.rs) as generated finite tables. This lets the
-same synchronous npm code run in Node and Workers without dynamic compilation.
+The [shared Rust engine](src/engine.rs) runs in the [native turn](src/lib.rs)
+and the [npm command driver](src/driver.rs). The native API accepts structured
+receipts. The [TypeScript host](../../packages/core/src/loop/turn.ts) executes
+commands using JS callbacks and supplies facts about native values. Node
+compiles the embedded module once. Workers import a precompiled module.
 Native Rust,
 Swift and Kotlin replays verify the same decisions. The table describes
 ownership across the runtime and its hosts.
@@ -43,7 +44,7 @@ ownership across the runtime and its hosts.
 
 | Remaining code | Reason to keep it and condition for removal |
 | --- | --- |
-| Published turn bindings | The JS host still owns the provider conversation, structured reply tools, native signature sets, asynchronous dispatch and history. Both public paths apply the generated transitions after native argument validation. Keep the binding tests for transformed inputs, resumed reads, cancellation and shared buffers. |
+| Published turn bindings | The JS host still owns the provider conversation, structured reply tools, native values, asynchronous dispatch and history. Both public paths pass interned signatures to the same Rust driver after native argument validation. Keep the binding tests for transformed inputs, resumed reads, cancellation and shared buffers. |
 | Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
 | Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
 | Private host catalog and receipt handling | Workers direct execution is read-only. Python can approve writes and use the journal. Native probes replay fixed proposals. Extend the shared contract and test each host before removing these restrictions. |

@@ -1,3 +1,5 @@
+import { runtime } from './runtime.js';
+import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
@@ -14,28 +16,21 @@ export function turnLimits(mode: 'managed' | 'structured', configured?: number, 
 }
 
 // The turn loop checks read-only eligibility before dispatch.
-export function restrictInference(result: Inference, allowed: readonly string[], maximum = 1) {
+export function restrictInference(core: Runtime, result: Inference, allowed: readonly string[], maximum = 1) {
   if (result.status === 'unavailable') return result;
-  if (
-    result.status === 'calls' &&
-    result.calls.length > 0 &&
-    result.calls.length <= maximum &&
-    result.calls.every((call) => !call.providerExecuted && allowed.includes(call.name))
-  )
-    return result;
-  if (result.status === 'calls' && !result.calls.length) return result;
-  const rejection =
-    result.status === 'calls'
-      ? result.calls.length > maximum
-        ? ('multiple_calls' as const)
-        : ('unavailable' as const)
-      : undefined;
+  const calls = result.status === 'calls' ? result.calls : [];
+  const restriction = core.restrict(result.status === 'answer', calls.length, maximum,
+    calls.every(call => !call.providerExecuted && allowed.includes(call.name)));
+  if (restriction === Restriction.Allow) return result as Extract<Inference, { status: 'calls' }>;
+  const rejection = restriction === Restriction.Multiple ? 'multiple_calls' as const :
+    restriction === Restriction.Unavailable ? 'unavailable' as const : undefined;
   return { status: 'calls' as const, calls: [], tokens: result.tokens, ...(rejection && { rejection }) };
 }
 
 // A single generation policy for managed turns, structured proposals and
 // evidence drafts. Adapters retain their protocol and usage extraction.
 export function turnGeneration(options: {
+  core: Runtime;
   steps: number;
   maxRetries?: number;
   ledger: ReturnType<typeof usageLedger>;
@@ -44,8 +39,9 @@ export function turnGeneration(options: {
   signal?: AbortSignal;
 }) {
   const { steps, ledger, live, limits, signal } = options;
-  const gate = generationGate(steps, ledger.canStart, signal, options.maxRetries);
+  const gate = generationGate(steps, ledger.canStart, signal, options.maxRetries, options.core);
   return {
+    core: options.core,
     get remaining() {
       return gate.remaining;
     },
@@ -89,33 +85,25 @@ function wait(ms: number, signal?: AbortSignal) {
 
 // Per turn, default to one recovery at the inference boundary. Never wrap a tool,
 // a reviewer, or the whole turn in a retry. Both attempts consume work.
-export function generationGate(steps: number, canStart: () => boolean, signal?: AbortSignal, retries = 1) {
-  function admitted() {
-    return steps > 0 && !signal?.aborted && canStart();
-  }
+export function generationGate(steps: number, canStart: () => boolean, signal?: AbortSignal, retries = 1, core = runtime().core) {
+  core.budget(steps, retries);
+  const allowed = () => core.remaining() > 0 && !signal?.aborted && canStart();
   return {
-    get remaining() {
-      return steps;
-    },
+    get remaining() { return core.remaining(); },
     async run(infer: () => Promise<Inference>, shrink: () => boolean, replaySafe = true): Promise<Inference> {
-      if (!admitted()) return { status: 'unavailable', tokens: 0 };
-      steps--;
-      let result = await infer();
-      while (result.status === 'unavailable' && result.reason && replaySafe && retries > 0 && admitted()) {
-        if (typeof result.reason !== 'string' || !Object.hasOwn(policy.retry, result.reason)) return result;
-        const rule = policy.retry[result.reason][result.retryAfterMs == null ? 'none' : 'present'];
-        if (rule === 'stop') return result;
-        if (rule === 'shrink') {
-          if (!shrink()) return result;
-        } else {
-          const delay = rule === 'wait' ? result.retryAfterMs : rule.delay;
-          if (delay === undefined || !Number.isSafeInteger(delay) || delay < 0 || delay > policy.maxDelay) return result;
-          if (delay) await wait(delay, signal);
-        }
-        if (!admitted()) return result;
-        retries--;
-        steps--;
+      let result: Inference = { status: 'unavailable', tokens: 0 };
+      let retry = false;
+      while (core.admit(retry, allowed())) {
         result = await infer();
+        if (result.status !== 'unavailable') return result;
+        const { reason, retryAfterMs } = result;
+        const delay = core.recover(replaySafe, policy.failures.findIndex(([name]) => name === reason),
+          retryAfterMs != null, typeof retryAfterMs === 'number' ? retryAfterMs : NaN);
+        if (delay === -2 || !allowed()) return result;
+        if (delay === -1) {
+          if (!shrink()) return result;
+        } else if (delay) await wait(delay, signal);
+        retry = true;
       }
       return result;
     },

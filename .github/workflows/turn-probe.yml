@@ -4,6 +4,10 @@ on:
     paths:
       - 'runtime/turn/**'
       - 'packages/core/src/**'
+      - 'packages/core/turn.wasm'
+      - 'packages/core/worker.mjs'
+      - 'packages/core/build-wasm.mjs'
+      - 'packages/core/package.json'
       - 'eval/**'
       - '.github/workflows/turn-probe.yml'
 permissions:
@@ -22,7 +26,9 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: |
-          rustup target add wasm32-unknown-unknown
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target wasm32-unknown-unknown
+          rustup default 1.100.1
+          sh runtime/turn/npm.sh --check
           cargo install wasm-bindgen-cli --version 0.2.105 --locked
           python3 -m pip install maturin==1.16.0
       - run: sh runtime/turn/build.sh

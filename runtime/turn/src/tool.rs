@@ -5,15 +5,17 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize, PartialEq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind {
+#[serde(remote = "Kind")]
+enum KindDef {
     Read,
     Action,
 }
-
+pub use crate::engine::Kind;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Definition {
     name: String,
+    #[serde(with = "KindDef")]
     kind: Kind,
     fields: Option<BTreeMap<String, String>>,
     parameters: Option<Value>,
@@ -67,7 +69,7 @@ pub struct Call {
     pub args: Value,
 }
 
-use crate::policy::Access;
+use crate::engine::Access;
 
 impl Access {
     pub fn offered<'a>(

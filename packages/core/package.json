@@ -17,6 +17,13 @@
     "typescript"
   ],
   "type": "module",
+  "imports": {
+    "#turn-wasm": {
+      "types": "./src/loop/wasm-module.d.ts",
+      "workerd": "./worker.mjs",
+      "default": "./dist/loop/embedded.js"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -86,6 +93,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "turn.wasm",
+    "worker.mjs",
     "README.md",
     "LICENSE",
     "src",
@@ -137,7 +146,7 @@
   },
   "scripts": {
     "test": "npm run build && node --test test/*.test.mjs",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node build-wasm.mjs",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
     "verify": "npm run typecheck && npm test && vitest run src"

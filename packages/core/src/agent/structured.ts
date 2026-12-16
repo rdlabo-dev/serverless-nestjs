@@ -323,6 +323,7 @@ export function structuredRuntime<Reply, Context extends object>(
         const live = liveHistory();
         // Default: two proposals plus one draft. Explicit limits include retries.
         const generation = turnGeneration({
+          core: progress.core,
           steps: generations,
           maxRetries: invocation?.maxRetries,
           ledger,
@@ -367,6 +368,7 @@ export function structuredRuntime<Reply, Context extends object>(
         return runTurn<Context & AnswerStep, Reply, ReturnType<typeof selection.query>>({
           // The final draft slot may instead carry a reviewed clarification.
           // It cannot authorize another read or action. Explicit limits still win.
+          ...progress.binding,
           maxSteps: plan ? generations : maxSteps,
           signal,
           control: observation.control,
@@ -378,7 +380,7 @@ export function structuredRuntime<Reply, Context extends object>(
             if (control?.begin()) {
               progress.redirect();
             }
-            if (step >= maxSteps && !progress.stopped && !progress.clarifyingRejectedCall) progress.record('exhausted');
+            progress.core.proposal(maxSteps, progress.clarifyingRejectedCall);
             return draft.started ? { tools: [], input: [], required: undefined } : selection.query(step);
           },
           async infer(query, step) {

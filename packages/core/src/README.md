@@ -8,7 +8,7 @@ Start at [createAgent](agent/create.ts). The [conversation interface](agent/conv
 
 1. [Routing](routing/) asks [Jev](routing/jev.ts) about difficulty and [selects a model](routing/route-model.ts).
 2. [Context](context/) restores [older summaries](context/compaction.ts) separately from [recent turns](context/history.ts) and [fits each request](context/live-history.ts).
-3. [The loop](loop/turn.ts) coordinates generation, review and execution. [Generation](loop/generation.ts) bounds retries. [Decisions](loop/decisions.ts) tracks review outcomes. [Drafts](loop/draft.ts) share the turn limits without running the original read again.
+3. [The host](loop/turn.ts) executes commands from the Rust turn driver. [Generation](loop/generation.ts), [review](loop/decisions.ts) and [drafts](loop/draft.ts) share one [Wasm instance](loop/runtime.ts) per turn.
 4. [Usage](usage/) records [observed work](usage/accounting.ts) and [settles reservations](usage/budget.ts). [Conversation storage](conversation/) keeps state across turns. [Transport](transport/) handles HTTP and public errors.
 
 ## Where to make a change
