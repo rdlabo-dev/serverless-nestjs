@@ -29,6 +29,7 @@ type Services = { inventory: { count(wine: string): Promise<number> } };
 const tools = {
   inventory: tool({
     kind: ToolKind.Read,
+    title: 'Check stock',
     description: 'Count bottles by wine name.',
     inputSchema: z.strictObject({ wine: z.string().trim().min(1) }),
     execute: async ({ wine }, { context }: ToolContext<Services>) => ({
@@ -93,6 +94,123 @@ app.all('/mcp', requireMcpAuth, (c) => {
 Run [the offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/mcp.mjs) with `npm run example:mcp` from the repository root.
 The client is a development dependency used for examples and tests.
 
+## Display the server and its tools
+
+Use the optional [MCP server information](https://modelcontextprotocol.io/specification/2026-07-28/schema#implementation)
+fields on `createMcpServer` to identify the app. A client can display **Wine shop**
+for the server and **Check stock** for its inventory tool. If you omit the
+server title, clients can fall back to `name`. Omit unused fields.
+Explicit `null` is valid only where the field type permits it, such as a
+nullable structured tool result.
+
+Set `title` once on the Core tool. Clients can display **Check stock** and
+still call `inventory`. For optional MCP-specific metadata, use the existing
+per-tool settings when creating the server.
+
+```ts
+const mcp = createMcpServer({
+  name: 'inventory', version: '1.0.0',
+  title: 'Wine shop',
+  description: 'Manage wine inventory.',
+  websiteUrl: 'https://shop.example/',
+  icons: [{ src: 'https://shop.example/shop.png', sizes: ['48x48'] }],
+  tools,
+  annotations: {
+    inventory: {
+      openWorldHint: false,
+      icons: [{ src: 'https://shop.example/stock.png', mimeType: 'image/png', sizes: ['48x48'] }],
+      _meta: { 'shop.example/category': 'inventory' },
+    },
+  },
+});
+```
+
+The adapter publishes `title`, `icons` and `_meta` on the tool definition in
+`tools/list`. Only hints appear in the wire `annotations`. Use public JSON
+values and trusted icon URLs. Keep credentials, user data and approval
+evidence out of these fields. Tool results cannot set protocol metadata.
+
+## Resources, prompts and completion
+
+For an app with resources or prompts, add the official SDK to the app
+(`npm install @modelcontextprotocol/server@^2.5.0`). Use the same installation
+as the adapter. The optional `sdk` factory runs for each authorized HTTP
+request, including discovery. Register only the resources and prompts this
+caller can use. Check changing access again when reading private data.
+
+```ts
+import { McpServer, completable } from '@modelcontextprotocol/server';
+
+const endpoint = createMcpServer({
+  name: 'inventory', version: '1.0.0', tools,
+  sdk(info, { context, allowedTools }) {
+    const server = new McpServer(info, { instructions: 'Check current stock before ordering.' });
+    if (allowedTools.includes('inventory')) {
+      server.registerResource('stock', 'inventory://stock/red', { mimeType: 'text/plain' },
+        async uri => ({ contents: [{ uri: uri.href, text: String(await context.inventory.count('red')) }] }));
+      server.registerPrompt('check', {
+        argsSchema: { wine: completable(z.string(), prefix => ['red', 'blue'].filter(s => s.startsWith(prefix))) },
+      }, ({ wine }) => ({
+        messages: [{ role: 'user', content: { type: 'text', text: 'Check stock for ' + wine } }],
+      }));
+    }
+    return server;
+  },
+});
+```
+
+The factory receives the authorized context, effective permissions when
+available and visible tool names. The example shares a public lookup with
+one access policy. Define separate permissions for resources and prompts
+when their audiences differ. The SDK supports URI templates, binary
+resources, prompt arguments, completion, logging and multi-round input
+requests. Use its request context for cancellation and client capabilities.
+Validate URIs and enforce file access in the host. Encode binary data as
+base64. Resource and prompt handlers own their disclosure and size limits.
+
+Set `pageSize` to paginate the lists of tools, resources, resource templates
+and prompts. This slices the current authorized list. Leave it unset for
+an unpaged catalog or when supplying your own cursor logic through the SDK.
+Treat response cursors as opaque.
+
+## SDK transports and subscriptions
+
+For stdio, persistent event delivery or a host-managed transport, use
+`register` on a manual server. It returns the same official SDK instance.
+Register a fresh instance before connecting it. Keep all application tools
+in the portable catalog. The adapter owns `tools/list` and `tools/call`.
+
+```ts
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+
+const info = { name: 'inventory', version: '1.0.0' };
+const app = createMcpServer({ ...info, tools });
+const handler = createMcpHandler(({ authInfo }) => {
+  const server = new McpServer(info);
+  server.server.registerCapabilities({ tools: { listChanged: true } });
+  return app.register(server, accessForVerifiedIdentity(authInfo));
+});
+```
+
+Here `accessForVerifiedIdentity` is the host's grant lookup. Authenticate
+and validate the Origin before calling `handler.fetch(request, { authInfo })`.
+Give each audience its own handler or event bus. Use `handler.notify.toolsChanged()`,
+`promptsChanged()`, `resourcesChanged()` and `resourceUpdated(uri)` for
+authorized subscribers, then `handler.close()` at shutdown. Advertise only
+the changes the host can publish. The request-local `endpoint.handle`
+path has no shared change bus. For a long-lived connection, recheck mutable
+permissions inside host handlers and close streams on revocation.
+
+See the [stdio inventory server](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/mcp-stdio.mjs)
+for a runnable example with resources, template completion, prompts and
+tools. Launch it with `node examples/mcp-stdio.mjs` from an MCP client.
+
+The SDK's `server.server.use` middleware can add public image or audio blocks,
+resource links, embedded resources, content annotations and result `_meta`.
+Call `next` once and preserve errors, input requests, structured output and
+completed receipts. The host must validate and bound additions after the
+adapter's projection. Never copy private handler output into response metadata.
+
 ## Host approval
 
 If your host already collects human decisions, attach `consumeApproval` to the
@@ -148,15 +266,38 @@ non-finite numbers and keeps private errors out of tool responses.
 
 **Recommendations.** MCP registration requires case-sensitive names matching
 `[A-Za-z0-9._-]{1,128}`. Rename incompatible keys before upgrading the MCP
-adapter. List order follows registration. The server omits optional
-`x-mcp-header` annotations so arguments stay in the request body.
+adapter. List order follows registration.
 Do not put secrets in tool descriptions, schema examples or output.
+
+**HTTP routing.** By default, arguments stay in the body. To mirror a
+public parameter into a header, use
+`region: z.string().meta({ 'x-mcp-header': 'Region' })`. The client sends
+`Mcp-Param-Region` alongside the argument. On MCP 2026-07-28 Streamable
+HTTP the official SDK rejects missing or mismatched headers before dispatch.
+Never annotate sensitive values. Proxies and logs can see headers.
+
+Use only string, safe integer or boolean properties reachable through a
+chain of object properties. Header names must be HTTP field-name tokens
+and unique ignoring case. Invalid declarations fail at registration.
+The SDK cannot register header mappings for tool names inherited from
+`Object.prototype` (for example `constructor`). Stdio has no HTTP headers.
+
+**Progress.** When requested by the client, each tool progress update
+sends an increasing count and the public tool label. Screen details stay
+private.
 
 **Optional features.** JSON values including arrays, primitives and null
 are returned as structured content with JSON text. Legacy clients receive
 the SDK's object wrapper for non-object results and retain plain string text.
 Define `outputSchema` on the portable tool once. The adapter publishes the
-JSON output shape when available. Validation-only schemas, unrepresentable
+JSON output shape when available. The adapter checks the serialized JSON
+against that schema. A mismatch returns a tool error for reads. A completed
+action keeps its receipt with `outputOmitted: true` if the serialized result
+does not match. Do not retry the write.
+The SDK validators disagree on fractional `multipleOf` divisors, so the adapter
+omits the advertised schema for those results while retaining server validation.
+Whole multiples of a positive integer use the equivalent integer type.
+Validation-only schemas, unrepresentable
 transforms, guarded reads with alternative results and automatic paging may
 omit it. Simple object action projections include the runtime status and
 receipt-only alternatives for pending, omitted or uncertain results.

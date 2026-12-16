@@ -75,6 +75,7 @@ export function guardReads(
       const wrapped = register(
         {
           kind: ToolKind.Read,
+          title: entry.title,
           description: source.description,
           inputSchema: bound.schema,
           async execute(args: unknown, request: ToolContext<unknown>) {
@@ -169,6 +170,7 @@ export interface AgentOperation<C extends object = object, Protected extends boo
 export interface ToolOperation<C extends object = object, Protected extends boolean = boolean>
   extends AgentOperation<C, Protected> {
   readonly [delegated]?: never;
+  readonly title?: string;
   readonly [publicOutput]?: StandardSchemaV1;
 }
 
@@ -187,6 +189,8 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     | { kind: 'proposal'; paginate?: never; outputSchema?: never },
     { kind: K }
   > & {
+    /** Human-readable label for app and MCP displays. */
+    title?: string;
     description: string;
     inputSchema: S;
     name?: never;
@@ -217,6 +221,8 @@ export function tool(options: object): unknown {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
   }
+  if (definition.title !== undefined && (typeof definition.title !== 'string' || !definition.title.trim()))
+    throw new TypeError('Expected a nonempty tool title');
   if ('approve' in options) throw new TypeError('Use approval and preview for actions');
   if (definition.kind === ToolKind.Action) {
     const { approval, preview } = definition;
@@ -273,8 +279,11 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
     [required]: needed,
     [publicOutput]: output,
+    ...(definition.title && { title: definition.title }),
     [bind](name: string, io: SchemaView) {
-      return bindOperation({ ...definition, name }, io);
+      const operation = bindOperation({ ...definition, name }, io);
+      if (definition.title) Object.assign(operation, { title: definition.title });
+      return operation;
     },
   } satisfies ToolOperation, options);
 }
@@ -350,6 +359,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
     return {
       name,
       kind,
+      title: entry.title,
       description,
       parameters,
       permissions: needed,

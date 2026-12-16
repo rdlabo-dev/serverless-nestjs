@@ -7,6 +7,13 @@ Define the operation once with Core. For a protected catalog, register
 name. All listed permissions must be current. A lookup can run without
 approval. A write must declare [its approval policy](confirmation.md).
 
+Give a tool an optional `title` for people. Use `event.title ?? event.name` on
+`tool.started` and `tool.completed`. Show `interrupt.title` when present above
+the approval summary, changes and warnings. Keep using the map key for
+calls and permissions. MCP clients receive the same title in `tools/list`.
+Update Core clients before enabling titles on actions that require approval.
+Older clients reject the extra `title` field in approval interrupts.
+
 For a normal conversation with the protected `stock` tool below, pass `auth` to
 `createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
@@ -21,6 +28,7 @@ const { isPermission } = definePermissions(Permission);
 type Shop = { name: string; count(item: string): Promise<number> };
 const countStock = tool({
   kind: ToolKind.Read,
+  title: 'Check stock',
   description: 'Count an item at the selected shop.',
   inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
   async execute({ item }, { context }: ToolContext<Shop>) {

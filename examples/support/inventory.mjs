@@ -10,6 +10,7 @@ export const inventory = { count: (sku) => stock.get(sku) ?? 0 };
 
 export const lookup = {
   kind: ToolKind.Read,
+  title: 'Check stock',
   description: 'Read the current bottle count for a SKU',
   inputSchema: z.strictObject({ sku: z.string() }),
   async execute({ sku }, { context, abortSignal }) {

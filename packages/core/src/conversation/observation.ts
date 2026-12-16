@@ -16,6 +16,7 @@ function clock() {
 }
 
 export class Observation {
+  titles?: ReadonlyMap<string, string>;
   readonly runId = crypto.randomUUID();
   readonly meter = new Meter(this.runId, entry => {
     this.owner?.meter.include(entry);
@@ -191,6 +192,8 @@ export class Observation {
   }
   async dispatch<R>(call: ToolCall, signal: AbortSignal | undefined, execute: () => Promise<R>) {
     const { name } = call;
+    const title = this.titles?.get(name);
+    const label = title ? { name, title } : { name };
     const step = this.step(),
       elapsed = clock();
     const entry: TraceEntry = { ...step, stage: 'tool', name, durationMs: 0, status: 'failed' };
@@ -203,11 +206,11 @@ export class Observation {
       entry.durationMs = elapsed();
       entry.status = status;
       if (receipt) this.receipt = receipt;
-      this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, name, status });
+      this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, ...label, status });
     };
     toolOutcomes.set(call, { end, interrupts: this.interrupts, requireApproval: this.requireApproval, reviewPreview: this.reviewPreview, reauthorize: this.reauthorize });
     try {
-      this.publish({ ...step, type: 'tool.started', name });
+      this.publish({ ...step, type: 'tool.started', ...label });
       signal?.throwIfAborted();
       const journal = this.journal;
       if (journal) {

@@ -2037,9 +2037,11 @@ export type ProgressEvent = Readonly<(Step & {
 }) | (Step & {
     type: 'tool.started';
     name: string;
+    title?: string;
 }) | (Timing & {
     type: 'tool.completed';
     name: string;
+    title?: string;
     status: ToolStatus;
 }) | (Step & {
     type: 'review.completed';
@@ -3839,6 +3841,7 @@ export interface AgentOperation<C extends object = object, Protected extends boo
 }
 export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> extends AgentOperation<C, Protected> {
     readonly [delegated]?: never;
+    readonly title?: string;
     readonly [publicOutput]?: StandardSchemaV1;
 }
 export type AgentTools = Record<string, AgentOperation<never>>;
@@ -3862,6 +3865,7 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
 }, {
     kind: K;
 }> & {
+    title?: string;
     description: string;
     inputSchema: S;
     name?: never;
@@ -3895,6 +3899,7 @@ export declare function bindTools<C extends object>(tools: Record<string, ToolOp
 declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
     name: string;
     kind: "action" | "proposal" | "read";
+    title: string | undefined;
     description: string;
     parameters: object;
     permissions: readonly string[] | undefined;
@@ -4149,6 +4154,7 @@ export interface TokenReport {
     budget: TokenBudget;
 }
 export interface Interrupt {
+    readonly title?: string;
     readonly interruptId: string;
     readonly changes?: import('../tools/preview.js').ToolPreview['changes'];
     readonly warnings?: readonly string[];

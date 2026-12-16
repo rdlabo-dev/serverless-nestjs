@@ -20,18 +20,45 @@ Public
 
 // contracts.d.ts
 import type { CalendarOptions, PortableTools, ToolOperation, ToolPreview, ToolServices } from '@agent-inside/core/tools';
+type Icon = {
+    src: string;
+    mimeType?: string;
+    sizes?: string[];
+    theme?: 'light' | 'dark';
+};
 export type ProtectedTools = Record<string, ToolOperation<never, true>>;
-export interface ServerOptions<T extends PortableTools> {
+interface ServerInfo {
     name: string;
     version: string;
+    title?: string;
+    description?: string;
+    icons?: Icon[];
+    websiteUrl?: string;
+}
+interface SdkServer {
+    readonly server: {
+        getCapabilities(): object;
+    };
+    close(): Promise<void>;
+}
+export interface ServerOptions<T extends PortableTools> extends ServerInfo {
+    sdk?(info: ServerInfo, access: {
+        context: ToolServices<NoInfer<T>>;
+        permissions?: readonly string[];
+        allowedTools: readonly string[];
+    }): SdkServer;
+    pageSize?: number;
     timeZone?: string;
     maxResultBytes?: number;
     maxCallsPerSecond?: number;
     tools: T;
     annotations?: Partial<Record<keyof NoInfer<T> & string, {
+        title?: string;
         destructiveHint?: boolean;
         idempotentHint?: boolean;
         openWorldHint?: boolean;
+        icons?: Icon[];
+        _meta?: Record<string, unknown>;
     }>>;
     allowedOrigins?: readonly string[];
 }
@@ -67,6 +94,7 @@ export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServi
 }));
 export interface McpServer<T extends PortableTools> {
     readonly authorization: 'manual';
+    register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
     handle(request: Request, options: McpRequestOptions<T>): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {
@@ -91,10 +119,11 @@ type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOpti
 };
 type Challenge = (tool: string) => Promise<Response | undefined>;
 type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
-export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): {
+type CatalogServer<C> = {
     readonly authorization: 'catalog';
     handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
 };
+export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): CatalogServer<C>;
 export declare function createMcpServer<T extends ProtectedTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
 export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 ```
