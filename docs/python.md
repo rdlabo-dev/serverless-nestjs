@@ -37,6 +37,26 @@ The Python `Agent` and the native journal replay the same
 as TypeScript. See [versioned writes](#versioned-writes) for conditional updates.
 For the journal protocol see the [Rust runtime](../runtime/turn/README.md).
 
+### Moving between TypeScript and Python
+
+The 0.1.0 npm release had no public Python package. For a source checkout
+that used `Agent(provider=connection)`, use `Agent(model=connection)`.
+A positional model still works. Supply the model argument even when
+reopening a journal. `Agent(None)` can recover without inference but
+cannot generate a new model response.
+
+| Task | TypeScript | Python |
+| --- | --- | --- |
+| Share a lookup | Register a Core read for chat and MCP | Pass a typed function in `tools`. The wheel does not serve MCP. |
+| Limit access | Use catalog permissions or host-selected tools and check the target | Register only authorized functions and bind services to the caller |
+| Explore a change | Grant a catalog preview or register `previewOf(action)` | Expose an authorized, side-effect-free lookup explicitly. Journal previews support approval. |
+| Approve and recover | Use versioned execution, a locked store and business receipts | Use `contract_version`, a stable operation ID and the original journal |
+| Continue a conversation | Use a thread | Supply prior context to `run` |
+
+Keep outstanding operations with their original binding and storage.
+Neither binding supplies a transaction across the host database and
+an external service.
+
 ## Install from source
 
 On macOS or Linux, start with CPython 3.12, `venv`,
