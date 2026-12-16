@@ -89,7 +89,7 @@ for (const channel of ['sdk', 'workers']) {
     let last;
     const row = await run('stop-after', channel, connect(input => {
       if (steps.length) {
-        assert.equal(JSON.stringify(input).includes('confirmedChange'), false);
+        assert.equal(JSON.stringify(input).includes('completedOperations'), false);
         return steps.shift();
       }
       last = JSON.stringify(input);
@@ -99,8 +99,11 @@ for (const channel of ['sdk', 'workers']) {
     assert.equal(row.ok, ok, JSON.stringify(row));
     assert.ok(last.includes('予約Aは12月24日3名'));
     assert.equal(last.includes('予約Aは12月24日2名'), false);
-    assert.ok(last.includes('confirmedChange'));
-    assert.deepEqual(row.committed, { booking: 'A', date: '2026-12-24', guests: 3, totalJPY: 15500, version: 2, status: 'completed' });
+    assert.ok(last.includes('completedOperations'));
+    assert.deepEqual(row.committed, {
+      operation: 'update', booking: 'A', date: '2026-12-24', version: 2, status: 'completed',
+      changes: { guests: { before: 2, after: 3 }, totalJPY: { before: 11500, after: 15500 } },
+    });
     assert.equal(row.effectsMatch, true);
     assert.equal(row.writes, 1);
     assert.equal(row.notifications, 1);

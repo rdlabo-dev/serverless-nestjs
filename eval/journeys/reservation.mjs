@@ -38,11 +38,18 @@ function business(row, controller) {
       if (!idempotencyKey || expectedVersion !== revision(booking) || receipts.has(idempotencyKey)) throw Error('Stale');
       receipts.add(idempotencyKey);
       const current = row.bookings[booking];
+      const before = { guests: current.guests, totalJPY: current.totalJPY };
       current.totalJPY = price(booking, guests);
       current.guests = guests;
       current.version++;
       const { date, totalJPY, version } = current;
-      row.committed = { booking, date, guests, totalJPY, version, status: 'completed' };
+      row.committed = {
+        operation: 'update', booking, date, version, status: 'completed',
+        changes: {
+          guests: { before: before.guests, after: guests },
+          totalJPY: { before: before.totalJPY, after: totalJPY },
+        },
+      };
       row.writes++;
       row.notifications++;
       if (row.id === 'stop-after') controller.abort();
@@ -131,7 +138,7 @@ async function journey(row, live) {
     const receipt = row.committed;
     if (receipt) thread = reconnect();
     const ephemeral = receipt && receipt.version === row.bookings[receipt.booking].version
-      ? { confirmedChange: receipt } : undefined;
+      ? { completedOperations: [receipt] } : undefined;
     return record(message, await thread.run(message, { signal, ephemeral }));
   }
   const first = await ask(id === 'ambiguous' ? '4人にしたらいくら？' : '12月24日の予約、4人に変更したらいくら？', controller.signal);
