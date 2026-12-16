@@ -93,7 +93,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   unpriced model call makes `result.cost` unknown. Decimal arithmetic
   precedes conversion to a numeric total. There is no monetary settlement.
 - A transport adapter can return `ProviderFailure(reason, retry_after_ms,
-  replay_safe=True)` on a failed model call, optionally inside `Metered`.
+  replay_safe=True)` on a failed generation or review, optionally inside `Metered`.
   Rust allows one retry per turn for a replay-safe generation. A transient
   error defaults to 100 ms. Rate limits require an explicit delay. Delays
   must be whole milliseconds between 0 and 1000. Other failures stop with
@@ -103,6 +103,27 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   result is `confirmation_required` with no saved approval. The application
   enforces permissions and idempotency. A write returns its display string
   directly. Exceptions propagate without an automatic retry.
+
+## Recover a lost write response
+
+[recovery.py](recovery.py) closes SQLite after committing a reservation,
+then reopens it and retrieves the receipt without a model. The optional
+`run(question, journal=...)` accepts a host journal bound to one operation ID.
+The host must scope the ID to the authenticated caller, budget and application
+version and recheck current permissions before disclosing or writing data.
+
+- `load()` returns the saved question and call, or `None` only for a new ID.
+  Storage errors must propagate.
+- After approval, `claim(question, call)` must atomically record the exact
+  request before execution. Only the winner returns `True`. Use the same
+  idempotency key in the business service.
+- On restart Rust checks the request, action and argument schema. It only
+  asks `reconcile(call)` for the business outcome. A completed action needs
+  receipt text. Unknown outcomes stay blocked. A confirmed non-execution
+  requires a new request with a new ID.
+
+The single-shop example assumes a trusted local database. No persistent
+protection is provided without a journal. This covers writes only.
 
 ## Evidence
 
@@ -163,4 +184,4 @@ The [existing journeys](../../eval/README.md) cover corrections, fresh
 lookups, clarification and stale approvals on TypeScript. Keep those and
 the [conformance suite](../../test/README.md) as regression checks.
 These fixed proposals cannot measure live accuracy or latency. Streaming,
-billing, persisted history and recovery remain outside the probe.
+settlement, persisted conversation history and read recovery remain outside the probe.

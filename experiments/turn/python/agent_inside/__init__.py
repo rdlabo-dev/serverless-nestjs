@@ -88,10 +88,12 @@ class Agent:
             for name, tool in self._tools.items()
         ])
 
-    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None) -> Result:
+    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
         response, usage = _unpack(routing)
+        if journal is not None:
+            usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
         while True:
             receipt = {"value": response, "maxTokens": max_tokens, **usage}
             request = json.loads(turn.step(json.dumps(receipt, allow_nan=False)))
@@ -133,6 +135,10 @@ class Agent:
                 response = self._approve is not None and await _invoke(
                     self._approve, call["name"], call["args"]
                 ) is True
+            elif "claim" in request:
+                response = await _invoke(journal.claim, question, request["claim"]) is True
+            elif "reconcile" in request:
+                response = await _invoke(journal.reconcile, request["reconcile"])
             elif "execute" in request:
                 batch = request["execute"]
                 response = await asyncio.gather(*(

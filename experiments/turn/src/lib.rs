@@ -61,6 +61,16 @@ struct Receipt {
     charge: Value,
     #[serde(default)]
     failure: Value,
+    journal: Option<Journal>,
+}
+
+// Supplied only at start. The host binds the journal to one authorized
+// operation ID. An absent or malformed entry must never imply permission.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Journal {
+    question: String,
+    saved: Value,
 }
 
 enum Phase {
@@ -70,6 +80,8 @@ enum Phase {
     Answer(String),
     Read(Vec<Call>),
     Approve(Call),
+    Claim(Call),
+    Reconcile,
     Write,
     End,
 }
@@ -82,6 +94,7 @@ pub struct Turn {
     remaining: u32,
     usage: usage::Usage,
     retried: bool,
+    journaled: bool,
     tiers: Vec<&'static str>,
     correction: Option<&'static str>,
     scope: Scope,
@@ -270,11 +283,26 @@ impl Turn {
                 self.rejected.clear();
                 self.generate(input)
             }
-            Phase::Approve(call) if input == true => {
+            Phase::Approve(call) if self.journaled && input == true => {
+                let request = json!({"claim":call});
+                self.phase = Phase::Claim(call);
+                request
+            }
+            Phase::Approve(call) | Phase::Claim(call) if input == true => {
                 self.phase = Phase::Write;
                 json!({"execute":[call]})
             }
             Phase::Approve(_) => json!({"stop":"confirmation_required"}),
+            Phase::Claim(_) => json!({"stop":"thread_conflict"}),
+            Phase::Reconcile => match input["status"].as_str() {
+                Some("completed")
+                    if input["text"].as_str().is_some_and(|s| !s.trim().is_empty()) =>
+                {
+                    json!({"complete":input["text"]})
+                }
+                Some("not_executed") => json!({"stop":"not_executed"}),
+                _ => json!({"stop":"thread_conflict"}),
+            },
             Phase::Write
                 if matches!(
                     input.as_array().map(Vec::as_slice),
@@ -287,6 +315,24 @@ impl Turn {
             Phase::Answer(_) => self.repair(&input, None)?,
             _ => return Err("unexpected response or closed turn"),
         })
+    }
+
+    fn recover(&mut self, journal: Journal) -> Value {
+        self.phase = Phase::End;
+        let mut saved = journal.saved;
+        if saved["question"] != journal.question || !saved["call"].is_object() {
+            return json!({"stop":"thread_conflict"});
+        }
+        let Ok(call) = serde_json::from_value::<Call>(saved["call"].take()) else {
+            return json!({"stop":"thread_conflict"});
+        };
+        if !self.catalog.iter().any(|tool| {
+            tool.kind == Kind::Action && tool.name == call.name && tool.accepts(&call.args)
+        }) {
+            return json!({"stop":"thread_conflict"});
+        }
+        self.phase = Phase::Reconcile;
+        json!({"reconcile":call})
     }
 
     // Only generation may be retried. Reuse the same tier and existing
@@ -336,10 +382,20 @@ impl Turn {
             self.usage.add(receipt.tokens, &receipt.charge)?;
         }
 
+        if let Some(journal) = receipt.journal {
+            if !matches!(self.phase, Phase::Start) {
+                return Err("unexpected journal");
+            }
+            self.journaled = true;
+            if !journal.saved.is_null() {
+                return Ok(self.recover(journal));
+            }
+        }
+
         // Charge the full response, then gate further work. An approved
         // final answer needs no more work, even when its review hit the cap.
         let finished = matches!(self.phase, Phase::Answer(_)) && receipt.value == "accept";
-        if !finished && self.usage.exhausted() {
+        if !finished && !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
         }
@@ -390,6 +446,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         remaining,
         usage: usage::Usage::new(),
         retried: false,
+        journaled: false,
         tiers: Vec::new(),
         correction: None,
         scope: Scope::All,
