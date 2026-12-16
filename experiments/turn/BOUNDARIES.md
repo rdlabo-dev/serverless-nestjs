@@ -6,9 +6,10 @@ to act. If adding another language would require copying a decision, put that
 decision in Rust once.
 
 Today the [published TypeScript runtime](../../packages/core/src/README.md)
-still runs independently. Only the [offline experiment](README.md) calls
-[Rust](src/lib.rs) through Wasm and PyO3. The table describes ownership as
-code moves, not a list of shipped features.
+runs independently. The [private experiment](README.md) exercises
+[Rust](src/lib.rs) through Wasm and PyO3, and checks native replay via
+Rust, Swift and Kotlin. The table describes the intended division of work.
+All published entry points still use their existing implementations.
 
 | Area | Rust decides | Binding, package or application supplies |
 | --- | --- | --- |
@@ -21,6 +22,38 @@ code moves, not a list of shipped features.
 | Auth | Scope intersection and delegation rules | Login, OAuth protocol, credential verification, revocation and current membership |
 | MCP | Shared tool contract, allowed operations and result mapping | Protocol SDK, session and transport. Direct calls stay usable without a model or a chat loop |
 | Events | Ordering, public failure categories and retry safety | Native exceptions, cancellation, delivery, OpenTelemetry export and framework integration |
+
+## What the private bindings share
+
+- Workers and Python construct the turn with validated limits before budget
+  reservation or classification. Rust checks the step range, token limit and
+  read concurrency. The adapters guard against lossy JSON conversion. Workers
+  defaults to one read and requires a positive step count. Python defaults to
+  two reads and allows zero generations, including journal recovery. The
+  low-level replay constructor still accepts a step count and a catalog.
+- Rust selects visible dispatch indices and replacements separately for
+  generation and review. A missing index hides a superseded page. A null
+  replacement keeps the original host value. The hosts measure serialized
+  bytes, preserve native argument order and format the selected entries for
+  their providers. Python keeps proposal and verdict pairs together.
+
+## What still has a second implementation
+
+| Remaining code | Reason to keep it and condition for removal |
+| --- | --- |
+| Published [managed tools](../../packages/core/src/agent/managed-tools.ts), [structured tools](../../packages/core/src/agent/structured-tools.ts) and [progress](../../packages/core/src/loop/progress.ts) | Both public paths need duplicate suppression, transformed signatures, steering and recovery. Remove their checks together after both paths use the same Rust decisions and cover resumed reads, retries and cancellation in conformance tests. |
+| Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
+| Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
+| Private host catalog and receipt handling | Workers direct execution is read-only. Python can approve writes and use the journal. Native probes replay fixed proposals. Extend the shared contract and test each host before removing these restrictions. |
+| Published auth and MCP | The experiment tests scope selection and delegation. Protocol, authentication and direct execution still use the host. Verify live membership changes and revocation on direct calls before replacing existing scope checks. |
+
+Keep the TypeScript runtime available until supported package formats load the
+replacement without a new installation requirement. Run the [conformance
+suite](../../test/README.md) and [journeys](../../eval/README.md) for each
+consumer. Check answer quality, duplicate and unsupported claims, cost per
+success and latency under comparable live conditions. Scripted replay can
+establish dispatch parity only. Remove each superseded policy after its last
+consumer has migrated and the rollback path has been tested.
 
 ## Follow a write
 

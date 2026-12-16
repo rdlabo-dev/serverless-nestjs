@@ -62,14 +62,19 @@ function reviewInput(question, messages, request, tool, call) {
 }
 
 export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
-  // Wasm coerces steps to u32 and JSON maps non-finite numbers to null.
-  // Reject lossy inputs before Rust applies the turn policy.
-  if (!Number.isInteger(limits.maxSteps) || limits.maxSteps < 1 || limits.maxSteps > 0xffffffff ||
-      (limits.maxParallelReads !== undefined && ![1, 2].includes(limits.maxParallelReads)) ||
-      (limits.maxTokens !== undefined && (!Number.isSafeInteger(limits.maxTokens) || limits.maxTokens < 0))) invalid('invalid_limit');
+  // Non-numbers and non-finite values can disappear or become null in JSON.
+  const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
+  if (![maxSteps, maxParallelReads].every(Number.isFinite) ||
+      (maxTokens !== undefined && !Number.isFinite(maxTokens))) invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
-  const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));
+  let turn;
+  try {
+    turn = Turn.configured(JSON.stringify({ maxSteps, maxTokens, maxParallelReads }), JSON.stringify(catalogFor(tools)));
+  } catch (error) {
+    if (error === 'invalid_limit') invalid(error);
+    throw error;
+  }
   if (selected || onEvent) turn.watch();
   let request;
   const id = budget && crypto.randomUUID();
@@ -98,13 +103,13 @@ export async function direct({ provider, tools, instructions, limits, question, 
     }
     signal.throwIfAborted();
     pendingCharge = {};
-    if (limits.maxTokens === 0 && typeof routing === 'function') routing = undefined;
+    if (!turn.canClassify() && typeof routing === 'function') routing = undefined;
     const route = typeof routing === 'function' ? await routing(signal) : { value: routing ?? null };
     pendingCharge = typeof routing === 'function' ? receipt(route) : undefined;
     request = step(route.value, {
       grant, ...pendingCharge,
       dialogue: prior.length ? { question, prior } : undefined,
-      terminalInstructions: instructions ?? '', maxTokens: limits.maxTokens, maxParallelReads: limits.maxParallelReads ?? 1,
+      terminalInstructions: instructions ?? '',
     });
     for (;;) {
       signal.throwIfAborted();
@@ -128,11 +133,12 @@ export async function direct({ provider, tools, instructions, limits, question, 
         const input = [...messages, { role: 'user', content: question }];
         const message = data => ({ role: 'user', content: JSON.stringify(data) });
         if (evidence.length) {
-          const hidden = new Set(g.view.hidden);
-          const visible = reduced => evidence.flatMap((row, i) => hidden.has(i) ? [] :
-            [{ ...row, result: reduced?.[i] ?? g.view.omitted[i] ?? row.result }]);
-          messages.push(message({ evidence: visible() }));
-          input.push(message({ evidence: visible(g.view.reduced) }));
+          const visible = plan => Object.entries(plan).map(([index, replacement]) => {
+            const row = evidence[index];
+            return replacement === null ? row : { ...row, result: replacement };
+          });
+          messages.push(message({ evidence: visible(g.view.review) }));
+          input.push(message({ evidence: visible(g.view.generation) }));
         }
         if (g.rejectedArguments) {
           const rejected = message({ rejectedArguments: g.rejectedArguments });

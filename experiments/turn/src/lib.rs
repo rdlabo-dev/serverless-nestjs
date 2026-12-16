@@ -141,6 +141,48 @@ fn action_receipt(text: &Value) -> Value {
 }
 
 impl Turn {
+    // Host constructors must validate before reserving funds or classifying.
+    // Parse before any Wasm u32 coercion or Python bool-to-int conversion.
+    #[cfg(any(test, target_arch = "wasm32", feature = "python"))]
+    fn configured(limits: &str, definitions: &str) -> Result<Self, &'static str> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Limits {
+            max_steps: u32,
+            max_tokens: Option<u64>,
+            max_parallel_reads: Option<usize>,
+        }
+        let limits: Limits = serde_json::from_str(limits).map_err(|_| "invalid_limit")?;
+        let mut turn = start(limits.max_steps, definitions)?;
+        turn.set_limits(limits.max_tokens, limits.max_parallel_reads)
+            .map_err(|_| "invalid_limit")?;
+        Ok(turn)
+    }
+
+    pub fn can_classify(&self) -> bool {
+        matches!(self.phase, Phase::Start) && self.remaining > 0 && !self.usage.exhausted()
+    }
+
+    fn set_limits(
+        &mut self,
+        tokens: Option<u64>,
+        reads: Option<usize>,
+    ) -> Result<(), &'static str> {
+        if let Some(limit) = tokens {
+            if !matches!(self.phase, Phase::Start) {
+                return Err("invalid token limit");
+            }
+            self.usage.limit(limit)?;
+        }
+        if let Some(limit) = reads {
+            if !matches!(self.phase, Phase::Start) || !(1..=2).contains(&limit) {
+                return Err("invalid parallel read limit");
+            }
+            self.max_parallel_reads = self.max_parallel_reads.min(limit);
+        }
+        Ok(())
+    }
+
     fn generate(&mut self, evidence: Value) -> Value {
         if self.remaining == 0 {
             return json!({"stop":"max_steps"});
@@ -481,12 +523,7 @@ impl Turn {
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
         }
-        if let Some(limit) = receipt.max_tokens {
-            if !matches!(self.phase, Phase::Start) {
-                return Err("invalid token limit");
-            }
-            self.usage.limit(limit)?;
-        }
+        self.set_limits(receipt.max_tokens, None)?;
 
         // A start receipt may only carry configuration. Charge an actual
         // classifier before any later configuration error can stop the turn.
@@ -519,12 +556,7 @@ impl Turn {
             }
             self.terminal_instructions = Some(instructions);
         }
-        if let Some(limit) = receipt.max_parallel_reads {
-            if !matches!(self.phase, Phase::Start) || !(1..=2).contains(&limit) {
-                return Err("invalid parallel read limit");
-            }
-            self.max_parallel_reads = limit;
-        }
+        self.set_limits(None, receipt.max_parallel_reads)?;
         let provider = matches!(
             self.phase,
             Phase::Generate | Phase::Review(..) | Phase::Answer(..)

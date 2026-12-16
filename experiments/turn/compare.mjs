@@ -115,7 +115,7 @@ for (const result of [
     const failure = { reason: 'context_length_exceeded', replaySafe: true };
     const retry = step(null, { failure });
     const expected = compactResult(result);
-    if (expected) assert.deepEqual(retry.generate.view.reduced[0], expected);
+    if (expected) assert.deepEqual(retry.generate.view.generation[0], expected);
     else assert.equal(retry.stop, 'unavailable');
   });
 }
