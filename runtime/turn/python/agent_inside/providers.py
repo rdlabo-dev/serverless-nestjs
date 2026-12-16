@@ -1,7 +1,6 @@
 """Optional text Chat Completions transport for the shared turn driver."""
 import json
-
-import httpx
+from urllib.parse import urlsplit
 
 from . import Metered, ProviderFailure, _wire
 
@@ -18,8 +17,6 @@ def _meter(value, usage):
     total = _count(usage.get("total_tokens"))
     if total is None and inputs is not None and outputs is not None:
         total = _count(inputs + outputs)
-    if total is None:
-        return value
     charge = {"inputTokens": inputs, "outputTokens": outputs, "cost": usage.get("cost")}
     details = usage.get("prompt_tokens_details")
     if isinstance(details, dict):
@@ -58,10 +55,24 @@ def _proposal(body, names, criteria):
     return {"calls": calls}
 
 
+async def _post(url, api_key, payload):
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            response = await client.post(url, json=payload, headers={"Authorization": "Bearer " + api_key})
+    except httpx.HTTPError:
+        return None, None
+    try:
+        return response.status_code, response.json()
+    except ValueError:
+        return response.status_code, None
+
+
 class _Chat:
     def __init__(self, base_url, api_key, model, reviewer):
-        url = httpx.URL(base_url)
-        if (url.scheme not in ("http", "https") or not url.host or url.query or url.fragment
+        url = urlsplit(base_url)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.query or url.fragment
                 or not api_key.strip() or not model.strip() or not reviewer.strip()):
             raise ValueError("Expected a Chat Completions base URL, API key and model")
         self._url = base_url.rstrip("/") + "/chat/completions"
@@ -78,22 +89,13 @@ class _Chat:
         if criteria is not None:
             payload["tool_choice"] = {"type": "function", "function": {"name": "decide"}}
             payload["parallel_tool_calls"] = False
-        try:
-            async with httpx.AsyncClient(timeout=60) as client:
-                response = await client.post(self._url, json=payload,
-                                             headers={"Authorization": "Bearer " + self._key})
-        except httpx.HTTPError:
-            return ProviderFailure()
-        if not response.is_success:
-            return ProviderFailure(status=response.status_code)
-        try:
-            body = response.json()
-        except ValueError:
-            return ProviderFailure()
+        status, body = await _post(self._url, self._key, payload)
         if not isinstance(body, dict):
-            return ProviderFailure()
+            return ProviderFailure(status=status)
+        if status is None or not 200 <= status < 300 or body.get("error"):
+            return _meter(ProviderFailure(status=status), body.get("usage"))
         try:
-            value = _proposal(body, tools, criteria) if not body.get("error") else ProviderFailure()
+            value = _proposal(body, tools, criteria)
         except (AttributeError, KeyError, ValueError, TypeError):
             value = ProviderFailure()
         return _meter(value, body.get("usage"))

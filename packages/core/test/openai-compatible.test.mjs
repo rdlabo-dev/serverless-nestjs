@@ -70,3 +70,37 @@ test('cancellation and rate limits stay visible to the runtime', async t => {
   assert.equal(failure.reason, 'rate_limit');
   assert.equal(failure.retryAfterMs, 1000);
 });
+
+test('abort while reading a response cannot become an unavailable or executable proposal', async t => {
+  const provider = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
+  const { transport } = provider(provider.models);
+  const controller = new AbortController();
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    async json() {
+      controller.abort();
+      throw controller.signal.reason;
+    },
+  }));
+  await assert.rejects(transport({ model: 'gen', input: [], tools: [tool], signal: controller.signal }),
+    { name: 'AbortError' });
+});
+
+test('agent routes, generates a terminal call and independently reviews it', async t => {
+  const { createAgent } = await import('@agent-inside/core');
+  const provider = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen', reviewer: 'judge' });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body.model);
+    if (body.model === 'gen') return response('answer_question', '{"message":"12 bottles"}');
+    const { questions } = JSON.parse(body.messages[1].content);
+    return response('decide', JSON.stringify(questions.difficulty
+      ? { difficulty: { choice: 'routine', confidence: 1 } }
+      : { review: { choice: 'accept' } }));
+  });
+  const result = await createAgent({ provider }).run('Stock?');
+  assert.equal(result.text, '12 bottles');
+  assert.equal(result.usage.totalTokens, 30);
+  assert.deepEqual(requests, ['judge', 'gen', 'judge']);
+});

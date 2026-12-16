@@ -42,7 +42,9 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
           max_completion_tokens: maxOutputTokens,
         }),
       });
+      signal?.throwIfAborted();
       body = object(await response.json().catch(() => null));
+      signal?.throwIfAborted();
       if (!response.ok || body.error) {
         return providerFailure({ ...body, status: response.status, headers: response.headers })
           ?? { status: 'unavailable', ...failureUsage(body) };

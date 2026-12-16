@@ -1,8 +1,6 @@
-"""Run against the installed wheel with httpx. No paid calls."""
+"""Run against the installed wheel. No paid calls."""
 import unittest
 from unittest.mock import patch
-
-import httpx
 
 from agent_inside import Agent, Metered, ProviderFailure
 from agent_inside.providers import openai_compatible
@@ -13,17 +11,17 @@ def call(name, args):
 
 
 def reply(message, reason="tool_calls"):
-    return httpx.Response(200, json={
+    return 200, {
         "choices": [{"message": message, "finish_reason": reason}],
         "usage": {"total_tokens": 10, "prompt_tokens": 8, "completion_tokens": 2, "cost": "0.01"},
-    })
+    }
 
 
 class CompatibleTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.provider = openai_compatible(base_url="https://example.org/v1/", api_key="test",
                                           model="gen", reviewer="judge")
-        mock = patch.object(httpx.AsyncClient, "post")
+        mock = patch("agent_inside.providers._post")
         self.post = mock.start()
         self.addCleanup(mock.stop)
 
@@ -44,10 +42,31 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.usage.input_tokens, 32)
         self.assertEqual(result.usage.output_tokens, 8)
         self.assertEqual(result.usage.cost, 0.04)
-        bodies = [request.kwargs["json"] for request in self.post.call_args_list]
+        bodies = [request.args[2] for request in self.post.call_args_list]
         self.assertEqual([b["model"] for b in bodies], ["gen", "judge"] * 2)
         self.assertEqual(bodies[0]["tools"][0]["function"]["name"], "stock")
         self.assertIn("12", str(bodies[2]["messages"]))
+
+    async def test_error_preserves_reported_usage(self):
+        self.post.return_value = (429, {
+            "error": {"message": "busy"}, "usage": {"prompt_tokens": 7, "cost": "0.05"},
+        })
+        result = await self.provider.generate("?", tools={}, history=[], tier="routine", system="test")
+        self.assertIsInstance(result, Metered)
+        self.assertEqual(result.value.status, 429)
+        self.assertEqual(result.charge["inputTokens"], 7)
+        self.assertEqual(result.charge["cost"], "0.05")
+        self.assertIsNone(result.tokens)
+
+    async def test_missing_total_preserves_cost_on_invalid_arguments(self):
+        status, body = reply({"tool_calls": [call("stock", "{")]})
+        body["usage"] = {"cost": 0.03}
+        self.post.return_value = status, body
+        result = await self.provider.generate("?", tools={"stock": {"parameters": {}, "description": ""}},
+                                              history=[], tier="routine", system="test")
+        self.assertIsInstance(result.value, ProviderFailure)
+        self.assertEqual(result.charge["cost"], 0.03)
+        self.assertIsNone(result.tokens)
 
     async def test_invalid_calls_and_verdicts(self):
         self.post.side_effect = [

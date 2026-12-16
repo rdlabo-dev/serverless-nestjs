@@ -39,7 +39,7 @@ class Result:
 @dataclass(frozen=True)
 class Metered:
     value: object
-    tokens: int
+    tokens: int | None
     charge: dict | None = None
 
 
@@ -244,7 +244,7 @@ class Agent:
             active["pending"] = {}
             routing = await _invoke(routing) if saved is None else None
         response, usage = _unpack(routing)
-        if usage or (classify and saved is None):
+        if usage or (isinstance(response, dict) and "classification" in response):
             account(usage)
         if grant:
             if classify and not usage:

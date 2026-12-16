@@ -11,6 +11,7 @@ maturin build --locked --release --out dist/python --interpreter python3
 python3 -m venv .venv
 .venv/bin/python -m pip install --force-reinstall --no-index --find-links dist/python agent-inside-turn-probe==0.0.0
 .venv/bin/python -I test_agent.py
+.venv/bin/python -I test_openai_compatible.py
 .venv/bin/python -I inventory.py
 .venv/bin/python -I recovery.py
 node compare.mjs
