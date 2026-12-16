@@ -58,6 +58,9 @@ function reviewInput(question, messages, request, tool, call) {
   return { state, questions: { review } };
 }
 
+/** @param {{ provider: Function, tools: object, instructions: string, limits: object,
+ * question: string, signal: AbortSignal, selected?: Function, onRejected?: Function,
+ * steering?: object, prior?: string[][], routing?: unknown, budget?: object, onEvent?: Function }} options */
 export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
   // Non-numbers and non-finite values can disappear or become null in JSON.
   const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
