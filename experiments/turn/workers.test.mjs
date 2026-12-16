@@ -100,3 +100,14 @@ test('review sees the original provider call ID on both engines', async () => {
   assert.equal(proposals.length, 24);
   for (const call of proposals) assert.deepEqual(call, { name: 'active', args: { day: 0 }, id: 'x' });
 });
+
+test('local metering can distinguish engines, conditions and tasks before any paid call', async () => {
+  const seen = new Set();
+  const rows = await compare({
+    startTurn({ id, engine, maxParallelReads }) {
+      seen.add([id, engine, maxParallelReads].join('/'));
+    },
+    async run() { return {}; },
+  }, 'qa', 'test', 2);
+  assert.deepEqual([...seen], rows.map(r => [r.id, r.engine, 2].join('/')));
+});

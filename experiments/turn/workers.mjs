@@ -74,6 +74,7 @@ export async function compare(session, gateway, model = 'offline', maxParallelRe
   for (const [index, task] of tasks.entries()) {
     const wires = {};
     for (const engine of index % 2 ? ['rust', 'core'] : ['core', 'rust']) {
+      await session?.startTurn?.({ id: task.id, engine, maxParallelReads });
       const calls = [], events = [];
       const base = session ? workersProvider(binding, gateway, { deadlineMs: 60000 })
         : replay(script(task, calls), true);

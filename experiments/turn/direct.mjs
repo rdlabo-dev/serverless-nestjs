@@ -64,14 +64,14 @@ export async function direct({ provider, tools, instructions, limits, question, 
           if (!tool || !await tool.validate(call)) invalid('invalid_call');
           if (replyKind(tool)) {
             if (calls.length !== 1) invalid('mixed_reply');
-            terminal = { tool, call };
+            terminal = tool;
           }
         }
-        request = step(terminal ? { text: terminal.call.args.message } : { calls }, receipt(result));
+        request = step(terminal ? { text: calls[0].args.message } : { calls }, receipt(result));
       } else if (request.review) {
         // Reviews follow proposal order. Preserve provider IDs for Jev only.
         const call = pending.next().value;
-        const tool = terminal?.tool ?? tools[call.name];
+        const tool = terminal ?? tools[call.name];
         const kind = replyKind(tool);
         const review = kind && kind !== 'answer' ? reviewQuestion(kind) : JSON.parse(request.rubric);
         const proposal = kind === 'answer' ? { answer: request.review.text } : { calls: [call] };
