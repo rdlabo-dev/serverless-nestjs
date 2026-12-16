@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
 const url = new URL('https://shop.example/mcp');
 const inputSchema = z.strictObject({ wine: z.string().min(1, 'private validation message') });
+const preview = ({ wine }) => ({
+  revision: 'private-version', summary: 'Reserve ' + wine, changes: { [wine]: { after: 1 } },
+});
 const read = (execute) => tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
 const call = (client, name, args = { wine: 'red' }) => client.callTool({ name, arguments: args });
 
@@ -31,7 +35,7 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
         kind: ToolKind.Action,
         inputSchema,
         description: 'Reserve',
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++writes,
         toModelOutput: () => ({ big }),
       }),
@@ -60,7 +64,8 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: (_, { context }) => context.approved,
+        approval: (_, { context }) => context.requiresApproval ? 'required' : 'not_required',
+        preview,
         execute: () => ({ secret: 'private id', count: ++writes }),
         toModelOutput: ({ count }) => ({ count, status: 'wrong' }),
       }),
@@ -72,7 +77,7 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       tools,
       annotations: { reserve: { destructiveHint: true, idempotentHint: false, openWorldHint: false } },
     });
-    const scope = { context: { count: 4, approved: false }, allowedTools: Object.keys(tools) };
+    const scope = { context: { count: 4, requiresApproval: true }, allowedTools: Object.keys(tools) };
     const client = await connect(t, server, scope, mode);
     const { tools: list } = await client.listTools();
     assert.deepEqual(
@@ -92,15 +97,18 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
     assert.deepEqual(list[0].inputSchema.required, ['wine']);
     assert.deepEqual((await call(client, 'stock')).structuredContent, { wine: 'red', count: 4 });
     assert.deepEqual((await call(client, 'propose')).structuredContent, { status: 'proposed' });
-    assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'confirmation_required' });
-    for (const args of [{}, { wine: '' }, { wine: 23 }]) {
+    assert.deepEqual(list[1].inputSchema, list[0].inputSchema);
+    const pending = await call(client, 'reserve');
+    assert.deepEqual(pending.structuredContent, { status: 'confirmation_required' });
+    assert.doesNotMatch(JSON.stringify([list, pending]), /private-version|Reserve red|idempotencyKey/);
+    for (const args of [{}, { wine: '' }, { wine: 23 }, { wine: 'red', approved: true }]) {
       const bad = await call(client, 'reserve', args);
       assert.equal(bad.isError, true);
-      assert.match(bad.content[0].text, /Invalid arguments.*wine/);
+      assert.match(bad.content[0].text, 'approved' in args ? /Invalid arguments/ : /Invalid arguments.*wine/);
       assert.doesNotMatch(JSON.stringify(bad), /private/);
     }
     assert.equal(writes, 0);
-    scope.context = { approved: true };
+    scope.context = { requiresApproval: false };
     const result = await call(client, 'reserve');
     assert.deepEqual(result.structuredContent, { status: 'completed', count: 1 });
     assert.doesNotMatch(JSON.stringify(result), /private|wrong|secret/);
@@ -164,7 +172,7 @@ test('errors stay private and failed projections never replay a write', async (t
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approve: () => true,
+      approval: 'not_required',
       execute: () => ({ id: ++calls }),
       toModelOutput: fail,
     }),
@@ -201,7 +209,7 @@ test('rejects foreign origins and missing permission lists before dispatch', asy
   );
 });
 
-test('request cancellation reaches the operation before approval can commit', async () => {
+test('cancellation during preview prevents an otherwise automatic write', async () => {
   let started,
     writes = 0;
   const ready = new Promise((resolve) => {
@@ -212,9 +220,10 @@ test('request cancellation reaches the operation before approval can commit', as
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approve: (_, { abortSignal }) =>
+      approval: 'not_required',
+      preview: (input, { abortSignal }) =>
         new Promise((resolve) => {
-          abortSignal.addEventListener('abort', () => resolve(true), { once: true });
+          abortSignal.addEventListener('abort', () => resolve(preview(input)), { once: true });
           started(abortSignal);
         }),
       execute: () => ++writes,
@@ -236,7 +245,10 @@ test('request cancellation reaches the operation before approval can commit', as
     }),
     { context: {}, allowedTools: ['reserve'] },
   );
-  const signal = await ready;
+  const signal = await Promise.race([
+    ready,
+    pending.then(() => assert.fail('Call completed before preview')),
+  ]);
   controller.abort();
   assert.equal(signal.aborted, true);
   await pending;
@@ -310,27 +322,31 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
     name: 'shop',
     version: '1',
     auth,
-    tools: {
-      stock: catalog.tool({
-        kind: ToolKind.Read,
-        inputSchema,
-        description: 'Stock',
+    tools: createToolCatalog({
+      stock: {
         permissions: ['inventory.read'],
-        execute: (_, { context }) => {
-          calls++;
-          return { subject: context.subject, scopeId: context.scopeId };
-        },
-      }),
-      hidden: catalog.tool({
-        kind: ToolKind.Read,
-        inputSchema,
-        description: 'Hidden',
+        tool: tool({
+          kind: ToolKind.Read,
+          inputSchema,
+          description: 'Stock',
+          execute: (_, { context }) => {
+            calls++;
+            return { subject: context.subject, scopeId: context.scopeId };
+          },
+        }),
+      },
+      hidden: {
         permissions: ['inventory.write'],
-        execute: () => {
-          throw Error('hidden');
-        },
-      }),
-    },
+        tool: tool({
+          kind: ToolKind.Read,
+          inputSchema,
+          description: 'Hidden',
+          execute: () => {
+            throw Error('hidden');
+          },
+        }),
+      },
+    }),
   });
   const override = { context: { subject: 'bob' }, allowedTools: ['hidden'] };
   assert.equal((await server.handle(new Request(url), override)).status, 401);
@@ -382,12 +398,16 @@ test('manual grants never cross between protected and unmarked operations', asyn
     version: '1',
     tools: {
       stock: read(() => calls.push('stock')),
-      price: definePermissions({ Price: 'price.read' }).tool({
-        kind: ToolKind.Read,
-        description: 'Price',
-        inputSchema,
-        permissions: ['price.read'],
-        execute: () => calls.push('price'),
+      ...createToolCatalog({
+        price: {
+          permissions: ['price.read'],
+          tool: tool({
+            kind: ToolKind.Read,
+            description: 'Price',
+            inputSchema,
+            execute: () => calls.push('price'),
+          }),
+        },
       }),
     },
   });
@@ -434,31 +454,29 @@ test('shared guards keep their schema and reject another shop before dispatch ov
 });
 
 test('a shared catalog isolates read-only and write connections', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   const writes = [];
-  const catalog = createToolCatalog({
-    register: [
-      (add) =>
-        add({
-          name: 'order',
-          kind: 'action',
-          permission: 'order',
-          description: 'Order',
-          inputSchema,
-          async execute(input, ctx, key) {
-            writes.push([ctx.user, key, input.wine]);
-          },
-        }),
-    ],
-    visible: (_, ctx) => ctx.member,
-    authorize: async () => {},
+  const order = tool({
+    kind: 'action',
+    description: 'Order',
+    inputSchema,
+    approval: 'not_required',
+    async execute(input, { context, idempotencyKey }) {
+      writes.push([context.user, idempotencyKey, input.wine]);
+    },
+  });
+  const catalog = createToolCatalog({ order: { tool: order, permissions: ['order', 'stock.write'] } }, {
+    visible: (rule, ctx) => rule.permissions.every(name => ctx.grants.includes(name)),
+    async authorize(_, { wine }) {
+      if (wine !== 'red') throw Error('Not available for ordering');
+    },
   });
   const server = createMcpServer({ name: 'shop', version: '1', catalog });
-  const reader = await connect(t, server, { user: 'A', member: true });
+  const grants = ['order', 'stock.write'];
+  const reader = await connect(t, server, { user: 'A', grants });
   const writer = await connect(
     t,
     { handle: (req, ctx) => server.handle(req, ctx, async () => 'receipt') },
-    { user: 'B', member: true },
+    { user: 'B', grants },
   );
   assert.deepEqual((await reader.listTools()).tools, []);
   assert.deepEqual(
@@ -466,19 +484,20 @@ test('a shared catalog isolates read-only and write connections', async (t) => {
     ['order'],
   );
   await assert.rejects(call(reader, 'order'));
+  await call(writer, 'order', { wine: 'blue' });
+  assert.deepEqual(writes, []);
   await call(writer, 'order');
   assert.deepEqual(writes, [['B', 'receipt', 'red']]);
 });
 
 test('a catalog read over 1 MiB remains accessible only while authorized', async t => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   let allowed = true;
   let data = 'a'.repeat(1080000);
-  const catalog = createToolCatalog({
-    register: [add => add({
-      name: 'report', kind: 'read', permission: 'read', description: 'Report',
-      inputSchema, paginate: true, async execute() { return { data }; },
-    })],
+  const report = tool({
+    kind: 'read', description: 'Report',
+    inputSchema, paginate: true, async execute() { return { data }; },
+  });
+  const catalog = createToolCatalog({ report: { tool: report, permissions: ['read'] } }, {
     visible: () => true,
     async authorize() { if (!allowed) throw new Error('denied'); },
   });
@@ -499,7 +518,8 @@ test('lost action responses are distinct from failed approvals', async t => {
   let writes = 0;
   const reserve = tool({
     kind: ToolKind.Action, inputSchema, description: 'Reserve',
-    approve({ wine }) { if (wine === 'blue') throw Error('private'); return true; },
+    approval({ wine }) { if (wine === 'blue') throw Error('private'); return 'not_required'; },
+    preview,
     execute() { writes++; throw Error('private'); },
   });
   const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools: { reserve } }), { context: {}, allowedTools: ['reserve'] });
@@ -514,14 +534,14 @@ test('lost action responses are distinct from failed approvals', async t => {
 });
 
 test('losing permission after approval stops before dispatch', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   let allowed = true;
   let writes = 0;
-  const catalog = createToolCatalog({
-    register: [add => add({
-      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
-      async execute() { writes++; },
-    })],
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema,
+    approval: 'not_required',
+    async execute() { writes++; },
+  });
+  const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }, {
     visible: () => true,
     async authorize() { if (!allowed) throw Error('denied'); },
   });
@@ -536,13 +556,13 @@ test('losing permission after approval stops before dispatch', async (t) => {
 });
 
 test('a catalog write that loses its response reports an unknown outcome', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
   const keys = [];
-  const catalog = createToolCatalog({
-    register: [add => add({
-      kind: 'action', name: 'reserve', permission: 'reserve', description: 'Reserve', inputSchema,
-      async execute(input, ctx, key) { keys.push(key); throw Error('lost response'); },
-    })],
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema,
+    approval: 'not_required',
+    async execute(_, { idempotencyKey }) { keys.push(idempotencyKey); throw Error('lost response'); },
+  });
+  const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }, {
     visible: () => true,
     async authorize() {},
   });
@@ -556,11 +576,12 @@ test('a catalog write that loses its response reports an unknown outcome', async
 });
 
 test('the catalog resolves the same business date for host reads and MCP', async (t) => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
-  const read = { name: 'sales', kind: 'read', permission: 'read', description: 'Sales',
-    inputSchema: z.strictObject({ date: z.iso.date() }), execute: async input => input };
-  const catalog = createToolCatalog({
-    register: [add => add(read)], visible: () => true, async authorize() {},
+  const sales = tool({
+    kind: 'read', description: 'Sales',
+    inputSchema: z.strictObject({ date: z.iso.date() }), execute: async input => input,
+  });
+  const catalog = createToolCatalog({ sales: { tool: sales, permissions: ['read'] } }, {
+    visible: () => true, async authorize() {},
     calendar: ctx => ({ today: ctx.today }),
   });
   const server = createMcpServer({ name: 'shop', version: '1', catalog });
@@ -568,7 +589,7 @@ test('the catalog resolves the same business date for host reads and MCP', async
     const ctx = { today };
     const input = { date: 'today' };
     const client = await connect(t, server, ctx);
-    assert.deepEqual(await catalog.read(read, input, ctx), { date: today });
+    assert.deepEqual(await catalog.read(sales, input, ctx), { date: today });
     assert.deepEqual((await call(client, 'sales', input)).structuredContent, { date: today });
   }
 });
@@ -585,7 +606,13 @@ test('Valibot publishes the input contract and validates before approval on MCP'
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema: toStandardJsonSchema(schema),
-    approve: args => { checked.push(args); return args.quantity === 2; },
+    approval(args) {
+      checked.push(args);
+      return args.quantity === 2 ? 'not_required' : 'required';
+    },
+    preview: ({ quantity }) => ({
+      revision: '1', summary: 'Reserve bottles', changes: { quantity: { after: quantity } },
+    }),
     execute: args => { checked.push(args); return 'private'; },
   });
   const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools: { reserve } }),
@@ -596,7 +623,7 @@ test('Valibot publishes the input contract and validates before approval on MCP'
   for (const args of [{ bottles: 0 }, { bottles: 2, unknown: true }])
     assert.equal((await call(client, 'reserve', args)).isError, true);
   assert.deepEqual(checked, []);
-  await call(client, 'reserve', { bottles: 1 });
+  assert.deepEqual((await call(client, 'reserve', { bottles: 1 })).structuredContent, { status: 'confirmation_required' });
   const result = await call(client, 'reserve', { bottles: 2 });
   assert.deepEqual(checked, [{ quantity: 1 }, { quantity: 2 }, { quantity: 2 }]);
   assert.deepEqual(result.structuredContent, { status: 'completed' });
@@ -615,7 +642,7 @@ test('validation runs once before paging and failed projections keep writes fina
       }),
     }),
     reserve: tool({
-      kind: ToolKind.Action, description: 'Reserve', inputSchema, approve: () => true,
+      kind: ToolKind.Action, description: 'Reserve', inputSchema, approval: 'not_required',
       execute: () => ({ id: ++writes, private: 'secret' }),
       toModelOutput: ({ id }) => ({ id }),
       outputSchema: z.object({ id: z.string() }),
@@ -626,4 +653,156 @@ test('validation runs once before paging and failed projections keep writes fina
   assert.equal(validations, 1);
   assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed' });
   assert.equal(writes, 1);
+});
+
+test('a bearer grant revoked during action approval cannot dispatch a write', async t => {
+  let granted = true, writes = 0;
+  const server = createMcpServer({
+    name: 'shop', version: '1',
+    auth: { async authenticate() { return { context: {}, permissions: granted ? ['write'] : [] }; } },
+    tools: createToolCatalog({
+      reserve: {
+        permissions: ['write'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema,
+          approval() { granted = false; return 'not_required'; },
+          preview,
+          execute() { writes++; return 1; },
+        }),
+      },
+    }),
+  });
+  const result = await call(await connect(t, server), 'reserve');
+  assert.equal(writes, 0);
+  assert.equal(result.isError, true);
+  assert.doesNotMatch(JSON.stringify(result), /outcome_unknown/);
+});
+
+test('a bearer grant revoked during input guarding stops the underlying read', async t => {
+  let granted = true, reads = 0;
+  const tools = guardReads({
+    fields: {},
+    async check() { granted = false; },
+  }, createToolCatalog({ stock: { tool: read(() => ++reads), permissions: ['read'] } }));
+  const server = createMcpServer({
+    name: 'shop', version: '1', tools,
+    auth: { async authenticate() { return { context: {}, permissions: granted ? ['read'] : [] }; } },
+  });
+  const result = await call(await connect(t, server), 'stock');
+  assert.equal(granted, false);
+  assert.equal(reads, 0);
+  assert.equal(result.isError, true);
+});
+
+test('a bearer action that loses its response after dispatch has an unknown outcome', async t => {
+  let writes = 0;
+  const server = createMcpServer({
+    name: 'shop', version: '1',
+    auth: { async authenticate() { return { context: {}, permissions: ['write'] }; } },
+    tools: createToolCatalog({
+      reserve: {
+        permissions: ['write'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema,
+          approval: 'not_required',
+          execute() { writes++; throw new Error('connection lost'); },
+        }),
+      },
+    }),
+  });
+  const result = await call(await connect(t, server), 'reserve');
+  assert.equal(writes, 1);
+  assert.deepEqual(result.structuredContent, { status: 'outcome_unknown' });
+});
+
+test('manual MCP grants consume a single receipt for the normalized input and full preview', async t => {
+  const writes = [], inspected = [];
+  let fee = 0;
+  const reserve = tool({
+    kind: 'action', description: 'Reserve',
+    inputSchema: z.strictObject({ wine: z.string().trim() }),
+    approval: 'required',
+    preview: input => ({ ...preview(input), changes: { fee: { after: fee } }, warnings: ['private warning'] }),
+    execute(input, { context, expectedVersion, idempotencyKey }) {
+      writes.push([context.shop, input.wine, expectedVersion, idempotencyKey]);
+    },
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
+  let approved;
+  const client = await connect(t, server, {
+    context: { shop: 'east' }, allowedTools: ['reserve'],
+    async consumeApproval(name, input, current) {
+      const target = { name, input, current };
+      inspected.push(target);
+      if (!isDeepStrictEqual(approved, target)) return;
+      approved = undefined;
+      return 'private-key';
+    },
+  });
+  const pending = { status: 'confirmation_required' };
+  const run = async () => (await call(client, 'reserve', { wine: ' red ' })).structuredContent;
+  assert.deepEqual(await run(), pending);
+  assert.deepEqual(inspected, [{
+    name: 'reserve', input: { wine: 'red' },
+    current: { revision: 'private-version', summary: 'Reserve red', changes: { fee: { after: 0 } }, warnings: ['private warning'] },
+  }]);
+  approved = inspected.at(-1);
+  fee = 3;
+  assert.deepEqual(await run(), pending);
+  assert.deepEqual(writes, []);
+  approved = inspected.at(-1);
+  assert.deepEqual(await run(), { status: 'completed' });
+  assert.deepEqual(await run(), pending);
+  assert.deepEqual(writes, [['east', 'red', 'private-version', 'private-key']]);
+});
+
+test('only the bearer authenticator can supply an MCP receipt and grants are checked after consumption', async t => {
+  const writes = [];
+  let granted = true, consumeApproval;
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema, approval: 'required', preview,
+    execute(_, { idempotencyKey }) { writes.push(idempotencyKey); },
+  });
+  const server = createMcpServer({
+    name: 'shop', version: '1',
+    tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }),
+    auth: {
+      async authenticate() {
+        return { context: {}, permissions: granted ? ['write'] : [], consumeApproval };
+      },
+    },
+  });
+  const client = await connect(t, server, { consumeApproval: async () => 'injected' });
+  assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'confirmation_required' });
+  consumeApproval = async () => 'trusted';
+  assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed' });
+  consumeApproval = async () => { granted = false; return 'revoked'; };
+  const denied = await call(client, 'reserve');
+  assert.equal(denied.isError, true);
+  assert.doesNotMatch(JSON.stringify(denied), /outcome_unknown|revoked/);
+  assert.deepEqual(writes, ['trusted']);
+});
+
+test('a changed MCP preview while the host consumes a receipt requires a new approval', async t => {
+  let warnings = [], writes = 0, consumed = 0;
+  const reserve = tool({
+    kind: 'action', description: 'Reserve', inputSchema,
+    approval: () => 'required',
+    preview: input => ({ ...preview(input), warnings }),
+    execute() { writes++; },
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
+  const client = await connect(t, server, {
+    context: {}, allowedTools: ['reserve'],
+    async consumeApproval() {
+      consumed++;
+      warnings.push('private warning');
+      return 'private-key';
+    },
+  });
+  const result = await call(client, 'reserve');
+  assert.deepEqual(result.structuredContent, { status: 'confirmation_required' });
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  assert.equal(consumed, 1);
+  assert.equal(writes, 0);
 });

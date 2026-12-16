@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tool as sdkTool } from 'ai';
 import { z } from 'zod';
-import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { ToolKind, tool } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -248,7 +248,7 @@ for (const uncertain of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: (_, ctx) => {
           calls++;
           assert.ok(ctx.idempotencyKey);
@@ -290,7 +290,7 @@ for (const mode of ['abort', 'expire'])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++calls,
       }),
     };
@@ -346,7 +346,7 @@ for (const approved of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => ({ summary: 'Confirm red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
         execute: () => {
           writes++;
           return { privateId: 'hidden-id' };
@@ -384,7 +384,7 @@ test('a checkpoint cannot move its startup budget to another worker account or d
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approve: () => ({ summary: 'red', version: '1' }),
+      approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
       execute: () => ++writes,
     }),
   };
@@ -475,7 +475,7 @@ test('a confirmed action does not resubmit large reads for generation', async ()
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => ({ summary: 'red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => true,
       }),
     },
@@ -538,7 +538,7 @@ for (const stage of ['generate', 'review'])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++writes,
       }),
     };
@@ -593,7 +593,7 @@ test('an execution can cancel independently and rejects steering after write dis
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema,
-    approve: () => true,
+    approval: 'not_required',
     execute: () => {
       accepted = execution.steer('late');
     },
@@ -679,7 +679,7 @@ for (const kind of ['sdk', 'direct']) {
           kind: ToolKind.Action,
           description: 'Reserve',
           inputSchema,
-          approve: () => true,
+          approval: 'not_required',
           execute: () => {
             started.push('write');
             return { status: 'completed' };
@@ -857,13 +857,14 @@ test('parallel calls sharing a frozen result keep their own IDs and one continua
   );
 });
 
-test('temporary model input never becomes SDK tool context or replaces the latest question', async () => {
+test('temporary model input never becomes portable tool context or replaces the latest question', async () => {
   let seen;
-  const stock = sdkTool({
+  const stock = tool({
+    kind: ToolKind.Read,
     inputSchema,
     description: 'Stock',
-    execute: async ({ sku }, { messages }) => {
-      seen = messages;
+    execute: async ({ sku }, request) => {
+      seen = request;
       return { sku, count: 12 };
     },
   });
@@ -871,6 +872,8 @@ test('temporary model input never becomes SDK tool context or replaces the lates
     ephemeral: { screen: 'temporary-tag' },
   });
   assert.equal(result.text, 'red: 12 bottles');
+  assert.ok(seen.toolCallId);
+  assert.ok(!('messages' in seen));
   assert.doesNotMatch(JSON.stringify(seen), /temporary-tag/);
 });
 
@@ -1079,7 +1082,7 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
         kind: ToolKind.Action,
         inputSchema,
         description: 'Reserve',
-        approve: () => ({ summary: 'red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => ++calls,
       }),
     },
@@ -1169,7 +1172,7 @@ test('threads expose only configured execution methods and reject incompatible o
       kind: ToolKind.Action,
       inputSchema,
       description: 'reserve',
-      approve: () => false,
+      approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => 1,
     }),
   };
@@ -1204,13 +1207,18 @@ test('threads expose only configured execution methods and reject incompatible o
 test('a checkpoint claim preserves the host receipt for the approved invocation only', async () => {
   const { approvedAction } = await import('@agent-inside/core/tools');
   const keys = [];
+  let approval;
   const reserve = tool({
     kind: ToolKind.Action, inputSchema, description: 'Reserve',
-    ...approvedAction(async () => 'host-receipt', async (_, key) => { keys.push(key); }),
+    ...approvedAction(async (_, request) => {
+      approval = request;
+      return 'host-receipt';
+    }, async (_, key) => { keys.push(key); }),
   });
   const agent = register(actionSdk([]), { reserve }, lockedStore());
   await agent.startThread({ scope }).run('reserve');
   assert.deepEqual(keys, ['host-receipt']);
+  assert.equal('idempotencyKey' in approval, false);
 });
 
 test('a mutating validator cannot alter the original command during approval', async () => {
@@ -1228,7 +1236,7 @@ test('a mutating validator cannot alter the original command during approval', a
   };
   const reserve = tool({
     kind: ToolKind.Action, description: 'Reserve', inputSchema: schema,
-    approve: () => ({ summary: 'Confirm red', version: '1' }),
+    approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
     execute: args => written.push(args.sku),
   });
   const agent = register(actionSdk([]), { reserve }, store);

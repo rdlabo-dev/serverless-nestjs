@@ -1,16 +1,12 @@
-import { tool } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { fromAiSdkTool } from '../providers/ai-sdk/tool.js';
+import { defineTerminalTool } from '../tools/terminal.js';
 import { runTurn } from './turn.js';
 import type { Item } from './turn.js';
 
 it('only executes an offered tool with valid arguments and charges every inference', async () => {
   const read = vi.fn(async ({ day }: { day: string }) => day);
-  const lookup = await fromAiSdkTool(
-    'lookup',
-    tool({ inputSchema: z.strictObject({ day: z.iso.date() }), execute: (input) => read(input) }),
-  );
+  const lookup = defineTerminalTool('lookup', 'Lookup', z.strictObject({ day: z.iso.date() }), (input) => read(input));
   const items: Item[] = [];
   const usage = vi.fn();
   const reply = await runTurn({

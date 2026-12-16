@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
 
 // Script a plausible but incorrect first proposal. Only the reviewed
@@ -63,9 +64,10 @@ for (const [question, mistake, expected, value] of [
       kind: 'action',
       description: 'Apply a change',
       inputSchema: z.strictObject({ field: z.literal(mistake) }),
-      approve() {
-        executed.push('approve');
-        return true;
+      approval: 'not_required',
+      preview() {
+        executed.push('preview');
+        return { revision: '1', summary: 'Change', changes: {} };
       },
       execute() {
         executed.push('write');

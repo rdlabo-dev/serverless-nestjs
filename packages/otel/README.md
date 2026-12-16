@@ -19,3 +19,8 @@ const agent = createAgent({ provider, tools, onEvent: openTelemetry() });
 Pass `{ tracer, meter }` to use specific instruments. The observer captures the active context at run start. It records run, stage and tool spans, elapsed milliseconds and stage token counts. Cancellation closes remaining spans. Tool and model names are visible. Keep identifiers free of user data. Prompts, responses, tenant IDs, arguments and exception messages are omitted.
 
 Telemetry is best effort. Use the usage ledger for billing.
+
+## Upgrading tools
+
+Treat tool events as telemetry. Use the application journal for write recovery and keep private previews out of spans.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

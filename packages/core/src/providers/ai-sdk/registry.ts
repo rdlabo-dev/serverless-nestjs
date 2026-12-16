@@ -1,47 +1,44 @@
-import type { Tool } from 'ai';
+import type { Tool, ToolSet } from 'ai';
 import type { AssistantTool, AssistantToolSpec } from '../../agent/model-session.js';
-import { checkSdkOptions, checkBoundTool, type SdkOptions } from '../../tools/contract.js';
-import { providerTool } from './tool.js';
-import { checkReads } from '../../tools/reads.js';
-import { toolEntries, tool as portable, type AgentOperation } from '../../tools/registry.js';
+import { checkBoundTool } from '../../tools/contract.js';
+import { requiresOwner } from '../../tools/collection.js';
+import { checkReads, isRead } from '../../tools/reads.js';
+import { required, delegated, toolEntries, type AgentOperation } from '../../tools/registry.js';
 
-// Unmarked SDK definitions already have the SDK wire shape.
-export const tool = portable as typeof portable &
-  (<Input, Output>(options: Tool<Input, Output> & SdkOptions) => Tool<Input, Output>);
-
-type SdkEntry = (Tool & SdkOptions) | AssistantToolSpec;
-export type ManagedEntry<C extends object> = AgentOperation<C, false> | AssistantTool | SdkEntry;
+type HostedTool = Extract<Tool, { type: 'provider' }> & { needsApproval?: false };
+export type ManagedEntry<C extends object> = AgentOperation<C, false> | HostedTool | AssistantToolSpec;
 export type AssistantTools = Record<string, ManagedEntry<object>>;
+
+// A provider may execute before the app sees the call. Never drop an approval
+// requirement or advertise a local handler through the SDK.
+function hostedTool(name: string, definition: HostedTool) {
+  const { type, needsApproval, execute, onInputStart, onInputDelta, onInputAvailable, ...options } = definition;
+  if (type !== 'provider' && type !== 'provider-defined')
+    throw new TypeError('Register application tools with tool(): ' + name);
+  if (needsApproval !== undefined && needsApproval !== false)
+    throw new TypeError('Provider tools requiring approval cannot be offered. Register an application action instead.');
+  checkBoundTool(options);
+  return { ...options, type };
+}
 
 /** Resolve a single public registry once, before classification or billing. */
 export function registerTools(tools: AssistantTools = {}) {
   const catalog: AssistantTool[] = [];
-  const names: string[] = [];
-  const sdkTools: Record<string, Tool | AssistantToolSpec> = Object.create(null);
+  const hosted: ToolSet = Object.create(null);
   for (const { name, entry, operation } of toolEntries(tools)) {
-    names.push(name);
-    if ('tool' in entry) checkBoundTool(entry);
     if (operation) {
       catalog.push(operation);
-      continue;
+    } else if ('tool' in entry) {
+      checkBoundTool(entry);
+      const { tool, retain, references } = entry;
+      const [read] = toolEntries({ [name]: tool });
+      if (!read?.operation || !isRead(read.operation) || tool[required] || tool[delegated] || requiresOwner in tool)
+        throw new TypeError('Retention requires a public read defined with tool(): ' + name);
+      catalog.push({ ...read.operation, retain, references });
+    } else {
+      hosted[name] = hostedTool(name, entry as HostedTool);
     }
-    const value = 'tool' in entry ? entry.tool : entry;
-    if (!value || typeof value !== 'object') throw new TypeError('Register operations with tool or defineTool');
-    checkSdkOptions(value);
-    if ('parameters' in value && !('inputSchema' in value)) {
-      if ('tool' in entry) throw new TypeError('Expected a validated tool with a matching name: ' + name);
-      catalog.push(value);
-      continue;
-    }
-    const definition = value as Tool & SdkOptions;
-    if (!providerTool(definition) && !('inputSchema' in value))
-      throw new TypeError('Expected an AI SDK tool or defineTool: ' + name);
-    // Hold one registration across turns, including approval policies on
-    // inherited SDK properties. Never re-read a mutable retention wrapper.
-    const { type, inputSchema, needsApproval, execute, ...options } = definition;
-    const sdk = { ...options, type, inputSchema, needsApproval, execute } as Tool & SdkOptions;
-    sdkTools[name] = 'tool' in entry ? { tool: sdk, retain: entry.retain, references: entry.references } : sdk;
   }
   checkReads(catalog);
-  return { catalog, sdkTools, names: names.sort() };
+  return { catalog, hosted, names: Object.keys(tools).sort() };
 }

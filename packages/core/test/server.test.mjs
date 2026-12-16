@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { handleAgent as handlePost } from '@agent-inside/core/http';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -198,7 +199,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
   const model = new MockLanguageModelV3({
     async doGenerate({ tools }) {
       emitted.push(tools?.map((t) => t.name) ?? []);
-      const name = emitted.length === 1 ? 'secretRead' : 'secretSdk';
+      const name = emitted.length === 1 ? 'secretRead' : 'secretAction';
       return {
         content: [{ type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: name, input: '{}' }],
         finishReason: { unified: 'tool-calls', raw: undefined },
@@ -220,7 +221,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
     provider,
     tools: {
       secretRead: tool({ ...options, kind: ToolKind.Read }),
-      secretSdk: tool(options),
+      secretAction: tool({ ...options, kind: ToolKind.Action, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) }),
       stock: tool({ ...options, kind: ToolKind.Read, description: 'Available stock' }),
     },
   });
@@ -228,7 +229,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
   assert.ok(!response.ok);
   assert.ok(emitted.length >= 1);
   assert.deepEqual(emitted[0], ['stock']);
-  assert.doesNotMatch(JSON.stringify([decisions, emitted]), /secretRead|secretSdk|Hidden service/);
+  assert.doesNotMatch(JSON.stringify([decisions, emitted]), /secretRead|secretAction|Hidden service/);
   assert.equal(calls, 0);
 });
 

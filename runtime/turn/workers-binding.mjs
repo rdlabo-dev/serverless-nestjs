@@ -5,6 +5,8 @@ import { readChoice } from '../../packages/core/dist/routing/jev.js';
 import { Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../packages/core/dist/tools/replies.js';
 import { agentInput, dispatchCall, signature, trackParallelReads } from '../../packages/core/dist/tools/arguments.js';
+import { needsOwner } from '../../packages/core/dist/tools/collection.js';
+import { agentPermissions, toolEntries } from '../../packages/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../packages/core/dist/tools/reads.js';
 import { observe } from '../../packages/core/dist/observe.js';
 import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
@@ -14,12 +16,17 @@ function invalid(code) {
 }
 
 // Rust compiles the portable shape. The registered validator still runs once.
-function catalogFor(tools) {
-  checkReads(Object.values(tools));
-  return Object.entries(tools).map(([name, tool]) => {
-    if (!isRead(tool) || name !== tool.name) invalid('unsupported_tool');
-    return { name, kind: 'read', parameters: tool.parameters };
+function bindReads(definitions) {
+  const entries = { ...definitions };
+  if (needsOwner(entries)) invalid('unsupported_tool');
+  agentPermissions(entries);
+  const reads = toolEntries(entries).map(({ name, operation }) => {
+    if (!operation || !isRead(operation)) invalid('unsupported_tool');
+    return [name, operation];
   });
+  const tools = Object.fromEntries(reads);
+  checkReads(Object.values(tools));
+  return tools;
 }
 
 async function prepare(result, offered) {
@@ -61,16 +68,18 @@ function reviewInput(question, messages, request, tool, call) {
 /** @param {{ provider: Function, tools: object, instructions: string, limits: object,
  * question: string, signal: AbortSignal, selected?: Function, onRejected?: Function,
  * steering?: object, prior?: string[][], routing?: unknown, budget?: object, onEvent?: Function }} options */
-export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
+export async function direct({ provider, tools: definitions, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
   // Non-numbers and non-finite values can disappear or become null in JSON.
   const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
   if (![maxSteps, maxParallelReads].every(Number.isFinite) ||
       (maxTokens !== undefined && !Number.isFinite(maxTokens))) invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
+  const tools = bindReads(definitions);
+  const catalog = Object.values(tools).map(({ name, parameters }) => ({ name, kind: 'read', parameters }));
   let turn;
   try {
-    turn = Turn.configured(JSON.stringify({ maxSteps, maxTokens, maxParallelReads }), JSON.stringify(catalogFor(tools)));
+    turn = Turn.configured(JSON.stringify({ maxSteps, maxTokens, maxParallelReads }), JSON.stringify(catalog));
   } catch (error) {
     if (error === 'invalid_limit') invalid(error);
     throw error;

@@ -4,22 +4,29 @@ declare const provider: StructuredProvider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
 import { createAgent as connect, type AgentOptions } from '@agent-inside/core/ai-sdk';
-import { defineTool as tool } from '@agent-inside/core/structured';
+import { tool } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { openRouter } from '@agent-inside/core/openrouter';
-const base = { name: 'reserve', description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
+const base = { description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
 const action = tool({
   ...base,
   kind: 'action',
-  approve: ({ sku }) => sku === 'red',
+  approval: ({ sku }) => sku === 'red' ? 'not_required' : 'required',
+  preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }) => sku.toUpperCase(),
 });
-const proposal = tool({ ...base, name: 'draft', kind: 'proposal' });
+const proposal = tool({ ...base, kind: 'proposal' });
 const config = { provider: openRouter('test'), tools: { reserve: action, draft: proposal } } satisfies AgentOptions;
 const agent: Agent<object, 'reserve' | 'draft'> = connect(config);
 const response: string = (await agent.startThread().run('reserve one')).text;
 // @ts-expect-error A write cannot run without a confirmation policy.
 tool({ ...base, kind: 'action', execute: () => 1 });
+// @ts-expect-error Static approval requires a preview.
+tool({ ...base, kind: 'action', approval: 'required', execute: () => 1 });
+// @ts-expect-error Dynamic approval can request confirmation and requires a preview.
+tool({ ...base, kind: 'action', approval: () => 'not_required' as const, execute: () => 1 });
+// @ts-expect-error The old boolean approval handler cannot be merged with the new policy.
+tool({ ...base, kind: 'action', approval: 'not_required', approve: () => true, execute: () => 1 });
 // @ts-expect-error Proposals do not execute.
 tool({ ...base, kind: 'proposal', execute: () => 1 });
 // @ts-expect-error A read cannot silently ignore an approval guard.
@@ -50,7 +57,8 @@ workersProvider(workers, 'gw');
 workersProvider(classifier, 'gw');
 
 import { ToolKind } from '@agent-inside/core';
-import { tool as operation, type ModelProvider } from '@agent-inside/core/ai-sdk';
+import type { ModelProvider } from '@agent-inside/core/ai-sdk';
+import { tool as operation } from '@agent-inside/core';
 import { tool as sdkTool } from 'ai';
 declare const connection: ModelProvider;
 const check = operation({
@@ -61,7 +69,9 @@ const check = operation({
 });
 const note = operation({ kind: ToolKind.Proposal, description: 'Note', inputSchema: base.inputSchema });
 const legacy = sdkTool({ inputSchema: base.inputSchema, execute: ({ sku }) => sku });
-const registry = { check, note, legacy };
+// @ts-expect-error Executable SDK tools cannot be registered through the SDK model adapter.
+connect({ provider: connection, tools: { legacy } });
+const registry = { check, note };
 connect({ provider: connection, tools: registry });
 connect({ provider: preset, tools: registry });
 connect({ provider: vercelGateway('test'), tools: registry, models: { routine: 'openai/gpt-4.1' } }).startThread();
@@ -152,7 +162,8 @@ const withAction = operation({
   kind: ToolKind.Action,
   description: 'Reserve',
   inputSchema: base.inputSchema,
-  approve: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku) > 0,
+  approval: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku) > 0 ? 'not_required' : 'required',
+  preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }, { context }) => context.inventory.count(sku),
 });
 const shared = connect({ provider: preset, tools: { scopedStock, withAction, note } });
@@ -224,7 +235,7 @@ const publish = portable({
   kind: ToolKind.Action,
   description: 'Reserve stock',
   inputSchema: base.inputSchema,
-  approve: () => true,
+  approval: 'not_required',
   execute: async ({ sku }) => ({ sku, quantity: 4, privateId: 'id' }),
   toModelOutput(result) {
     const remainingStock: number = result.quantity;
@@ -271,13 +282,17 @@ connect({
 
 import { createAuth } from '@agent-inside/auth';
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
-import { definePermissions } from '@agent-inside/core/tools';
-const confidential = definePermissions({ Price: 'price.read' }).tool({
-  kind: ToolKind.Read,
-  description: 'Price',
-  permissions: ['price.read'],
-  inputSchema: base.inputSchema,
-  execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+import { createToolCatalog as registerTools } from '@agent-inside/core/tools';
+const { confidential } = registerTools({
+  confidential: {
+    permissions: ['price.read'],
+    tool: portable({
+      kind: ToolKind.Read,
+      description: 'Price',
+      inputSchema: base.inputSchema,
+      execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+    }),
+  },
 });
 const auth = createAuth({
   authorize: async () => ({ permissions: ['price.read'], accessVersion: '1', context: { prices: { red: 2 } } }),
@@ -317,6 +332,8 @@ const missingService = createAuth({ authorize: async () => ({ permissions: [], a
 // @ts-expect-error The policy must supply every service required by the catalog.
 connect({ provider: selectedProvider, tools: { confidential }, auth: missingService });
 
+// @ts-expect-error Spreading a registered tool cannot discard its access policy.
+tool({ ...confidential, kind: ToolKind.Read, description: 'Read', inputSchema: base.inputSchema, execute: () => 1 });
 const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read'], execute: () => 1 };
 // @ts-expect-error Plain tools cannot bypass the application's catalog.
 operation(restricted);
@@ -350,11 +367,11 @@ const misplacedData = { provider: preset, ephemeral: { screen: 'home' } };
 connect(misplacedData);
 connect({ provider: preset }).run('check', { ephemeral: { selected: [1, 'id'] } });
 
-const mixedServices = connect({ provider: connection, tools: { scopedStock, legacy } });
-mixedServices.run(req, { ...scopeOptions, allowedTools: ['legacy', 'scopedStock'] });
+const mixedServices = connect({ provider: connection, tools: { scopedStock, check } });
+mixedServices.run(req, { ...scopeOptions, allowedTools: ['check', 'scopedStock'] });
 // @ts-expect-error Portable entries still require their context in a mixed catalog.
 mixedServices.run(req);
-// @ts-expect-error SDK entries do not widen the catalog to arbitrary names.
+// @ts-expect-error Read entries do not widen the catalog to arbitrary names.
 mixedServices.run(req, { ...scopeOptions, allowedTools: ['other'] });
 // @ts-expect-error Direct providers cannot run SDK tools.
 connect({ provider: direct, tools: { scopedStock, legacy } });
@@ -471,15 +488,21 @@ if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'comple
 const missingFormatter: RequestAgentOptions<{message:string}, object, {message:string; tag:string}> = standardRequest;
 
 import { createToolCatalog } from '@agent-inside/core/tools';
-const readStock = { ...base, name: 'stock', permission:'see', kind:'read', async execute({sku}:{sku:string}){return sku.length;} } as const;
-const catalog=createToolCatalog<{userId:number},'see'>({
- register:[add=>add(readStock)],visible:()=>true,authorize:async()=>{},
+const readStock = tool({ ...base, kind: 'read', execute: ({sku}) => sku.length });
+const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
+const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
+  visible: () => true, authorize: async () => {},
 });
+const privateEntries = { special: { tool: tool({
+  ...base, kind: 'read', execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
+}), permissions: ['see'] } } as const;
+// @ts-expect-error The host must supply the service required by the handler.
+createToolCatalog<typeof privateEntries, {}>(privateEntries, { visible: () => true, authorize: async () => {} });
 const quantity:number|null=await catalog.read(readStock,{sku:'red'},{userId:1});
 // @ts-expect-error A read keeps its original schema.
 await catalog.read(readStock,{sku:3},{userId:1});
 // @ts-expect-error No action can be invoked as a read.
-await catalog.read({...readStock,kind:'action'},{sku:'red'},{userId:1});
+await catalog.read(action,{sku:'red'},{userId:1});
 const scopedCatalog = createAgent({ provider: vercelGateway('test'), tools: catalog.tools });
 const staff = catalog.access({userId:1});
 // @ts-expect-error Tool visibility is not a conversation owner.
@@ -518,20 +541,17 @@ import { tool as portableOperation } from '@agent-inside/core/tools';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
 portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpperCase() });
 // @ts-expect-error Only reads can paginate.
-portableOperation({ ...pageConfig, kind: 'action', approve: () => true, execute: () => 1 });
+portableOperation({ ...pageConfig, kind: 'action', approval: 'not_required', execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
-definePermissions({ Read: 'read' }).tool({ ...pageConfig, permissions: ['read'], kind: 'proposal' });
+registerTools({ stock: { tool: portable({ ...pageConfig, kind: 'proposal' }), permissions: ['read'] } });
 
-import { tool as sdkDefinition } from '@agent-inside/core/ai-sdk';
+import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
 sdkDefinition({ ...pageConfig, execute: () => 1 });
 
-import { defineTerminalTool } from '@agent-inside/core/structured';
 const pagedTerminal = { ...pageConfig, name: 'stock', execute: () => 1 };
 // @ts-expect-error Only portable reads support automatic pagination.
 tool(pagedTerminal);
-// @ts-expect-error A terminal reply cannot be paged.
-defineTerminalTool(pagedTerminal);
 
 import { defineProvider } from '@agent-inside/core/provider';
 const service = {
@@ -553,34 +573,22 @@ const wrongRead: typeof transformedRead = portable({ ...checkedRead, outputSchem
 // @ts-expect-error The executor must produce valid schema input.
 portable({ ...checkedRead, execute: () => 2 });
 // @ts-expect-error Actions require an explicit public projection.
-portable({ ...checkedRead, kind: 'action', approve: () => true, execute: () => 'private', outputSchema: z.object({}) });
+portable({ ...checkedRead, kind: 'action', approval: 'not_required', execute: () => 'private', outputSchema: z.object({}) });
 // @ts-expect-error Proposals never execute.
 portable({ ...checkedRead, kind: 'proposal' });
 const outputShape = z.object({ n: z.number() });
 const badAction = {
   ...checkedRead, kind: 'action', outputSchema: outputShape, execute: async () => 'ok',
-  approve: () => true, toModelOutput: () => ({ n: 'wrong' }),
+  approval: 'not_required', toModelOutput: () => ({ n: 'wrong' }),
 } as const;
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
 portable(badAction);
 // @ts-expect-error Permissioned tools use the same output contract.
-definePermissions({ Read: 'read' }).tool({ ...badAction, permissions: ['read'] });
-declare const addChecked: import('@agent-inside/core/tools').RegisterTool<{}, 'read'>;
-const registeredRead = {
-  ...checkedRead, name: 'stock', permission: 'read', execute: async () => '2',
-} as const;
-const extraGrants = { permissions: ['read'] };
-const extraApproval = { needsApproval: true };
-// @ts-expect-error Catalog tools declare a single permission.
-addChecked({ ...registeredRead, ...extraGrants });
-// @ts-expect-error Catalog reads cannot require SDK approval.
-addChecked({ ...registeredRead, ...extraApproval });
-const preparedRead = { ...registeredRead, prepare: async () => async () => '2' };
-// @ts-expect-error Read tools do not support preparation.
-addChecked(preparedRead);
-const { approve: portableApproval, ...invalidProjection } = badAction;
-// @ts-expect-error Catalog projections must produce valid fields.
-addChecked({ ...invalidProjection, name: 'bad', permission: 'read' });
+registerTools({ stock: { tool: portable(badAction), permissions: ['read'] } });
+// @ts-expect-error Every catalog entry has a nonempty permission list.
+createToolCatalog({ stock: { tool: readStock, permissions: [] } });
+// @ts-expect-error SDK approval cannot override portable registration.
+createToolCatalog({ stock: { tool: tool({ ...base, kind: 'read', execute: () => 1, needsApproval: true }), permissions: ['read'] } });
 // @ts-expect-error Optional null must be declared in the schema.
 portable({ ...checkedRead, outputSchema: outputShape, execute: () => Math.random() > .5 ? null : { n: 1 } });
 // @ts-expect-error Low-level tools must never silently ignore validation.
@@ -590,32 +598,23 @@ const validAction = {
 };
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
-definePermissions({ Read: 'read' }).tool({ ...validAction, permissions: ['read'] });
-// @ts-expect-error Catalog approval belongs to the request, never the definition.
-addChecked({ ...validAction, name: 'invalid', permission: 'read' });
-const { approve: _approval, ...catalogAction } = validAction;
-addChecked({ ...catalogAction, name: 'valid', permission: 'read' });
+registerTools({ stock: { tool: portable(validAction), permissions: ['read'] } });
 const stockOutput = { kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
-definePermissions({ Read: 'read' }).tool({ ...stockOutput, permissions: ['read'], execute: async ({ sku }) => sku.length });
-addChecked({ ...stockOutput, name: 'stock', permission: 'read', execute: async ({ sku }) => sku.length });
-addChecked({ kind:'read', description:'Stock', inputSchema:z.object({sku:z.string()}), outputSchema:z.number(), name:'inline', permission:'read', execute:async ({sku})=>sku.length });
-// @ts-expect-error An unchecked null is not valid catalog output.
-addChecked({ ...stockOutput, kind: 'read', name: 'badRead', permission: 'read', execute: async () => Math.random() > .5 ? null : 2 });
-const conditionalRead = {
-  kind: 'read', name: 'stock', permission: 'read', description: 'Stock', inputSchema: z.object({}),
-  ...(Math.random() > .5 && { outputSchema: z.string().transform(Number) }),
-  execute: async () => '12',
-} as const;
-addChecked(conditionalRead);
-declare const checkedCatalog: import('@agent-inside/core/tools').ToolCatalog<{}, 'read'>;
+registerTools({ stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }), permissions: ['read'] } });
+// @ts-expect-error Unchecked null is not valid catalog output.
+registerTools({ stock: { tool: portable({ ...stockOutput, execute: async () => Math.random() > .5 ? null : 2 }), permissions: ['read'] } });
+const untransformed = { kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: async () => '12' } as const;
+const conditionalRead = Math.random() > .5
+  ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
+  : portable(untransformed);
+const checkedCatalog = createToolCatalog({ stock: { tool: conditionalRead, permissions: ['read'] } },
+  { visible: () => true, authorize: async () => {} });
 const possible: number | string | null = await checkedCatalog.read(conditionalRead, {}, {});
 // @ts-expect-error A conditional transform may still yield a string.
 const definite: number | null = await checkedCatalog.read(conditionalRead, {}, {});
-const { outputSchema: optionalTransform, ...untransformed } = conditionalRead;
-const selectedRead = Math.random() > .5 ? { ...untransformed, outputSchema: z.string().transform(Number) } : untransformed;
 // @ts-expect-error A conditional definition also includes the transformed result.
-const onlyString: string | null = await checkedCatalog.read(selectedRead, {}, {});
+const onlyString: string | null = await checkedCatalog.read(conditionalRead, {}, {});
 
 agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
 // @ts-expect-error Remote URLs cannot be substituted for attachment bytes.

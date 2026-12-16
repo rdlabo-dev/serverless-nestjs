@@ -2,6 +2,8 @@ import type { StateStore, ThreadState } from '../conversation/thread-store.js';
 import type { ResolvedRequest } from './request.js';
 import { owner } from './request.js';
 
+export class AccessRevoked extends Error {}
+
 export interface AgentAuth<P, C extends object> {
   isPermission?(value: string): boolean;
   session(principal: P): {

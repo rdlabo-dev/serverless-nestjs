@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "tool": "updateReservation",
+  "input": { "reservationId": "123", "guests": 4 },
+  "initialPreview": {
+    "revision": "v1",
+    "summary": "Update reservation 123",
+    "changes": {
+      "guests": { "before": 2, "after": 4 },
+      "table": { "before": "A", "after": "B" },
+      "fee": { "before": 0, "after": 0 }
+    }
+  },
+  "cases": [
+    {
+      "id": "T05",
+      "scenario": "revision_changed",
+      "resumedPreview": {
+        "revision": "v2",
+        "summary": "Update reservation 123",
+        "changes": {
+          "guests": { "before": 2, "after": 4 },
+          "table": { "before": "A", "after": "B" },
+          "fee": { "before": 0, "after": 0 }
+        }
+      },
+      "expected": { "executionCount": 0, "writeCount": 0, "requiresNewApproval": true }
+    },
+    {
+      "id": "T06",
+      "scenario": "fee_changed_at_same_revision",
+      "resumedPreview": {
+        "revision": "v1",
+        "summary": "Update reservation 123",
+        "changes": {
+          "guests": { "before": 2, "after": 4 },
+          "table": { "before": "A", "after": "B" },
+          "fee": { "before": 0, "after": 3000 }
+        }
+      },
+      "expected": { "executionCount": 0, "writeCount": 0, "requiresNewApproval": true }
+    },
+    {
+      "id": "T07",
+      "scenario": "target_table_changed_at_same_summary",
+      "resumedPreview": {
+        "revision": "v1",
+        "summary": "Update reservation 123",
+        "changes": {
+          "guests": { "before": 2, "after": 4 },
+          "table": { "before": "A", "after": "C" },
+          "fee": { "before": 0, "after": 0 }
+        }
+      },
+      "expected": { "executionCount": 0, "writeCount": 0, "requiresNewApproval": true }
+    },
+    {
+      "id": "T08",
+      "scenario": "warning_added",
+      "resumedPreview": {
+        "revision": "v1",
+        "summary": "Update reservation 123",
+        "changes": {
+          "guests": { "before": 2, "after": 4 },
+          "table": { "before": "A", "after": "B" },
+          "fee": { "before": 0, "after": 0 }
+        },
+        "warnings": ["Outdoor seating only"]
+      },
+      "expected": { "executionCount": 0, "writeCount": 0, "requiresNewApproval": true }
+    },
+    {
+      "id": "T19",
+      "scenario": "object_keys_reordered",
+      "resumedPreview": {
+        "changes": {
+          "fee": { "after": 0, "before": 0 },
+          "table": { "after": "B", "before": "A" },
+          "guests": { "after": 4, "before": 2 }
+        },
+        "summary": "Update reservation 123",
+        "revision": "v1"
+      },
+      "expected": { "executionCount": 1, "writeCount": 1, "requiresNewApproval": false }
+    },
+    {
+      "id": "T24",
+      "scenario": "revision_changed_after_revalidation",
+      "resumedPreview": {
+        "revision": "v1",
+        "summary": "Update reservation 123",
+        "changes": {
+          "guests": { "before": 2, "after": 4 },
+          "table": { "before": "A", "after": "B" },
+          "fee": { "before": 0, "after": 0 }
+        }
+      },
+      "versionAtWrite": "v2",
+      "expected": { "executionCount": 1, "writeCount": 0, "requiresNewApproval": true }
+    }
+  ]
+}

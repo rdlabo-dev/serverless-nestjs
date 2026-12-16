@@ -1,8 +1,8 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { defineTool } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
@@ -89,9 +89,10 @@ test('confirmation is separate from review, and action results stay private', as
     const reserve = tool({
       ...stock,
       kind: ToolKind.Action,
-      approve: () => {
+      approval: allowed ? 'not_required' : 'required',
+      preview: () => {
         approvals++;
-        return allowed;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
       execute: () => {
         writes++;
@@ -110,7 +111,7 @@ test('confirmation is separate from review, and action results stay private', as
 });
 test('direct providers reject unmarked SDK tools and unsupported policies before inference', () => {
   const { provider, requests } = workers([]);
-  const sdk = tool({ ...stock, execute: () => 1 });
+  const sdk = { ...stock, execute: () => 1 };
   for (const options of [
     { tools: { stock: sdk } },
     { context: {} },
@@ -118,7 +119,7 @@ test('direct providers reject unmarked SDK tools and unsupported policies before
     { jev: () => {} },
     { guard: {} },
     { memory: {} },
-    { tools: { other: defineTool({ ...stock, name: 'stock', execute: () => 1 }) } },
+    { tools: { other: bindOperation({ ...stock, kind: 'read', name: 'stock', execute: () => 1 }) } },
   ])
     assert.throws(() => createAgent({ provider, ...options }), TypeError);
   assert.equal(requests.length, 0);
@@ -202,9 +203,10 @@ test('Workers binds approval, execution and token settlement to one scoped reque
   const reserve = tool({
     ...stock,
     kind: ToolKind.Action,
-    approve: (_, options) => {
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    approval: (_, options) => {
       seen.push(options.context);
-      return options.context.allowed;
+      return options.context.allowed ? 'not_required' : 'required';
     },
     execute: (_, options) => seen.push(options.context),
   });
@@ -230,15 +232,16 @@ test('a proposal yields only a safe public status and cancelled approval never w
     ['draft', { sku: 'red' }],
     ['reserve', { sku: 'red' }],
   ]);
-  const draft = defineTool({ ...stock, name: 'draft', kind: ToolKind.Proposal });
+  const draft = tool({ ...stock, kind: ToolKind.Proposal });
   const controller = new AbortController();
   let writes = 0;
   const reserve = tool({
     ...stock,
     kind: ToolKind.Action,
-    approve: () => {
+    approval: 'required',
+    preview: () => {
       controller.abort();
-      return true;
+      return { revision: '1', summary: 'Reserve', changes: {} };
     },
     execute: () => ++writes,
   });
@@ -293,9 +296,10 @@ test('Workers filters reads and actions before routing and preserves only reply 
     reserve: tool({
       ...hidden,
       kind: ToolKind.Action,
-      approve: () => {
+      approval: 'not_required',
+      preview: () => {
         executions++;
-        return true;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
     }),
   };

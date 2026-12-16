@@ -1,14 +1,14 @@
 import { MockLanguageModelV3 } from 'ai/test';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
 
-export function actionSdk(log, args = { sku: 'red' }) {
+export function actionSdk(log, args = { sku: 'red' }, toolName = 'reserve') {
   let first = true;
   const model = new MockLanguageModelV3({
     modelId: 'stock',
     async doGenerate({ prompt }) {
       log.push(prompt);
       const part = first
-        ? { type: 'tool-call', toolCallId: 'write', toolName: 'reserve', input: JSON.stringify(args) }
+        ? { type: 'tool-call', toolCallId: 'write', toolName, input: JSON.stringify(args) }
         : { type: 'text', text: JSON.stringify(prompt).includes('matching this schema') ? '{"ok":true}' : 'Handled.' };
       first = false;
       return {

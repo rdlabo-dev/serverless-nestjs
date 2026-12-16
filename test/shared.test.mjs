@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { definePermissions, ToolKind } from '@agent-inside/core';
+import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -35,21 +35,24 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
       accessVersion: active ? '1' : '2',
     };
   });
-  const tools = {
-    reserve: permissions.tool({
+  const tools = createToolCatalog({
+    reserve: {
       permissions: ['stock.write'],
-      kind: ToolKind.Action,
-      description: 'Reserve stock',
-      inputSchema: z.strictObject({ sku: skuSchema }),
-      approve: () => (confirmation ? { summary: 'Reserve red', version: '1' } : true),
-      execute({ sku }, { context }) {
-        writes.push([context.shop, sku]);
-        return { count: 11, privateId: 'never-publish' };
-      },
-      reply: ({ count }) => `Reserved. ${count} remain.`,
-      toModelOutput: ({ count }) => ({ remainingStock: count }),
-    }),
-  };
+      tool: tool({
+        kind: ToolKind.Action,
+        description: 'Reserve stock',
+        inputSchema: z.strictObject({ sku: skuSchema }),
+        approval: confirmation ? 'required' : 'not_required',
+        preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
+        execute({ sku }, { context }) {
+          writes.push([context.shop, sku]);
+          return { count: 11, privateId: 'never-publish' };
+        },
+        reply: ({ count }) => `Reserved. ${count} remain.`,
+        toModelOutput: ({ count }) => ({ remainingStock: count }),
+      }),
+    },
+  });
   const agent = createAgent({
     provider: actionSdk(log),
     onEvent,
@@ -164,15 +167,17 @@ test('approval cannot rebuild the order from a changed selection', async (t) => 
 
 test('a tool outside the configured vocabulary fails at registration on both paths', () => {
   const auth = localAuth(definePermissions({ Read: 'inventory.read' }), async () => null);
-  const tools = {
-    stock: definePermissions({ Other: 'other' }).tool({
-      kind: ToolKind.Read,
-      description: 'Stock',
+  const tools = createToolCatalog({
+    stock: {
       permissions: ['other'],
-      inputSchema: z.object({}),
-      execute: () => 12,
-    }),
-  };
+      tool: tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.object({}),
+        execute: () => 12,
+      }),
+    },
+  });
   assert.equal([tools, tools].map(bindTools).length, 2);
   assert.throws(() => bindTools(tools, { auth }), /Unknown permission/);
   assert.throws(() => createAgent({ provider: actionSdk([]), tools, auth }), /Unknown permission/);
@@ -305,11 +310,12 @@ test('MCP advertises the date inputs it can resolve in the configured time zone'
   const auth = localAuth(permissions, async () => ({
     context: {}, permissions: [Permission.Read, Permission.Issue], accessVersion: '1',
   }));
-  const stock = permissions.tool({
-    kind: ToolKind.Read, description: 'Read stock', permissions: [Permission.Read],
+  const stock = tool({
+    kind: ToolKind.Read, description: 'Read stock',
     inputSchema: z.strictObject({ date: z.iso.date() }), execute: ({ date }) => ({ date }),
   });
-  const mcp = createMcpServer({ name: 'shop', version: '1', tools: { stock }, auth, timeZone: 'Asia/Tokyo' });
+  const tools = createToolCatalog({ stock: { tool: stock, permissions: [Permission.Read] } });
+  const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth, timeZone: 'Asia/Tokyo' });
   const client = await connect(mcp, auth, [Permission.Read]);
   t.after(() => client.close());
   assert.match(JSON.stringify((await client.listTools()).tools[0].inputSchema), /tomorrow/);

@@ -1,4 +1,5 @@
 import { approvalKey } from './confirmation.js';
+import type { ToolPreview } from './preview.js';
 
 export const unexecutedAction = 'Action was not executed.';
 export const unknownAction = 'Action outcome unknown. Check before retrying.';
@@ -20,11 +21,17 @@ export function operationReceipt(output: unknown): string | undefined {
   }
 }
 
+// Catalog operations reauthorize inside execute, so they signal at the actual write.
+export const deferredStart = new WeakMap<object, { notify?: () => void }>();
+
 // The approval is private to this invocation. A checkpoint must record
 // the same key the business service will receive, before dispatch.
 // This approval path validates the original and makes its own defensive copy.
 export const receiptApprovals = new WeakSet<object>();
 export const receiptKeys = new WeakMap<object, string>();
+// A scoped catalog computes its preview inside the receipt check. Forward the
+// same private review boundary without adding it to the host's tool context.
+export const receiptReviews = new WeakMap<object, (preview: ToolPreview) => Promise<boolean>>();
 
 /** A host consumes an exact, single-use approval and returns its business idempotency key. */
 export function approvedAction<T extends object, R, I extends object = object>(
@@ -33,11 +40,17 @@ export function approvedAction<T extends object, R, I extends object = object>(
 ) {
   const pending = new WeakMap<object, { input: string; key: string }>();
   const action = {
-    async approve(input: T, invocation: I) {
+    approval: 'not_required' as const,
+    async consume(input: T, invocation: I) {
       pending.delete(invocation);
       receiptKeys.delete(invocation);
       const snapshot = approvalKey(input);
-      const key = await consume(structuredClone(input), invocation);
+      const approval = { ...invocation };
+      const review = receiptReviews.get(invocation);
+      if (review) receiptReviews.set(approval, review);
+      const key = await consume(structuredClone(input), approval);
+      const start = deferredStart.get(approval);
+      if (start) deferredStart.set(invocation, start);
       if (typeof key !== 'string' || !key.trim()) return false;
       receiptKeys.set(invocation, key);
       pending.set(invocation, { input: snapshot, key });
@@ -51,6 +64,6 @@ export function approvedAction<T extends object, R, I extends object = object>(
       return run(input, receipt.key, invocation);
     },
   };
-  receiptApprovals.add(action.approve);
+  receiptApprovals.add(action.consume);
   return action;
 }

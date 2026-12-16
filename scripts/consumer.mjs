@@ -16,6 +16,67 @@ function compile(cwd, ...flags) {
   ], { cwd, stdio: 'inherit' });
 }
 
+// Exercise both type and value exports from the installed package. A missing
+// peer must not be hidden by skipLibCheck or by the checkout's node_modules.
+function checkToolContract(cwd, sdk) {
+  const entries = ['', '/tools', '/structured', ...(sdk ? ['/ai-sdk'] : [])];
+  const removed = ['defineTool', 'defineTerminalTool', 'defineReads', 'fromAiSdkTool', 'toAiSdkTools',
+    'toolContext', 'toolProgress', 'ServerTool', 'ToolExecutionOptions'];
+  const checks = entries.map((entry, index) => {
+    const path = '@agent-inside/core' + entry;
+    const names = entry === '/ai-sdk' ? [...removed, 'tool'] : removed;
+    return [
+      `import * as entry${index} from '${path}';`,
+      ...names.map(name => `// @ts-expect-error Removed from ${path}\nimport type { ${name} as removed${index}_${name} } from '${path}';`),
+      `for (const name of ${JSON.stringify(names)}) if (name in entry${index}) throw Error('${path} still exports ' + name);`,
+    ].join('\n');
+  }).join('\n');
+  const fixture = sdk ? `
+    import { tool as sdkTool } from 'ai';
+    const foreign = sdkTool({ description: 'Stock', inputSchema, execute: () => 1 });
+    let rejected = false;
+    try {
+      // @ts-expect-error An SDK tool cannot be registered as a portable tool.
+      bindTools({ foreign });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      rejected = true;
+    }
+    if (!rejected) throw Error('SDK tool accepted');
+  ` : `
+    let writes = 0;
+    export const catalog = createToolCatalog({
+      reserve: {
+        permissions: ['write'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema,
+          approval: 'not_required',
+          preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { sku: { after: sku } } }),
+          execute({ sku }, { expectedVersion }) {
+            if (expectedVersion !== 'v1' || sku !== 'red') throw Error('Wrong version or input');
+            writes++;
+          },
+        }),
+      },
+    });
+    await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {}, permissions: ['write'] });
+    if (writes !== 1) throw Error('Expected one write');
+  `;
+  writeFileSync(join(cwd, 'contract.mts'), checks + `
+    import { tool, createToolCatalog } from '@agent-inside/core';
+    import { bindTools } from '@agent-inside/core/tools';
+    import { z } from 'zod';
+    const inputSchema = z.object({ sku: z.string() });
+  ` + fixture);
+  compile(cwd, ...(sdk ? [] : ['--exactOptionalPropertyTypes', '--declaration']), '--skipLibCheck', 'false', 'contract.mts');
+  if (!sdk) {
+    execFileSync(process.execPath, ['--input-type=module', '-e',
+      "import assert from 'node:assert/strict'; assert.throws(() => import.meta.resolve('ai'), { code: 'ERR_MODULE_NOT_FOUND' });"], { cwd });
+    assert.doesNotMatch(readFileSync(join(cwd, 'contract.d.mts'), 'utf8'), /['"](?:ai|@ai-sdk)(?:\/|['"])|core\/dist\//);
+  }
+  execFileSync(process.execPath, ['contract.mjs'], { cwd, stdio: 'inherit' });
+}
+
 const consumers = {
   client: { packages: ['core'], peers: [], entries: ['', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
@@ -60,6 +121,7 @@ try {
       if (name !== 'client') compile(cwd, '--noEmit', 'imports.mts');
       execFileSync(process.execPath, ['--input-type=module', '-e', imports], { cwd });
     }
+    if (name === 'tools' || name === 'runtime') checkToolContract(cwd, name === 'runtime');
     if (name === 'tools') {
       mkdirSync(join(cwd, 'examples'));
       copyFileSync('examples/worker.mjs', join(cwd, 'examples/worker.mjs'));
@@ -137,10 +199,12 @@ try {
       const action = readFileSync('docs/conversations.md', 'utf8').split('### Actions and existing tools')[1]
         .match(/^```js\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'actions.mts'), first.split('const agent =')[0] + `
-        declare const user: string, requestId: string;
+        declare const user: string;
         type Args = { sku: string; quantity: number };
-        declare const receipts: { consumeIfConfirmed(user: string, args: Args): Promise<boolean> };
-        declare const inventory: { reserveOnce(user: string, requestId: string, args: Args): Promise<{quantity: number; privateId: string}> };
+        declare const inventory: {
+          find(user: string, sku: string): Promise<{available: number; version: string} | undefined>;
+          reserveOnce(user: string, args: Args, options: {idempotencyKey?: string; expectedVersion?: string}): Promise<{quantity: number; privateId: string}>;
+        };
         ${action}
         export { stock, reserve };
       `);

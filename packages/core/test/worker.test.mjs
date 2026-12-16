@@ -16,7 +16,9 @@ test('direct Worker example accepts omitted IDs but never executes calls with in
         }
         return {
           status: 'completed',
-          output: [{ type: 'function_call', call_id, name: 'stock', arguments: JSON.stringify({ sku: 'red' }) }],
+          output: [input.input.at(-1).content.includes('"count":12')
+            ? { type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: 'red: 12' }) }
+            : { type: 'function_call', call_id, name: 'stock', arguments: JSON.stringify({ sku: 'red' }) }],
           usage: { total_tokens: 7 },
         };
       },

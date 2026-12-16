@@ -4,7 +4,7 @@ import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
 import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
-import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
+import { needsOwner, requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import {
   checkLimitPlacement,
   type ReservationLimits,
@@ -241,8 +241,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
       runtime.catalog.length === tools.length && runtime.catalog.every(isRead))),
     requiresScope:
       !!storage?.conversations ||
-      (!!config.tools && requiresOwner in config.tools) ||
-      tools.some(tool => requiresOwner in tool),
+      (!!config.tools && needsOwner(config.tools)),
     timeZone,
     storage,
     budget: account,

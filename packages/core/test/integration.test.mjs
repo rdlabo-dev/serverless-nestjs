@@ -1,10 +1,10 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { conversationContext } from '../dist/request/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import {
   createStructuredAgent,
-  defineTerminalTool,
   memoryBudgetStore,
   reservedResponseTokens,
   ReplyTool,
@@ -447,6 +447,23 @@ test('structured clients validate controls before application schemas over JSON 
     const result = await decode({ data, meta });
     assert.equal(result.finishReason, 'interrupted');
     assert.deepEqual(result.interrupt, interrupt);
+    const detailed = {
+      ...interrupt,
+      changes: { fee: { before: 0, after: 3000 }, seat: { after: { tables: ['A', 'B'], note: null } } },
+      warnings: ['Outdoor seating only'],
+    };
+    assert.deepEqual((await decode({ data, meta: { ...meta, interrupt: detailed } })).interrupt, detailed);
+    for (const fields of [
+      { changes: null }, { changes: [] }, { changes: { fee: {} } },
+      { changes: { fee: 3000 } }, { changes: { fee: { after: 0, extra: 3000 } } },
+      { warnings: 'Fee' }, { warnings: [true] }, { warnings: ['€'.repeat(6000)] },
+      { revision: 'hidden' }, { idempotencyKey: 'private' },
+    ]) {
+      await assert.rejects(
+        decode({ data, meta: { ...meta, interrupt: { ...detailed, ...fields } } }),
+        { code: 'invalid_response' },
+      );
+    }
     for (const malformed of [
       { data, meta: { ...meta, threadId: null } },
       { data, meta: { ...meta, checkpoint: { through: '1', summary: 'unsafe' } } },

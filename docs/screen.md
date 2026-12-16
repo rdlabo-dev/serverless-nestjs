@@ -7,6 +7,12 @@ Core proposes a control or fields. The app owns the page, visibility,
 permissions, localization, confirmation and submission. Plain conversation
 and structured text replies require no screen configuration.
 
+Use `tool({ kind: 'proposal', description, inputSchema })` for a proposal
+without a handler. A proposed form value grants no permission to write.
+For a [confirmed action](confirmation.md), show the interrupt summary,
+changes and warnings again whenever its ID changes. Keep the approval
+button separate from model-generated controls.
+
 Start with the [inventory screen](../examples/screen.mjs) to reuse a permissioned MCP read.
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 
@@ -22,7 +28,7 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 - Put public evidence needed by every lookup in `sharedData`. The classifier still receives only routing facts. A lookup without `data` inherits the full turn input. Set `lookup.data` to limit it to those fields and shared evidence. Use `data: {}` for shared evidence alone. Explicit fields take precedence over shared defaults.
 - A direct read inherits `readInstructions`, falling back to the turn's `instructions`. Use `instructions: { append: 'Preserve quantities in their original units.' }` to add a rule. A string replaces the domain instructions for that read.
 - For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
-- When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier, model and SDK tools. Without history, SDK tools receive the current question. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
+- When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier and model. Tool handlers receive validated input and the host context. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
 - Add `policies: { stock: { enabled: ctx => ctx.canRead, progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
 - By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `routing: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
 - For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
@@ -39,26 +45,30 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
 ## Register a catalog once
 
-For multiple portable reads, keep each operation and its settings together.
-Only `shared: true` entries are included in `shared`. All entries are available
-to chat subject to the current grants. A group is an object of defaults.
+Select the reads the host can share with MCP. Register their permissions
+once, apply shared input guards, then format the same reads for the screen.
+Keep screen-only tools such as `previousCount` in the screen map.
 
 ```ts
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { defineReads, formatReply } from '@agent-inside/core';
+import { createToolCatalog, formatReply, formatToolError } from '@agent-inside/core';
+import { guardReads } from '@agent-inside/core/tools';
 import { screenReply } from '@agent-inside/core/structured';
+import { createMcpServer } from '@agent-inside/mcp';
 
-const ledger = { guard: shopGuard, onError: ledgerError };
-const { chat, shared } = defineReads<Services, Reply>()({
-  inventory: {
-    tool: formatReply(inventory, ({ sku, count }) => screenReply(sku + ' has ' + count + ' bottles left.')),
-    ...ledger,
-    shared: true,
+const shared = guardReads(shopGuard, createToolCatalog({
+  inventory: { tool: inventory, permissions: ['inventory.read'] },
+}));
+const agent = createAgentHandler({
+  provider, schema, prepare,
+  tools: {
+    inventory: formatReply(shared.inventory, value =>
+      screenReply(typeof value === 'string' ? value : value.sku + ' has ' + value.count + ' bottles left.')),
+    previousCount,
   },
-  previousCount: { tool: previousCount, enabled: ctx => !!ctx.previous },
+  policies: { previousCount: { enabled: ctx => !!ctx.previous } },
+  onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
 });
-
-const agent = createAgentHandler({ ...chat, provider, schema, prepare });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
 ```
 
@@ -68,12 +78,14 @@ model call. Keep private fields out of the read result even if the chat
 formatter ignores them.
 
 For authenticated MCP use permissioned tools and supply the current grants
-in the chat request's `prepare` result. Use `guard` for shared input checks.
+in the chat request's `prepare` result. Use `guardReads` for shared input checks.
 Use `enabled` only for chat-only entries. Renderers, progress, routing and
-`onError(error, context)` apply to chat only. The MCP adapter receives the
+`onToolError` apply to chat only. The MCP adapter receives the
 original portable result after the same guard. Check that it is safe to share.
 
-For a known recoverable failure, use `onError: { when, report, message }`.
+Pass a map of tool names to `formatToolError`. Each value is either a reply
+function receiving `(error, context)` or a policy with `{ when, report, message }`.
+Failures for tools without a handler propagate.
 Only a synchronous `when(error)` returning true enables the fallback.
 Core calls the optional `report(error, context)` once and formats
 `message(context)` even if reporting fails. Let authorization failures
@@ -113,11 +125,9 @@ reply summary.
 
 ## Share reads without sharing the chat response
 
-With `defineReads`, wrap a portable read in `formatReply` for deterministic text or
-`draftReply` for a reviewed model draft. In either case, `shared: true` exposes
-only the guarded source operation, with its original permissions.
-
-For separate catalogs, use `guardReads` from `@agent-inside/core/tools` to validate a shared field on every path.
+Wrap a portable read in `formatReply` for deterministic text or
+`draftReply` for a reviewed model draft. Use `guardReads` from
+`@agent-inside/core/tools` to validate a shared field on every path.
 The guard receives the authenticated context. The operation receives only its own arguments.
 Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
 
@@ -136,7 +146,7 @@ const chat = {
 A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
 Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
 Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
-Keep permissions on the portable definition and authorize current access on each request.
+Declare permissions in `createToolCatalog` and authorize current access on each request.
 Chat routing (`direct`, `reference`, or `model`) and `enabled` control discovery in chat only.
 Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
 The supplied dialogue stays visible. Filter it by authorized scope before submission.
@@ -198,38 +208,27 @@ Use [the structured example](../examples/structured.ts) with Zod 4 and a direct
 transport. The structured entry loads no AI SDK and needs no Workers binding.
 
 ```ts
-const stock = defineTerminalTool(
-  'lookup',
-  'Look up stock by SKU.',
-  z.strictObject({ sku: z.string() }),
-  async ({ sku }, { answer }: AnswerStep) => {
-    const count = await readStock(sku);
-    return (await answer('Report the exact count.', { sku, count })) ?? String(count);
-  },
-);
+import { tool } from '@agent-inside/core';
+import { createStructuredAgent } from '@agent-inside/core/structured';
 
-const assistant = createStructuredAssistant<string>({
+const lookup = tool({
+  kind: 'read',
+  description: 'Look up stock by SKU.',
+  inputSchema: z.strictObject({ sku: z.string() }),
+  execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
+});
+
+const assistant = createStructuredAgent({
+  provider,
   models,
-  jev,
-  transport,
-  tools: [stock],
-  instructions: 'Check inventory using the requested SKU.',
-  unavailable: () => 'Inventory is offline.',
-  exhausted: () => 'Which SKU should I check?',
+  tools: { lookup },
+  instructions: 'Check inventory using the requested SKU and report the exact count.',
 });
 const { reply, usage } = await assistant.ask('How many bottles of R12 are left?');
 ```
 
-A structured tool can return a typed result directly. To preserve an
-application-specific fallback, return `fromEvidence(facts, { instructions,
-fallback, format })`. Only the facts go into the draft prompt alongside
-the dialogue and instructions. The optional `format(message)` maps an
-accepted draft to your UI. Returning undefined from the formatter selects
-the fallback. The lower-level `answer(instructions, facts)` remains available.
-The runtime creates the draft schema, parses the message and checks it with Jev.
-A rejected draft reuses the same evidence. If drafting fails, the tool can
-return a deterministic fallback. Returning undefined after drafting ends the
-turn with `exhausted()` and prevents replaying the read.
+The read supplies evidence for the structured reply. Keep application-specific
+formatting in the host when the UI needs a deterministic representation.
 
 The restaurant app adds policies for its staff workflow.
 

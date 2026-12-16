@@ -2,7 +2,7 @@
 
 [Developer guide](README.md)
 
-Import `createStructuredAgent` and `defineTerminalTool` from `@agent-inside/core/structured` for typed replies and guarded handlers.
+Import `createStructuredAgent` from `@agent-inside/core/structured` and define your operations with `tool` from `@agent-inside/core`.
 
 Authorize tools in your host before building the plan. Structured plans and custom request schemas reject agent-level `auth` settings. With a custom request,
 return the current grants from `prepare` for permissioned reads.
@@ -23,37 +23,19 @@ For requests with a fixed explanation, pass
 `constraints: { waitlist: { description: 'Live waitlist position', reply: { message: 'Please contact the host.' } } }`.
 Jev answers alongside the difficulty question. A known choice with confidence
 of at least 0.9 can finish the turn. Ambiguous choices continue to generation.
-Keep authorization and data validation in the tool. The object form of
-`defineTerminalTool({ name, description, inputSchema, constraints: [checkScope], execute })`
-calls each guard with validated arguments and server context. Returning a
-reply stops execution. Returning `undefined` allows the next guard to run.
+Keep authorization and data validation in the tool.
+
+Use a named map of portable tools for reviewed text answers. Only include
+operations authorized for this request. The structured plan rejects tools
+that require a permission catalog or a parent agent. A read contributes
+model-visible evidence. A proposal or action finishes with a public receipt.
+The runtime checks approval before dispatch and keeps raw action results
+out of the response and conversation history.
 
 For client-owned history, `conversationContext({ history, context, source, isolated })`
 separates recent dialogue from the summary checkpoint. Set `isolated` to
 exclude the checkpoint when the caller selects a narrower scope. The host
 must still authorize every message and observation supplied to the model.
-
-For a lookup that requires verified data, group its tools once. Here
-`stock` and `price` are authorized, side-effect-free structured tools.
-
-```js
-import { groundedTools } from '@agent-inside/core/experimental/structured';
-import { replyTools } from '@agent-inside/core/structured';
-
-const routing = groundedTools({
-  tools: [...replyTools().tools, stock, price],
-  reads: [price],
-  lookup: { tools: [stock] },
-});
-```
-
-Spread `...routing` into the structured plan. Jev uses the first lookup
-tool's description to identify the topic and its follow-ups. A matching
-lookup offers the group and the clarification tool. A different task can
-use the full catalog. Without a classification, only the group, the
-clarification tool and direct reads are available. Use `fallbackReads: []`
-inside `lookup` to exclude the direct reads from that fallback. Register
-only safe reads in these lists. The host still enforces access on execution.
 
 With a structured provider, omit `tools` to get reviewed answers,
 clarifying questions and explanations of blocked requests. The runtime
@@ -99,22 +81,23 @@ approval for an action.
 
 ### Connect reads and custom replies
 
-Pass a list of `defineTool` tools to keep all three built-in replies.
+Pass a nonempty map of portable tools to keep all three built-in replies.
 For an SDK-free inventory lookup, declare the read in this entry point.
 The runtime turns the lookup result into a reviewed message. It never
 serializes the raw result as the HTTP reply.
 
 ```ts
-import { createStructuredAgent, defineTool } from '@agent-inside/core/structured';
+import { tool } from '@agent-inside/core';
+import { createStructuredAgent } from '@agent-inside/core/structured';
 import { z } from 'zod';
 
-const stock = defineTool({
-  name: 'stock', description: 'Read stock',
+const stock = tool({
+  kind: 'read', description: 'Read stock',
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: ({ sku }) => inventory.count(sku),
 });
 
-const assistant = createStructuredAgent({ provider, models, tools: [stock], memory: conversation });
+const assistant = createStructuredAgent({ provider, models, tools: { stock }, memory: conversation });
 return assistant.handle(request);
 ```
 
@@ -125,10 +108,8 @@ estimating the structured reservation and skips saving denied turns. Use
 a separate store per authorized conversation. For an encrypted transcript
 owned by your client, supply the projected dialogue and memory instead.
 
-For custom terminal results, `defineTerminalTool` handlers return your application's
-response. This list stays closed, including an explicit empty list. Avoid
-mixing these handlers with `defineTool` in a structured plan. Add built-in
-replies to a terminal list explicitly when allowed.
+To customize the built-in replies, supply an explicit list of reply tools.
+This list stays closed, including an explicit empty list.
 
 ```ts
 import { createStructuredAgent, replyTools, ReplyTool } from '@agent-inside/core/structured';
@@ -139,7 +120,7 @@ const replies = replyTools({
 const assistant = createStructuredAgent({
   provider,
   models,
-  tools: [...replies.tools, lookupStock],
+  tools: replies.tools,
 });
 ```
 

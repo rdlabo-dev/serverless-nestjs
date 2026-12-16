@@ -1,5 +1,6 @@
 import { lookup } from './support/inventory.mjs';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { handleAgent as handlePost } from '@agent-inside/core/http';
 
 // Define once. No user, credentials or inventory instance is captured.

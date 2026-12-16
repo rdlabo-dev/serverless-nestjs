@@ -1,5 +1,6 @@
 import { createModelAssistant } from './model-session.js';
-import { APICallError, tool } from 'ai';
+import { APICallError } from 'ai';
+import { tool } from '../index.js';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { AssistantInfer } from './model-session.js';
 import type { ModelMessage } from 'ai';
@@ -11,7 +12,7 @@ beforeEach(() => vi.clearAllMocks());
 
 const search = vi.fn(async ({ q }: { q: string }) => `found:${q}`);
 const tools = {
-  searchWines: tool({ inputSchema: z.strictObject({ q: z.string() }), execute: search }),
+  searchWines: tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: search }),
 };
 
 // The embedded-app flow: configure model + tools once, open a session, send
@@ -240,9 +241,9 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
     { id: 'w2', name: 'Chambolle-Musigny', internalSku: 'SKU-002' },
     { id: 'w3', name: 'Gevrey-Chambertin', internalSku: 'SKU-003' },
   ];
-  const searchWines = tool({ inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
+  const searchWines = tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
   const details = vi.fn(async ({ id }: { id: string }) => `details:${id}`);
-  const getWineDetails = tool({ inputSchema: z.strictObject({ id: z.string() }), execute: details });
+  const getWineDetails = tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ id: z.string() }), execute: details });
   const seen: ModelMessage[][] = [];
   // The mock model resolves "the second wine" only from what it can read — it cannot
   // reach the unshown third wine because it is never rendered.
@@ -303,7 +304,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
   expect(rendered).not.toContain('SKU-');
 });
 
-it('executes catalog tools declared with defineTool-style shapes', async () => {
+it('executes bound session operations', async () => {
   const run = vi.fn(async (call: { args: unknown }) => `hit:${JSON.stringify(call.args)}`);
   const assistant = createModelAssistant<{ role?: string }>({
     tools: [

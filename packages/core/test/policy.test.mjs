@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBudget, ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
 
@@ -84,7 +85,7 @@ test('a second read cannot enable interrupts without an approval budget', () => 
   let interrupts = 0, checkpoints = 0;
   const reserve = tool({
     kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
-    approve: () => ({ summary: 'Reserve', version: 'one' }),
+    approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
     execute: assert.fail,
   });
   assert.throws(() => createAgent({
@@ -106,7 +107,7 @@ for (const limit of [1, 2]) {
     let writes = 0;
     const reserve = tool({
       kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
-      approve: () => ({ summary: 'Reserve', version: 'one' }),
+      approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
       execute: () => { writes++; return { ok: true }; },
     });
     const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit, reserve: 1 }] });

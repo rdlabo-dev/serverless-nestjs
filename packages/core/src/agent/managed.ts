@@ -132,13 +132,13 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   }
   const history = options.modelHistory ?? options.storage?.modelHistory;
   if (options.sdkTools !== undefined)
-    throw new TypeError('Register all tools in the tools map with tool or defineTool');
+    throw new TypeError('Register all tools in the tools map with tool()');
   checkNoRequest(options);
   checkBudget(options.budget, 'turn');
-  const { catalog, sdkTools, names } = registerTools(options.tools);
+  const { catalog, hosted, names } = registerTools(options.tools);
   const defaultQuestion = lookupQuestion(catalog.filter(isRead));
-  const hasSdkTools = Object.keys(sdkTools).length > 0;
-  const hasTools = catalog.length > 0 || hasSdkTools;
+  const hasHostedTools = Object.keys(hosted).length > 0;
+  const hasTools = catalog.length > 0 || hasHostedTools;
   const guidance = [languageInstructions, hasTools && evidenceInstructions, options.instructions]
     .filter(Boolean)
     .join(' ');
@@ -207,10 +207,10 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         const allowed = thread?.allowedTools;
         const active = allowed ? catalog.filter((tool) => allowed.includes(tool.name)) : catalog;
         const readQuestion = allowed ? lookupQuestion(active.filter(isRead)) : defaultQuestion;
-        let activeSdk = sdkTools;
-        if (allowed && hasSdkTools) {
-          activeSdk = Object.create(null);
-          for (const name of allowed) if (Object.hasOwn(sdkTools, name)) activeSdk[name] = sdkTools[name];
+        let activeHosted = hosted;
+        if (allowed && hasHostedTools) {
+          activeHosted = Object.create(null);
+          for (const name of allowed) if (Object.hasOwn(hosted, name)) activeHosted[name] = hosted[name];
         }
         const selection = managedTools(active, progress, review, invocation?.maxParallelReads);
         const decide = createJevClassifier(classify, {
@@ -245,9 +245,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         const system = thread?.output ? guidance + '\n' + thread.output.instructions : guidance;
         const assistant = modelAssistant<Observation>(
           {
-            onTool: selection.onTool,
-            tools: selection.tools,
-            sdkTools: activeSdk,
+            tools: active,
+            hosted: activeHosted,
             context: thread?.context,
             system,
             contextBytes,

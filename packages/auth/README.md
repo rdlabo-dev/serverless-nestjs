@@ -30,7 +30,7 @@ The TypeScript example uses your application's `./app` module for membership,
 inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/shared.mjs) for a working local setup.
 
 ```ts
-import { definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';
@@ -39,17 +39,17 @@ const Permission = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue
 const permissions = definePermissions(Permission);
 
 type Services = { inventory: ReturnType<typeof inventoryFor> };
-const tools = {
-  stock: permissions.tool({
-    kind: ToolKind.Read,
-    permissions: [Permission.InventoryRead],
-    description: 'Get the current stock for a SKU',
-    inputSchema: z.object({ sku: z.string() }),
-    async execute({ sku }, { context }: ToolContext<Services>) {
-      return { sku, count: await context.inventory.count(sku) };
-    },
-  }),
-};
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Get the current stock for a SKU',
+  inputSchema: z.object({ sku: z.string() }),
+  async execute({ sku }, { context }: ToolContext<Services>) {
+    return { sku, count: await context.inventory.count(sku) };
+  },
+});
+const tools = createToolCatalog({
+  stock: { tool: stock, permissions: [Permission.InventoryRead] },
+});
 
 async function authorize(principal: Principal) {
   const member = await membership(principal);
@@ -63,15 +63,16 @@ async function authorize(principal: Principal) {
 }
 ```
 
-Use your existing string enum or an `as const` map. `permissions.tool` requires
-at least one known permission and checks each name when registering a tool.
+Use your existing string enum or an `as const` map. `createToolCatalog` requires
+at least one permission per tool. The authenticated agent and MCP server check
+each name against the configured permission vocabulary at registration.
 Let TypeScript infer the service and permission types. Supplying only the
 service type as in `createAuth<Services>` leaves grant names typed as `string`.
-Pass the catalog to `createAuth` or `createWorkersOAuthProvider` to check
+Pass `permissions` to `createAuth` or `createWorkersOAuthProvider` to check
 the grants returned by `authorize` against the same names. Use
 `permissions.isPermission` to narrow database strings. Unknown grants are
-discarded at runtime. The catalog never grants access by itself. OAuth scopes remain
-strings on the wire. Use plain `tool()` only for operations without declared permissions.
+discarded at runtime. Declaring a permission never grants it to a caller.
+OAuth scopes remain strings on the wire.
 `createAuth` resolves the credential version once. Custom `AgentAuth` adapters
 must supply both versions in the resolved access object.
 
@@ -121,7 +122,11 @@ permissions, tool list, `credentialVersion` and `accessVersion`. Change
 membership with a fresh `credentialVersion` may restart its local access
 counter. When using a single version, never reuse it after re-enrollment.
 A role name alone cannot distinguish these events.
-A changed partition returns `thread_not_found`. Start a fresh conversation.
+A changed partition at turn start returns `thread_not_found`. Start a fresh conversation.
+Chat calls `authorize` again before tool execution and after a write is
+approved and claimed. If access expires or the partition changes during the
+turn, the operation stops with `forbidden`. Keep `authorize` safe to call
+repeatedly and concurrently. The original services remain scoped to the turn.
 Old records remain subject to the host's retention policy.
 
 A per-run budget defaults to the tenant and user across scopes and membership
@@ -389,3 +394,8 @@ For custom stores, keep `get` and `list(owner)` limited to live records.
 Only `list(owner, true)` may include recently expired personal tokens.
 An optional `recordTokenUse(id, at)` receives the token ID and a Unix timestamp
 in milliseconds. Preserve the latest timestamp if requests finish out of order.
+
+## Upgrading tools
+
+Keep identity and tenant scope stable on resume. Refresh all grants before dispatch.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

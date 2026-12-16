@@ -221,3 +221,43 @@ test('estimated external reservations stop on unknown usage and settle the full 
   assert.ok(reserved > 7);
   assert.deepEqual(settled, [reserved]);
 });
+
+test('a compatible reviewer cannot approve a portable write or reuse a changed preview', async t => {
+  const { createAgent, tool } = await import('@agent-inside/core');
+  const { z } = await import('zod');
+  const { lockedStore } = await import('./action-fixture.mjs');
+  const model = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen', reviewer: 'judge' });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    if (body.model === 'gen') return response('reserve', '{"sku":"red"}');
+    return response('decide', '{"review":{"choice":"accept"}}');
+  });
+  let fee = 0;
+  const writes = [];
+  const reserve = tool({
+    kind: 'action', description: 'Reserve stock', inputSchema: z.strictObject({ sku: z.string() }),
+    approval: 'required',
+    preview: () => ({ revision: 'private-r1', summary: 'Reserve red', changes: { fee: { after: fee } } }),
+    execute: ({ sku }, { expectedVersion, idempotencyKey }) => writes.push({ sku, expectedVersion, idempotencyKey }),
+  });
+  const agent = createAgent({
+    model, tools: { reserve }, execution: { interrupts: true, version: '1' },
+    storage: { conversations: lockedStore() },
+  });
+  const thread = agent.startThread({ scope: ['shop', 'alice'] });
+  const first = await thread.run('Reserve red');
+  assert.equal(first.finishReason, 'interrupted');
+  fee = 3000;
+  const next = await thread.resume({ interruptId: first.interrupt.interruptId, approved: true });
+  assert.equal(next.finishReason, 'interrupted');
+  assert.equal(next.interrupt.changes.fee.after, fee);
+  assert.notEqual(next.interrupt.interruptId, first.interrupt.interruptId);
+  assert.deepEqual(writes, []);
+  const { interruptId } = next.interrupt;
+  assert.equal((await thread.resume({ interruptId, approved: true })).finishReason, 'completed');
+  assert.deepEqual(writes, [{ sku: 'red', expectedVersion: 'private-r1', idempotencyKey: interruptId }]);
+  assert.deepEqual(requests.map(r => r.model), ['gen', 'judge']);
+  assert.doesNotMatch(JSON.stringify(requests), /private-r1|idempotencyKey|interruptId/);
+});

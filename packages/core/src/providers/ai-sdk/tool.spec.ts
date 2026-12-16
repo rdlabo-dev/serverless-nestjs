@@ -1,51 +1,38 @@
-import { tool } from 'ai';
+import { tool as sdkTool } from 'ai';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { tool } from '../../tools/registry.js';
 import { registerTools } from './registry.js';
 import { normalizeTools } from './catalog.js';
-import { fromAiSdkTool } from './tool.js';
 
 const schema = z.object({ q: z.string(), limit: z.number().int().optional() });
 
-it('fromAiSdkTool bridges an executable AI SDK tool to the same contract', async () => {
-  const run = vi.fn(async ({ q }: { q: string }) => `sdk:${q}`);
-  const def = await fromAiSdkTool('lookup', tool({ inputSchema: schema, execute: run }));
-
-  expect(def.name).toBe('lookup');
-  expect(await def.execute({ name: 'lookup', args: { q: 'b' } }, { messages: [] })).toBe('sdk:b');
-  expect(await def.execute({ name: 'lookup', args: { q: 2 } }, { messages: [] })).toBeUndefined();
-  expect(run).toHaveBeenCalledTimes(1);
-});
-
-it('fromAiSdkTool consumes an async-iterable result to its final value', async () => {
-  async function* stream() {
-    yield 'partial';
-    yield 'final';
+it('rejects SDK definitions even when wrapped, gated or lacking an executor', () => {
+  const execute = vi.fn();
+  for (const definition of [
+    sdkTool({ inputSchema: schema }),
+    sdkTool({ inputSchema: schema, execute }),
+    sdkTool({ inputSchema: schema, execute, needsApproval: true }),
+  ]) {
+    // @ts-expect-error Raw SDK tools cannot execute in the application.
+    expect(() => registerTools({ lookup: definition })).toThrow(/tool/i);
+    // @ts-expect-error Retention cannot turn an SDK tool into a portable read.
+    expect(() => registerTools({ lookup: { tool: definition } })).toThrow(/read|tool/i);
   }
-  const def = await fromAiSdkTool('gen', tool({ inputSchema: schema, execute: () => stream() }));
-  expect(await def.execute({ name: 'gen', args: { q: 'c' } }, { messages: [] })).toBe('final');
+  expect(execute).not.toHaveBeenCalled();
 });
 
-it('fromAiSdkTool refuses tools without execution or with an approval flow', async () => {
-  await expect(fromAiSdkTool('noexec', tool({ inputSchema: schema }))).rejects.toThrow('executable');
-  await expect(
-    fromAiSdkTool('gated', tool({ inputSchema: schema, execute: async () => 'x', needsApproval: true })),
-  ).rejects.toThrow('executable');
-});
-
-it('keeps SDK 6 provider tools on the provider side even when executable', async () => {
-  const search = tool({
-    type: 'provider',
-    id: 'sample.search',
-    args: {},
-    inputSchema: schema,
-    execute: async () => 'result',
-  });
-  const { sdkTools, turnTools } = await normalizeTools({ search });
+it('keeps hosted tools on the provider side even when executable', () => {
+  const search = {
+    type: 'provider' as const, id: 'sample.search' as const, args: {}, inputSchema: schema,
+    execute: async () => 'result', onInputStart: vi.fn(), onInputDelta: vi.fn(), onInputAvailable: vi.fn(),
+  };
+  const { catalog, hosted } = registerTools({ search });
+  const { sdkTools, turnTools } = normalizeTools(catalog, hosted);
   expect(sdkTools.search).toMatchObject({ type: 'provider', id: 'sample.search', args: {} });
-  expect(sdkTools.search).not.toHaveProperty('execute');
+  for (const key of ['execute', 'onInputStart', 'onInputDelta', 'onInputAvailable'])
+    expect(sdkTools.search).not.toHaveProperty(key);
   expect(turnTools).toEqual([]);
-  await expect(fromAiSdkTool('search', search)).rejects.toThrow('server tool');
 });
 
 it('offers strict defaulted fields in nested alternatives while retaining local defaults', async () => {
@@ -53,38 +40,39 @@ it('offers strict defaulted fields in nested alternatives while retaining local 
     scope: z.string().nullable().prefault(null),
     selection: z.strictObject({ active: z.boolean().prefault(false) }).nullable(),
   });
-  const def = await fromAiSdkTool('read', tool({ inputSchema, execute: ({ selection }) => String(selection?.active) }));
+  const { catalog } = registerTools({
+    read: tool({ kind: 'read', description: 'Select', inputSchema, execute: ({ selection }) => String(selection?.active) }),
+    optional: tool({ kind: 'read', description: 'Search', inputSchema: schema, execute: () => '' }),
+  });
+  const { turnTools: [def, optional] } = normalizeTools(catalog);
   expect(def.strict).toBe(true);
   expect(def.parameters).toMatchObject({
     required: expect.arrayContaining(['scope', 'selection']),
     properties: { selection: { anyOf: expect.arrayContaining([expect.objectContaining({ required: ['active'] })]) } },
   });
   expect(await def.execute({ name: 'read', args: { selection: {} } }, { messages: [] })).toBe('false');
-  const optional = await fromAiSdkTool('optional', tool({ inputSchema: schema, execute: () => '' }));
   expect(optional.strict).toBe(false);
 });
 
-it('offers the bound input schema without handing the SDK a validator or an executor', async () => {
+it('offers the bound input schema without handing the SDK a validator or an executor', () => {
   const inputSchema = z.strictObject({ q: z.string() }).transform(({ q }) => ({ label: q.toUpperCase() }));
-  const local = tool({ description: 'Count', inputSchema, execute: async ({ label }) => label });
-  const { sdkTools, turnTools } = await normalizeTools({ local });
+  const local = tool({ kind: 'read', description: 'Count', inputSchema, execute: async ({ label }) => label });
+  const { sdkTools, turnTools } = normalizeTools(registerTools({ local }).catalog);
   expect(sdkTools.local).not.toHaveProperty('execute');
   expect(sdkTools.local.inputSchema).toMatchObject({ jsonSchema: turnTools[0].parameters, validate: undefined });
   expect(sdkTools.local.strict).toBe(turnTools[0].strict);
 });
 
-it('rejects provider-side execution that requires SDK approval before offering it', async () => {
+it('rejects provider-side execution that requires SDK approval before offering it', () => {
   const approve = vi.fn(async () => true);
   for (const needsApproval of [true, approve]) {
-    const search = tool({
-      type: 'provider',
-      id: 'sample.search',
-      args: {},
-      inputSchema: schema,
-      needsApproval,
-    });
+    const search = { type: 'provider' as const, id: 'sample.search' as const, args: {}, inputSchema: schema, needsApproval };
+    // @ts-expect-error The provider can execute before any local approval.
     expect(() => registerTools({ search })).toThrow(/provider tools requiring approval/i);
-    await expect(normalizeTools({ search })).rejects.toThrow(/provider tools requiring approval/i);
   }
+  const inherited = Object.assign(Object.create({ needsApproval: approve }), {
+    type: 'provider', id: 'sample.search', args: {}, inputSchema: schema,
+  });
+  expect(() => registerTools({ search: inherited })).toThrow(/provider tools requiring approval/i);
   expect(approve).not.toHaveBeenCalled();
 });

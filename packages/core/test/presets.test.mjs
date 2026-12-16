@@ -1,10 +1,13 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
-import { defineTool } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
+import { tool } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
+import { tool as sdkTool } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 import { tools } from '../../../examples/support/inventory.mjs';
@@ -87,15 +90,16 @@ const request = (body) =>
     body: JSON.stringify(body),
   });
 
-test('an existing AI SDK tool runs through the preset without a wrapper', async () => {
+test('a portable read receives the model call ID through the AI SDK preset', async () => {
   const { provider, calls } = fixture();
   let executed = false;
   const stock = tool({
+    kind: 'read',
     description: 'Read current stock',
     inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }, { toolCallId }) {
       assert.equal(sku, 'red');
-      assert.ok(toolCallId);
+      assert.equal(toolCallId, 'c1');
       executed = true;
       return { count: 12 };
     },
@@ -113,11 +117,13 @@ test('the five-option HTTP setup keeps server context private and bills the enti
   const context = { userId: 'server-only-user', messages: 'private-field' };
   let reads = 0;
   const stock = tool({
+    kind: 'read',
     description: 'Read current stock',
     inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }, options) {
-      assert.equal(options.experimental_context, context);
-      assert.ok(Array.isArray(options.messages));
+      assert.equal(options.context, context);
+      assert.ok(!('messages' in options));
+      assert.ok(!('experimental_context' in options));
       assert.equal(sku, 'red');
       reads++;
       return 12;
@@ -234,19 +240,24 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
     inputSchema: z.object({}),
     execute: () => assert.fail('unexpected execution'),
   };
-  assert.throws(() => defineTool({ ...base, kind: 'action' }), /approval/);
-  assert.throws(() => defineTool({ ...base, kind: 'proposal' }), /Proposals/);
-  assert.throws(() => defineTool({ ...base, approve: () => false }), /action/);
-  assert.throws(() => defineTool({ ...base, kind: 'write' }), /action/);
-  assert.throws(() => defineTool({ ...base, constraints: [] }), /structured/);
+  assert.throws(() => bindOperation({ ...base, kind: 'action' }), /approval/);
+  const action = { kind: 'action', description: base.description, inputSchema: base.inputSchema, execute: base.execute };
+  for (const approval of [undefined, true, false, 'required', () => 'not_required']) {
+    assert.throws(() => tool({ ...action, approval }), /approval|preview/);
+  }
+  assert.throws(() => tool({ ...action, approval: 'not_required', approve: () => true }), TypeError);
+  assert.throws(() => bindOperation({ ...base, kind: 'proposal' }), /Proposals/);
+  assert.throws(() => bindOperation({ ...base, approve: () => false }), /action/);
+  assert.throws(() => bindOperation({ ...base, kind: 'write' }), /action/);
+  assert.throws(() => bindOperation({ ...base, constraints: [] }), /structured/);
   for (const needsApproval of [true, async () => true]) {
-    const sdk = tool({
+    const sdk = sdkTool({
       description: base.description,
       inputSchema: base.inputSchema,
       execute: base.execute,
       needsApproval,
     });
-    assert.throws(() => defineTool({ name: base.name, ...sdk }), /tools map.*action.*approve/);
+    assert.throws(() => bindOperation({ name: base.name, ...sdk }), TypeError);
     assert.throws(
       () => createAgent({ provider: openRouter('test'), tools: [{ name: base.name, ...sdk }] }),
       /tools map/,
@@ -255,9 +266,9 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
   const provider = openRouter('test');
   const raw = { ...base, kind: 'action', approve: () => false };
   for (const tools of [[raw], [base], [{ name: 'missing' }], { reserve: raw }, { reserve: { tool: raw } }]) {
-    assert.throws(() => createAgent({ provider, tools }), /defineTool/);
+    assert.throws(() => createAgent({ provider, tools }), /tool|portable read/i);
   }
-  assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /defineTool/);
+  assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /tool/i);
   assert.throws(() => createAgent({ model: 'single' }), /agent/);
   assert.throws(() => createAgent({ provider: { transport() {} } }), /structured/);
 });
@@ -272,7 +283,7 @@ test('rejects ambiguous reviewer and instruction sources before a turn', () => {
   assert.throws(() => createAgent({ models: { routine: 'r', reasoning: 'm' }, jev }), /advanced/);
   assert.throws(() => createAgent({ provider, models: { routine: {} } }), /routine/);
   assert.throws(
-    () => defineTool({ name: 'stock', description: 'Read', inputSchema: z.string(), execute: () => 1 }),
+    () => bindOperation({ kind: 'read', name: 'stock', description: 'Read', inputSchema: z.string(), execute: () => 1 }),
     /Zod object/,
   );
 });
@@ -343,8 +354,8 @@ test('invalid estimates cannot offset each other or create a free generation', a
 test('a named read in a map must actually execute before its answer', async () => {
   const { provider, calls } = fixture();
   let reads = 0;
-  const stock = defineTool({
-    name: 'stock',
+  const stock = tool({
+    kind: 'read',
     description: 'Stock',
     inputSchema: z.strictObject({ sku: z.string() }),
     execute: () => ++reads,
@@ -352,10 +363,10 @@ test('a named read in a map must actually execute before its answer', async () =
   await createAgent({ provider, tools: { stock } }).run('red?');
   assert.equal(reads, 1);
   assert.ok(calls[0].input.questions.read);
-  assert.throws(() => createAgent({ provider, tools: { renamed: stock } }), /name/);
+  assert.doesNotThrow(() => createAgent({ provider, tools: { renamed: stock } }));
 });
 
-test('one map supports approved actions, explicit reads and SDK tools without inferring read access', async () => {
+test('only reads are eligible for direct lookup in a map with actions and proposals', async () => {
   const { provider, calls } = fixture();
   const schema = z.strictObject({ sku: z.string() });
   const stock = tool({ kind: 'read', description: 'Stock', inputSchema: schema, execute: () => 12 });
@@ -363,11 +374,11 @@ test('one map supports approved actions, explicit reads and SDK tools without in
     kind: 'action',
     description: 'Reserve',
     inputSchema: schema,
-    approve: () => false,
+    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
     execute: () => assert.fail(),
   });
-  const ordinary = tool({ description: 'SDK', inputSchema: schema, execute: () => assert.fail() });
-  const result = await createAgent({ provider, tools: { stock, reserve, ordinary } }).run('red?');
+  const draft = tool({ kind: 'proposal', description: 'Draft', inputSchema: schema });
+  const result = await createAgent({ provider, tools: { stock, reserve, draft } }).run('red?');
   assert.equal(result.text, '12 bottles');
   assert.deepEqual(Object.keys(calls[0].input.questions.read.criteria).sort(), ['other', 'stock']);
   assert.throws(() => createAgent({ provider, budget: 50000 }), /contextBytes/);
@@ -380,14 +391,16 @@ test('the map cannot replace a confirmation handler or absorb another approval p
     description: 'Reserve',
     inputSchema: z.object({}),
     execute: () => assert.fail(),
-    approve: () => false,
+    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   };
   const reserve = tool(base);
+  assert.throws(() => createAgent({ provider, tools: { reserve: tool({ ...base, needsApproval: true }) } }), TypeError);
   for (const entry of [
     { ...reserve, execute: base.execute },
     { ...reserve, approve: () => true },
+    { ...reserve, approval: 'not_required' },
+    { ...reserve, preview: () => ({ revision: '1', summary: 'Replaced', changes: {} }) },
     { ...reserve, needsApproval: true },
-    tool({ ...base, needsApproval: true }),
   ]) {
     assert.throws(() => createAgent({ provider, tools: { reserve: entry } }), TypeError);
   }
@@ -442,11 +455,12 @@ test('Workers keeps the matching log charge for partial and rejected decisions',
   }
 });
 
-test('an SDK schema transforms once before review and the handler receives exactly the reviewed value', async () => {
+test('a portable schema transforms once before review and the handler receives exactly the reviewed value', async () => {
   const { provider, calls } = fixture();
   let transforms = 0;
   const executed = [];
   const stock = tool({
+    kind: 'read',
     description: 'Count stock',
     inputSchema: z.strictObject({ sku: z.string() }).transform(({ sku }) => {
       transforms++;
@@ -461,53 +475,64 @@ test('an SDK schema transforms once before review and the handler receives exact
   assert.equal(result.text, '12 bottles');
 });
 
-test('SDK approval declarations stay offer-only and cannot trigger callbacks or validation', async () => {
-  for (const needsApproval of [true, async () => false]) {
-    const { provider } = fixture();
-    let attempts = 0;
-    const stock = tool({
+test('SDK application tools are rejected before generation, approval, validation or execution', () => {
+  const { provider, calls } = fixture();
+  let attempts = 0;
+  for (const needsApproval of [undefined, false, true, async () => { attempts++; return false; }]) {
+    const stock = sdkTool({
       inputSchema: z.object({ sku: z.string() }).transform(args => { attempts++; return args; }),
-      needsApproval,
+      ...(needsApproval !== undefined && { needsApproval }),
       execute() { attempts++; return 12; },
     });
-    await createAgent({ provider, tools: { stock: { tool: stock } } }).run('red stock?');
-    assert.equal(attempts, 0);
+    for (const entry of [stock, { tool: stock }]) {
+      assert.throws(() => createAgent({ provider, tools: { stock: entry } }), TypeError);
+    }
   }
+  assert.equal(attempts, 0);
+  assert.deepEqual(calls, []);
 });
 
-test('an unclassified SDK operation cannot run a second time on a new model call ID', async () => {
-  const { provider } = fixture('routine', { lookups: 2 });
+test('a repeated read with a new model call ID reuses the first result', async () => {
+  const { provider, calls } = fixture('routine', { lookups: 2 });
   let attempts = 0;
   const stock = tool({
+    kind: 'read', description: 'Stock',
     inputSchema: z.strictObject({ sku: z.string() }),
-    needsApproval: false,
     execute() { attempts++; return 12; },
   });
-  await createAgent({ provider, tools: { stock } }).run('red stock?');
+  const result = await createAgent({ provider, tools: { stock } }).run('red stock?');
+  assert.equal(calls.filter(c => c.input.messages).length, 3);
   assert.equal(attempts, 1);
+  assert.equal(result.text, '12 bottles');
 });
 
-test('editing the source map after registration cannot remove SDK approval', async () => {
+test('editing the source map after registration cannot bypass action approval', async () => {
   const { provider } = fixture();
-  let calls = 0;
-  const stock = tool({
+  let calls = 0, approvals = 0;
+  const action = {
+    kind: 'action', description: 'Reserve',
     inputSchema: z.strictObject({ sku: z.string() }),
-    needsApproval: true,
+    approval: 'required',
+    preview() { approvals++; return { revision: '1', summary: 'Reserve', changes: {} }; },
     execute() { calls++; return 12; },
-  });
-  const agent = createAgent({ provider, tools: { stock: { tool: stock } } });
-  stock.needsApproval = false;
-  await agent.run('red stock?');
+  };
+  const registered = { stock: tool(action) };
+  const agent = createAgent({ provider, tools: registered });
+  action.approval = 'not_required';
+  registered.stock = tool(action);
+  await agent.run('reserve red');
+  assert.equal(approvals, 1);
   assert.equal(calls, 0);
 });
 
-test('SDK handler mutation cannot rewrite evidence for generation or final review', async () => {
+test('portable handler mutation cannot rewrite evidence for generation or final review', async () => {
   const { provider, calls } = fixture();
   class Filter {
     constructor(sku) { this.sku = sku; this.privateField = 'hidden'; }
     toJSON() { return { sku: this.sku }; }
   }
   const stock = tool({
+    kind: 'read',
     description: 'Count stock',
     inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => ({ filter: new Filter(sku) })),
     execute(args) {
@@ -525,4 +550,48 @@ test('SDK handler mutation cannot rewrite evidence for generation or final revie
     assert.deepEqual(request.content[0].input, { filter: { sku: 'red' } });
     assert.equal(response.content[0].output.value, 12);
   }
+});
+
+test('an async inventory lookup exposes only its last yield after one normalization', async () => {
+  const { provider, calls } = fixture();
+  let validations = 0;
+  const stock = tool({
+    kind: 'read', description: 'Stock',
+    inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => {
+      validations++;
+      return { sku: sku.toUpperCase() };
+    }),
+    async *execute(input, options) {
+      assert.equal(input.sku, 'RED');
+      assert.ok(options.toolCallId);
+      yield 'intermediate inventory';
+      yield 12;
+      return 13;
+    },
+  });
+  await createAgent({ provider, tools: { stock } }).run('Stock?');
+  assert.equal(validations, 1);
+  for (const messages of [calls.at(-2).input.messages, calls.at(-1).input.state.messages]) {
+    assert.equal(messages.at(-1).content[0].output.value, 12);
+    assert.doesNotMatch(JSON.stringify(messages), /intermediate inventory/);
+  }
+});
+
+test('empty and interrupted inventory streams never commit an intermediate value', async () => {
+  const controller = new AbortController();
+  const stock = tool({
+    kind: 'read', description: 'Stock',
+    inputSchema: z.object({ sku: z.string() }),
+    async *execute({ sku }, { abortSignal }) {
+      if (sku === 'empty') return;
+      yield 12;
+      controller.abort();
+      abortSignal.throwIfAborted();
+    },
+  });
+  const [lookup] = bindTools({ stock });
+  const request = { context: {}, abortSignal: controller.signal };
+  const run = (sku) => lookup.execute({ sku }, request);
+  assert.equal(await run('empty'), undefined);
+  await assert.rejects(run('red'), { name: 'AbortError' });
 });

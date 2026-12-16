@@ -40,8 +40,8 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
   assert.deepEqual(codec.decode(codec.encode(state)), state);
 });
 
-import { memoryBudgetStore, ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])
@@ -82,7 +82,8 @@ function setup({ recentCount, checkpoints = false, approval = true, onEvent, rec
     kind: ToolKind.Action,
     inputSchema: z.object({ sku: z.string() }),
     description: 'Reserve',
-    approve: () => (approval ? { summary: 'Reserve red', version: 'v1' } : true),
+    approval: approval ? 'required' : 'not_required',
+    preview: () => ({ summary: 'Reserve red', revision: 'v1', changes: {} }),
     execute: execute ?? (() => ({ ok: true })),
     ...(reconcile && { reconcile }),
   });
@@ -166,7 +167,7 @@ test('old approval cannot resolve a newer request and duplicate submissions do n
         kind: ToolKind.Action,
         inputSchema: z.object({ sku: z.string() }),
         description: 'Reserve',
-        approve: () => ({ summary: 'Reserve red', version: 'v1' }),
+        approval: 'required', preview: () => ({ summary: 'Reserve red', revision: 'v1', changes: {} }),
         execute: () => ++writes,
       }),
     },
@@ -371,7 +372,7 @@ test('a v1 pending action survives a change in schema field order', async () => 
   function connect(shape) {
     const reserve = tool({
       kind: 'action', description: 'Reserve', inputSchema: z.object(shape),
-      approve: () => ({ summary: 'Reserve red', version: '1' }),
+      approval: 'required', preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
       execute: input => writes.push(input),
     });
     return createAgent({
@@ -400,11 +401,13 @@ test('reject misplaced transcripts, misspelled settings and unrecoverable reserv
   assert.throws(() => createAgent({ ...options, budget }), /identifiable token allowance/);
 });
 
-import { tool as sdkTool } from 'ai';
 test('an omitted projection drops the whole exchange while retaining host references', async () => {
   const store = lockedStore();
   const reserve = {
-    tool: sdkTool({ inputSchema: z.object({ sku: z.string() }), execute: async () => 'private-result' }),
+    tool: tool({
+      kind: 'read', description: 'Read reservation',
+      inputSchema: z.object({ sku: z.string() }), execute: async () => 'private-result',
+    }),
     retain: () => undefined,
     references: () => 'host-only',
   };

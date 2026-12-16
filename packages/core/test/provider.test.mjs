@@ -127,7 +127,7 @@ for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool, r
         kind: ToolKind.Action,
         description: 'Update stock',
         inputSchema: z.strictObject({ sku: z.string() }),
-        approve: () => assert.fail('unexpected approval'),
+        approval: 'required', preview: () => assert.fail('unexpected preview'),
         execute: () => assert.fail('unexpected write'),
       }),
     };
