@@ -104,13 +104,20 @@ class Agent:
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
+                messages = deepcopy(history)
+                if "reduced" in data:
+                    rows = (row for row in messages if "results" in row)
+                    for row, results in zip(rows, data["reduced"], strict=True):
+                        row["results"] = results
                 offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
-                    history=deepcopy(history), tier=data["tier"],
+                    history=messages, tier=data["tier"],
                 )
                 response, usage = _unpack(response)
                 if "failure" in usage:
+                    if usage["failure"]["reason"] == "context_length_exceeded":
+                        usage["failure"]["results"] = [row["results"] for row in history if "results" in row]
                     continue
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")

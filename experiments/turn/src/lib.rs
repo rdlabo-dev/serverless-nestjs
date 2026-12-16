@@ -1,5 +1,6 @@
 // Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
+mod evidence;
 mod routing;
 mod tool;
 mod usage;
@@ -337,23 +338,37 @@ impl Turn {
 
     // Only generation may be retried. Reuse the same tier and existing
     // history. The host already appended the last tool result.
-    fn failure(&mut self, failure: Value) -> Value {
+    fn failure(&mut self, mut failure: Value) -> Value {
         let generation = matches!(self.phase, Phase::Generate);
         self.phase = Phase::End;
-        if generation && !self.retried && self.remaining > 0 && failure["replaySafe"] == true {
-            let delay = match failure["reason"].as_str() {
-                Some("transient") if failure["retryAfterMs"].is_null() => Some(100.0),
-                Some("transient" | "rate_limit") => failure["retryAfterMs"].as_f64(),
-                _ => None,
-            };
-            if let Some(ms) = delay.filter(|ms| (0.0..=1000.0).contains(ms) && ms.fract() == 0.0) {
-                self.retried = true;
-                let mut request = self.generate(Value::Null);
-                request["generate"]["delayMs"] = json!(ms as u64);
-                return request;
-            }
+        if !generation || self.retried || self.remaining == 0 || failure["replaySafe"] != true {
+            return json!({"stop":"unavailable"});
         }
-        json!({"stop":"unavailable"})
+        let (key, value) = match failure["reason"].as_str() {
+            Some("context_length_exceeded") => {
+                let Some(results) =
+                    evidence::reduce(failure["results"].take(), self.completed.len())
+                else {
+                    return json!({"stop":"unavailable"});
+                };
+                ("reduced", results)
+            }
+            Some("transient") if failure["retryAfterMs"].is_null() => ("delayMs", json!(100)),
+            Some("transient" | "rate_limit") => {
+                let Some(ms) = failure["retryAfterMs"]
+                    .as_f64()
+                    .filter(|ms| (0.0..=1000.0).contains(ms) && ms.fract() == 0.0)
+                else {
+                    return json!({"stop":"unavailable"});
+                };
+                ("delayMs", json!(ms as u64))
+            }
+            _ => return json!({"stop":"unavailable"}),
+        };
+        self.retried = true;
+        let mut request = self.generate(Value::Null);
+        request["generate"][key] = value;
+        request
     }
 
     fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {

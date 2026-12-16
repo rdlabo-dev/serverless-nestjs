@@ -173,6 +173,35 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reads, ["red"])
         self.assertEqual(attempts[1], attempts[2])
 
+    async def test_context_retry_keeps_counts_and_full_review_evidence(self):
+        reads = []
+        raw = {"count": 12, "rows": ["赤" * 1000]}
+        question = '{"results":["' + "red" * 100 + '"]}'
+
+        def stock():
+            reads.append("stock")
+            return raw
+
+        class Provider:
+            def generate(self, text, *, history, **kw):
+                assert text == question
+                if not history:
+                    return {"calls": [call("stock")]}
+                result = history[-1]["results"][0]
+                if result == raw:
+                    return ProviderFailure("context_length_exceeded", replay_safe=True)
+                assert result["outputOmitted"] and result["retainedFields"] == {"count": 12}
+                return {"text": "12"}
+
+            def review(self, text, proposal, *, history, **kw):
+                if "text" in proposal:
+                    assert history[-2]["results"] == [raw]
+                return "accept"
+
+        result = await Agent(Provider(), tools=[stock]).run(question)
+        self.assertEqual(result.text, "12")
+        self.assertEqual(reads, ["stock"])
+
     async def test_budget_and_review_failures_prevent_approval(self):
         failure = Metered(ProviderFailure("transient", 0, replay_safe=True), 4)
         stopped = await Agent(Script(failure)).run("red", max_tokens=4)

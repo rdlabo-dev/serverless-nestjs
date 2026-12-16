@@ -96,7 +96,10 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   replay_safe=True)` on a failed generation or review, optionally inside `Metered`.
   Rust allows one retry per turn for a replay-safe generation. A transient
   error defaults to 100 ms. Rate limits require an explicit delay. Delays
-  must be whole milliseconds between 0 and 1000. Other failures stop with
+  must be whole milliseconds between 0 and 1000. On `context_length_exceeded`
+  a retry requires a smaller projection of actual read results. The projection
+  explicitly marks omissions and preserves small scalar facts when possible.
+  The reviewer retains the original results. Other failures stop with
   `unavailable`. Review and tool execution never receive a transport retry.
 - Register reads in `tools`. Register writes in `actions` and supply
   `approve(name, args)`. Only literal True permits dispatch. Otherwise the
