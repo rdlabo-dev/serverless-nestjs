@@ -15,7 +15,7 @@ interface Capabilities {
   canWrite: boolean;
   canIssue: boolean;
 }
-export type WorkspaceConnection = Capabilities & { id: string; label: string } & (
+export type WorkspaceConnection = Capabilities & { id: string; label: string; scopes: readonly string[] } & (
     { kind: 'grant' } | { kind: 'token'; expiresAt: number | null; lastUsedAt?: number }
   );
 export interface WorkspaceApproval {
@@ -35,7 +35,7 @@ export interface WorkspaceConnections {
   pending: readonly WorkspaceApproval[];
 }
 export interface WorkspaceConsent extends Capabilities {
-  requestedScopes?: readonly string[];
+  requestedScopes: readonly string[];
   choices?: unknown;
   clientId: string;
   clientName: string;

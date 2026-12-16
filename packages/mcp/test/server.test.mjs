@@ -162,6 +162,99 @@ test('concurrent requests snapshot their own allowed tools and service context',
   assert.equal((await call(second, 'other')).content[0].text, 'false');
 });
 
+test('modern clients can inspect the validated public output before calling', async t => {
+  const tree = z.object({ id: z.int(), get next() { return tree.optional(); } });
+  const tools = {
+    stock: tool({ kind: 'read', description: 'Stock', inputSchema,
+      outputSchema: z.object({ quantity: z.int() }), execute: () => ({ quantity: 12, secret: 'private' }) }),
+    counts: tool({ kind: 'read', description: 'Counts', inputSchema,
+      outputSchema: z.array(z.int()), execute: () => [1, 2] }),
+    reserve: tool({ kind: 'action', approval: 'not_required', description: 'Reserve', inputSchema,
+      execute: () => ({ id: 1, secret: 'private' }), toModelOutput: ({ id }) => ({ id }),
+      outputSchema: z.object({ id: z.int() }) }),
+    copy: tool({ kind: 'action', approval: 'not_required', description: 'Copy', inputSchema,
+      execute: () => ({ id: 1, next: { id: 2 } }), toModelOutput: value => value, outputSchema: tree }),
+  };
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }),
+    { context: {}, allowedTools: Object.keys(tools) }, { pin: '2026-07-28' });
+  const { tools: [stock, counts, reserve, copy] } = await client.listTools();
+  assert.equal(copy.outputSchema, undefined);
+  assert.deepEqual((await call(client, 'copy')).structuredContent, { id: 1, next: { id: 2 }, status: 'completed' });
+  assert.equal(stock.outputSchema.properties.quantity.type, 'integer');
+  assert.equal(counts.outputSchema.type, 'array');
+  assert.match(JSON.stringify(reserve.outputSchema), /confirmation_required/);
+  assert.deepEqual((await call(client, 'stock')).structuredContent, { quantity: 12 });
+  const values = await call(client, 'counts');
+  assert.deepEqual(values.structuredContent, [1, 2]);
+  assert.equal(values.content[0].text, '[1,2]');
+  assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed', id: 1 });
+});
+
+test('elicitation only requests a fresh check of an independent host approval', async t => {
+  let decision = 'decline', receipt, writes = 0, prompts = 0;
+  const reserve = tool({ kind: 'action', description: 'Reserve', approval: 'required', preview, inputSchema,
+    execute: () => ++writes });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
+  const client = new Client({ name: 'test', version: '1' }, {
+    versionNegotiation: { mode: { pin: '2026-07-28' } }, capabilities: { elicitation: { form: {} } },
+  });
+  t.after(() => client.close());
+  client.setRequestHandler('elicitation/create', async ({ params }) => {
+    prompts++;
+    assert.doesNotMatch(JSON.stringify(params), /private-version|Reserve red/);
+    if (decision === 'decline') return { action: 'decline' };
+    if (decision === 'approved') receipt = preview({ wine: 'red' });
+    return { action: 'accept', content: { recheck: true } };
+  });
+  await client.connect(new StreamableHTTPClientTransport(url, {
+    fetch: (u, init) => server.handle(new Request(u, init), {
+      allowedTools: ['reserve'], context: {},
+      consumeApproval: async (_, __, current) => {
+        if (!isDeepStrictEqual(current, receipt)) return;
+        receipt = undefined;
+        return 'one-use';
+      },
+    }),
+  }));
+  assert.equal((await call(client, 'reserve')).isError, true);
+  decision = 'unapproved';
+  assert.equal((await call(client, 'reserve')).structuredContent.status, 'confirmation_required');
+  assert.equal(writes, 0);
+  decision = 'approved';
+  assert.equal((await call(client, 'reserve')).structuredContent.status, 'completed');
+  assert.deepEqual([prompts, writes], [3, 1]);
+});
+
+test('MCP names and schema annotations stay within the HTTP boundary', async t => {
+  const schema = z.strictObject({
+    'x-mcp-header': z.string(),
+    value: z.string().meta({ 'x-mcp-header': 'not a header' }),
+  });
+  const entry = tool({ kind: 'read', description: 'Echo', inputSchema: schema, execute: args => args });
+  const register = name => createMcpServer({ name: 'test', version: '1', tools: { [name]: entry } });
+  for (const name of ['bad name', 'a'.repeat(129)]) assert.throws(() => register(name), /tool name/i);
+  const client = await connect(t, register('app.echo'), { context: {}, allowedTools: ['app.echo'] }, { pin: '2026-07-28' });
+  const [echo] = (await client.listTools()).tools;
+  assert.equal(echo.inputSchema.properties['x-mcp-header'].type, 'string');
+  assert.equal(echo.inputSchema.properties.value['x-mcp-header'], undefined);
+  assert.equal(bindTools({ echo: entry })[0].parameters.properties.value['x-mcp-header'], 'not a header');
+});
+
+test('a call over quota never consumes approval or dispatches', async t => {
+  let approvals = 0, writes = 0;
+  const reserve = tool({ kind: 'action', description: 'Reserve', inputSchema, approval: 'required',
+    preview, execute: () => ++writes });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve }, maxCallsPerSecond: 1 });
+  const client = await connect(t, server, {
+    context: {}, allowedTools: ['reserve'], consumeApproval: async () => 'receipt-' + ++approvals,
+  }, { pin: '2026-07-28' });
+  assert.equal((await call(client, 'reserve')).structuredContent.status, 'completed');
+  const denied = await call(client, 'reserve');
+  assert.equal(denied.isError, true);
+  assert.match(denied.content[0].text, /rate limit/i);
+  assert.deepEqual([approvals, writes], [1, 1]);
+});
+
 test('errors stay private and failed projections never replay a write', async (t) => {
   let calls = 0;
   const fail = () => {
@@ -170,6 +263,7 @@ test('errors stay private and failed projections never replay a write', async (t
   const tools = {
     broken: read(fail),
     empty: read(() => undefined),
+    invalidNumber: read(() => ({ amount: NaN })),
     reserve: tool({
       kind: ToolKind.Action,
       description: 'Reserve',
@@ -183,7 +277,7 @@ test('errors stay private and failed projections never replay a write', async (t
     context: {},
     allowedTools: Object.keys(tools),
   });
-  for (const name of ['broken', 'empty']) {
+  for (const name of ['broken', 'empty', 'invalidNumber']) {
     const response = await call(client, name);
     assert.equal(response.isError, true);
     assert.doesNotMatch(JSON.stringify(response), /private|Invalid arguments/);
@@ -531,6 +625,7 @@ test('lost action responses are distinct from failed approvals', async t => {
   assert.equal(lost.isError, true);
   assert.deepEqual(lost.structuredContent, { status: 'outcome_unknown' });
   assert.match(lost.content[0].text, /outcome unknown.*before retrying/);
+  assert.deepEqual(JSON.parse(lost.content[1].text), lost.structuredContent);
   assert.doesNotMatch(lost.content[0].text, /private/);
   assert.equal(writes, 1);
 });

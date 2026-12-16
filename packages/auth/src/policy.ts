@@ -45,6 +45,17 @@ export function restrict<C extends object>(
   return limited && typeof limited === 'object' && !('then' in limited) ? limited : null;
 }
 
+// Existing unselected grants keep working. Every new grant must meet today's selection policy.
+export function validSelection<C extends object>(
+  policy: Restrictions<C> | undefined,
+  context: C,
+  value: unknown,
+  permissions: readonly string[],
+): boolean {
+  return policy === undefined ? value === undefined :
+    typeof value === 'string' && restrict(policy, context, value, permissions) !== null;
+}
+
 export interface Policy<C extends object, P extends string = string> {
   restrictions?: Restrictions<C>;
   /** Application vocabulary, never a grant by itself. */
@@ -96,6 +107,7 @@ export function session<C extends object>(policy: Policy<C>, input: Principal) {
 export async function grant<C extends object>(
   policy: Policy<C>,
   identity: Identity,
+  challenge: string,
   required: readonly string[] = [],
 ) {
   if (
@@ -103,7 +115,7 @@ export async function grant<C extends object>(
     (identity.expiresAt !== undefined &&
       (!Number.isSafeInteger(identity.expiresAt) || identity.expiresAt <= Date.now()))
   )
-    return new Response('Unauthorized', { status: 401 });
+    return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
   const scopes = new Set(identity.scopes);
   if (!required.every((scope) => scopes.has(scope))) return new Response('Forbidden', { status: 403 });
   try {

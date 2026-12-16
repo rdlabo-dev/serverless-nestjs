@@ -2,6 +2,7 @@ import { scopeGrant } from '@agent-inside/core/access';
 import {
   session,
   restrict,
+  validSelection,
   storedVersion,
   readVersion,
   snapshot,
@@ -107,10 +108,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const access = await session(policy, input.principal).authorize();
       if (!access || !scopeGrant({ current: access.permissions, scopes: access.permissions, requested: input.scopes }).canIssue)
         throw new TypeError('Invalid token permissions');
-      if (
-        (policy.restrictions && restriction === undefined) ||
-        !restrict(policy.restrictions, access.context, restriction, input.scopes)
-      )
+      if (!validSelection(policy.restrictions, access.context, restriction, input.scopes))
         throw new TypeError('Invalid token restriction');
       return mint(input, access.credentialVersion);
     },
@@ -199,7 +197,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const parentScopes = grant.permissions;
       if (
         !restrict(policy.restrictions, access.context, identity.restriction, parentScopes) ||
-        !restrict(policy.restrictions, access.context, restriction, input.scopes)
+        !validSelection(policy.restrictions, access.context, restriction, input.scopes)
       )
         return denied();
       if (

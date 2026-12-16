@@ -410,6 +410,9 @@ string and return a **new, narrower** context or null. This makes the selection
 mandatory for new grants and personal tokens. Validate against current access
 both at consent and on each call. Never use a restriction to widen scopes.
 Existing credentials without a selection keep their original access.
+The client exposes `consent.requestedScopes` even without resource choices.
+Show the granted `connection.scopes` and the selection on the account page.
+These describe the original grant. Current membership can narrow access further.
 The client exposes choices on connections and consent. Pass the selection to
 `issuer.issue({ ...form, restriction })` or `client.decide(true, restriction)`.
 Refreshes and delegated tokens preserve the selection. Use identifiers only,
@@ -427,7 +430,7 @@ credentials carrying restrictions.
 Additional workspace OAuth and personal token scopes must appear both in the policy's `scopes`
 and the current principal's permissions. The base `workspace.read` is still
 required. The application enforces the intersection of the selection and
-current scopes in `apply`. For a child token, omit `restriction` to inherit
+current scopes in `apply`. For a legacy grant without a selection, explicitly select resources when issuing a child token under a restriction policy. Otherwise omit `restriction` to inherit
 the original selection. A different selection must pass validation and
 `contains(parent, child)` must prove it is a subset. Child scopes and lifetime
 remain bounded by the grant. Keep the credential version namespace separate
@@ -441,7 +444,21 @@ with `write`. Personal tokens cannot request `tokens.issue`.
 To offer OAuth step-up, supply `stepUp(context, tool, granted)` on the workspace.
 Return the required scopes only for operations the caller may discover and
 obtain with renewed consent. Return undefined for private tools, role denials
-and resource restrictions. A missing scope produces HTTP 403 with a Bearer
+and resource restrictions. For example, an inventory app may explicitly allow
+its reserve operation to be disclosed for the selected warehouse.
+
+```ts
+function stepUp(context, name) {
+  if (name !== 'reserve' || !context.canRequestReservations) return;
+  const entry = catalog.inspect(context, true).find(item => item.rule.name === name);
+  if (entry?.visible) return entry.rule.scopes;
+}
+```
+
+Here the action declares both `workspace.write` and its application scopes.
+The handler adds `workspace.read` and checks current membership. Send every
+scope required by the operation in one challenge. Never expose raw inspection
+results. A missing scope produces HTTP 403 with a Bearer
 challenge after checking current permissions. Personal tokens never trigger
 an OAuth challenge. Existing credentials retain their original selection.
 

@@ -26,6 +26,7 @@ export interface ServerOptions<T extends PortableTools> {
     version: string;
     timeZone?: string;
     maxResultBytes?: number;
+    maxCallsPerSecond?: number;
     tools: T;
     annotations?: Partial<Record<keyof NoInfer<T> & string, {
         destructiveHint?: boolean;

@@ -4,7 +4,7 @@ import { createWorkersOAuthProvider, workersGrant } from './cloudflare.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
 import { ownsToken, personalTokens } from './tokens.js';
 import {
-  restrict,
+  validSelection,
   type Restrictions,
   storedVersion,
   session,
@@ -161,8 +161,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (!body) return invalid();
     const { action, id, restriction } = body;
     const validRestriction = (requested: readonly string[]) =>
-      (!options.restrictions && restriction === undefined) ||
-      (typeof restriction === 'string' && !!restrict(restrictions, access.context, restriction, requested));
+      validSelection(restrictions, access.context, restriction, requested);
     if (action === 'issue') {
       const policy = issuancePolicy();
       if (!policy) return forbidden();

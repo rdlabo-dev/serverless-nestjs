@@ -38,6 +38,15 @@ operation may be available through its UI, an in-app agent or MCP.
 7. **Keep the simple path simple.** Start with one existing function. People who do not need a feature should not have to learn or configure it.
 8. **Optimize for the whole goal.** Count retries, reviews, confirmations and recovery. Preserve safety and task success before reducing user effort, latency or cost.
 
+## Standards
+
+- Follow the official [MCP Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+  and [Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+  specifications at the protocol boundary. Reuse tool definitions and host authorization across chat and MCP.
+- Distinguish required behavior, recommendations, optional features and application guarantees.
+  Explain the concrete gap before adding a custom protocol or public abstraction.
+  Keep transport details in adapters and approval evidence with the host.
+
 ## Engineering guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.

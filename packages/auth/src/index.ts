@@ -92,8 +92,13 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     const target = new URL(request.url);
     const path = issue ? routes.issue : routes.resource;
     if (target.origin !== url.origin || target.pathname !== path) return unauthorized();
-    const [scheme, secret, extra] = (request.headers.get('authorization') ?? '').split(' ');
-    if (scheme.toLowerCase() !== 'bearer' || !secret || extra !== undefined) return unauthorized();
+    const header = request.headers.get('authorization');
+    if (!header || !/^Bearer(?:\s|$)/i.test(header)) return unauthorized();
+    const secret = /^Bearer +([^,\s]+)$/i.exec(header)?.[1];
+    if (!secret)
+      return new Response('Bad Request', {
+        status: 400, headers: { 'WWW-Authenticate': challenge + (metadata ? ', ' : ' ') + 'error="invalid_request"' },
+      });
     try {
       const pat = tokens && secret.startsWith('ai_pat_');
       if (issue && pat) return new Response('Forbidden', { status: 403 });
@@ -101,7 +106,7 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
       if (!identity) return unauthorized();
       if (issue)
         return tokens ? await tokens.delegate(request, identity) : new Response(null, { status: 403 });
-      return await grant(policy, identity);
+      return await grant(policy, identity, challenge);
     } catch {
       return new Response('Authorization unavailable', { status: 503 });
     }

@@ -16,8 +16,8 @@ const data = {
   endpoint: 'https://shop.example/mcp',
   tokenOptions: policy,
   approvalMinutes: 5,
-  tokens: [{ id: 'same', label: 'handheld', expiresAt: null, scopes: ['workspace.read'] }],
-  grants: [{ id: 'same', clientId: 'oauth', scope: ['workspace.write', 'tokens.issue'] }],
+  tokens: [{ id: 'same', label: 'handheld', expiresAt: null, scopes: ['workspace.read', 'reports.read'] }],
+  grants: [{ id: 'same', clientId: 'oauth', scope: ['workspace.write', 'tokens.issue', 'expenses.submit'] }],
   pending: [{ id: 'receipt' }],
 };
 function view(override = {}) {
@@ -39,7 +39,7 @@ function view(override = {}) {
       assert.equal(init.redirect, 'error');
       const body = init.body ? JSON.parse(init.body) : null;
       calls.push(body);
-      if (body?.action === 'describe') return Response.json({ scope: ['workspace.write'] });
+      if (body?.action === 'describe') return Response.json({ scope: ['workspace.write', 'expenses.submit'] });
       if (body?.action === 'allow') return Response.json({ redirectTo: 'https://example.org/done' });
       return Response.json(body?.action === 'issue' ? { secret: 'once' } : data);
     },
@@ -100,6 +100,8 @@ test('old approval and connection handles cannot target a new login with matchin
   const v = view();
   await v.client.open();
   const { items, pending } = v.state.connections;
+  assert.deepEqual(items[0].scopes, data.grants[0].scope);
+  assert.deepEqual(items[1].scopes, data.tokens[0].scopes);
   assert.equal(items[0].canWrite, true);
   assert.equal(items[0].canIssue, true);
   assert.equal(items[1].canWrite, false);
@@ -120,6 +122,7 @@ test('consent stays separate and a changed session cannot receive a redirect', a
   const v = view();
   await v.client.open('#%3Fclient_id%3Ddemo');
   assert.equal(v.state.connections, null);
+  assert.deepEqual(v.state.consent.requestedScopes, ['workspace.write', 'expenses.submit']);
   assert.equal(v.state.consent.canWrite, true);
   const result = v.client.decide(true);
   v.leave();

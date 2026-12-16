@@ -57,15 +57,18 @@ for (const mode of ['legacy', 'limited']) test('Workers OAuth Provider issues an
   };
   const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
   const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
-  async function issue(bearer, scopes) {
+  const selection = mode === 'legacy' ? { restriction: 'limited' } : {};
+  async function issue(bearer, scopes, selected = selection) {
     return fetch('/mcp/tokens', {
       method: 'POST',
       headers: { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' },
-      body: JSON.stringify({ label: 'inventory', expiresAt: Date.now() + 60000, scopes }),
+      body: JSON.stringify({ label: 'inventory', expiresAt: Date.now() + 60000, scopes, ...selected }),
     });
   }
   assert.equal((await issue(next.access_token, ['mcp.access', 'inventory.write'])).status, 403);
   assert.equal((await issue(next.access_token, ['inventory.read'])).status, 403);
+  if (mode === 'legacy')
+    assert.equal((await issue(next.access_token, ['mcp.access', 'inventory.read'], {})).status, 403);
   const delegated = await issue(next.access_token, ['mcp.access', 'inventory.read']);
   assert.equal(delegated.status, 201, delegated.status === 201 ? '' : await delegated.text());
   const { secret } = await delegated.json();
@@ -87,7 +90,7 @@ for (const mode of ['legacy', 'limited']) test('Workers OAuth Provider issues an
       ['stock'],
     );
     const call = await client.callTool({ name: 'stock', arguments: {} });
-    assert.deepEqual(JSON.parse(call.content[0].text), { user: 'alice', tenant: mode === 'limited' ? 'limited' : 'shop' });
+    assert.deepEqual(JSON.parse(call.content[0].text), { user: 'alice', tenant: mode === 'legacy' && credential === next.access_token ? 'shop' : 'limited' });
     await assert.rejects(client.callTool({ name: 'reserve', arguments: {} }));
   }
   const kv = await mf.getKVNamespace('OAUTH_KV');
@@ -350,8 +353,44 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   assert.match(missing.headers.get('www-authenticate'), /Bearer error="insufficient_scope", scope="workspace.read catalog.detail", resource_metadata="https:/);
   assert.equal((await challenge(initial.access_token, 'list')).status, 404);
   assert.equal((await challenge(initial.access_token, 'private')).status, 404);
+  // A real MCP call cannot dispatch until both consent and the exact app approval exist.
+  let bearer = initial.access_token, challengeHeader;
+  const client = new Client({ name: 'app', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(resource), {
+    fetch: async (_, init) => {
+      const headers = new Headers(init.headers);
+      headers.set('authorization', 'Bearer ' + bearer);
+      headers.set('test-restricted', '1');
+      headers.set('test-catalog', '1');
+      const response = await fetch(path, { ...init, headers });
+      if (response.status === 403) challengeHeader = response.headers.get('www-authenticate');
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    },
+  }));
+  const inputToReserve = { sku: 'red', qty: 2 };
+  const reserve = () => client.callTool({ name: 'reserve', arguments: inputToReserve });
+  const writes = async () => (await fetch(path, { headers: {
+    authorization: 'Bearer ' + bearer, 'test-restricted': '1', 'test-writes': '1',
+  } })).json();
+  await assert.rejects(reserve());
+  assert.match(challengeHeader, /scope="workspace.read workspace.write catalog.detail"/);
+  assert.deepEqual(await writes(), []);
+  const upgrade = specific.replace('catalog.read', 'catalog.read+catalog.detail');
+  const allowed = await manage({ action: 'allow', query: upgrade, restriction: 'inventory' }, { 'test-restricted': '1' });
+  const upgradeCode = new URL((await allowed.json()).redirectTo).searchParams.get('code');
+  const upgraded = await token({ grant_type: 'authorization_code', code: upgradeCode, code_verifier, redirect_uri });
+  bearer = upgraded.access_token;
+  assert.equal((await reserve()).structuredContent.status, 'confirmation_required');
+  assert.deepEqual(await writes(), []);
+  const pendingOrder = (await (await manage()).json()).pending.find(p => p.input.sku === 'red');
+  assert.deepEqual(pendingOrder.input, inputToReserve);
+  assert.equal((await manage({ action: 'approve', id: pendingOrder.id })).status, 200);
+  assert.equal((await reserve()).structuredContent.status, 'completed');
+  assert.deepEqual(await writes(), [inputToReserve]);
+
   const selection = { qty: 4, target: { id: 10, sku: 'red' } };
-  assert.deepEqual(await (await call(initial.access_token, selection)).json(), { approved: false });
+  assert.deepEqual(await (await call(bearer, selection)).json(), { approved: false });
   const item = (await (await manage()).json()).pending.find((p) => p.input.qty === 4);
   assert.equal(item.description, 'Reserve stock');
   assert.equal((await manage({ action: 'approve', id: item.id })).status, 200);
@@ -359,7 +398,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     await manage({ action: 'issue', requestId: crypto.randomUUID(), write: true, label: 'second' })
   ).json();
   assert.deepEqual(await (await call(otherKey.secret, selection)).json(), { approved: false });
-  const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
+  const next = await token({ grant_type: 'refresh_token', refresh_token: upgraded.refresh_token });
   assert.equal((await call(next.access_token)).status, 200);
   assert.deepEqual(await (await call(next.access_token, { target: { sku: 'red', id: 10 }, qty: 4 })).json(), {
     approved: true,

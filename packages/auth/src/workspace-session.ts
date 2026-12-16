@@ -44,6 +44,7 @@ function connections({
         kind: 'grant' as const,
         id,
         label: clientId,
+        scopes: scope,
         ...capabilities(scope),
       })),
       ...tokens.map(({ id, label, expiresAt, lastUsedAt, scopes, restriction }) => ({
@@ -53,6 +54,7 @@ function connections({
         label,
         expiresAt,
         ...(lastUsedAt !== undefined && { lastUsedAt }),
+        scopes,
         ...capabilities(scopes),
       })),
     ],
@@ -204,7 +206,7 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
         if (listMode) return await refresh();
         query = decodeURIComponent(fragment.slice(1));
         const { clientName, clientId, redirectUri, scope, choices } = await request<
-          Omit<WorkspaceConsent, 'canIssue' | 'canWrite'> & { scope: string[] }
+          Omit<WorkspaceConsent, 'canIssue' | 'canWrite' | 'requestedScopes'> & { scope: string[] }
         >({ action: 'describe', query });
         if (current())
           publish({
@@ -213,7 +215,7 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
               clientId,
               redirectUri,
               ...(choices !== undefined && { choices }),
-              ...(choices !== undefined && { requestedScopes: scope }),
+              requestedScopes: scope,
               ...capabilities(scope),
             },
           });

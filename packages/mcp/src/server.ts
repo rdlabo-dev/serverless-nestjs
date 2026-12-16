@@ -10,13 +10,17 @@ import type {
   ServerOptions,
 } from './contracts.js';
 import {
+  acceptedContent,
+  inputRequired,
+  CLIENT_CAPABILITIES_META_KEY,
+  type ClientCapabilities,
   createMcpHandler,
   ProtocolError,
   ProtocolErrorCode,
   Server,
   type Tool,
 } from '@modelcontextprotocol/server';
-import { bounded, failure, result } from './result.js';
+import { bounded, failure, publicSchema, result } from './result.js';
 
 type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
   auth?: never;
@@ -63,6 +67,25 @@ function validAccess({ context, permissions, allowedTools }: {
     : Array.isArray(permissions) && allowedTools === undefined);
 }
 
+// The adapter does not forward argument values in HTTP headers. Only visit
+// schema nodes, preserving user property names, defaults and examples.
+function inputSchema(parameters: object): Tool['inputSchema'] {
+  const schema = structuredClone(parameters);
+  function visit(node: unknown) {
+    if (!node || typeof node !== 'object') return;
+    Reflect.deleteProperty(node, 'x-mcp-header');
+    for (const [key, child] of Object.entries(node)) {
+      if (['properties', 'patternProperties', 'dependentSchemas', '$defs', 'definitions'].includes(key)) {
+        Object.values(child ?? {}).forEach(visit);
+      } else if (!['default', 'examples', 'example', 'const', 'enum'].includes(key)) {
+        visit(child);
+      }
+    }
+  }
+  visit(schema);
+  return schema as Tool['inputSchema'];
+}
+
 function buildServer<T extends PortableTools>(
   options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
 ) {
@@ -71,14 +94,22 @@ function buildServer<T extends PortableTools>(
   const { name, version, maxResultBytes = 1048576 } = options;
   if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < 256)
     throw new RangeError('maxResultBytes must be at least 256');
+  const { maxCallsPerSecond = 100 } = options;
+  if (!Number.isSafeInteger(maxCallsPerSecond) || maxCallsPerSecond < 1)
+    throw new RangeError('maxCallsPerSecond must be a positive safe integer');
+  // Keep only the last N admissions, including concurrent and batched calls.
+  const admitted: number[] = [];
+  let oldest = 0;
   const origins = new Set(options.allowedOrigins);
   const catalog = bindTools(options.tools, { auth }).map(
-    ({ name, description, kind, parameters, execute, permits }) => {
+    ({ name, description, kind, parameters, outputSchema, execute, permits }) => {
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const hints = options.annotations?.[name as keyof T & string];
       const tool: Tool = {
         name,
         description,
-        inputSchema: parameters as Tool['inputSchema'],
+        inputSchema: inputSchema(parameters),
+        outputSchema: publicSchema(outputSchema, kind === ToolKind.Action),
         annotations: { ...hints, readOnlyHint: kind !== ToolKind.Action },
       };
       return { tool, execute, permits, kind };
@@ -121,6 +152,15 @@ function buildServer<T extends PortableTools>(
             if (challenge && catalog.some(entry => entry.tool.name === params.name)) denied = params.name;
             throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
           }
+          const responses = mcpReq.inputResponses;
+          if (operation.kind === ToolKind.Action && (responses || mcpReq.droppedInputResponseKeys?.length) &&
+              acceptedContent(responses, 'approval')?.recheck !== true)
+            return failure('Approval check cancelled. No action taken.');
+          const now = performance.now();
+          if (admitted.length === maxCallsPerSecond && now - admitted[oldest]! < 1000)
+            return failure('Tool call rate limit reached. Try again later.');
+          admitted[oldest] = now;
+          oldest = (oldest + 1) % maxCallsPerSecond;
           const abortSignal = AbortSignal.any([request.signal, mcpReq.signal]);
           let invalid: string[] | undefined;
           let dispatched = false;
@@ -142,23 +182,38 @@ function buildServer<T extends PortableTools>(
               },
             });
             abortSignal.throwIfAborted();
+            // The client may request a recheck. Only the host can consume an approval.
+            const envelope = mcpReq.envelope as Record<string, ClientCapabilities> | undefined;
+            if (!responses && operation.kind === ToolKind.Action &&
+                envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation?.form &&
+                value && typeof value === 'object' && 'status' in value && value.status === 'confirmation_required') {
+              return inputRequired({ inputRequests: {
+                approval: inputRequired.elicit({
+                  message: 'Review ' + operation.tool.name + ' in the app. Check again after approving there.',
+                  requestedSchema: { type: 'object', properties: {
+                    recheck: { type: 'boolean', title: 'Check for approval in the app' },
+                  }, required: ['recheck'] },
+                }),
+              } });
+            }
             const output = invalid
               ? failure(
                   invalid.length
                     ? 'Invalid arguments. Check ' + invalid.join(', ') + '.'
                     : 'Invalid arguments. Check the tool input schema.',
                 )
-              : result(value);
+              : result(value, !envelope);
             return bounded(
-              server.projectCallToolResult(output, undefined),
+              server.projectCallToolResult(output, operation.tool.outputSchema),
               maxResultBytes,
               operation.kind === ToolKind.Action,
             );
           } catch {
-            if (dispatched) return {
-              ...failure('Action outcome unknown. Check the operation status before retrying.'),
-              structuredContent: { status: 'outcome_unknown' },
-            };
+            if (dispatched) {
+              const unknown = result({ status: 'outcome_unknown' });
+              unknown.content.unshift({ type: 'text', text: 'Action outcome unknown. Check the operation status before retrying.' });
+              return { ...unknown, isError: true };
+            }
             return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
           }
         });

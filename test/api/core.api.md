@@ -3786,6 +3786,7 @@ export declare function approvedAction<T extends object, R, I extends object = o
 };
 
 // tools/registry.d.ts
+import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { type ToolInput, type ArgumentsOf } from './input.js';
 import { pageToolResult } from './result-page.js';
@@ -3794,6 +3795,7 @@ import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
 import { bindOperation, ToolKind, type Operation } from './define.js';
+export declare const publicOutput: unique symbol;
 export declare const bind: unique symbol;
 export declare const actionDefinition: unique symbol;
 export type PortableAction<C extends object> = ToolOperation<C, false> & {
@@ -3837,6 +3839,7 @@ export interface AgentOperation<C extends object = object, Protected extends boo
 }
 export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> extends AgentOperation<C, Protected> {
     readonly [delegated]?: never;
+    readonly [publicOutput]?: StandardSchemaV1;
 }
 export type AgentTools = Record<string, AgentOperation<never>>;
 export type PortableTools = Record<string, ToolOperation<never>>;
@@ -3895,6 +3898,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     description: string;
     parameters: object;
     permissions: readonly string[] | undefined;
+    outputSchema: Record<string, unknown> | undefined;
     permits: (granted?: readonly string[]) => boolean;
     execute(args: unknown, options: Omit<ToolContext<C>, "toolCallId"> & {
         calendar?: CalendarOptions;

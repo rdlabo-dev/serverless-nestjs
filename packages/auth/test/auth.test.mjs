@@ -93,6 +93,7 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
       async verify(token, audience) {
         assert.equal(audience, resource);
         if (token === 'error') throw Error('private');
+        if (token === 'expired') return { principal, credentialVersion: '1', scopes: [], expiresAt: 1 };
         return token === 'ai_pat_opaque'
           ? { principal, credentialVersion: '1', scopes: ['inventory.read'] }
           : null;
@@ -105,12 +106,19 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
     authorization_servers: [issuer],
     bearer_methods_supported: ['header'],
   });
+  assert.equal((await auth.authenticate(new Request(resource))).status, 401);
+  const malformed = await auth.authenticate(request('one two'));
+  assert.equal(malformed.status, 400);
+  assert.match(malformed.headers.get('www-authenticate'), /invalid_request/);
   const response = await auth.authenticate(request('unknown'));
   assert.equal(response.status, 401);
   assert.equal(
     response.headers.get('www-authenticate'),
     'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/mcp"',
   );
+  const expired = await auth.authenticate(request('expired'));
+  assert.equal(expired.status, 401);
+  assert.equal(expired.headers.get('www-authenticate'), response.headers.get('www-authenticate'));
   assert.equal((await auth.authenticate(request('ai_pat_opaque'))).status, 403);
   assert.equal((await auth.authenticate(request('error'))).status, 503);
 });
@@ -287,67 +295,68 @@ test('registration fixes the permission vocabulary while grants stay live', asyn
   assert.equal(reads, 1);
 });
 
-for (const [domain, ids] of [
-  ['projects', ['A', 'B']],
-  ['rooms', ['101', '202']],
-  ['tables', ['red', 'blue']],
-]) {
-  test(domain + ' restrict PAT, OAuth and child tokens through the common policy', async () => {
-    const { storage } = fixture();
-    const permissions = [domain + '.read', 'tokens.issue'];
-    const authorize = async () => ({ context: { ids }, permissions, accessVersion: '1' });
-    const restrictions = {
-      apply(ctx, value) {
-        const subset = value.split(',');
-        return subset.every((id) => ctx.ids.includes(id)) ? { ids: subset } : null;
-      },
-      contains: (parent, child) => child.split(',').every((id) => parent.split(',').includes(id)),
-    };
-    const scopes = [permissions[0]];
-    const restriction = ids[0];
-    const identity = {
-      principal,
-      clientId: 'app',
-      grantId: 'grant',
-      scopes: permissions,
-      credentialVersion: '1',
-      expiresAt: Date.now() + 600000,
-      restriction,
-    };
-    const options = {
-      resource,
-      storage,
-      authorize,
-      activeScopes: async () => permissions,
-      oauth: { issuer: 'https://id.example', verify: async () => identity },
-    };
-    const auth = createAuth({ ...options, restrictions });
-    await assert.rejects(auth.tokens.issue({ ...input, scopes }));
-    const legacy = await createAuth(options).tokens.issue({ ...input, scopes });
-    assert.deepEqual((await auth.authenticate(request(legacy.secret))).context, { ids });
-    const token = await auth.tokens.issue({ ...input, scopes, restriction });
-    const read = async (key) => (await auth.authenticate(request(key))).context;
-    assert.deepEqual(await read(token.secret), { ids: [restriction] });
-    assert.deepEqual(await read('oauth'), { ids: [restriction] });
-    const plain = createAuth(options);
-    assert.equal((await plain.authenticate(request(token.secret))).status, 403);
-    await assert.rejects(plain.tokens.issue({ ...input, scopes, restriction }));
-    await assert.rejects(auth.tokens.issue({ ...input, scopes, restriction: 'unknown' }));
-    const child = (value) =>
-      auth.issueToken(
-        new Request(resource + '/tokens', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer oauth' },
-          body: JSON.stringify({ label: 'child', expiresAt: Date.now() + 30000, scopes, restriction: value }),
-        }),
-      );
-    assert.equal((await child(ids[1])).status, 403);
-    identity.restriction = ids.join(',');
-    const issued = await child(ids[1]);
-    assert.equal(issued.status, 201);
-    assert.deepEqual(await read((await issued.json()).secret), { ids: [ids[1]] });
-  });
-}
+test('new personal tokens require a valid selection even under a legacy OAuth grant', async () => {
+  const ids = ['A', 'B'];
+  const { rows, storage } = fixture();
+  const permissions = ['projects.read', 'tokens.issue'];
+  const authorize = async () => ({ context: { ids }, permissions, accessVersion: '1' });
+  const restrictions = {
+    apply(ctx, value) {
+      const subset = value.split(',');
+      return subset.every((id) => ctx.ids.includes(id)) ? { ids: subset } : null;
+    },
+    contains: (parent, child) => child.split(',').every((id) => parent.split(',').includes(id)),
+  };
+  const scopes = [permissions[0]];
+  const restriction = ids[0];
+  const identity = {
+    principal,
+    clientId: 'app',
+    grantId: 'grant',
+    scopes: permissions,
+    credentialVersion: '1',
+    expiresAt: Date.now() + 600000,
+    restriction,
+  };
+  const options = {
+    resource,
+    storage,
+    authorize,
+    activeScopes: async () => permissions,
+    oauth: { issuer: 'https://id.example', verify: async () => identity },
+  };
+  const auth = createAuth({ ...options, restrictions });
+  await assert.rejects(auth.tokens.issue({ ...input, scopes }));
+  const legacy = await createAuth(options).tokens.issue({ ...input, scopes });
+  assert.deepEqual((await auth.authenticate(request(legacy.secret))).context, { ids });
+  const token = await auth.tokens.issue({ ...input, scopes, restriction });
+  const read = async (key) => (await auth.authenticate(request(key))).context;
+  assert.deepEqual(await read(token.secret), { ids: [restriction] });
+  assert.deepEqual(await read('oauth'), { ids: [restriction] });
+  const plain = createAuth(options);
+  assert.equal((await plain.authenticate(request(token.secret))).status, 403);
+  await assert.rejects(plain.tokens.issue({ ...input, scopes, restriction }));
+  await assert.rejects(auth.tokens.issue({ ...input, scopes, restriction: 'unknown' }));
+  const child = (value) =>
+    auth.issueToken(
+      new Request(resource + '/tokens', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer oauth' },
+        body: JSON.stringify({ label: 'child', expiresAt: Date.now() + 30000, scopes, restriction: value }),
+      }),
+    );
+  assert.equal((await child(ids[1])).status, 403);
+  identity.restriction = ids.join(',');
+  const issued = await child(ids[1]);
+  assert.equal(issued.status, 201);
+  assert.deepEqual(await read((await issued.json()).secret), { ids: [ids[1]] });
+  delete identity.restriction;
+  assert.deepEqual(await read('oauth'), { ids });
+  const before = rows.size;
+  assert.equal((await child()).status, 403);
+  assert.equal(rows.size, before);
+  assert.equal((await child(ids[0])).status, 201);
+});
 
 test('the typed restriction contract validates stored values and rejects unproven subsets', async () => {
   const { defineRestrictions } = await import('@agent-inside/auth/client');

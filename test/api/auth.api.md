@@ -118,6 +118,7 @@ interface Capabilities {
 export type WorkspaceConnection = Capabilities & {
     id: string;
     label: string;
+    scopes: readonly string[];
 } & ({
     kind: 'grant';
 } | {
@@ -142,7 +143,7 @@ export interface WorkspaceConnections {
     pending: readonly WorkspaceApproval[];
 }
 export interface WorkspaceConsent extends Capabilities {
-    requestedScopes?: readonly string[];
+    requestedScopes: readonly string[];
     choices?: unknown;
     clientId: string;
     clientName: string;

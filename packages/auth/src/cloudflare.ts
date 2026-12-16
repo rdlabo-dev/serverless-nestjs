@@ -60,6 +60,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   const routes = resourceRoutes(resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
+  const challenge = 'Bearer resource_metadata="' + new URL(routes.resourceMetadata, resource).href + '"';
   const required = provider.requiredScopes ?? [];
   if (configure && required.includes('tokens.issue'))
     throw new TypeError('Personal tokens cannot require tokens.issue');
@@ -151,7 +152,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
             if (!auth.userId || !issuer) return new Response('Forbidden', { status: 403 });
             return await issuer.delegate(request, identity, required);
           }
-          const access = await grant(policy(env), identity, required);
+          const access = await grant(policy(env), identity, challenge, required);
           if (access instanceof Response) return access;
           return mcp.handle(request, { ...access, identity });
         } catch {

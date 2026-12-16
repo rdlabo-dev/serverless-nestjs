@@ -75,7 +75,7 @@ app.all('/mcp', requireMcpAuth, (c) => {
   `allowedOrigins` match, e.g. `allowedOrigins: ['https://app.example.com']`.
   Clients without that header still need authentication. Configure CORS in your app.
 - Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
-  content plus JSON text. Strings are plain text. Other JSON values become JSON text.
+  content plus JSON text. See [wire behavior](#wire-behavior) for other values and compatibility.
 - Set `approval` on every `ToolKind.Action`. Supply a read-only `preview` when approval
   is required or depends on the input. Without a matching [host approval](#host-approval),
   required actions return `confirmation_required`. The server adds no preview tool.
@@ -129,6 +129,47 @@ of the same request resolves the same principal and tenant, and reject revoked
 credentials. Manual hosts must refresh access themselves. Recheck ownership and
 permissions in the business transaction, enforce `expectedVersion`, and deduplicate
 writes using `idempotencyKey`. Reconcile uncertain outcomes before retrying.
+
+## Wire behavior
+
+Follow [MCP Tools 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+
+**Server requirements.** Validate inputs and enforce access on each call.
+Reuse a server instance across requests. Its default limit is 100 visible
+tool calls per rolling second across callers, including calls in batches.
+Set `maxCallsPerSecond` to a positive integer to match local capacity.
+Excess calls return `isError` before validation, approval consumption or dispatch.
+Apply tenant and account quotas at the gateway for distributed deployments.
+A local counter cannot coordinate processes, isolates or recreated servers.
+Only return intended public data from a Read. A host can use a stripping
+output schema for field selection. The adapter bounds results, rejects
+non-finite numbers and keeps private errors out of tool responses.
+
+**Recommendations.** MCP registration requires case-sensitive names matching
+`[A-Za-z0-9._-]{1,128}`. Rename incompatible keys before upgrading the MCP
+adapter. List order follows registration. The server omits optional
+`x-mcp-header` annotations so arguments stay in the request body.
+Do not put secrets in tool descriptions, schema examples or output.
+
+**Optional features.** JSON values including arrays, primitives and null
+are returned as structured content with JSON text. Legacy clients receive
+the SDK's object wrapper for non-object results and retain plain string text.
+Define `outputSchema` on the portable tool once. The adapter publishes the
+JSON output shape when available. Validation-only schemas, unrepresentable
+transforms, guarded reads with alternative results and automatic paging may
+omit it. Simple object action projections include the runtime status and
+receipt-only alternatives for pending, omitted or uncertain results.
+A private action return value is never a public output schema.
+
+**App guarantees.** For 2026 clients advertising form elicitation, a pending
+action can return `input_required` with an `elicitation/create` request.
+Review and approve the exact change in the app. Accepting the form only asks
+the host to check again. Declining or cancelling stops this attempt. Without
+a matching receipt the action stays pending. Other clients receive
+`confirmation_required`. Preview revisions, one-use approval and write
+deduplication remain application responsibilities. No approval secret,
+preview or private revision travels through the form.
 
 ## Bound tool results
 

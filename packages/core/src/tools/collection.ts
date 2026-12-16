@@ -3,7 +3,7 @@ import { requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import { bindTools, tool, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
+import { bindTools, tool, publicOutput, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
 import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { inspectAction } from './preview.js';
@@ -201,6 +201,8 @@ export function ownedCatalog<C extends object>(
         ...(project && { toModelOutput: project }),
       });
     }
+    const output = (source as ToolOperation)[publicOutput];
+    if (output) tools[name] = Object.freeze({ ...tools[name]!, [publicOutput]: output });
     rules.push(rule);
   }
   return {
