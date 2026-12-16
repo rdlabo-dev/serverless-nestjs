@@ -1,0 +1,147 @@
+use super::*;
+
+fn inventory() -> Turn {
+    start(
+        5,
+        r#"[
+      {"name":"stock","kind":"read","fields":{"sku":"string"}},
+      {"name":"reserve","kind":"action","fields":{"sku":"string"}}
+    ]"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn reply_only_survives_retries_and_cannot_reopen_tools() {
+    for verdict in ["clarify", "blocked"] {
+        let mut turn = inventory();
+        turn.advance(Value::Null).unwrap();
+        let answer = json!({"text":"Which wine?"});
+        turn.advance(answer.clone()).unwrap();
+        for response in [verdict, "retry"] {
+            let request = turn.advance(json!(response)).unwrap();
+            assert_eq!(request["generate"]["tools"], json!([]));
+            turn.advance(answer.clone()).unwrap();
+        }
+        assert_eq!(
+            turn.advance(json!("lookup")).unwrap(),
+            json!({"stop":"max_steps"})
+        );
+    }
+}
+
+#[test]
+fn reject_writes_even_if_the_model_ignores_the_repair() {
+    for verdict in ["clarify", "blocked", "lookup"] {
+        let mut turn = inventory();
+        turn.advance(Value::Null).unwrap();
+        turn.advance(json!({"text":"12"})).unwrap();
+        turn.advance(json!(verdict)).unwrap();
+        if verdict == "lookup" {
+            let next = turn.advance(json!({"text":"12"})).unwrap();
+            assert_eq!(next["generate"]["tools"], json!(["stock"]));
+            assert_eq!(next["generate"]["tier"], "reasoning");
+        }
+        let write = json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]});
+        assert!(turn.advance(write).is_err());
+    }
+}
+
+#[test]
+fn malformed_approval_receipts_close_the_turn() {
+    for receipt in [
+        r#"[true,null,null]"#,
+        r#"{"value":false,"value":true}"#,
+        "true",
+    ] {
+        let mut turn = inventory();
+        turn.step_json(r#"{"value":null}"#).unwrap();
+        turn.step_json(r#"{"value":{"calls":[{"name":"reserve","args":{"sku":"red"}}]}}"#)
+            .unwrap();
+        let approval = turn.step_json(r#"{"value":"accept"}"#).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&approval).unwrap()["approve"]["name"],
+            "reserve"
+        );
+        assert_eq!(turn.step_json(receipt).unwrap_err(), "invalid receipt");
+        assert_eq!(
+            turn.step_json(r#"{"value":true}"#).unwrap_err(),
+            "closed turn"
+        );
+    }
+}
+
+#[test]
+fn review_never_approves_a_write() {
+    for decision in [
+        Value::Null,
+        json!(false),
+        json!(1),
+        json!("true"),
+        json!({"approved":true}),
+    ] {
+        let mut turn = inventory();
+        let call = json!({"name":"reserve","args":{"sku":"red"}});
+        turn.advance(Value::Null).unwrap();
+        turn.advance(json!({"calls":[call]})).unwrap();
+        assert_eq!(
+            turn.advance(json!("accept")).unwrap(),
+            json!({"approve":call})
+        );
+        assert_eq!(
+            turn.advance(decision).unwrap(),
+            json!({"stop":"confirmation_required"})
+        );
+        assert!(turn.advance(json!(true)).is_err());
+    }
+}
+
+#[test]
+fn a_write_receipt_closes_the_turn_even_if_malformed() {
+    for receipt in [json!(["Reserved red."]), Value::Null] {
+        let mut turn = inventory();
+        turn.advance(Value::Null).unwrap();
+        turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]}))
+            .unwrap();
+        let approval = turn.advance(json!("accept")).unwrap();
+        let dispatch = turn.advance(json!(true)).unwrap();
+        assert_eq!(dispatch, json!({"execute":[approval["approve"]]}));
+        assert_eq!(turn.advance(receipt.clone()).is_ok(), receipt.is_array());
+        assert!(turn.advance(Value::Null).is_err());
+    }
+}
+
+#[test]
+fn reject_positional_calls_and_ambiguous_tools() {
+    assert!(start(
+        1,
+        r#"[
+        {"name":"stock","kind":"read","fields":{}},
+        {"name":"stock","kind":"action","fields":{}}
+    ]"#
+    )
+    .is_err());
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    assert!(turn
+        .advance(json!({"calls":[["stock", {"sku":"red"}]]}))
+        .is_err());
+}
+
+#[test]
+fn reject_mixed_or_duplicate_batches_before_review() {
+    for name in ["reserve", "stock"] {
+        let mut turn = start(
+            5,
+            r#"[
+          {"name":"stock","kind":"read","fields":{"sku":"string","qty":"integer"}},
+          {"name":"reserve","kind":"action","fields":{"sku":"string","qty":"integer"}}
+        ]"#,
+        )
+        .unwrap();
+        turn.advance(Value::Null).unwrap();
+        let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
+                                    {"name":name,"args":{"qty":2,"sku":"red"}}]});
+        assert!(turn.advance(batch).is_err());
+    }
+}
