@@ -265,6 +265,34 @@ the [conformance suite](../../test/README.md) as regression checks.
 These fixed proposals cannot measure live accuracy or latency. Answer text streaming,
 settlement, persisted conversation history and read recovery remain outside the probe.
 
+## Context and corrections
+
+The private Workers adapter accepts the same authorized text pairs in
+`prior` as Python. Rust chooses complete pairs under the 16 KiB dialogue
+budget. Read results have a separate 16 KiB budget. Each binding reports
+the UTF-8 byte length of its compact JSON output before Rust allocates
+space. Python uses unescaped Unicode. Newer results take
+precedence and omitted results carry an explicit notice. A page with
+`restarted: true`, a string `text`, a nullable string `nextCursor` and
+a nonempty input cursor hides older pages of the same tool and query
+from generation and review. The host retains the original audit records.
+After a context overflow, Rust can further reduce visible results for
+generation while review retains the original budgeted view.
+
+Supply a `steering` queue in Workers or Python. Its synchronous `peek()`
+returns a nonempty correction from the same authorized user without
+removing it, or null or None when empty. Its synchronous `ack(text)`
+removes that correction only once the next generation accepts it.
+At the step or token limit, stale work stops and the correction stays
+queued for the next turn. The host polls after successful provider
+responses and read batches, before Rust accepts their receipts. Rust
+appends the correction to the question, drops the pending proposal and
+current read evidence, and allows a fresh lookup. Usage and generation
+limits do not reset. Steering closes before approval, claim, execution
+of a write or reconciliation. Keep later input for a new turn. When
+recovering a journaled write use the question at claim time, including
+corrections separated by newlines.
+
 ## Progress and interruption
 
 For an offline example see [stream.test.mjs](stream.test.mjs). The private

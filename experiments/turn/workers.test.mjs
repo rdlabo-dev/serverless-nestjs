@@ -507,3 +507,75 @@ test('optional filters, nullable dates and nested enum arrays survive correction
   assert.deepEqual(seen, [first.args, { filters: [{ state: 'pending', day: 0 }], note: 'lunch' }]);
   assert.deepEqual(reviewed, seen);
 });
+
+test('a restarted page replaces only its query in generation and review', async () => {
+  const inputs = [], reviews = [];
+  const pages = defineTool({
+    name:'pages', description:'Page', inputSchema:z.strictObject({ sku:z.string(), cursor:z.string() }),
+    execute({ sku, cursor }) {
+      return { text:cursor ? 'fresh' : sku, nextCursor:cursor ? null : 'a', restarted:!!cursor };
+    },
+  });
+  const steps = [{ calls:['stale','other'].map(sku=>({ name:'pages', args:{ sku, cursor:'' } })) },
+    {name:'pages',args:{sku:'stale',cursor:'a'}}, {text:'fresh'}];
+  const provider = replay({
+    next(body) { inputs.push(body.input); return steps.shift(); },
+    review(_, { state }) { reviews.push(state.messages); return 'accept'; },
+  }, true);
+  await direct({ provider, tools:{pages}, question:'Pages?', signal:new AbortController().signal,
+    limits:{maxSteps:3,maxParallelReads:2} });
+  for (const messages of [inputs.at(-1), reviews.at(-1)])
+    assert.deepEqual(JSON.parse(messages.at(-1).content).evidence.map(row=>row.result.text), ['other','fresh']);
+});
+
+test('a correction during review discards the answer and permits a fresh read', async () => {
+  let count = 0, pending;
+  const inputs = [];
+  const stock = defineTool({name:'stock', description:'Count', inputSchema:z.strictObject({}), execute:()=>++count});
+  const read = { name:'stock', args:{} };
+  const steps = [read,{text:'1'},read,{text:'2'}];
+  const provider = replay({
+    next(body) { inputs.push(body.input); return steps.shift(); },
+    review(p) { if (p.answer === '1') pending='Check again'; return 'accept'; },
+  }, true);
+  const result=await direct({provider,tools:{stock},question:'Stock?',signal:new AbortController().signal,
+    limits:{maxSteps:4},steering:{peek:()=>pending, ack(text){assert.equal(text,pending); pending=undefined;}}});
+  assert.equal(result.text,'2');
+  assert.equal(pending, undefined);
+  assert.deepEqual(inputs[2].filter(m=>m.role==='user'),[{role:'user',content:'Stock?\nCheck again'}]);
+});
+
+test('the output budget uses actual Workers JSON bytes, including long decimal notation', async () => {
+  const raw = Array(900).fill(1e20);
+  const stock = defineTool({ name:'stock', description:'Count', inputSchema:z.strictObject({}), execute:()=>raw });
+  const inputs = [], reviews = [];
+  const provider = replay({
+    next(body) {
+      inputs.push(body.input);
+      return inputs.length === 1 ? { name:'stock', args:{} } : { text:'Incomplete' };
+    },
+    review(_, { state }) { reviews.push(state.messages); return 'accept'; },
+  }, true);
+  await direct({ provider, tools:{ stock }, question:'Stock?', signal:new AbortController().signal, limits:{ maxSteps:2 } });
+  for (const messages of [inputs.at(-1), reviews.at(-1)]) {
+    const result = JSON.parse(messages.at(-1).content).evidence[0].result;
+    assert.equal(result.outputOmitted, true);
+    assert.equal(result.originalBytes, 19801);
+  }
+});
+
+test('a correction at the step or token cap prevents completion and remains queued', async () => {
+  for (const [limits, stop] of [[{maxSteps:1}, 'max_steps'], [{maxSteps:2,maxTokens:69}, 'budget_exceeded']]) {
+    const queue = [];
+    const steering = { peek:()=>queue[0], ack:()=>queue.shift() };
+    const provider = replay({
+      next:()=>({ text:'stale' }),
+      review() { queue.push('Correction'); return 'accept'; },
+    }, true);
+    const result = await direct({ provider, tools:{}, question:'Stock?', signal:new AbortController().signal,
+      limits, steering });
+    assert.equal(result.errorCode, stop);
+    assert.equal(result.text, undefined);
+    assert.deepEqual(queue, ['Correction']);
+  }
+});

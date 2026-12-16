@@ -8,6 +8,11 @@ pub struct Dialogue {
 }
 
 impl Dialogue {
+    pub fn extend(&mut self, text: &str) {
+        self.question.push('\n');
+        self.question.push_str(text);
+    }
+
     // Core's default packed text budget. Reserve the current question,
     // then prepend whole user/assistant pairs from newest to oldest.
     pub fn recent(&self) -> &[[String; 2]] {

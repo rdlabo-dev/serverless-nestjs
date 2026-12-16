@@ -23,6 +23,9 @@ impl Turn {
                     request["totalTokens"] = json!(self.usage.tokens);
                     request["cost"] = json!(self.usage.cost());
                 }
+                if self.steerable() {
+                    request["steerable"] = json!(true);
+                }
                 Ok(request.to_string())
             }
             Err(error) => {
