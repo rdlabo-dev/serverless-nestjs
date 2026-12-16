@@ -1,6 +1,13 @@
 # Migrate to the unified tool contract
 
-This is one breaking release across the affected packages. Upgrade the packages and application code together. There is no deprecation period, compatibility adapter or intermediate package release.
+## Breaking changes
+
+Chat, structured plans and MCP now share one [tool contract](tool-contract.md).
+Import `tool` from `@agent-inside/core`, declare the kind and choose an
+explicit approval policy for each action.
+
+Upgrade the affected packages and application code together. There is no
+deprecation period, compatibility adapter or intermediate package release.
 
 **Before deployment**, inventory pending approvals and unsettled writes. A legacy confirmation stores a summary and a version. It cannot establish which changes and warnings a person reviewed. Follow the [cutover steps](#cut-over-persisted-operations) before starting new workers.
 

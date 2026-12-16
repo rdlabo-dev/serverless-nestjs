@@ -16,13 +16,7 @@ You can offer the lookup alone, then add a reservation with a
 | [Python](#python) | Build a local wheel from source and register typed functions |
 | [Try it offline](#try-it-offline) | Run chat and MCP with no API key |
 
-## Breaking changes
-
-Application tools now use the same [contract](docs/tool-contract.md) in chat,
-structured plans and MCP. Import `tool` from `@agent-inside/core`, declare
-the kind and choose an explicit approval policy for each action.
-[Upgrade existing tools and pending approvals](docs/tool-migration.md)
-before switching workers.
+[What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
 
 ## First conversation
 
@@ -37,7 +31,9 @@ Install Core in your Node.js server project. The stock example also uses Zod for
 npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-Save this as `first.mjs`, set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on the server and run
+Choose a [model and endpoint](docs/providers/chat-completions.md) that support
+forced function selection and `parallel_tool_calls`. Set `OPENROUTER_API_KEY`
+and `OPENROUTER_MODEL` on the server. Save this as `first.mjs` and run
 `node first.mjs`. **This sends paid requests.** No repository files are needed.
 
 ```js
@@ -71,7 +67,6 @@ if (next.finishReason !== 'completed') throw new Error(next.finishReason);
 console.log(first.text, next.text);
 ```
 
-Choose a [function-calling model](docs/providers/chat-completions.md) with forced function selection.
 Expect **12 bottles** followed by **6 remaining**. The second answer is
 hypothetical. The count is still 12 because the only tool is a read.
 The thread keeps the previous exchange. Give each user their own thread.

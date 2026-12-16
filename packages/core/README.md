@@ -16,9 +16,9 @@ npm install @agent-inside/core 'zod@^4.5.4'
 **Running this example sends paid requests to OpenRouter.** To try it without
 a key, use the [offline examples](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#try-it-offline).
 
-Save this file as `first.mjs`, set `OPENROUTER_API_KEY` and
-`OPENROUTER_MODEL` on the server (choose a model that supports forced function calls)
-and run `node first.mjs`.
+Choose a model and endpoint that support forced function selection and
+`parallel_tool_calls`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on
+the server. Save this file as `first.mjs` and run `node first.mjs`.
 
 ```js
 import { createAgent, tool, ToolKind } from '@agent-inside/core';

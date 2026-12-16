@@ -3,7 +3,8 @@
 [Developer guide](../README.md)
 
 Start with the [direct Chat Completions adapter](chat-completions.md) if
-your endpoint supports forced function calls. If your app already uses an
+your endpoint supports forced function selection and `parallel_tool_calls`.
+If your app already uses an
 AI SDK model, keep it and use the [AI SDK adapter](#ai-sdk). Both paths
 accept the same application tools.
 
