@@ -127,7 +127,7 @@ const deployed = [
 for (const assistant of deployed) {
   const turn = await assistant.startThread().run('red?');
   const display: string = turn.text;
-  const tokens: number = turn.usage.totalTokens;
+  const tokens: number | null = turn.usage.totalTokens;
 }
 
 const directOptions = { provider: direct, tools: { check } } satisfies AgentOptions;
@@ -216,7 +216,7 @@ shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
 
 import { createAgentClient, createReplyDecoder, type ClientResult } from '@agent-inside/core/client';
 const browser = await createAgentClient({ endpoint: '/chat' }).send('red');
-const spent: number = browser.meta.usage.totalTokens;
+const spent: number | null = browser.meta.usage.totalTokens;
 const remaining: number | undefined = browser.meta.budget?.remainingTokens;
 // @ts-expect-error Old structured field names are invalid on a text turn.
 browser.meta.usage.tokens;
@@ -228,7 +228,7 @@ const screenReply: ClientResult<{ message: string }> = await createAgentClient({
 }).send('red');
 // @ts-expect-error A client reply must be a synchronous object.
 createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
-const screenTokens: number | undefined = screenReply.meta.usage?.totalTokens;
+const screenTokens: number | null | undefined = screenReply.meta.usage?.totalTokens;
 
 import { tool as portable } from '@agent-inside/core/tools';
 const publish = portable({

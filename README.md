@@ -28,24 +28,28 @@ before switching workers.
 This example gives an agent one read-only function. The first question needs
 an inventory lookup. The second uses the answer in the same conversation.
 
-Install Core and the OpenRouter dependencies in your Node.js server project.
+Install Core in your Node.js server project. The stock example also uses Zod for input validation.
 
 ```sh
-npm install @agent-inside/core 'ai@^6.0.191' 'zod@^4.5.4' '@openrouter/ai-sdk-provider@^2.9.1' '@openrouter/sdk@^1.4.25'
+npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-Save this as `first.mjs`, set `OPENROUTER_API_KEY` on the server and run
+Save this as `first.mjs`, set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on the server and run
 `node first.mjs`. **This sends paid requests.** No repository files are needed.
 
 ```js
-import { tool, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
-import { openRouter } from '@agent-inside/core/openrouter';
+import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { openAICompatible } from '@agent-inside/core/provider';
 import { z } from 'zod';
 
 const key = process.env.OPENROUTER_API_KEY;
-if (!key) throw new Error('Set OPENROUTER_API_KEY');
-const provider = openRouter(key);
+const id = process.env.OPENROUTER_MODEL;
+if (!key || !id) throw new Error('Set OPENROUTER_API_KEY and OPENROUTER_MODEL');
+const provider = openAICompatible({
+  baseURL: 'https://openrouter.ai/api/v1',
+  apiKey: key,
+  model: id,
+});
 
 const stock = tool({
   kind: ToolKind.Read,
@@ -54,7 +58,7 @@ const stock = tool({
   execute: ({ sku }) => ({ sku, count: sku === 'red' ? 12 : 0 }),
 });
 
-const agent = createAgent({ provider, tools: { stock } });
+const agent = createAgent({ model: provider, tools: { stock } });
 const thread = agent.startThread();
 
 const first = await thread.run('How many bottles of SKU red are in stock?');
@@ -64,6 +68,7 @@ if (next.finishReason !== 'completed') throw new Error(next.finishReason);
 console.log(first.text, next.text);
 ```
 
+Choose a [function-calling model](docs/providers/chat-completions.md) with forced function selection.
 Expect **12 bottles** followed by **6 remaining**. Wording varies.
 The thread keeps the previous exchange. Give each user their own thread.
 See [TypeScript setup](docs/README.md#typescript-setup) or
@@ -88,12 +93,12 @@ async def compare(db, provider):
             "SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)
         ).fetchone()[0]
 
-    agent = Agent(provider, tools=[stock])
+    agent = Agent(model=provider, tools=[stock])
     return await agent.run("赤と白の在庫をそれぞれ教えて")
 ```
 
 The [complete example](runtime/turn/inventory.py) reads **12 red** and **4 white**
-bottles. The provider supplies generation and review. The wheel is currently
+bottles. Use the [Chat Completions adapter](docs/python.md#connect-a-chat-completions-model) for generation and review. The wheel is currently
 available from source only.
 
 ## Use the same tool over MCP

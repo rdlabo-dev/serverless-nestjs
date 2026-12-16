@@ -31,6 +31,17 @@ class Result:
     input_tokens: int | None = None
     output_tokens: int | None = None
 
+    error_code: str | None = None
+    retry_after_ms: int | None = None
+
+    @property
+    def status(self) -> str:
+        if self.finish_reason == "confirmation_required":
+            return "interrupted"
+        if self.finish_reason in ("completed", "max_steps", "budget_exceeded", "cancelled"):
+            return self.finish_reason
+        return "error"
+
     @property
     def usage(self) -> Usage:
         return Usage(self.input_tokens, self.output_tokens, self.total_tokens, self.cost)
@@ -151,8 +162,11 @@ def _visible(history, plan):
 class Agent:
     """Register typed reads in tools and writes in actions. Each run owns its turn."""
 
-    def __init__(self, provider, *, tools=(), actions=(), approve=None):
-        self._provider = provider
+    def __init__(self, provider=None, *, model=None, reviewer=None, tools=(), actions=(), approve=None):
+        if model is not None and provider is not None:
+            raise TypeError("Choose model or provider")
+        self._provider = model if model is not None else provider
+        self._reviewer = self._provider if reviewer is None else reviewer
         self._approve = approve
         self._handlers = {}
         self._tools = {}
@@ -170,8 +184,37 @@ class Agent:
             for name, tool in self._tools.items()
         ])
 
+    async def stream(self, question: str, **options):
+        """Progress only until the final, settled Result. Closing cancels unfinished work."""
+        queue = asyncio.Queue()
+        terminal = None
+
+        def observe(event):
+            nonlocal terminal
+            if event["type"] == "run.completed":
+                terminal = event
+            else:
+                queue.put_nowait(event)
+
+        task = asyncio.create_task(self.run(question, on_event=observe, **options))
+        task.add_done_callback(lambda _: queue.put_nowait(None))
+        try:
+            while (event := await queue.get()) is not None:
+                yield event
+            result = await task
+            yield {**(terminal or {"type": "run.completed", "sequence": 1}),
+                   "run_id": result.run_id, "status": result.status, "result": result}
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
-                  max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None) -> Result:
+                  max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result:
+        if run_id is None:
+            run_id = str(uuid.uuid4())
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise ValueError("Expected a run ID")
         limits = {"maxSteps": max_steps, "maxTokens": max_tokens, "maxParallelReads": max_parallel_reads}
         if any(value is not None and type(value) is not int for value in limits.values()):
             raise ValueError("invalid_limit")
@@ -185,7 +228,7 @@ class Agent:
             cancelled = None
             for event in events:
                 try:
-                    await _invoke(on_event, event)
+                    await _invoke(on_event, {**event, "run_id": run_id})
                 except asyncio.CancelledError as error:
                     cancelled = error
                 except Exception:
@@ -211,11 +254,11 @@ class Agent:
             key = str(uuid.uuid4())
             reservation = await update(policy=budget.policy)
             if not reservation["granted"]:
-                return Result(None, "budget_exceeded", 0, 0)
+                return Result(None, "budget_exceeded", 0, 0, run_id=run_id, error_code="budget_exceeded")
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
             return await self._drive(turn, publish, question, routing, journal, saved, prior,
-                                     grant, active, operation, steering)
+                                     grant, active, operation, steering, run_id)
         except BaseException as error:
             await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
             raise
@@ -224,7 +267,7 @@ class Agent:
                 await asyncio.shield(update(pending=active.get("pending")))
 
     async def _drive(self, turn, publish, question, routing, journal, saved, prior,
-                     grant, active, operation, steering):
+                     grant, active, operation, steering, run_id):
         history = []
         request = {}
         counts = {"inputTokens": 0, "outputTokens": 0}
@@ -236,8 +279,13 @@ class Agent:
                 counts[name] = total + count if total is not None and type(count) is int and count >= 0 else None
 
         def finish(reason):
+            failure = receipt.get("failure") if reason == "unavailable" else None
+            code = None if reason in ("completed", "confirmation_required") else reason
+            if failure:
+                code = Turn.failure_reason(_wire(failure)) or reason
             return Result(request.get("complete"), reason, request["totalTokens"], request["cost"],
-                          input_tokens=counts["inputTokens"], output_tokens=counts["outputTokens"])
+                          run_id=run_id, input_tokens=counts["inputTokens"], output_tokens=counts["outputTokens"],
+                          error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
 
         classify = callable(routing)
         if classify:
@@ -315,7 +363,7 @@ class Agent:
                 proposal = request["review"]
                 active["pending"] = {}
                 response = await _invoke(
-                    self._provider.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
+                    self._reviewer.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(self._tools), history=_visible(history, view["review"]),
                 )
                 response, usage = _unpack(response)

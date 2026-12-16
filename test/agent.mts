@@ -45,7 +45,7 @@ export const options = {
       event.args;
     }
     if (event.type === 'run.completed') {
-      event.totalTokens.toFixed();
+      event.totalTokens?.toFixed();
       // @ts-expect-error Only the trusted result stream includes the RunResult.
       event.result;
     }
@@ -57,7 +57,7 @@ export const agent = createAgent(options);
 declare const principal: Principal;
 const turn = await agent.run('stock?', { principal });
 turn.text.toUpperCase();
-turn.usage.totalTokens.toFixed();
+turn.usage.totalTokens?.toFixed();
 // @ts-expect-error A caller cannot replace the authenticated services.
 agent.run('stock?', { principal, context: {} });
 // @ts-expect-error Protected operations need an authorizer.

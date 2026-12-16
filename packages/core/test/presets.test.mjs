@@ -331,7 +331,8 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
         if (event.type === 'run.completed') observed.push(event.totalTokens);
       },
     }).run('hello');
-    assert.equal(usage.totalTokens, tokens + 4);
+    assert.equal(usage.totalTokens, counts === undefined ? null : tokens + 4);
+    assert.equal(usage.calls.reduce((sum, call) => sum + call.tokens, 0), tokens + 4);
     assert.equal(usage.cost, cost);
     assert.deepEqual(observed, [usage.totalTokens]);
   }

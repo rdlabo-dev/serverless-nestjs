@@ -7,7 +7,7 @@ export interface TokenBudget {
 }
 
 export interface TokenReport {
-  usage: { totalTokens: number };
+  usage: { totalTokens: number | null };
   budget: TokenBudget;
 }
 
