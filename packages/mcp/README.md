@@ -76,9 +76,11 @@ app.all('/mcp', requireMcpAuth, (c) => {
   Clients without that header still need authentication. Configure CORS in your app.
 - Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
   content plus JSON text. Strings are plain text. Other JSON values become JSON text.
-- `ToolKind.Action` requires the same server-side `approve` as the agent.
-  Denial returns `confirmation_required`. Successful writes return `completed` and
-  only fields selected by `toModelOutput`. Handle confirmation and idempotency in the app.
+- Set `approval` on every `ToolKind.Action`. Supply a read-only `preview` when approval
+  is required or depends on the input. Without a matching [host approval](#host-approval),
+  required actions return `confirmation_required`. The server adds no preview tool.
+  Successful writes return `completed`
+  and only fields selected by `toModelOutput`.
   `ToolKind.Proposal` returns `proposed` without executing a write.
 - The adapter sets `readOnlyHint` for reads and proposals and clears it for actions.
   Supply other hints only when known, e.g.
@@ -90,6 +92,43 @@ app.all('/mcp', requireMcpAuth, (c) => {
 
 Run [the offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/mcp.mjs) with `npm run example:mcp` from the repository root.
 The client is a development dependency used for examples and tests.
+
+## Host approval
+
+If your host already collects human decisions, attach `consumeApproval` to the
+trusted access grant for this request. For bearer authentication return it from
+`auth.authenticate(request)` alongside `context` and `permissions`. For manual
+authorization pass it to `handle` with the grant derived from the signed-in session.
+
+```ts
+return mcp.handle(request, {
+  context,
+  permissions,
+  async consumeApproval(name, input, preview) {
+    return approvals.consumeOnce({
+      tenantId: principal.tenantId,
+      userId: principal.userId,
+      name, input, preview,
+    });
+  },
+});
+```
+
+The host receives the tool name, normalized arguments and full validated preview.
+Without a decision, save the target for the trusted approval UI and return
+`undefined`. After the person approves, issue the same call again. Atomically
+consume one unexpired approval matching that user, tenant, operation version,
+name, arguments and complete preview, including the revision, changes and warnings.
+Return its nonempty business idempotency key only on an exact match. Never accept
+an approval flag, key or identity from tool arguments. Keep the decision and key
+out of model-visible results.
+
+Core recomputes the preview after consumption. A change requires fresh approval.
+Bearer authentication is repeated before dispatch. Ensure every authentication
+of the same request resolves the same principal and tenant, and reject revoked
+credentials. Manual hosts must refresh access themselves. Recheck ownership and
+permissions in the business transaction, enforce `expectedVersion`, and deduplicate
+writes using `idempotencyKey`. Reconcile uncertain outcomes before retrying.
 
 ## Bound tool results
 
