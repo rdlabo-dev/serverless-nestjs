@@ -229,6 +229,8 @@ export function toModelMessages(items: readonly Item[], maxToolOutputBytes?: num
       if (id && calls.get(id)?.name === item.name) outputs.set(id, outputs.has(id) ? undefined : item);
     } else {
       flush();
+      // The session trace retains rejected drafts, but the user never saw them.
+      if (item.rejected) continue;
       messages.push({
         role: 'assistant',
         content: [{ type: 'text', text: typeof item.value === 'string' ? item.value : JSON.stringify(item.value) }],
