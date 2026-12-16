@@ -51,20 +51,26 @@ const tools = createToolCatalog({
   },
 });
 
-// Demo login. In production resolve membership and versions from your server.
+// Demo data. In production load current membership and versions from your server.
+const memberships = [
+  { shop: 'north', userId: 'leo', permissions: ['booking.view'] },
+  { shop: 'north', userId: 'mia', permissions: ['booking.view', 'booking.write'] },
+];
 const auth = {
   session({ shop, userId }) {
     return {
       scope: [shop, userId],
       async authorize() {
-        return {
-          context: {}, accessVersion: '1', credentialVersion: '1',
-          permissions: userId === 'mia' ? ['booking.view', 'booking.write'] : ['booking.view'],
-        };
+        const member = memberships.find(m => m.shop === shop && m.userId === userId);
+        if (!member) return null;
+        return { context: {}, permissions: member.permissions, accessVersion: '1', credentialVersion: '1' };
       },
     };
   },
 };
+
+// Membership in one shop grants no access to another.
+assert.equal(await auth.session({ shop: 'south', userId: 'mia' }).authorize(), null);
 
 // A viewer can explore the change without permission to reserve.
 const explore = createAgent({
