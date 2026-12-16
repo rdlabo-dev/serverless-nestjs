@@ -1,3 +1,4 @@
+import { preserveEvidence } from '../context/live-evidence.js';
 import { runtime } from './runtime.js';
 import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
@@ -50,6 +51,7 @@ export function turnGeneration(options: {
       infer: () => Promise<Inference>,
     ) {
       const { messages, model, system, replaySafe } = request;
+      const restore = preserveEvidence(messages);
       const result = await gate.run(
         async () => {
           if (!live.fit(messages, limits.get(model), system)) return { status: 'unavailable', tokens: 0 };
@@ -61,7 +63,7 @@ export function turnGeneration(options: {
         },
         () => live.shrink(messages),
         replaySafe,
-      );
+      ).finally(restore);
       // Each local read in a parallel proposal must pass its own review.
       if (result.status === 'calls' && result.calls.length > 1)
         ledger.observation.expectReviews(result.calls.filter((call) => !call.providerExecuted).length);

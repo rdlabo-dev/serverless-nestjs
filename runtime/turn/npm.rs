@@ -90,6 +90,9 @@ binding! {
     fn can_generate(left: f64, has_tool: bool, text: bool) -> bool;
     fn repeated(key: u32) -> bool;
     fn evidence() -> bool;
+    fn compact_output(bytes: usize) -> bool;
+    fn retain_field(boolean: bool, number: bool, text: bool, utf16: usize) -> bool;
+    fn keep_summary(original: usize, summary: usize, fields: usize) -> bool;
     fn observed(key: u32) -> ();
     fn draft(left: f64, aborted: bool) -> Draft;
     fn drafted(aborted: bool, unavailable: bool, count: usize, valid: bool) -> Draft;

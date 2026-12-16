@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 import { packTurns } from '../../packages/core/dist/context/history.js';
+import { runtime as turnRuntime } from '../../packages/core/dist/loop/runtime.js';
 import { compactResult } from '../../packages/core/dist/context/live-evidence.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
 
@@ -88,6 +89,7 @@ for (const n of [1, room, room + 1, 16384]) {
 }
 
 const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
+const { core: evidenceCore } = turnRuntime();
 for (const result of [
   12, 'x'.repeat(189), 'x'.repeat(190), ['赤'.repeat(300)],
   { count: 12, active: true, short: '🍷'.repeat(32), long: '🍷'.repeat(33), rows: ['red'.repeat(500)] },
@@ -99,7 +101,7 @@ for (const result of [
     step([result]);
     const failure = { reason: 'context_length_exceeded', replaySafe: true };
     const retry = step(null, { failure });
-    const expected = compactResult(result);
+    const expected = compactResult(result, false, evidenceCore);
     if (expected) assert.deepEqual(retry.generate.view.generation[0], expected);
     else assert.equal(retry.stop, 'unavailable');
   });

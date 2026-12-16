@@ -412,22 +412,37 @@ test('a checkpoint cannot move its startup budget to another worker account or d
   assert.equal(writes, 1);
 });
 
+function evidenceProvider(kind, log, reviews) {
+  if (kind === 'direct') return direct(log, 'other', reviews);
+  const provider = actionSdk(log);
+  provider.models.routine.doGenerate = input => {
+    log.push(input.prompt);
+    return localProvider.models.routine.doGenerate(input);
+  };
+  provider.jev = input => {
+    if (input.questions.review) reviews.push(input.state);
+    return localProvider.jev(input);
+  };
+  return provider;
+}
+
 for (const kind of ['sdk', 'direct'])
   test(kind + ' compacts a large live read without losing its total or rerunning it', async () => {
-    const log = [];
+    const log = [], reviews = [];
     let calls = 0;
     const tools = {
       stock: tool({
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
+        outputSchema: z.object({ sku: z.string(), count: z.number(), unit: z.string(), rows: z.array(z.string()) }),
         execute: () => {
           calls++;
-          return { sku: 'red', count: 12, unit: 'bottles', rows: ['X'.repeat(11000)] };
+          return { sku: 'red', count: 12, unit: 'bottles', private: 'never-on-wire', rows: ['X'.repeat(11000)] };
         },
       }),
     };
-    const provider = kind === 'sdk' ? localProvider : direct(log);
+    const provider = evidenceProvider(kind, log, reviews);
     const modelInputBytes = Object.fromEntries(
       Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
     );
@@ -435,10 +450,11 @@ for (const kind of ['sdk', 'direct'])
     const turn = await agent.run('red');
     assert.equal(turn.finishReason, 'completed');
     assert.equal(calls, 1);
-    if (kind === 'direct') {
-      assert.match(JSON.stringify(log), /retainedFields/);
-      assert.doesNotMatch(JSON.stringify(log), /XXXX/);
-    }
+    assert.match(JSON.stringify(log), /retainedFields/);
+    assert.doesNotMatch(JSON.stringify(log), /XXXX/);
+    assert.doesNotMatch(JSON.stringify([log, reviews]), /never-on-wire/);
+    assert.ok(JSON.stringify(reviews.at(-1)).includes('XXXX'), 'review must retain the projected rows');
+    assert.doesNotMatch(JSON.stringify(reviews), /retainedFields/);
     assert.match(turn.text, /12/);
   });
 
@@ -495,7 +511,7 @@ test('a confirmed action does not resubmit large reads for generation', async ()
 });
 for (const kind of ['sdk', 'direct'])
   test(kind + ' falls back to a complete omission notice when scalar fields exceed context', async () => {
-    const log = [];
+    const log = [], reviews = [];
     const tools = {
       stock: tool({
         kind: ToolKind.Read,
@@ -509,16 +525,7 @@ for (const kind of ['sdk', 'direct'])
         }),
       }),
     };
-    const provider =
-      kind === 'sdk'
-        ? {
-            ...localProvider,
-            jev: async (input) => {
-              log.push(input);
-              return localProvider.jev(input);
-            },
-          }
-        : direct(log);
+    const provider = evidenceProvider(kind, log, reviews);
     const modelInputBytes = Object.fromEntries(
       Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
     );
@@ -526,6 +533,7 @@ for (const kind of ['sdk', 'direct'])
     assert.equal(turn.finishReason, 'completed');
     assert.match(JSON.stringify(log), /outputOmitted/);
     assert.doesNotMatch(JSON.stringify(log), /meta111/);
+    assert.ok(JSON.stringify(reviews.at(-1)).includes('meta111'), 'the reviewer retains public scalar fields');
   });
 
 for (const stage of ['generate', 'review'])

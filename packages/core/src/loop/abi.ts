@@ -101,6 +101,9 @@ export interface Runtime {
   can_generate(left: number, has_tool: boolean, text: boolean): 0 | 1;
   repeated(key: number): 0 | 1;
   evidence(): 0 | 1;
+  compact_output(bytes: number): 0 | 1;
+  retain_field(boolean: boolean, number: boolean, text: boolean, utf16: number): 0 | 1;
+  keep_summary(original: number, summary: number, fields: number): 0 | 1;
   observed(key: number): void;
   draft(left: number, aborted: boolean): Draft;
   drafted(aborted: boolean, unavailable: boolean, count: number, valid: boolean): Draft;
