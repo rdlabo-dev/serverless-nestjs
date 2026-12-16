@@ -98,6 +98,9 @@ class Agent:
         if journal is not None:
             usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
         while True:
+            # Deliver pending cancellation before claiming or dispatching work,
+            # even when the preceding callback was synchronous.
+            await asyncio.sleep(0)
             receipt = {"value": response, "maxTokens": max_tokens, **usage}
             request = json.loads(turn.step(json.dumps(receipt, allow_nan=False)))
             usage, max_tokens = {}, None

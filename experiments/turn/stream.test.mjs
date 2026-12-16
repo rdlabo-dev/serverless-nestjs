@@ -1,0 +1,35 @@
+import { workersProvider } from '@agent-inside/core/cloudflare';
+import { direct } from './direct.mjs';
+import { fixture, instructions, tasks } from '../../eval/cases.mjs';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+test('stream announces an offered tool only, then cancellation prevents review and dispatch', async () => {
+  const controller = new AbortController();
+  const notices = [], calls = [], requests = [];
+  const provider = workersProvider({
+    async run(_, body) {
+      requests.push(body);
+      const item = { type: 'function_call', name: 'active', arguments: '{"day":0}' };
+      const events = [
+        { type: 'response.output_item.added', item: { ...item, name: 'unknown' } },
+        { type: 'response.output_item.added', item },
+        { type: 'response.completed', response: { status: 'completed', usage: { total_tokens: 9 }, output: [item] } },
+      ];
+      return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('')).body;
+    },
+  }, 'qa');
+  await assert.rejects(direct({
+    provider, tools: fixture(tasks[0], calls), instructions, question: tasks[0].question,
+    limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 1 },
+    signal: controller.signal,
+    async selected(...args) {
+      notices.push(args);
+      controller.abort();
+    },
+  }), { name: 'AbortError' });
+  assert.deepEqual(notices, [['active']]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].stream, true);
+  assert.deepEqual(calls, []);
+});
