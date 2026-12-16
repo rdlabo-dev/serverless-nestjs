@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core/ai-sdk';
+import { reviewQuestion } from '../dist/loop/repair.js';
 import { replay } from '../../../eval/replay.mjs';
 import { createAgent as direct, tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -91,7 +92,7 @@ for (const [question, mistake, expected, value] of [
 
 for (const workers of [true, false]) {
   test((workers ? 'Workers' : 'SDK') + ' asks after two retries of the same validated action', async () => {
-    const offered = [], reviewed = [], effects = [];
+    const offered = [], reviewed = [], effects = [], rubrics = [];
     const question = 'Which quantity should I use?';
     const connection = replay({
       next(input) {
@@ -103,7 +104,8 @@ for (const workers of [true, false]) {
           ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
           : { text: question };
       },
-      review(proposal) {
+      review(proposal, { questions }) {
+        rubrics.push(questions.review);
         const name = proposal.calls?.[0].name;
         reviewed.push(name ?? 'answer');
         return name === 'reserve' ? 'retry' : 'accept';
@@ -122,6 +124,7 @@ for (const workers of [true, false]) {
     assert.deepEqual(effects, []);
     assert.deepEqual(reviewed, ['reserve', 'reserve', workers ? 'ask_user' : 'answer']);
     assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
+    assert.deepEqual(rubrics[2], reviewQuestion('question'));
     assert.equal(result.text, question);
   });
 }
