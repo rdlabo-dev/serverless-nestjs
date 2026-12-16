@@ -14,15 +14,12 @@ function invalid(code) {
   throw Object.assign(Error(code), { code });
 }
 
-// The adapter supports the same closed scalar inputs as the Rust catalog.
+// Rust compiles the portable shape. The registered validator still runs once.
 function catalogFor(tools) {
   checkReads(Object.values(tools));
   return Object.entries(tools).map(([name, tool]) => {
-    const { properties, required = [], additionalProperties } = tool.parameters;
-    const fields = Object.entries(properties);
-    if (!isRead(tool) || name !== tool.name || additionalProperties !== false ||
-        fields.some(([key]) => !required.includes(key))) invalid('unsupported_tool');
-    return { name, kind: 'read', fields: Object.fromEntries(fields.map(([key, field]) => [key, field.type])) };
+    if (!isRead(tool) || name !== tool.name) invalid('unsupported_tool');
+    return { name, kind: 'read', parameters: tool.parameters };
   });
 }
 

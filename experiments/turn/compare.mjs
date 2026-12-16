@@ -124,7 +124,10 @@ for (const result of [
 withTurn(2, [stock], step => {
   step(null);
   const calls = ['red', 42].map(sku => ({ name: 'stock', args: { sku } }));
-  assert.throws(() => step({ calls }), /invalid arguments/);
+  const retry = step({ calls });
+  assert.equal(retry.rejection, 'invalid_call');
+  assert.ok(retry.generate);
+  assert.equal(step({ calls }).stop, 'exhausted');
 });
 
 const cases = reference.map(row => row.scenario);

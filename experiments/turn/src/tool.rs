@@ -1,3 +1,4 @@
+use crate::schema::Schema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -10,39 +11,52 @@ pub enum Kind {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Field {
-    String,
-    Boolean,
-    Integer,
+#[serde(deny_unknown_fields)]
+struct Definition {
+    name: String,
+    kind: Kind,
+    fields: Option<BTreeMap<String, String>>,
+    parameters: Option<Value>,
 }
 
-// The probe supports closed objects with required scalar fields. Host-specific
-// transforms and application validation must still run in the host.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "Definition")]
 pub struct Tool {
     pub name: String,
     pub kind: Kind,
-    fields: BTreeMap<String, Field>,
+    parameters: Schema,
+}
+
+impl TryFrom<Definition> for Tool {
+    type Error = &'static str;
+
+    fn try_from(def: Definition) -> Result<Self, Self::Error> {
+        let parameters = match (def.fields, def.parameters) {
+            // Retain the compact catalog used by the original scalar replays.
+            (Some(fields), None) => {
+                let mut properties = BTreeMap::new();
+                for (key, ty) in fields {
+                    properties.insert(key, (true, Schema::scalar(&ty).ok_or("invalid field")?));
+                }
+                Schema::Object(properties)
+            }
+            (None, Some(schema)) => Schema::parse(&schema).ok_or("unsupported schema")?,
+            _ => return Err("expected one schema"),
+        };
+        if !matches!(parameters, Schema::Object(_)) {
+            return Err("expected closed parameters");
+        }
+        Ok(Self {
+            name: def.name,
+            kind: def.kind,
+            parameters,
+        })
+    }
 }
 
 impl Tool {
     pub fn accepts(&self, args: &Value) -> bool {
-        let Some(args) = args.as_object() else {
-            return false;
-        };
-        args.len() == self.fields.len()
-            && self.fields.iter().all(|(key, field)| {
-                let Some(value) = args.get(key) else {
-                    return false;
-                };
-                match field {
-                    Field::String => value.is_string(),
-                    Field::Boolean => value.is_boolean(),
-                    Field::Integer => value.as_i64().is_some_and(|n| n.unsigned_abs() < (1 << 53)),
-                }
-            })
+        self.parameters.accepts(args)
     }
 }
 
@@ -82,7 +96,9 @@ impl Scope {
 
     // A batch is either a single action or one or two reads. Retain its
     // validated kind through review so approval never needs a second lookup.
-    pub fn validate(&self, catalog: &[Tool], calls: &[Call]) -> Result<Kind, &'static str> {
+    // An unavailable capability closes the turn. An argument mismatch can
+    // be corrected, but invalidates every call in the same batch.
+    pub fn validate(&self, catalog: &[Tool], calls: &[Call]) -> Result<Option<Kind>, &'static str> {
         let check = |call: &Call| {
             let tool = self
                 .offered(catalog)
@@ -91,17 +107,11 @@ impl Scope {
             if calls.len() > 1 && tool.kind != Kind::Read {
                 return Err("invalid batch");
             }
-            if !tool.accepts(&call.args) {
-                return Err("invalid arguments");
-            }
-            Ok(tool.kind)
+            Ok(tool.accepts(&call.args).then_some(tool.kind))
         };
         match calls {
             [one] => check(one),
-            [first, second] => {
-                check(first)?;
-                check(second)
-            }
+            [first, second] => Ok(check(first)?.and(check(second)?)),
             _ => Err("invalid batch"),
         }
     }

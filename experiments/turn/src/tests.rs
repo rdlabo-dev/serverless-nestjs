@@ -234,3 +234,72 @@ fn untyped_retries_keep_the_sdk_rubric() {
         assert_eq!(turn.advance(text).unwrap()["rubric"], first["rubric"]);
     }
 }
+
+#[test]
+fn closed_shapes_apply_to_approval_recovery_and_reject_unsupported_catalogs() {
+    let line = json!({"type":"object", "additionalProperties":false, "required":["sku"],
+        "properties":{"sku":{"type":"string","enum":["red","blue"]},"note":{"type":["string","null"]}}});
+    let catalog = |item: Value| {
+        json!([{"name":"reserve","kind":"action","parameters":{
+            "type":"object","additionalProperties":false,"required":["lines"],
+            "properties":{"lines":{"type":"array","items":item}}
+        }}])
+        .to_string()
+    };
+    for invalid in [
+        json!({"type":"object","properties":{}}),
+        json!({"type":"object","properties":{},"additionalProperties":false,"required":["missing"]}),
+        json!({"type":"array"}),
+        json!({"anyOf":[{"type":"integer"},{"type":"null"}],"minimum":1}),
+        json!({"type":"string","enum":[false]}),
+        json!({"anyOf":[{"type":"string"},{"type":"integer"}]}),
+    ] {
+        assert!(start(2, &catalog(invalid)).is_err());
+    }
+    for item in [
+        json!({"sku":"green"}),
+        json!({"sku":"red","extra":true}),
+        json!({"sku":"red","note":1}),
+        json!({"note":null}),
+    ] {
+        let mut turn = start(2, &catalog(line.clone())).unwrap();
+        let saved =
+            json!({"question":"Reserve", "call":{"name":"reserve","args":{"lines":[item]}}});
+        let request = turn.recover(Journal {
+            question: "Reserve".into(),
+            saved,
+        });
+        assert_eq!(request, json!({"stop":"thread_conflict"}));
+    }
+}
+
+#[test]
+fn constraints_survive_without_a_native_validator() {
+    use crate::schema::Schema;
+    for (schema, valid, invalid) in [
+        (
+            json!({"type":"integer","minimum":-1,"maximum":1}),
+            json!(-1),
+            json!(2),
+        ),
+        (
+            json!({"type":"integer","exclusiveMinimum":0,"exclusiveMaximum":2}),
+            json!(1),
+            json!(0),
+        ),
+        (
+            json!({"type":"array","items":{"type":"string"},"minItems":1,"maxItems":2}),
+            json!(["a"]),
+            json!([]),
+        ),
+        (
+            json!({"type":"string","minLength":1,"maxLength":1}),
+            json!("🍷"),
+            json!("赤白"),
+        ),
+    ] {
+        let compiled = Schema::parse(&schema).unwrap();
+        assert!(compiled.accepts(&valid));
+        assert!(!compiled.accepts(&invalid));
+    }
+}
