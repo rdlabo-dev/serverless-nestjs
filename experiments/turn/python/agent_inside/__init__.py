@@ -155,7 +155,7 @@ class Agent:
         ])
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
-                  max_parallel_reads=None, steering=None) -> Result:
+                  max_parallel_reads=None, steering=None, operation=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
         request = {}
@@ -164,6 +164,8 @@ class Agent:
             usage["maxParallelReads"] = max_parallel_reads
         if prior:
             usage["dialogue"] = {"question": question, "prior": prior}
+        if operation is not None:
+            usage["operation"] = operation
         if journal is not None:
             usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
         while True:
@@ -229,7 +231,10 @@ class Agent:
                     self._approve, call["name"], call["args"]
                 ) is True
             elif "claim" in request:
-                response = await _invoke(journal.claim, question, request["claim"]) is True
+                if operation is None:
+                    response = await _invoke(journal.claim, question, request["claim"]) is True
+                else:
+                    response = await _invoke(journal.claim, request["claim"]) is True
             elif "reconcile" in request:
                 response = await _invoke(journal.reconcile, request["reconcile"])
             elif "execute" in request:
@@ -249,4 +254,6 @@ class Agent:
             elif "complete" in request:
                 return Result(request["complete"], "completed", request["totalTokens"], request["cost"])
             else:
+                if "pending" in request and await _invoke(journal.pending, request["pending"]) is not True:
+                    return Result(None, "thread_conflict", request["totalTokens"], request["cost"])
                 return Result(None, request["stop"], request["totalTokens"], request["cost"])
