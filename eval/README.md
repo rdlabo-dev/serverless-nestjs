@@ -250,3 +250,17 @@ grading only. Inspect the returned text separately for factual errors.
 ```sh
 node eval/intent.mjs --live ./path/to/qa-runtime.mjs my-gateway
 ```
+
+## Follow one goal across turns
+
+Run these from the repository root after `npm ci`. Both commands work without credentials.
+
+```sh
+node --test eval/journeys/*.test.mjs
+node eval/journeys/run.mjs > /tmp/journeys.jsonl
+```
+
+The [journey suite](journeys/README.md) keeps the same booking through
+price changes, corrections, approval and recovery. Each JSON line is one
+attempt at a goal, including retries. Scripted choices test the host and
+the grader. They cannot measure model quality or cost.
