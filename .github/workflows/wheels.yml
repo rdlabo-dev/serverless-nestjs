@@ -18,11 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux
-          - os: macos-15
-            platform: macos
+        # Release calls inherit the tag push event and need both artifacts.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -80,6 +77,6 @@ jobs:
           python -I runtime/turn/test_openai_compatible.py
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel-${{ matrix.platform }}
+          name: wheel-${{ runner.os == 'Linux' && 'linux' || 'macos' }}
           path: wheels/*.whl
           if-no-files-found: error
