@@ -13,6 +13,14 @@ against the result. You decide which data the user may access.
 | [Python](#python) | Build a local wheel from source and register typed functions |
 | [Try it offline](#try-it-offline) | Run chat and MCP with no API key |
 
+## Breaking changes
+
+Application tools now use the same [contract](docs/tool-contract.md) in chat,
+structured plans and MCP. Import `tool` from `@agent-inside/core`, declare
+the kind and choose an explicit approval policy for each action.
+[Upgrade existing tools and pending approvals](docs/tool-migration.md)
+before switching workers.
+
 ## First conversation
 
 ### JavaScript and TypeScript

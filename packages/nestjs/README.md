@@ -65,3 +65,8 @@ Separate registrations with the same name fail during bootstrap. Use singleton d
 Only supplied services have injection tokens. Required injection of a missing service fails at startup.
 Use Nest's `@Optional()` to receive `undefined` when the service is absent.
 Use `getAgentToken(name)` and `getMcpToken(name)` in factory dependencies or test overrides.
+
+## Upgrading tools
+
+Register the catalog once. Supply the authenticated principal and services per request, including on resume.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

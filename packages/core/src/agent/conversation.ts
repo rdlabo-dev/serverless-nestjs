@@ -165,7 +165,12 @@ export function bindAgent(
             signal?.throwIfAborted();
             if (parent) throw error.cause;
             if (id === null || !options.execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
-            if (observation.reauthorize) await observation.reauthorize();
+            try {
+              if (observation.reauthorize) await observation.reauthorize();
+            } catch (denial) {
+              if (denial instanceof AccessRevoked) return finishTurn(id, error, { errorCode: 'forbidden' });
+              throw denial;
+            }
             signal?.throwIfAborted();
             const paused = await options.execution.pause(
               id,

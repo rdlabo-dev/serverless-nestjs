@@ -1,6 +1,6 @@
 # Portable tool contract
 
-This is the target for the breaking release. For the published APIs see
+For setup and the [breaking changes](tool-migration.md), see
 [tools](tools.md) and [confirmation](confirmation.md).
 
 ## Dispatch
@@ -72,3 +72,30 @@ TypeScript agent, native Rust journal and Python binding. Check that changed
 revisions, fees, targets and warnings require another decision (T05–T08),
 object key order alone leaves approval valid (T19) and a conditional write
 conflict prompts for a new approval without committing a change (T24).
+
+## Declaration and inference cost
+
+Run `node eval/tool-contract.mjs` after a build. It uses scripted model
+responses and the same inventory operations for all three policies. The
+optional `--tokens` flag uses a locally installed `js-tiktoken` package.
+The following counts use version 1.0.21 with the o200k_base encoding.
+They describe the JSON tool array, including adapter declarations. They
+are not provider billing data.
+
+| Registered operations | SDK bytes | SDK tokens | Workers bytes | Workers tokens |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 2,651 | 642 | 4,030 | 926 |
+| 50 | 13,331 | 3,202 | 14,670 | 3,446 |
+| 100 | 26,681 | 6,402 | 27,970 | 6,596 |
+
+The initial array was byte-for-byte identical for immediate actions,
+immediate actions with a preview and actions requiring approval. Each
+scripted read used five model calls including classification and review.
+An action used three. No permission-restricted tool was visible to an
+unauthorized principal. The optional host review callback is disabled
+in this comparison.
+
+The [provider tests](../packages/core/test/media-providers.test.mjs) inject
+responses into real SDK serializers. The [Lambda test](../packages/core/test/lambda-approval.test.mjs)
+uses local processes with a shared locking store to verify cold starts,
+identity isolation and concurrent resume. Neither test needs live credentials.

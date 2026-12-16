@@ -7,6 +7,12 @@ Core proposes a control or fields. The app owns the page, visibility,
 permissions, localization, confirmation and submission. Plain conversation
 and structured text replies require no screen configuration.
 
+Use `tool({ kind: 'proposal', description, inputSchema })` for a proposal
+without a handler. A proposed form value grants no permission to write.
+For a [confirmed action](confirmation.md), show the interrupt summary,
+changes and warnings again whenever its ID changes. Keep the approval
+button separate from model-generated controls.
+
 Start with the [inventory screen](../examples/screen.mjs) to reuse a permissioned MCP read.
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 

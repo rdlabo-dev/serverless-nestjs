@@ -8,6 +8,15 @@ The Python binding is available from this checkout as a private wheel.
 There is no published PyPI release or bundled model client. The interface
 can change during migration.
 
+## Tool contract coverage
+
+The [portable contract](tool-contract.md) defines the shared behavior.
+The native journal and the low-level Python binding replay the same
+[approval fixtures](../test/fixtures/tool-contract/approval.v1.json)
+as TypeScript. The high-level Python `Agent` still uses the host approval
+callback described below. It does not expose the TypeScript preview API.
+For the journal protocol see the [Rust runtime](../runtime/turn/README.md).
+
 ## Install from source
 
 On macOS or Linux, start with CPython 3.12, `venv`,
