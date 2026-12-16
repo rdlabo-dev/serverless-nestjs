@@ -69,7 +69,7 @@ export async function direct({ provider, tools, instructions, limits, question, 
   const step = (value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata })));
   const receipt = ({ tokens, cost }) => ({ tokens, charge: { cost } });
   const evidence = [];
-  let messages, rejected, pending, reduced;
+  let messages, pending, reduced;
   try {
     let request = step(null, { maxTokens: limits.maxTokens });
     for (;;) {
@@ -91,11 +91,11 @@ export async function direct({ provider, tools, instructions, limits, question, 
           input.push(reduced ? message({ evidence: evidence.map((row, i) =>
             i < reduced.length ? { ...row, result: reduced[i] } : row) }) : original);
         }
-        if (rejected) {
-          messages.push(message(rejected));
-          input.push(message(rejected));
+        if (g.rejectedArguments) {
+          const rejected = message({ rejectedArguments: g.rejectedArguments });
+          messages.push(rejected);
+          input.push(rejected);
         }
-        rejected = undefined;
         // A selection is tentative. Do not expose partial arguments or answer text.
         const announce = selected && (async name => {
           if (!signal.aborted && g.tools.includes(name)) await selected(name);
@@ -118,7 +118,6 @@ export async function direct({ provider, tools, instructions, limits, question, 
         const result = await jev(input, signal);
         const verdict = readChoice(result?.answers, 'review', input.questions.review)?.choice;
         if (!verdict) invalid('invalid_review');
-        if (verdict === 'arguments') rejected = { rejectedArguments: call.args };
         request = step(verdict, receipt(result));
       } else if (request.execute) {
         const rows = await Promise.all(request.execute.map(async approved => {

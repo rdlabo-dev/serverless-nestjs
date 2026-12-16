@@ -116,8 +116,12 @@ impl Turn {
             .map(|tool| &tool.name)
             .collect();
         let (replies, required) = self.scope.replies(self.correction.as_deref());
+        let rejected = match self.scope {
+            Scope::Correct(_) => self.rejected.last().map(|call| &call.args),
+            _ => None,
+        };
         json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
-            "replies":replies, "required":required, "repair":repair}})
+            "replies":replies, "required":required, "repair":repair, "rejectedArguments":rejected}})
     }
 
     fn promote(&mut self) {
