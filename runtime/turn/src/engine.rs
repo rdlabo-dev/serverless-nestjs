@@ -27,6 +27,7 @@ pub enum Access {
 pub enum Event {
     Accept,
     Observed,
+    RepeatedRead,
     Redirect,
     Arguments,
     Lookup,
@@ -58,7 +59,7 @@ impl Access {
             (Required | Lookup, Event::Observed) | (Lookup, Event::Accept) => Reads,
             (Required | Lookup | Reads | Revising, Retry(Some(_), _))
             | (_, Retry(Some(Kind::Read), true)) => Lookup,
-            (Draft, Retry(None, _)) => Draft,
+            (Draft, Retry(None, _)) | (Revising, Event::RepeatedRead) => Draft,
             (_, Retry(None, true)) => Revising,
             (Revising, Event::Observed | Event::Accept) => Reads,
             (Required | Lookup, Retry(None, _)) => Reads,
@@ -92,13 +93,19 @@ pub fn batch(over_limit: bool, reads_only: bool) -> Batch {
     }
 }
 
+#[derive(PartialEq)]
+pub enum Rejection {
+    DuplicateCall,
+    CompletedRead,
+}
+
 impl<T: PartialEq> Flow<T> {
     // The host supplies post-validation identities, independent of provider IDs.
-    pub fn rejection(
-        &self,
+    pub fn check_calls(
+        &mut self,
         calls: &[T],
         mut on_completed: impl FnMut(usize),
-    ) -> Option<&'static str> {
+    ) -> Option<Rejection> {
         let duplicate = calls
             .iter()
             .enumerate()
@@ -111,9 +118,14 @@ impl<T: PartialEq> Flow<T> {
             }
         }
         if duplicate {
-            Some("duplicate_call")
+            Some(Rejection::DuplicateCall)
         } else if completed {
-            Some("completed_read")
+            // A single repeated read adds nothing to a rejected draft.
+            // Mixed batches can still contain a missing fact.
+            if calls.len() == 1 {
+                self.transition(Event::RepeatedRead);
+            }
+            Some(Rejection::CompletedRead)
         } else {
             None
         }
@@ -160,14 +172,6 @@ impl<T> Flow<T> {
     pub fn transition(&mut self, event: Event) -> bool {
         self.scope = self.scope.next(event);
         self.scope != Access::Stop
-    }
-    // A rejected draft may need another fact. If its repair only repeats
-    // one completed read, spend the next generation on the reply. Never
-    // satisfy an explicit lookup request or discard a mixed batch this way.
-    pub fn recover_read(&mut self, reason: Option<&str>, count: usize) {
-        if self.scope == Access::Revising && reason == Some("completed_read") && count == 1 {
-            self.scope = Access::Draft;
-        }
     }
     pub fn redirect(&mut self) {
         self.transition(Event::Redirect);

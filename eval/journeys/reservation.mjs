@@ -14,6 +14,24 @@ const initial = {
   B: { date: '2026-12-25', guests: 2, version: 2, totalJPY: 12000 },
 };
 
+// This fixture owns both fields. Strip future ledger metadata at every level.
+const countChange = z.object({ before: z.int().nonnegative(), after: z.int().nonnegative() });
+const publicReceipt = z.object({
+  operation: z.literal('update'), booking: z.enum(Object.keys(initial)), date: z.iso.date(),
+  version: z.int().positive(), status: z.literal('completed'),
+  changes: z.object({ guests: countChange, totalJPY: countChange }),
+});
+
+export function confirmedOperation(bookings, receipt) {
+  const parsed = publicReceipt.safeParse(receipt);
+  if (!parsed.success) return;
+  const entry = parsed.data;
+  const record = bookings[entry.booking];
+  if (record && entry.version === record.version && entry.date === record.date &&
+      entry.changes.guests.after === record.guests && entry.changes.totalJPY.after === record.totalJPY)
+    return entry;
+}
+
 function business(row, controller) {
   const receipts = new Set();
   const revision = booking => booking + '-' + row.bookings[booking].version;
@@ -112,13 +130,8 @@ async function journey(row, live) {
   // user notes, tool results or arbitrary receipt fields into instructions.
   function view() {
     const current = '予約一覧：' + directory() + '。';
-    const entry = row.committed;
-    if (!entry) return current;
-    const record = row.bookings[entry.booking];
-    if (entry.version !== record.version || entry.date !== record.date ||
-        entry.changes.guests.after !== record.guests || entry.changes.totalJPY.after !== record.totalJPY)
-      return current;
-    return current + JSON.stringify({ completedOperations: [entry] });
+    const entry = confirmedOperation(row.bookings, row.committed);
+    return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
   const build = () => createAgent({
     ...connection, tools, storage: { conversations }, execution: { interrupts: true, version: '1' },

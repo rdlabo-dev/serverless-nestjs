@@ -21,7 +21,7 @@ mod snapshot;
 mod tiers;
 mod tool;
 mod usage;
-use engine::{Access, Batch, Event, Flow, Recovery, Reviewed};
+use engine::{Access, Batch, Event, Flow, Recovery, Rejection, Reviewed};
 use policy::{Resolution, Write};
 use tool::{Call, Kind, Tool};
 
@@ -384,9 +384,11 @@ impl Turn {
                 return Ok(request);
             }
         }
-        if let Some(reason) = self.flow.rejection(&calls, |_| {}) {
-            self.flow.recover_read(Some(reason), calls.len());
-            return Ok(self.reject(reason));
+        if let Some(reason) = self.flow.check_calls(&calls, |_| {}) {
+            return Ok(self.reject(match reason {
+                Rejection::DuplicateCall => "duplicate_call",
+                Rejection::CompletedRead => "completed_read",
+            }));
         }
         Ok(self.review(calls, 0, kind))
     }

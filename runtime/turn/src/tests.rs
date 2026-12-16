@@ -896,3 +896,19 @@ fn draft_repair_stops_repeating_a_completed_read_but_lookup_stays_required() {
         }
     }
 }
+
+#[test]
+fn mixed_repair_preserves_missing_reads_and_redirect_resets_the_draft() {
+    let mut flow = Flow::new(5, 0);
+    flow.observe([1]);
+    flow.transition(Event::Retry(None, true));
+    let mut repeated = vec![];
+    flow.check_calls(&[1, 2], |i| repeated.push(i));
+    assert_eq!(repeated, [0]);
+    assert_eq!(flow.scope, Access::Revising);
+    flow.check_calls(&[1], |_| {});
+    assert_eq!(flow.scope, Access::Draft);
+    flow.redirect();
+    assert_eq!(flow.scope, Access::All);
+    assert!(flow.check_calls(&[1], |_| {}).is_none());
+}
