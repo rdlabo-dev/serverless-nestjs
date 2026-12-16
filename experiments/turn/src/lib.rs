@@ -143,6 +143,7 @@ impl Turn {
             replies,
             self.correction.as_deref(),
             self.rejected_step,
+            !self.completed.is_empty(),
         );
         let required = self.required_reply.map(Reply::tool).or(required);
         let rejected = match self.scope {

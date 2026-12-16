@@ -3,10 +3,19 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { fixture, grade, instructions, tasks } from '../../eval/cases.mjs';
+import { fixture, grade, tasks } from '../../eval/cases.mjs';
 import { replay, script } from '../../eval/replay.mjs';
+import { ReplyTool } from '../../packages/core/dist/tools/replies.js';
 import { amount } from '../../packages/core/dist/usage/decimal.js';
 import { direct } from './direct.mjs';
+
+// Same output contract for all synthetic tasks. Never include the target or the ledger.
+const instructions =
+  'Read each requested count once. When the evidence is complete, call answer_question. ' +
+  'Set message to a JSON string with only the requested integer fields (active, guests, pending, cancelled). ' +
+  'If the date or week is unclear, skip all reads and call ask_user. Set message to the JSON string ' +
+  '{"ask":"date"} or {"ask":"week"} for the missing detail. Set options to [] and clarification to "none". ' +
+  'Use only the JSON object in message, without prose or Markdown.';
 
 // Invalid proposals can stop a turn before it returns a usage object.
 // Use the same provider receipts for both engines, including failed attempts.
@@ -24,6 +33,17 @@ function reported(sample) {
   };
 }
 
+// Retain bounded terminal messages even when review rejects them. No raw request logs.
+function proposal({ name, args }) {
+  const entry = { name: typeof name === 'string' ? name.slice(0, 128) : undefined,
+    day: Number.isSafeInteger(args?.day) ? args.day : undefined };
+  if (Object.values(ReplyTool).includes(name) && typeof args?.message === 'string')
+    entry.message = args.message.slice(0, 1200);
+  if (name === ReplyTool.Ask)
+    entry.freeText = Array.isArray(args?.options) && !args.options.length && args.clarification === 'none';
+  return entry;
+}
+
 // One fixed model. Suppress automatic routing and read hints in Core.
 function fixed(base, model, events, wire) {
   const models = { routine: model, reasoning: model, advanced: model };
@@ -36,7 +56,7 @@ function fixed(base, model, events, wire) {
         const result = await client.transport(query, selected);
         events.push({ stage: 'generate', ...reported(result), status: result.status,
           rejection: result.rejection, failure: result.reason,
-          proposals: result.calls?.map(({ name, args }) => ({ name, day: args?.day })) });
+          proposals: result.calls?.map(proposal) });
         return result;
       },
       async jev(input, signal) {
@@ -89,10 +109,11 @@ async function runCase(task, engine, { binding, gateway, model, limits }, wire) 
   }
   const ms = Math.round(performance.now() - start);
   const judged = grade(task, text, calls);
-  const terminal = text && events.findLast(e => e.stage === 'generate')?.proposals?.[0]?.name;
-  const expected = task.expected.ask ? 'ask_user' : 'answer_question';
-  return { id: task.id, engine, ...judged, terminal, success: !error && judged.success && terminal === expected, error,
-    unnecessaryQuestion: judged.unnecessaryQuestion || (!task.expected.ask && terminal === 'ask_user'),
+  const last = events.findLast(e => e.stage === 'generate')?.proposals?.[0];
+  const terminal = !error && text ? last?.name : undefined;
+  const correctReply = task.expected.ask ? terminal === ReplyTool.Ask && last.freeText : terminal === ReplyTool.Answer;
+  return { id: task.id, engine, ...judged, terminal, success: judged.success && correctReply, error,
+    unnecessaryQuestion: judged.unnecessaryQuestion || (!task.expected.ask && terminal === ReplyTool.Ask),
     tokens: sum(events, 'tokens'), cost: sum(events, 'cost'), ms, calls, events };
 }
 

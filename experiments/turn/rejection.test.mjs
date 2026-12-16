@@ -53,3 +53,32 @@ test('a provider failure has no rejected proposal', async () => {
     assert.equal(row.events[0].rejection, undefined);
   }
 });
+
+test('completed evidence guides retries and still permits a missing read', async () => {
+  const invalid = { ...read, name: 'cancelled', arguments: '{"day":42}' };
+  for (const batch of [[read], [read, read], [read, invalid], [invalid, read]]) {
+    const inputs = { core: [], rust: [] };
+    let step, turn;
+    const rows = await compare({
+      startTurn(next) { step = 0; turn = next; },
+      async run(_, body) {
+        if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
+          usage: { input_tokens: 1, output_tokens: 1 } };
+        const system = body.input.filter(m => m.role === 'system').map(m => m.content).join(' ');
+        if (turn.id === 'N005') inputs[turn.engine].push(body.input);
+        const feedback = system.includes('already completed');
+        step++;
+        assert.equal(feedback, step > 1);
+        const call = step === 3 && feedback ? { ...read, name: 'cancelled' }
+          : step === 4 && feedback ? { ...read, name: 'answer_question',
+            arguments: JSON.stringify({ message: '{"active":3,"cancelled":1}' }) } : read;
+        return { status: 'completed', usage: { total_tokens: 10 }, output: step === 2 ? batch : [call] };
+      },
+    }, 'qa', 'test', batch.length);
+    assert.deepEqual(inputs.rust, inputs.core);
+    for (const row of rows.filter(r => r.id === 'N005')) {
+      assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled'], row.engine);
+      assert.equal(row.success, true, row.engine);
+    }
+  }
+});
