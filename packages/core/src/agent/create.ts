@@ -1,4 +1,3 @@
-import { automaticDecisions } from '../routing/model-decisions.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
@@ -167,17 +166,7 @@ export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agen
     if ('provider' in config || 'models' in config) throw new TypeError('Choose model or provider');
     if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
       throw new TypeError('Expected direct models from @agent-inside/core/provider');
-    if (!reviewer) return directAssistant({ ...settings, provider: model });
-    const judge = typeof reviewer === 'function' ? reviewer(reviewer.models) : reviewer;
-    const jev = automaticDecisions.has(judge.jev) ? judge.jev : judge.jev.bind(judge);
-    const provider: Provider = Object.assign((selected: Provider['models']) => {
-      const primary = typeof model === 'function' ? model(selected) : model;
-      return { ...primary, transport: primary.transport.bind(primary), jev };
-    }, {
-      models: model.models,
-      ...(model.supportsMaxOutputTokens === true && { supportsMaxOutputTokens: true as const }),
-    });
-    return directAssistant({ ...settings, provider });
+    return directAssistant({ ...settings, provider: model }, reviewer);
   }
   if (!isDirect(config)) throw new TypeError('Use @agent-inside/core/ai-sdk for AI SDK models');
   return directAssistant(config);

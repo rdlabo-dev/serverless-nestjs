@@ -2,11 +2,12 @@ import { modelUsage } from '../providers/contract.js';
 import type { Declaration, JevDecision, StructuredTransport } from '../providers/contract.js';
 import { needsConfidence } from './questions.js';
 
-export const automaticDecisions = new WeakSet<JevDecision>();
+// Connection metadata survives binding or instrumenting the decision function.
+export const automaticClassification = Symbol('automatic classification');
 
 // Provider-independent decision requests reuse the same inference and accounting contract.
 export function modelDecisions(generate: StructuredTransport, reviewer: string): JevDecision {
-  const decide: JevDecision = async ({ questions, state, media }, signal) => {
+  return async ({ questions, state, media }, signal) => {
     if (media?.length) throw new TypeError('Chat Completions review requires text input');
     const properties = Object.fromEntries(Object.entries(questions).map(([key, question]) => {
       const confidence = needsConfidence(key);
@@ -46,8 +47,6 @@ export function modelDecisions(generate: StructuredTransport, reviewer: string):
       return { ...usage, answers, failure: 'invalid_response' };
     return { ...usage, answers };
   };
-  automaticDecisions.add(decide);
-  return decide;
 }
 
 function asObject(value: unknown): Record<string, unknown> {

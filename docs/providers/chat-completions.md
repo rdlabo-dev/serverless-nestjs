@@ -49,6 +49,21 @@ For built-in decisions a single effective model skips difficulty prediction
 when there are no additional routing questions. A simple answer now takes
 two requests, generation and review. Read selection, constraints, explicit
 classification and multi-model routing retain their classifiers.
+### Migrating independent reviewers
+
+Classification now stays on the primary connection, even if a separate
+reviewer used to receive those requests. Check that the primary endpoint may
+receive the routing questions and their context. An explicit classifier runs
+even with one model. The connection-level `reviewer` string selects a model
+on that same endpoint for classification and default review. An agent-level
+`reviewer` overrides only review, using its own endpoint and credentials.
+
+To require classification, pass `decide` to `defineProvider` or supply a direct
+`{ models, jev, transport }` connection. Spreading a built-in connection and
+wrapping or replacing its `jev` preserves the built-in routing policy. If you
+previously replaced `jev` that way to force classification, register it as
+`decide` instead.
+
 Review still runs independently. A missing verdict never becomes acceptance.
 
 For server-side diagnostics inspect `result.usage.calls` by stage.

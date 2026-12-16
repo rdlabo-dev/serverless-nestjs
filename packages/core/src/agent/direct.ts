@@ -40,7 +40,7 @@ export function isDirect(options: { provider?: unknown }): options is DirectAssi
   );
 }
 
-export function directAssistant(options: DirectAssistantOptions): Runtime {
+export function directAssistant(options: DirectAssistantOptions, reviewer?: StructuredPreset): Runtime {
   checkNoRequest(options);
   if ('model' in options.provider) throw new TypeError('Choose one model provider or direct transport');
   const { tools, provider, models, ...plan } = options;
@@ -56,7 +56,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
   const names = catalog.map((tool) => tool.name).sort();
   const { settings } = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
 
-  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
+  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings, undefined, reviewer);
   return {
     catalog,
     names,

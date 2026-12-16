@@ -37,6 +37,7 @@ export function decisions(
     hasAttachments?: boolean;
     mediaReview?: { decide: JevDecision; parts: readonly import('../agent/input.js').InputPart[] };
     jev: JevDecision;
+    reviewDecision?: JevDecision;
     rates?: Rates;
     maxTurnTokens?: number;
   },
@@ -74,7 +75,7 @@ export function decisions(
       });
     };
   }
-  const inspect = decision('review');
+  const inspect = decision('review', options.reviewDecision);
   const inspectMedia = options.mediaReview && decision('review', options.mediaReview.decide);
   async function inspectProposal(
     state: Record<string, unknown>,

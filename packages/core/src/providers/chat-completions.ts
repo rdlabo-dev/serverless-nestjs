@@ -1,6 +1,5 @@
 import type { StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
-import { modelDecisions } from '../routing/model-decisions.js';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -76,5 +75,5 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
     }
   };
 
-  return { generate, decide: modelDecisions(generate, reviewer) };
+  return generate;
 }

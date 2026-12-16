@@ -152,6 +152,33 @@ test('an independent reviewer receives only decision requests and streams no dra
   assert.ok(!JSON.stringify(events.slice(0, -1)).includes('reviewed reply'));
 });
 
+test('wrapping built-in decisions preserves routing and keeps classification on the primary connection', async t => {
+  const { createAgent, tool, ToolKind } = await import('@agent-inside/core');
+  const primary = openAICompatible({ baseURL: 'https://one.example', apiKey: 'one', model: 'gen', reviewer: 'router' });
+  const connection = primary(primary.models);
+  const model = { ...connection, models: primary.models, jev: connection.jev.bind(connection) };
+  const reviewer = openAICompatible({ baseURL: 'https://two.example', apiKey: 'two', model: 'judge' });
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    const questions = body.model === 'gen' ? {} : JSON.parse(body.messages[1].content).questions;
+    sent.push([url.host, init.headers.Authorization, body.model, Object.keys(questions).sort()]);
+    if (questions.difficulty) return response('decide', JSON.stringify({
+      difficulty: { choice: 'routine', confidence: 1 }, read: { choice: 'other', confidence: 1 },
+    }));
+    return body.model === 'gen' ? response('answer_question', '{"message":"ok"}')
+      : response('decide', '{"review":{"choice":"accept"}}');
+  });
+  const gen = ['one.example', 'Bearer one', 'gen', []];
+  const review = ['two.example', 'Bearer two', 'judge', ['review']];
+  await createAgent({ model }).run('Hello');
+  assert.deepEqual(sent.splice(0), [gen, ['one.example', 'Bearer one', 'router', ['review']]]);
+  const { z } = await import('zod');
+  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
+  await createAgent({ model, reviewer, tools: { stock } }).run('Hello');
+  assert.deepEqual(sent, [['one.example', 'Bearer one', 'router', ['difficulty', 'read']], gen, review]);
+});
+
 test('a generate-only provider still classifies when the answer model can change', async () => {
   const { createAgent } = await import('@agent-inside/core');
   const { defineProvider } = await import('@agent-inside/core/provider');
@@ -176,6 +203,13 @@ test('a generate-only provider still classifies when the answer model can change
   assert.deepEqual(sent, ['small', 'large', 'small']);
 });
 
+test('an invalid independent reviewer cannot silently fall back to the primary', async () => {
+  const { createAgent } = await import('@agent-inside/core');
+  const model = openAICompatible({ baseURL: 'https://one.example', apiKey: 'one', model: 'gen' });
+  const reviewer = Object.assign(() => undefined, { models: model.models });
+  assert.throws(() => createAgent({ model, reviewer }), /reviewer/);
+});
+
 test('an independent reviewer preserves the generation preset output limit capability', async t => {
   const { createAgent } = await import('@agent-inside/core');
   const reviewer = openAICompatible({ baseURL: 'https://two.example', apiKey: 'two', model: 'judge' });
@@ -183,7 +217,11 @@ test('an independent reviewer preserves the generation preset output limit capab
   const model = {
     models: { routine: 'gen', reasoning: 'gen', advanced: 'gen' },
     supportsMaxOutputTokens: true,
-    jev: async () => assert.fail('expected independent review'),
+    async jev({ questions }) {
+      assert.ok(questions.difficulty);
+      assert.equal(questions.review, undefined);
+      return { tokens: 1, answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } } };
+    },
     transport: async query => {
       limits.push(query.maxOutputTokens);
       return { status: 'calls', tokens: 10, calls: [{ name: 'answer_question', args: { message: 'ok' } }] };
@@ -192,6 +230,7 @@ test('an independent reviewer preserves the generation preset output limit capab
   const send = t.mock.method(globalThis, 'fetch', async () => response('decide', '{"review":{"choice":"accept"}}'));
   const result = await createAgent({ model, reviewer }).run('Stock?', { limits: { maxOutputTokens: 50 } });
   assert.equal(result.finishReason, 'completed');
+  assert.deepEqual(result.usage.calls.map(c => c.stage), ['classify', 'generate', 'review']);
   assert.deepEqual(limits, [50]);
   assert.equal(send.mock.callCount(), 1);
 });
