@@ -278,7 +278,7 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
   let fee = 0;
   const writes = [];
   const reserve = tool({
-    kind: 'action', description: 'Reserve stock', inputSchema: z.strictObject({ sku: z.string() }),
+    kind: 'action', title: 'Wine reservation', description: 'Reserve stock', inputSchema: z.strictObject({ sku: z.string() }),
     approval: 'required',
     preview: () => ({ revision: 'private-r1', summary: 'Reserve red', changes: { fee: { after: fee } } }),
     execute: ({ sku }, { expectedVersion, idempotencyKey }) => writes.push({ sku, expectedVersion, idempotencyKey }),
@@ -293,6 +293,7 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
   fee = 3000;
   const next = await thread.resume({ interruptId: first.interrupt.interruptId, approved: true });
   assert.equal(next.finishReason, 'interrupted');
+  assert.equal(next.interrupt.title, 'Wine reservation');
   assert.equal(next.interrupt.changes.fee.after, fee);
   assert.notEqual(next.interrupt.interruptId, first.interrupt.interruptId);
   assert.deepEqual(writes, []);

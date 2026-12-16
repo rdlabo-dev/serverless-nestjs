@@ -80,6 +80,10 @@ export function executionFor(
   const delegated = (name: string) => catalog.some(tool => tool.name === name && delegatedActions.has(tool));
   const matches = (command: { version: string; name: string; delegated?: true }) =>
     command.version === version && !!command.delegated === delegated(command.name);
+  function displayPreview(name: string, { changes, warnings }: import('../tools/preview.js').ToolPreview) {
+    const title = catalog.find(tool => tool.name === name)?.title;
+    return { ...(title && { title }), ...(Object.keys(changes).length && { changes }), ...(warnings && { warnings }) };
+  }
   const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
   for (const operation of catalog) {
     const handler = resumable.get(operation);
@@ -205,7 +209,7 @@ export function executionFor(
       };
       if (interrupt.expiresAt <= Date.now()) return finishTurn(id, accounting, { errorCode: 'thread_conflict' });
       await store.save(key, next);
-      return finishTurn(id, accounting, { interrupt: { ...interrupt, ...displayPreview(confirmation) } });
+      return finishTurn(id, accounting, { interrupt: { ...interrupt, ...displayPreview(name, confirmation) } });
     },
     async resume(
       id: string,
@@ -342,7 +346,7 @@ export function executionFor(
             ...state,
             interrupt: { ...command, ...interrupt, previewVersion: 1, resourceVersion: encode(error.preview) },
           });
-          return finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { interrupt: { ...interrupt, ...displayPreview(error.preview) } });
+          return finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { interrupt: { ...interrupt, ...displayPreview(command.name, error.preview) } });
         }
         if (error instanceof AccessRevoked) {
           await save('invalidated');
@@ -356,8 +360,5 @@ export function executionFor(
       }
     },
   };
-}
-function displayPreview({ changes, warnings }: import('../tools/preview.js').ToolPreview) {
-  return { ...(Object.keys(changes).length && { changes }), ...(warnings && { warnings }) };
 }
 class Expired extends Error {}

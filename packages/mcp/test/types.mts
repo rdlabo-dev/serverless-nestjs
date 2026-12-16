@@ -15,19 +15,25 @@ createToolCatalog({ draft: { tool: draft } });
 createToolCatalog({ draft: { tool: draft, permissions: [] } });
 const stock = tool({
   kind: ToolKind.Read,
-  description: 'Count bottles',
+  title: 'Stock', description: 'Count bottles',
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
 const { inventory } = createToolCatalog({ inventory: { tool: stock, permissions: [Permission.InventoryRead] } });
 const propose = tool({ kind: ToolKind.Proposal, description: 'Propose', inputSchema });
-const mcp = createMcpServer({ name: 'inventory', version: '1', tools: { inventory, propose } });
+const mcp = createMcpServer({
+  name: 'inventory', version: '1', pageSize: 20, title: 'Wine shop', description: 'Manage inventory',
+  websiteUrl: 'https://shop.example/', icons: [{ src: 'https://shop.example/shop.png', theme: 'light' }],
+  tools: { inventory, propose },
+  annotations: { inventory: { icons: [{ src: 'https://shop.example/wine.png' }], _meta: { 'shop.example/category': 'wine' } } } });
 declare const request: Request;
 declare const context: Services;
 const result: Promise<Response> = mcp.handle(request, { context, allowedTools: ['propose'] });
 mcp.handle(request, { context, permissions: [Permission.InventoryRead] });
 // @ts-expect-error A tool name cannot substitute for its permission.
 mcp.handle(request, { context, allowedTools: ['inventory'] });
+// @ts-expect-error Omit optional metadata instead of sending null.
+createMcpServer({ name: 'shop', version: '1', tools: { inventory }, title: null });
 const inventoryOnly = createMcpServer({ name: 'inventory', version: '1', tools: { inventory } });
 // @ts-expect-error A protected catalog requires grants even when no operations are granted.
 inventoryOnly.handle(request, { context, allowedTools: [] });

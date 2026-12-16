@@ -45,11 +45,12 @@ export async function parseReply(
     const { text } = payload;
     const value = raw.meta.interrupt;
     if (threadId === null || !record(value)) throw new TypeError();
-    const { interruptId, expiresAt, ...fields } = value;
+    const { interruptId, expiresAt, title, ...fields } = value;
+    if (title !== undefined && (typeof title !== 'string' || !title.trim())) throw new TypeError();
     if (typeof interruptId !== 'string' || !interruptId.trim() || text !== fields.summary) throw new TypeError();
     const { summary, changes, warnings } = validateDisplay({ changes: {}, ...fields });
     const interrupt = {
-      interruptId, expiresAt: count(expiresAt), summary,
+      interruptId, expiresAt: count(expiresAt), summary, ...(title && { title }),
       ...('changes' in fields && { changes }),
       ...(warnings && { warnings }),
     };

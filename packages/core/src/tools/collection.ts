@@ -104,7 +104,7 @@ export function ownedCatalog<C extends object>(
   for (const { name, tool: source, permissions, scopes: declared } of registrations) {
     toolEntries({ [name]: source }, 'input');
     const definition = definitions.get(source)!;
-    const { kind, description, inputSchema, paginate } = definition;
+    const { kind, title, description, inputSchema, paginate } = definition;
     if (kind === 'proposal') throw new TypeError('Scoped catalogs require reads or actions');
     if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
     if ('prepare' in definition) throw new TypeError('Use authorize to check the target');
@@ -129,9 +129,9 @@ export function ownedCatalog<C extends object>(
           await check(input, request);
           return (await lookup(input, { ...request, context: request.context.services })) ?? null;
         });
-      const read = tool({ kind: 'read', description, inputSchema, execute });
+      const read = tool({ kind: 'read', title, description, inputSchema, execute });
       tools[name] = paginate
-        ? tool({ kind: 'read', description, inputSchema, execute, paginate: true })
+        ? tool({ kind: 'read', title, description, inputSchema, execute, paginate: true })
         : read;
       // Trusted composition uses the original schema and the same authorization boundary.
       const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: read })[0]!;
@@ -169,7 +169,7 @@ export function ownedCatalog<C extends object>(
             }
             const dispatch: Dispatch = { preview: preview && approvalKey(preview) };
             deferredStart.set(request, dispatch);
-            return request.context.approve?.(name, input, description);
+            return request.context.approve?.(name, input, title ? title + ' — ' + description : description);
           });
         },
         async (input, key, request) => {
@@ -190,6 +190,7 @@ export function ownedCatalog<C extends object>(
       const { toModelOutput: project, reconcile } = definition;
       tools[name] = tool({
         kind: 'action',
+        title,
         description,
         inputSchema,
         ...action,

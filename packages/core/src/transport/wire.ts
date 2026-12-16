@@ -12,6 +12,7 @@ export interface TokenReport {
 }
 
 export interface Interrupt {
+  readonly title?: string;
   readonly interruptId: string;
   readonly changes?: import('../tools/preview.js').ToolPreview['changes'];
   readonly warnings?: readonly string[];

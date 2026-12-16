@@ -41,7 +41,7 @@ export interface Runtime {
   readonly recentCount: number;
   supportsMaxOutputTokens?: boolean;
   mediaTiers?(media: MediaInput): import('../routing/route-model.js').Tier[];
-  catalog: readonly { name: string }[];
+  catalog: readonly { name: string; title?: string }[];
   names: readonly string[];
   run(
     message: string,
@@ -70,6 +70,7 @@ export function bindAgent(
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
   const resolve = requestScope(options, runtime.names);
+  const titles = new Map(runtime.catalog.flatMap(t => t.title ? [[t.name, t.title] as const] : []));
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
@@ -111,6 +112,7 @@ export function bindAgent(
       let settled: TurnError | undefined;
       async function execute(run: RunContext): Promise<RunResult> {
         const { observation, signal, request } = run;
+        observation.titles = titles;
         observation.interrupts = !!parent || !!options.execution?.interrupts;
         observation.requireApproval = !!(parent?.requireApproval || options.execution?.requireApproval);
         observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;

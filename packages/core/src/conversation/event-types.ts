@@ -11,8 +11,8 @@ export type ProgressEvent = Readonly<
   | (Step & { type: 'route.selected'; difficulty: Tier; selected: Tier })
   | (Step & { type: 'stage.started'; stage: Sample['stage'] })
   | (Timing & { type: 'stage.completed'; stage: Sample['stage']; model?: string; tokens: number; status: StageStatus })
-  | (Step & { type: 'tool.started'; name: string })
-  | (Timing & { type: 'tool.completed'; name: string; status: ToolStatus })
+  | (Step & { type: 'tool.started'; name: string; title?: string })
+  | (Timing & { type: 'tool.completed'; name: string; title?: string; status: ToolStatus })
   | (Step & { type: 'review.completed'; targetStepId: number; verdict: NonNullable<Sample['verdict']> | 'unavailable' })
 >;
 /** Metadata only. No thread identifiers, inputs, outputs or exception messages. */

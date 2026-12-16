@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import { McpServer, ResourceTemplate, completable, createMcpHandler } from '@modelcontextprotocol/server';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { bindTools, createToolCatalog, definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -26,6 +27,60 @@ async function connect(t, server, scope, mode = 'legacy') {
   );
   return client;
 }
+
+test('optional server and tool fields can be absent but cannot be null', () => {
+  const base = { name: 'shop', version: '1', tools: { stock: read(() => null) } };
+  for (const field of ['title', 'description', 'icons', 'websiteUrl'])
+    assert.throws(() => createMcpServer({ ...base, [field]: null }), TypeError);
+  assert.throws(() => createMcpServer({ ...base, annotations: { stock: { icons: null } } }), TypeError);
+});
+
+test('the current request scopes resources, prompts, completions and tools', async t => {
+  const endpoint = createMcpServer({
+    name: 'shop', version: '1', pageSize: 1, tools: { stock: read(() => null), constructor: read(() => 2) },
+    sdk(info, { context }) {
+      const sdk = new McpServer(info, { instructions: 'Check stock before ordering.' });
+      if (context.shop) {
+        sdk.registerResource('shop', 'shop://local/name', { mimeType: 'text/plain' },
+          uri => ({ contents: [{ uri: uri.href, text: context.shop }] }));
+        sdk.registerResource('help', 'shop://local/help', {}, uri => ({ contents: [{ uri: uri.href, text: 'Help' }] }));
+        sdk.registerResource('stock', new ResourceTemplate('shop://local/{item}', {
+          list: undefined, complete: { item: () => ['red'] },
+        }), {}, (uri, { item }) => ({ contents: [{ uri: uri.href, text: context.shop + ' ' + item }] }));
+        sdk.registerPrompt('order', { argsSchema: { item: completable(z.string(), () => ['red']) } },
+          ({ item }) => ({ messages: [{ role: 'user', content: { type: 'text', text: context.shop + ' ' + item } }] }));
+      }
+      return sdk;
+    },
+  });
+  const scope = { context: { shop: 'Paris' }, allowedTools: ['stock', 'constructor'] };
+  const client = await connect(t, endpoint, scope, { pin: '2026-07-28' });
+  const uri = 'shop://local/name';
+  const resources = await client.request({ method: 'resources/list', params: {} });
+  assert.deepEqual(resources.resources.map(r => r.uri), [uri]);
+  assert.equal((await client.listResources({ cursor: resources.nextCursor })).resources[0].uri, 'shop://local/help');
+  await assert.rejects(client.readResource({ uri: 'shop://local/absent/item' }), { code: -32602 });
+  const first = await client.request({ method: 'tools/list', params: {} });
+  assert.deepEqual(first.tools.map(t => t.name), ['stock']);
+  assert.equal((await client.listTools({ cursor: first.nextCursor })).tools[0].name, 'constructor');
+  await assert.rejects(client.listTools({ cursor: 'invalid' }), { code: -32602 });
+  assert.equal((await call(client, 'constructor')).structuredContent, 2);
+  assert.equal((await client.readResource({ uri })).contents[0].text, 'Paris');
+  const [{ uriTemplate }] = (await client.listResourceTemplates()).resourceTemplates;
+  assert.equal((await client.readResource({ uri: 'shop://local/red' })).contents[0].text, 'Paris red');
+  const [{ name }] = (await client.listPrompts()).prompts;
+  for (const ref of [{ type: 'ref/prompt', name }, { type: 'ref/resource', uri: uriTemplate }]) {
+    const { completion } = await client.complete({ ref, argument: { name: 'item', value: 'r' } });
+    assert.deepEqual(completion.values, ['red']);
+  }
+  assert.equal((await client.getPrompt({ name, arguments: { item: 'red' } })).messages[0].content.text, 'Paris red');
+  assert.equal((await call(client, 'stock')).structuredContent, null);
+  scope.context = {};
+  scope.allowedTools = [];
+  await assert.rejects(client.readResource({ uri }));
+  await assert.rejects(client.getPrompt({ name, arguments: { item: 'red' } }));
+  await assert.rejects(call(client, 'stock'), /Unknown tool/);
+});
 
 for (const mode of ['legacy', { pin: '2026-07-28' }]) {
   test('bounded UTF-8 results ' + (mode.pin ?? mode), async (t) => {
@@ -64,7 +119,7 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       stock: read(({ wine }, { context }) => ({ wine, count: context.count })),
       reserve: tool({
         kind: ToolKind.Action,
-        description: 'Reserve',
+        title: 'Reserve wine', description: 'Reserve',
         inputSchema,
         approval: (_, { context }) => context.requiresApproval ? 'required' : 'not_required',
         preview,
@@ -73,15 +128,22 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       }),
       propose: tool({ kind: ToolKind.Proposal, description: 'Propose', inputSchema }),
     };
+    const serverInfo = {
+      name: 'shop', version: '1', title: 'ワイン管理', description: 'Manage wine inventory',
+      websiteUrl: 'https://shop.example/', icons: [{ src: 'https://shop.example/shop.png', sizes: ['48x48'] }],
+    };
     const server = createMcpServer({
-      name: 'shop',
-      version: '1',
+      ...serverInfo,
       tools,
-      annotations: { reserve: { destructiveHint: true, idempotentHint: false, openWorldHint: false } },
+      annotations: { reserve: {
+        destructiveHint: true, idempotentHint: false, openWorldHint: false,
+        icons: [{ src: 'https://shop.example/wine.png' }], _meta: { 'shop.example/category': 'wine' },
+      } },
     });
     const scope = { context: { count: 4, requiresApproval: true }, allowedTools: Object.keys(tools) };
     const client = await connect(t, server, scope, mode);
     const { tools: list } = await client.listTools();
+    assert.deepEqual(client.getServerVersion(), serverInfo);
     assert.deepEqual(
       list.map((t) => t.name),
       Object.keys(tools),
@@ -90,6 +152,9 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       list.map((t) => t.annotations.readOnlyHint),
       [true, false, true],
     );
+    assert.equal(list[1].title, 'Reserve wine');
+    assert.deepEqual(list[1].icons, [{ src: 'https://shop.example/wine.png' }]);
+    assert.deepEqual(list[1]._meta, { 'shop.example/category': 'wine' });
     assert.deepEqual(list[1].annotations, {
       readOnlyHint: false,
       destructiveHint: true,
@@ -190,9 +255,54 @@ test('modern clients can inspect the validated public output before calling', as
   assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed', id: 1 });
 });
 
+test('a stock lookup never returns a malformed result and a completed reservation stays final', async t => {
+  let writes = 0;
+  const tools = {
+    stock: tool({ kind: 'read', description: 'Stock', inputSchema,
+      outputSchema: z.looseObject({ quantity: z.unknown() }),
+      execute: ({ wine }) => wine === 'red' ? { quantity: undefined }
+        : { quantity: 1, toJSON: () => ({ private: 'internal' }) } }),
+    reserve: tool({ kind: 'action', approval: 'not_required', description: 'Reserve', inputSchema,
+      execute: () => ++writes, toModelOutput: () => ({ id: 'internal' }),
+      outputSchema: z.object({ id: z.string().meta({ pattern: '^public-' }) }) }),
+  };
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }),
+    { context: {}, allowedTools: Object.keys(tools) }, { pin: '2026-07-28' });
+  const list = await client.listTools();
+  assert.ok(list.tools.every(tool => tool.outputSchema));
+  for (const wine of ['red', 'white']) {
+    const response = await call(client, 'stock', { wine });
+    assert.equal(response.isError, true);
+    assert.equal(response.structuredContent, undefined);
+    assert.doesNotMatch(JSON.stringify(response), /internal/);
+  }
+  const receipt = await call(client, 'reserve');
+  assert.deepEqual(receipt.structuredContent, { status: 'completed', outputOmitted: true });
+  assert.doesNotMatch(JSON.stringify(receipt), /internal/);
+  assert.equal(writes, 1);
+});
+
+test('numeric schema differences cannot hide a successful write or block a valid decimal', async t => {
+  let writes = 0;
+  const tools = {
+    price: tool({ kind: 'read', description: 'Price', inputSchema,
+      outputSchema: z.number().multipleOf(0.1), execute: () => 0.3 }),
+    reserve: tool({ kind: 'action', approval: 'not_required', description: 'Reserve', inputSchema,
+      execute: () => ++writes, toModelOutput: () => ({ quantity: 1.00000001 }),
+      outputSchema: z.object({ quantity: z.number().meta({ multipleOf: 1 }) }) }),
+  };
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }),
+    { context: {}, allowedTools: Object.keys(tools) }, { pin: '2026-07-28' });
+  const list = await client.listTools();
+  assert.ok(list.tools[1].outputSchema);
+  assert.deepEqual((await call(client, 'reserve')).structuredContent, { status: 'completed', outputOmitted: true });
+  assert.equal(writes, 1);
+  assert.equal((await call(client, 'price')).structuredContent, 0.3);
+});
+
 test('elicitation only requests a fresh check of an independent host approval', async t => {
   let decision = 'decline', receipt, writes = 0, prompts = 0;
-  const reserve = tool({ kind: 'action', description: 'Reserve', approval: 'required', preview, inputSchema,
+  const reserve = tool({ kind: 'action', title: 'Wine reservation', description: 'Reserve', approval: 'required', preview, inputSchema,
     execute: () => ++writes });
   const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
   const client = new Client({ name: 'test', version: '1' }, {
@@ -201,6 +311,7 @@ test('elicitation only requests a fresh check of an independent host approval', 
   t.after(() => client.close());
   client.setRequestHandler('elicitation/create', async ({ params }) => {
     prompts++;
+    assert.match(params.message, /Wine reservation/);
     assert.doesNotMatch(JSON.stringify(params), /private-version|Reserve red/);
     if (decision === 'decline') return { action: 'decline' };
     if (decision === 'approved') receipt = preview({ wine: 'red' });
@@ -225,19 +336,74 @@ test('elicitation only requests a fresh check of an independent host approval', 
   assert.deepEqual([prompts, writes], [3, 1]);
 });
 
-test('MCP names and schema annotations stay within the HTTP boundary', async t => {
-  const schema = z.strictObject({
-    'x-mcp-header': z.string(),
-    value: z.string().meta({ 'x-mcp-header': 'not a header' }),
+test('SDK transports share authorized tools, header checks, media and change notifications', { timeout: 10000 }, async t => {
+  let reads = 0;
+  const tools = { stock: tool({ kind: 'read', description: 'Stock',
+    inputSchema: z.object({ wine: z.string().meta({ 'x-mcp-header': 'wine' }) }),
+    title: 'Check inventory',
+    async execute({ wine }, { progress }) {
+      reads++;
+      await progress?.('lookup', 'private detail');
+      return { wine };
+    } }), constructor: read(() => 2) };
+  const info = { name: 'shop', version: '1' };
+  const app = createMcpServer({ ...info, tools });
+  const handler = createMcpHandler(() => {
+    const sdk = new McpServer(info);
+    sdk.server.registerCapabilities({ tools: { listChanged: true } });
+    app.register(sdk, { context: {}, allowedTools: ['stock', 'constructor'] });
+    sdk.server.use('tools/call', async (request, ctx, next) => {
+      const value = await next(request, ctx);
+      return { ...value, content: [...value.content, { type: 'image', data: 'AQ==', mimeType: 'image/png' }],
+        _meta: { 'shop.example/source': 'inventory' } };
+    });
+    return sdk;
   });
-  const entry = tool({ kind: 'read', description: 'Echo', inputSchema: schema, execute: args => args });
-  const register = name => createMcpServer({ name: 'test', version: '1', tools: { [name]: entry } });
-  for (const name of ['bad name', 'a'.repeat(129)]) assert.throws(() => register(name), /tool name/i);
-  const client = await connect(t, register('app.echo'), { context: {}, allowedTools: ['app.echo'] }, { pin: '2026-07-28' });
-  const [echo] = (await client.listTools()).tools;
-  assert.equal(echo.inputSchema.properties['x-mcp-header'].type, 'string');
-  assert.equal(echo.inputSchema.properties.value['x-mcp-header'], undefined);
-  assert.equal(bindTools({ echo: entry })[0].parameters.properties.value['x-mcp-header'], 'not a header');
+  t.after(() => handler.close());
+  let mismatch = false;
+  const client = await connect(t, { handle(request) {
+    if (request.headers.get('mcp-method') === 'tools/call' && request.headers.get('mcp-name') === 'stock') {
+      assert.equal(request.headers.get('mcp-param-wine'), 'red');
+      if (mismatch) request.headers.set('mcp-param-wine', 'blue');
+    }
+    return handler.fetch(request);
+  } }, {}, { pin: '2026-07-28' });
+  const listed = await client.listTools();
+  assert.equal(listed.tools[0].inputSchema.properties.wine['x-mcp-header'], 'wine');
+  const plain = await call(client, 'constructor');
+  assert.equal(plain.structuredContent, 2);
+  assert.equal(plain.content[1].type, 'image');
+  assert.equal(plain._meta['shop.example/source'], 'inventory');
+  const updates = [];
+  const result = await client.callTool({ name: 'stock', arguments: { wine: 'red' } },
+    { onprogress: update => updates.push(update) });
+  assert.deepEqual(updates, [{ progress: 1, message: 'Check inventory' }]);
+  assert.equal(result.content[1].type, 'image');
+  assert.equal(result._meta['shop.example/source'], 'inventory');
+  mismatch = true;
+  await assert.rejects(call(client, 'stock'));
+  assert.equal(reads, 1);
+  const changed = Promise.withResolvers();
+  client.setNotificationHandler('notifications/tools/list_changed', () => changed.resolve());
+  const subscription = await client.listen({ toolsListChanged: true });
+  handler.notify.toolsChanged();
+  await changed.promise;
+  await subscription.close();
+});
+
+test('reject invalid MCP names and header declarations before clients discover the tool', () => {
+  const register = (name, fields) => createMcpServer({ name: 'shop', version: '1', tools: {
+    [name]: tool({ kind: 'read', description: 'Echo', inputSchema: z.strictObject(fields), execute: args => args }),
+  } });
+  for (const name of ['bad name', 'a'.repeat(129)]) assert.throws(() => register(name, {}), /tool name/i);
+  const region = z.string().meta({ 'x-mcp-header': 'Region' });
+  register('app.echo', { 'x-mcp-header': z.string(), route: z.object({ region }) });
+  for (const fields of [
+    { value: z.string().meta({ 'x-mcp-header': 'not a header' }) },
+    { region, other: z.boolean().meta({ 'x-mcp-header': 'region' }) },
+    { value: z.number().meta({ 'x-mcp-header': 'Cost' }) },
+    { regions: z.array(region) },
+  ]) assert.throws(() => register('app.echo', fields), /x-mcp-header.*app.echo/);
 });
 
 test('a call over quota never consumes approval or dispatches', async t => {
@@ -343,7 +509,7 @@ test('cancellation during preview prevents an otherwise automatic write', async 
   );
   const signal = await Promise.race([
     ready,
-    pending.then(() => assert.fail('Call completed before preview')),
+    pending.then(response => response.clone().text()).then(() => assert.fail('Call completed before preview')),
   ]);
   controller.abort();
   assert.equal(signal.aborted, true);

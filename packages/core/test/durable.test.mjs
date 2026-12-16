@@ -74,12 +74,26 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
     assert.doesNotMatch(JSON.stringify(events), /interruptId|Reserve red|sku/);
     if (resolution === 'approved') assert.equal(result.finishReason, 'completed');
   });
+test('display the same action title during execution and approval without changing its identity', async () => {
+  const events = [];
+  const { thread, store } = setup({ title: 'Wine reservation', onEvent: event => events.push(event) });
+  const { interrupt } = await thread.run('reserve');
+  assert.equal(interrupt.title, 'Wine reservation');
+  assert.equal(interrupt.summary, 'Reserve red');
+  assert.equal([...store.rows.values()][0].interrupt.name, 'reserve');
+  for (const type of ['tool.started', 'tool.completed']) {
+    const event = events.find(e => e.type === type);
+    assert.equal(event.name, 'reserve');
+    assert.equal(event.title, interrupt.title);
+  }
+});
+
 const scope = ['tenant', 'member'];
-function setup({ recentCount, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
+function setup({ title, recentCount, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
   const store = lockedStore(),
     log = [];
   const reserve = tool({
-    kind: ToolKind.Action,
+    kind: ToolKind.Action, title,
     inputSchema: z.object({ sku: z.string() }),
     description: 'Reserve',
     approval: approval ? 'required' : 'not_required',

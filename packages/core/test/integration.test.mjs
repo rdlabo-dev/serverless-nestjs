@@ -455,7 +455,7 @@ test('structured clients validate controls before application schemas over JSON 
     assert.equal(result.finishReason, 'interrupted');
     assert.deepEqual(result.interrupt, interrupt);
     const detailed = {
-      ...interrupt,
+      ...interrupt, title: 'Wine reservation',
       changes: { fee: { before: 0, after: 3000 }, seat: { after: { tables: ['A', 'B'], note: null } } },
       warnings: ['Outdoor seating only'],
     };
@@ -464,7 +464,7 @@ test('structured clients validate controls before application schemas over JSON 
       { changes: null }, { changes: [] }, { changes: { fee: {} } },
       { changes: { fee: 3000 } }, { changes: { fee: { after: 0, extra: 3000 } } },
       { warnings: 'Fee' }, { warnings: [true] }, { warnings: ['€'.repeat(6000)] },
-      { revision: 'hidden' }, { idempotencyKey: 'private' },
+      { title: 42 }, { revision: 'hidden' }, { idempotencyKey: 'private' },
     ]) {
       await assert.rejects(
         decode({ data, meta: { ...meta, interrupt: { ...detailed, ...fields } } }),
