@@ -1,0 +1,216 @@
+// Read-only Workers binding for the shared Rust turn core.
+import { jsonBytes } from '../../packages/core/dist/context/outputs.js';
+import { wait } from '../../packages/core/dist/loop/generation.js';
+import { readChoice } from '../../packages/core/dist/routing/jev.js';
+import { Turn } from './dist/turn_probe.js';
+import { replyKind, replyTools } from '../../packages/core/dist/tools/replies.js';
+import { agentInput, dispatchCall, signature, trackParallelReads } from '../../packages/core/dist/tools/arguments.js';
+import { checkReads, isRead } from '../../packages/core/dist/tools/reads.js';
+import { observe } from '../../packages/core/dist/observe.js';
+import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
+
+function invalid(code) {
+  throw Object.assign(Error(code), { code });
+}
+
+// Rust compiles the portable shape. The registered validator still runs once.
+function catalogFor(tools) {
+  checkReads(Object.values(tools));
+  return Object.entries(tools).map(([name, tool]) => {
+    if (!isRead(tool) || name !== tool.name) invalid('unsupported_tool');
+    return { name, kind: 'read', parameters: tool.parameters };
+  });
+}
+
+async function prepare(result, offered) {
+  if (!result.calls?.length) return { rejection: result.rejection ?? 'empty_generation' };
+  if (invalidCallIds(result.calls.map(call => call.id)).size) return { rejection: 'invalid_call' };
+  // Reuse the exact validated call for review and dispatch, including
+  // provider IDs. Only normalized names and arguments cross into Rust.
+  const pending = [];
+  for (const source of result.calls) {
+    const tool = offered.find(t => t.name === source.name);
+    const call = dispatchCall(source, 'agent');
+    if (!tool || !await tool.validate(call)) return { rejection: 'invalid_call' };
+    if (replyKind(tool) && result.calls.length !== 1) return { rejection: 'mixed_reply' };
+    pending.push({ tool, call });
+  }
+  const first = pending[0];
+  const reply = replyKind(first.tool);
+  const proposal = reply ? { text: first.call.args.message, reply }
+    : { calls: pending.map(({ call }) => ({ name: call.name, args: call.args })) };
+  const lookup = approved => 'text' in approved ? first
+    : pending.find(({ call }) => signature(call) === signature(approved));
+  return { proposal, lookup };
+}
+
+function reviewInput(question, messages, request, tool, call) {
+  const kind = replyKind(tool);
+  const review = JSON.parse(request.rubric);
+  const proposal = request.reviewAsAnswer ? { answer: request.review.text } : { calls: [structuredClone(call)] };
+  const state = { question, messages, proposal, description: tool.description };
+  if (!kind) {
+    // A transformed field may no longer have its original units.
+    const fields = Object.entries(tool.parameters.properties)
+      .filter(([key, field]) => typeof field.description === 'string' && agentInput(call)[key] === call.args[key]);
+    if (fields.length) state.parameters = Object.fromEntries(fields.map(([key, field]) => [key, field.description]));
+  }
+  return { state, questions: { review } };
+}
+
+/** @param {{ provider: Function, tools: object, instructions: string, limits: object,
+ * question: string, signal: AbortSignal, selected?: Function, onRejected?: Function,
+ * steering?: object, prior?: string[][], routing?: unknown, budget?: object, onEvent?: Function }} options */
+export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, onEvent }) {
+  // Non-numbers and non-finite values can disappear or become null in JSON.
+  const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
+  if (![maxSteps, maxParallelReads].every(Number.isFinite) ||
+      (maxTokens !== undefined && !Number.isFinite(maxTokens))) invalid('invalid_limit');
+  const { transport, jev } = provider(provider.models);
+  const replies = replyTools().tools;
+  let turn;
+  try {
+    turn = Turn.configured(JSON.stringify({ maxSteps, maxTokens, maxParallelReads }), JSON.stringify(catalogFor(tools)));
+  } catch (error) {
+    if (error === 'invalid_limit') invalid(error);
+    throw error;
+  }
+  if (selected || onEvent) turn.watch();
+  let request;
+  const id = budget && crypto.randomUUID();
+  let grant, pendingCharge;
+  const update = data => budget.update(account =>
+    JSON.parse(turn.budget(JSON.stringify({ account, id, ...data }))));
+  const step = (value, metadata) => {
+    const steer = request?.steerable && !metadata?.failure ? steering?.peek() : undefined;
+    const input = JSON.stringify({ value, ...metadata, steer });
+    pendingCharge = undefined;
+    const next = JSON.parse(turn.step(input));
+    for (const event of next.events ?? []) observe(onEvent, Object.freeze(event));
+    return next;
+  };
+  const receipt = ({ tokens, cost, inputTokens, outputTokens, cachedInputTokens, usageStatus } = {}) => ({
+    tokens: budget && usageStatus === 'unknown' ? undefined : tokens,
+    charge: { cost, inputTokens, outputTokens, cachedInputTokens },
+  });
+  const evidence = [];
+  let messages, pending, history = [];
+  try {
+    if (budget) {
+      const reservation = await update({ policy: budget.policy });
+      if (!reservation.granted) return { errorCode: 'budget_exceeded' };
+      grant = { tokens: reservation.tokens, cost: reservation.cost };
+    }
+    signal.throwIfAborted();
+    pendingCharge = {};
+    if (!turn.canClassify() && typeof routing === 'function') routing = undefined;
+    const route = typeof routing === 'function' ? await routing(signal) : { value: routing ?? null };
+    pendingCharge = typeof routing === 'function' ? receipt(route) : undefined;
+    request = step(route.value, {
+      grant, ...pendingCharge,
+      dialogue: prior.length ? { question, prior } : undefined,
+      terminalInstructions: instructions ?? '',
+    });
+    for (;;) {
+      signal.throwIfAborted();
+      if (request.rejection) onRejected?.(request.rejection);
+      if (request.generate) {
+        const g = request.generate;
+        if (g.redirect) {
+          question += '\n' + g.redirect;
+          steering.ack(g.redirect);
+          evidence.length = 0;
+          pending = undefined;
+        }
+        if (g.prior) history = g.prior.flatMap(([user, assistant]) => [
+          { role: 'user', content: user }, { role: 'assistant', content: assistant },
+        ]);
+        if (g.delayMs) {
+          await wait(g.delayMs, signal);
+          signal.throwIfAborted();
+        }
+        const offered = [...(g.replies ? replies : []), ...g.tools.map(name => tools[name])]
+          .filter(tool => !g.required || tool.name === g.required);
+        messages = g.system.map(content => ({ role: 'system', content }));
+        messages.push(...history);
+        const input = [...messages, { role: 'user', content: question }];
+        const message = data => ({ role: 'user', content: JSON.stringify(data) });
+        if (evidence.length) {
+          const visible = plan => Object.entries(plan).map(([index, replacement]) => {
+            const row = evidence[index];
+            return replacement === null ? row : { ...row, result: replacement };
+          });
+          messages.push(message({ evidence: visible(g.view.review) }));
+          input.push(message({ evidence: visible(g.view.generation) }));
+        }
+        if (g.rejectedArguments) {
+          const rejected = message({ rejectedArguments: g.rejectedArguments });
+          messages.push(rejected);
+          input.push(rejected);
+        }
+        // A selection is tentative. Do not expose partial arguments or answer text.
+        const id = request.events?.at(-1)?.stepId;
+        let open = true;
+        const announce = selected && (async name => {
+          if (!open || signal.aborted || typeof name !== 'string') return;
+          const event = turn.selection(id, name);
+          if (!event) return;
+          observe(onEvent, Object.freeze(JSON.parse(event)));
+          if (!signal.aborted) await selected(name);
+        });
+        pendingCharge = {};
+        let result;
+        try {
+          result = await transport({ input, tools: offered, model: provider.models[g.tier],
+            required: g.required ?? undefined, maxParallelReads: g.maxParallelReads, signal }, announce);
+        } finally {
+          open = false; // Late callbacks must never cross a freed Wasm handle.
+        }
+        pendingCharge = receipt(result);
+        signal.throwIfAborted();
+        if (result.status === 'unavailable') {
+          request = step(null, { ...pendingCharge, failure: {
+            reason: result.reason, status: result.statusCode, code: result.code,
+            retryAfterMs: result.retryAfterMs, replaySafe: true,
+          } });
+          continue;
+        }
+        pending = await prepare(result, offered);
+        signal.throwIfAborted();
+        request = step(pending.proposal ?? null, { ...pendingCharge, rejection: pending.rejection });
+      } else if (request.review) {
+        const { tool, call } = pending.lookup(request.review);
+        const input = reviewInput(question, messages, request, tool, call);
+        pendingCharge = {};
+        const result = await jev(input, signal);
+        pendingCharge = receipt(result);
+        signal.throwIfAborted();
+        const verdict = readChoice(result?.answers, 'review', input.questions.review)?.choice;
+        if (!verdict) invalid('invalid_review');
+        request = step(verdict, pendingCharge);
+      } else if (request.execute) {
+        const reads = request.execute.map(pending.lookup);
+        trackParallelReads(reads.map(({ call }) => call));
+        const rows = await Promise.all(reads.map(async ({ tool, call }) => {
+          signal.throwIfAborted();
+          return { name: call.name, args: call.args, result: await tool.read(call, { abortSignal: signal }) };
+        }));
+        signal.throwIfAborted();
+        evidence.push(...rows);
+        const results = rows.map(row => row.result);
+        request = step(results, { resultBytes: results.map(jsonBytes) });
+      } else {
+        return { text: request.complete, errorCode: request.stop, usage: request };
+      }
+    }
+  } catch (error) {
+    for (const event of JSON.parse(turn.finish(signal.aborted))) observe(onEvent, Object.freeze(event));
+    throw error;
+  } finally {
+    try {
+      if (grant) await update({ pending: pendingCharge });
+    } finally {
+      turn.free();
+    }
+  }
+}

@@ -77,3 +77,25 @@ the existing paths. For model-facing changes compare live quality separately.
 Remove the old implementation when the replacement covers its consumers,
 including recovery and deployment. Keep verification tools outside the default
 install. The internal JSON exchange is free to change.
+
+## Model SDK boundary
+
+Every shared agent capability must be usable without installing `ai`.
+Only provider-specific capabilities may require that provider's SDK.
+The published TypeScript runtime remains the rollback path during migration.
+Keep the reference build until the last consumer has moved and both upgrade
+and rollback have been exercised with pending and claimed operations.
+
+| Input | Owner and execution policy |
+| --- | --- |
+| Portable tool | Bind once to a host function. Present a schema to the model and keep the executable in the host. |
+| Existing SDK tool with unknown side effects | Preserve the compatibility adapter. Never infer read-only behavior, replay safety or permission to export it to another host. |
+| SDK tool with `needsApproval` | Keep it unexecuted locally. Only an explicitly registered action can use application approval. |
+| Provider-defined tool | The connection can offer it when permitted. Record provider execution separately from a local business operation. |
+| Model response | The connection translates messages, media, streaming and usage. The runtime owns retry decisions. Disable automatic SDK retries where the runtime retries. |
+
+Keep raw provider messages at the connection boundary. Review sees authorized,
+size-bounded evidence before further generation compression. App references,
+credentials and private result fields stay out of both requests.
+A changed input shape requires a distinct validated execution value. A resumed
+operation must never run an input transformation a second time.
