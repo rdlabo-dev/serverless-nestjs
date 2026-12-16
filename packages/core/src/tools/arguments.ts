@@ -25,7 +25,9 @@ export function dispatchCall(
 
 export function acceptArguments(call: ToolCall, parser: object, value: unknown) {
   if (prepared.has(call)) {
-    call.args = value;
+    // Keep native values for execution. Neither a handler nor a validator
+    // retaining its output may rewrite the reviewed arguments in history.
+    call.args = structuredClone(value);
     Object.assign(prepared.get(call)!, { parser, value });
   }
   return true;

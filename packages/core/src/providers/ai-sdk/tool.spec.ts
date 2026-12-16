@@ -41,7 +41,8 @@ it('keeps SDK 6 provider tools on the provider side even when executable', async
     execute: async () => 'result',
   });
   const { sdkTools, turnTools } = await normalizeTools({ search });
-  expect(sdkTools.search).toBe(search);
+  expect(sdkTools.search).toMatchObject({ type: 'provider', id: 'sample.search', args: {} });
+  expect(sdkTools.search).not.toHaveProperty('execute');
   expect(turnTools).toEqual([]);
   await expect(fromAiSdkTool('search', search)).rejects.toThrow('server tool');
 });
@@ -60,4 +61,13 @@ it('offers strict defaulted fields in nested alternatives while retaining local 
   expect(await def.execute({ name: 'read', args: { selection: {} } }, { messages: [] })).toBe('false');
   const optional = await fromAiSdkTool('optional', tool({ inputSchema: schema, execute: () => '' }));
   expect(optional.strict).toBe(false);
+});
+
+it('offers the bound input schema without handing the SDK a validator or an executor', async () => {
+  const inputSchema = z.strictObject({ q: z.string() }).transform(({ q }) => ({ label: q.toUpperCase() }));
+  const local = tool({ description: 'Count', inputSchema, execute: async ({ label }) => label });
+  const { sdkTools, turnTools } = await normalizeTools({ local });
+  expect(sdkTools.local).not.toHaveProperty('execute');
+  expect(sdkTools.local.inputSchema).toMatchObject({ jsonSchema: turnTools[0].parameters, validate: undefined });
+  expect(sdkTools.local.strict).toBe(turnTools[0].strict);
 });

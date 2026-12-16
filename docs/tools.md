@@ -146,8 +146,20 @@ For Streamable HTTP, pass the same map to [createMcpServer](../packages/mcp/READ
 The MCP adapter leaves model execution and accounting to the external client.
 
 For existing AI SDK tools and screen helpers use `@agent-inside/core/ai-sdk`.
-An unmarked SDK tool retains its own output semantics. Declare writes with
-`ToolKind.Action` to use Core's confirmation and disclosure rules.
+The adapter sends the model a schema and keeps the handler in the app.
+It validates the proposed arguments once before review. A plain SDK handler
+can have side effects. Register a lookup with
+`tool({ kind: ToolKind.Read, ... })` from `@agent-inside/core` to make it
+eligible for parallel reads.
+
+An SDK tool that requires approval stays display-only. For a write, move
+the permission and consent checks into an [action](conversations.md#actions-and-existing-tools)
+with `approve` and `execute`. Provider-hosted tools such as web search can
+run remotely. Only send the provider capabilities the caller may use.
+
+The root `tool` accepts Standard Schema validators that also expose a JSON
+input schema. It works without Zod or the AI SDK. The `pageCursor` export
+from `@agent-inside/core/tools` remains a Zod schema for use in Zod objects.
 
 ## Dates in portable tools
 

@@ -47,19 +47,18 @@ export function aiSdkUsage(
 // Convert provider-neutral tool definitions into emit-only AI SDK tools. The
 // SDK proposes calls; runTurn validates and executes them itself, so no
 // execute handler is attached.
+export function offerOnly(def: { description?: string; parameters: object; strict?: boolean }) {
+  return tool({
+    description: def.description,
+    inputSchema: jsonSchema(def.parameters as Parameters<typeof jsonSchema>[0]),
+    ...(def.strict !== undefined && { strict: def.strict }),
+  });
+}
+
 export function toAiSdkTools(
   defs: readonly { name: string; description: string; parameters: object; strict?: boolean }[],
 ): ToolSet {
-  return Object.fromEntries(
-    defs.map((def) => [
-      def.name,
-      tool({
-        description: def.description,
-        inputSchema: jsonSchema(def.parameters as Parameters<typeof jsonSchema>[0]),
-        ...(def.strict !== undefined && { strict: def.strict }),
-      }),
-    ]),
-  );
+  return Object.fromEntries(defs.map((def) => [def.name, offerOnly(def)]));
 }
 
 type Awaitable<T> = T | PromiseLike<T>;

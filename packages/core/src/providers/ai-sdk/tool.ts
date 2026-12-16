@@ -19,6 +19,15 @@ type SdkContext = {
   experimental_context?: unknown;
 };
 
+export function providerTool(definition: { type?: string }) {
+  return definition.type === 'provider' || definition.type === 'provider-defined';
+}
+
+// Approval callbacks are SDK policy, never application authorization.
+export function localExecution(definition: Pick<Tool, 'type' | 'needsApproval'>) {
+  return !providerTool(definition) && (definition.needsApproval === undefined || definition.needsApproval === false);
+}
+
 // This boundary executes server tools with validated input and one final result.
 // The caller supplies the exact non-system messages sent for this inference.
 /** Convert an executable AI SDK server tool into a validated `ToolDefinition`. */
@@ -28,10 +37,10 @@ export async function fromAiSdkTool<Input, Reply = never>(
 ): Promise<ToolDefinition<SdkContext, Reply>> {
   checkSdkOptions(definition);
   const schema = asSchema(definition.inputSchema);
-  const { execute, needsApproval } = definition;
+  const { execute } = definition;
   const validate = schema.validate;
-  if (definition.type === 'provider' || !execute || !validate || needsApproval) {
-    throw new Error('Expected an executable, validated server tool without an approval flow');
+  if (!localExecution(definition) || !execute || !validate) {
+    throw new Error('Expected an executable, validated server tool without an approval flow. Use an action with approve for writes.');
   }
   const parameters = await schema.jsonSchema;
   const wire = definition.strict === false ? { parameters, strict: false } : modelSchema(parameters, definition.strict);

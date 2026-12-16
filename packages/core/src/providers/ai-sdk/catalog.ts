@@ -2,9 +2,9 @@ import { operationReceipt } from '../../tools/receipt.js';
 import { isOperation } from '../../tools/terminal.js';
 import { checkSdkOptions, checkBoundTool } from '../../tools/contract.js';
 import { isRead, answerRead } from '../../tools/reads.js';
-import { tool, type Tool, type ToolSet } from 'ai';
-import { fromAiSdkTool } from './tool.js';
-import { toAiSdkTools } from './messages.js';
+import { asSchema, type ToolSet } from 'ai';
+import { fromAiSdkTool, localExecution, providerTool } from './tool.js';
+import { offerOnly } from './messages.js';
 import type { Item, TurnTool } from '../../loop/turn.js';
 import type { AiAssistantOptions, AssistantToolSpec, ModelContext } from '../../agent/model-session.js';
 
@@ -63,7 +63,7 @@ export function checkCatalog(tools: Catalog) {
     if ('tool' in entry) checkBoundTool(entry);
     const sdk = 'tool' in entry ? entry.tool : entry;
     checkSdkOptions(sdk);
-    if (!('inputSchema' in sdk) && sdk.type !== 'provider' && sdk.type !== 'provider-defined')
+    if (!('inputSchema' in sdk) && !providerTool(sdk))
       throw new TypeError('Use AI SDK tools in a map or pass named definitions in an array');
   }
 }
@@ -73,7 +73,7 @@ export async function normalizeTools(tools: Catalog): Promise<{
   turnTools: TurnTool<ModelContext, string>[];
   projections: Map<string, Pick<AssistantToolSpec, 'retain' | 'references'>>;
 }> {
-  const sdkTools: ToolSet = {};
+  const sdkTools: ToolSet = Object.create(null);
   const turnTools: TurnTool<ModelContext, string>[] = [];
   const projections = new Map<string, Pick<AssistantToolSpec, 'retain' | 'references'>>();
   if (tools === undefined) {
@@ -87,19 +87,26 @@ export async function normalizeTools(tools: Catalog): Promise<{
         projections.set(name, { retain: wrapped.retain, references: wrapped.references });
       }
       // Provider-defined tools (web search etc.) keep their provider wiring.
-      if (definition.type === 'provider' || definition.type === 'provider-defined') {
-        sdkTools[name] = definition;
+      if (providerTool(definition)) {
+        const { execute, onInputAvailable, onInputStart, onInputDelta, ...remote } = definition;
+        sdkTools[name] = remote;
         continue;
       }
-      sdkTools[name] = offerOnly(definition);
-      if (definition.execute && !definition.needsApproval) {
-        turnTools.push(await fromAiSdkTool(name, definition));
+      // SDK validation can transform the call. Offer JSON only and let the
+      // dispatch-local validator produce the value for review and execution.
+      if (definition.execute && localExecution(definition)) {
+        const bound = await fromAiSdkTool(name, definition);
+        turnTools.push(bound);
+        sdkTools[name] = offerOnly(bound);
+      } else {
+        const parameters = await asSchema(definition.inputSchema).jsonSchema;
+        sdkTools[name] = offerOnly({ ...definition, parameters });
       }
     }
     return { sdkTools, turnTools, projections };
   }
-  Object.assign(sdkTools, toAiSdkTools(tools));
   for (const definition of tools) {
+    sdkTools[definition.name] = offerOnly(definition);
     if (definition.retain || definition.references) {
       projections.set(definition.name, { retain: definition.retain, references: definition.references });
     }
@@ -121,12 +128,3 @@ export async function normalizeTools(tools: Catalog): Promise<{
   }
   return { sdkTools, turnTools, projections };
 }
-
-// An emit-only replica of an SDK tool: the model may propose calls while
-// execution stays with the loop.
-const offerOnly = (definition: { description?: string; inputSchema: Tool['inputSchema']; strict?: boolean }) =>
-  tool({
-    description: definition.description,
-    inputSchema: definition.inputSchema,
-    ...(definition.strict !== undefined && { strict: definition.strict }),
-  });
