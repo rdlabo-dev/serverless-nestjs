@@ -43,6 +43,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
+    "@agent-inside/core": "0.1.0",
     "@cloudflare/workers-oauth-provider": "^1.4.2"
   },
   "devDependencies": {
@@ -55,8 +56,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && tsc -p test/tsconfig.json && node --test test/*.test.mjs",
-    "verify": "npm run typecheck && npm test",
+    "test": "npm run build && npm run verify:built",
+    "verify": "npm test",
+    "verify:built": "tsc -p test/tsconfig.json && node --test test/*.test.mjs",
     "prepack": "npm run build"
   },
   "peerDependenciesMeta": {

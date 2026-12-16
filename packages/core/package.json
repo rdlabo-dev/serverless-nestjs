@@ -17,6 +17,13 @@
     "typescript"
   ],
   "type": "module",
+  "imports": {
+    "#turn-wasm": {
+      "types": "./src/loop/wasm-module.d.ts",
+      "workerd": "./worker.mjs",
+      "default": "./dist/embedded.js"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -62,6 +69,10 @@
       "types": "./dist/structured.d.ts",
       "default": "./dist/structured.js"
     },
+    "./access": {
+      "types": "./dist/access.d.ts",
+      "default": "./dist/access.js"
+    },
     "./tools": {
       "types": "./dist/tools.d.ts",
       "default": "./dist/tools.js"
@@ -86,6 +97,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "turn.wasm",
+    "worker.mjs",
     "README.md",
     "LICENSE",
     "src",
@@ -136,10 +149,12 @@
     }
   },
   "scripts": {
-    "test": "npm run build && node --test test/*.test.mjs",
-    "build": "tsc -p tsconfig.build.json",
+    "test": "npm run build && npm run test:built",
+    "test:built": "node --test test/*.test.mjs",
+    "build": "tsc -p tsconfig.build.json && node build-wasm.mjs",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
-    "verify": "npm run typecheck && npm test && vitest run src"
+    "verify": "npm run build && npm run verify:built",
+    "verify:built": "npm run typecheck && npm run test:built && vitest run src"
   }
 }

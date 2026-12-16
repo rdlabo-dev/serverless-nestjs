@@ -1,21 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBudget, asTool, ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 
 function fixture(budget) {
   const store = lockedStore();
   const calls = [], writes = [], events = [];
-  const build = (approval = { summary: 'Reserve red?', version: 'r1' }, version = 'v1', auth, local = false) => {
+  const build = (approval = { summary: 'Reserve red?', revision: 'r1', changes: {} }, version = 'v1', auth, local = false, immediate = false) => {
     const reserve = tool({
       kind: ToolKind.Action, description: 'Reserve stock', inputSchema: z.object({ sku: z.string() }),
       reconcile: ({ idempotencyKey, context }) => {
         assert.equal(context, undefined);
         return writes.some(write => write.idempotencyKey === idempotencyKey) ? 'completed' : 'unknown';
       },
-      approve: () => approval,
+      approval: immediate || approval === true ? 'not_required' : 'required',
+      ...(approval === true ? {} : { preview: () => approval }),
       execute: ({ sku }, { context, idempotencyKey }) => {
         writes.push({ sku, idempotencyKey, context });
         return { sku, privateId: 'never-publish' };
@@ -53,12 +55,14 @@ test('one parent claim survives restart and concurrent approval without model ca
   assert.deepEqual(writes, [{ sku: 'red', idempotencyKey: interruptId, context: undefined }]);
   assert.equal(calls.length, count);
 });
-for (const value of [true, false]) test('no confirmed operation with child approval ' + value, async () => {
-  const { build, writes } = fixture();
-  const result = await build(value).startThread(options).run('Reserve red');
-  assert.equal(result.errorCode, 'internal_error');
-  assert.deepEqual(writes, []);
-});
+for (const approval of [true, false]) {
+  test('delegation cannot execute a child action with ' + (approval ? 'no preview' : 'a boolean preview'), async () => {
+    const { build, writes } = fixture();
+    const result = await build(approval).startThread(options).run('Reserve red');
+    assert.equal(result.errorCode, 'internal_error');
+    assert.deepEqual(writes, []);
+  });
+}
 for (const reason of ['revoked', 'resource', 'handler', 'local', 'declined']) {
   test('reject changed delegated approval: ' + reason, async () => {
     const { build, writes } = fixture();
@@ -71,7 +75,7 @@ for (const reason of ['revoked', 'resource', 'handler', 'local', 'declined']) {
     const result = await build(undefined, undefined, auth).startThread(identity).run('Reserve red');
     const { interruptId } = result.interrupt;
     permissions = [];
-    const next = build(reason === 'resource' ? { summary: 'Reserve red?', version: 'r2' } : undefined,
+    const next = build(reason === 'resource' ? { summary: 'Reserve red?', revision: 'r2', changes: {} } : undefined,
       reason === 'handler' ? 'v2' : undefined, auth, reason === 'local');
     const thread = next.resumeThread(result.threadId, identity);
     await thread.resume({ interruptId, approved: reason !== 'declined' });
@@ -101,4 +105,15 @@ test('the child cannot turn a dispatch limit into a missing confirmation error',
   const result = await build().startThread(options).run('Reserve red');
   assert.equal(result.finishReason, 'budget_exceeded');
   assert.deepEqual(writes, []);
+});
+
+test('a previewable immediate child still requires the parent claim', async () => {
+  const { build, writes } = fixture();
+  const thread = build(undefined, undefined, undefined, false, true).startThread(options);
+  const first = await thread.run('Reserve red');
+  assert.deepEqual(writes, []);
+  assert.equal(first.finishReason, 'interrupted');
+  const { interruptId } = first.interrupt;
+  assert.equal((await thread.resume({ interruptId, approved: true })).finishReason, 'completed');
+  assert.deepEqual(writes, [{ sku: 'red', idempotencyKey: interruptId, context: undefined }]);
 });

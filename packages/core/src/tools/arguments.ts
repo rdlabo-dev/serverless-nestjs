@@ -4,7 +4,7 @@ export type { ToolCall } from './call.js';
 export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
 export const toolOutcomes = new WeakMap<
   ToolCall,
-  (status: ToolStatus, receipt?: string) => void
+  { end(status: ToolStatus, receipt?: string): void; interrupts?: boolean; requireApproval?: boolean; reviewPreview?: import('./confirmation.js').ExecutionConfig['reviewPreview']; reauthorize?: () => Promise<void> }
 >();
 
 // Only a dispatch-local copy can carry parsed arguments between validation,
@@ -29,6 +29,12 @@ export function acceptArguments(call: ToolCall, parser: object, value: unknown) 
     Object.assign(prepared.get(call)!, { parser, value });
   }
   return true;
+}
+
+// Preserve the native value in the parser cache. Detach its public JSON
+// representation before the handler can change evidence or replay keys.
+export function snapshotArguments(call: ToolCall) {
+  if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
 }
 
 export function agentInput(call: ToolCall) {

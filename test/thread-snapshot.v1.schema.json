@@ -177,6 +177,10 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "tokenScope": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "resourceVersion": {
                   "type": "string",
                   "minLength": 1
@@ -225,6 +229,14 @@
                 "state": {
                   "type": "string",
                   "const": "claimed"
+                },
+                "budgetScope": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "tokenScope": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "required": [

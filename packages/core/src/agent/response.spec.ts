@@ -1,4 +1,6 @@
+import { createToolCatalog } from '../tools/permissions.js';
 import { defineRead } from '../tools/terminal.js';
+import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
 import { structuredResponse } from '../experimental-structured.js';
 import type { StructuredProvider } from '../structured.js';
@@ -40,6 +42,19 @@ it('serializes the reply and checkpoint without exposing the ledger', async () =
   const response = await structuredResponse('stock?', { ...config, memory: { checkpoint } });
   expect(await response.json()).toEqual({ data: { message: '7' }, meta: { threadId: null, usage: { totalTokens: 9 }, checkpoint } });
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
+});
+it('keeps partial token counts out of JSON, SSE and completion events', async () => {
+  for (const stream of [false, true]) {
+    const { config } = plan(async (...args) => ({ ...await run(...args), usageStatus: 'unknown' }));
+    const totals: (number | null)[] = [];
+    const response = await structuredResponse('stock?', {
+      ...config, budget: undefined,
+      onEvent(event) { if (event.type === 'run.completed') totals.push(event.totalTokens); },
+    }, { stream });
+    const body = stream ? JSON.parse((await response.text()).split('event: reply\ndata: ')[1]) : await response.json();
+    expect(body.meta.usage.totalTokens).toBeNull();
+    expect(totals).toEqual([null]);
+  }
 });
 it('streams progress and one final reply using standard Web APIs', async () => {
   const { config } = plan();
@@ -116,10 +131,12 @@ it('maps a thrown error after progress to a status without exposing internal det
   const { config, settle } = plan(async () => {
     throw new Error('private');
   });
-  const response = await structuredResponse('stock?', config, { stream: true, errorStatus: () => 502 });
+  const onEvent = vi.fn();
+  const response = await structuredResponse('stock?', { ...config, onEvent }, { stream: true, errorStatus: () => 502 });
   const body = await response.text();
   expect(body).toContain('event: error\ndata: {"status":502,"code":"internal_error"');
   expect(body).not.toContain('private');
+  expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
   expect(settle).toHaveBeenCalledOnce();
 });
 
@@ -298,7 +315,7 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
     models,
     provider: { jev, transport },
     memory: { load: async () => saved, save },
-    tools: [defineRead('stock', 'Stock', z.object({}), lookup)],
+    tools: { stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
   });
   const first = assistant.handle(
     new Request('https://example.test', {
@@ -464,7 +481,7 @@ it('keeps the complete oversized turn until every summary fragment passes review
 });
 
 it.each([-5, NaN, Infinity, 0.5])(
-  'stops on invalid classifier usage %s and releases the reservation',
+  'stops on invalid classifier usage %s and blocks a new reservation',
   async (tokens) => {
     const { createStructuredAgent } = await import('../structured.js');
     const transport = vi.fn<StructuredTransport>(async () => ({
@@ -483,7 +500,9 @@ it.each([-5, NaN, Infinity, 0.5])(
     expect(failed.usage.totalTokens).toBe(0);
     expect(transport).not.toHaveBeenCalled();
     const next = await assistant.ask('retry');
-    expect(next.budget).toEqual({ limitTokens: 5, usedTokens: 3, remainingTokens: 2 });
+    expect(next.reply).toMatchObject({ status: 429 });
+    expect(decide).toHaveBeenCalledOnce();
+    expect(transport).not.toHaveBeenCalled();
   },
 );
 
@@ -547,7 +566,7 @@ it('bounds live evidence for generation and review but saves the complete observ
     provider: { jev: classify, transport },
     models,
     memory: { load: async () => undefined, save },
-    tools: [defineRead('stock', 'Stock', z.object({}), lookup)],
+    tools: { stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
   });
   await assistant.ask('stock?');
   for (const input of [prompts[1]!, reviews[1]!]) {
@@ -556,4 +575,36 @@ it('bounds live evidence for generation and review but saves the complete observ
   }
   expect(lookup).toHaveBeenCalledOnce();
   expect(JSON.stringify(save.mock.calls)).toContain(data);
+});
+
+it('uses only portable, host-authorized operations in a structured map', async () => {
+  const { createStructuredAgent } = await import('../structured.js');
+  const { z } = await import('zod');
+  const plan = { models, provider: { jev, transport: run } };
+  const base = { description: 'Stock', inputSchema: z.object({}) };
+  const { read } = createToolCatalog({ read: { tool: tool({ ...base, kind: 'read', execute: () => 42 }), permissions: ['stock.read'] } });
+  // @ts-expect-error The structured host has no authenticated grants.
+  expect(() => createStructuredAgent({ ...plan, tools: { read } })).toThrow(/permissions/);
+  const execute = vi.fn(() => ({ private: 'hidden' }));
+  const action = tool({ ...base, kind: 'action', execute, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) });
+  const agent = createStructuredAgent({ ...plan, tools: { read: action } });
+  expect((await agent.ask('stock?')).reply).toEqual({ message: 'Confirmation required. No action taken.' });
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('keeps incomplete totals null in structured replies and completion events (stream=%s)', async stream => {
+  const { config } = plan(async () => ({
+    status: 'calls', calls: [{ name: 'read', args: {} }], tokens: 7, inputTokens: 7, usageStatus: 'unknown',
+  }));
+  const onEvent = vi.fn();
+  const { models, provider, tools } = config;
+  const response = await structuredResponse('stock?', { models, provider, tools, onEvent }, { stream });
+  expect(response.ok).toBe(true);
+  if (stream) {
+    expect(response.headers.get('Content-Type')).toBe('text/event-stream');
+    expect(await response.text()).toContain('"usage":{"totalTokens":null}');
+  } else {
+    expect(await response.json()).toMatchObject({ meta: { usage: { totalTokens: null } } });
+  }
+  expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
 });

@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 
@@ -84,7 +85,7 @@ test('an approved date cannot drift across midnight', async (t) => {
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema,
-    approve: ({ date }) => ({ summary: date, version: 'v1' }),
+    approval: 'required', preview: ({ date }) => ({ summary: date, revision: 'v1', changes: {} }),
     execute: ({ date }) => {
       seen.push(date);
       return { ok: true };

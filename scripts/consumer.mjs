@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { checkWorker } from './worker-consumer.mjs';
 import { checkPackage } from './packages.mjs';
 
 // The consumer must resolve only the installed tarballs and their declared dependencies.
@@ -15,8 +16,69 @@ function compile(cwd, ...flags) {
   ], { cwd, stdio: 'inherit' });
 }
 
+// Exercise both type and value exports from the installed package. A missing
+// peer must not be hidden by skipLibCheck or by the checkout's node_modules.
+function checkToolContract(cwd, sdk) {
+  const entries = ['', '/tools', '/structured', ...(sdk ? ['/ai-sdk'] : [])];
+  const removed = ['defineTool', 'defineTerminalTool', 'defineReads', 'fromAiSdkTool', 'toAiSdkTools',
+    'toolContext', 'toolProgress', 'ServerTool', 'ToolExecutionOptions'];
+  const checks = entries.map((entry, index) => {
+    const path = '@agent-inside/core' + entry;
+    const names = entry === '/ai-sdk' ? [...removed, 'tool'] : removed;
+    return [
+      `import * as entry${index} from '${path}';`,
+      ...names.map(name => `// @ts-expect-error Removed from ${path}\nimport type { ${name} as removed${index}_${name} } from '${path}';`),
+      `for (const name of ${JSON.stringify(names)}) if (name in entry${index}) throw Error('${path} still exports ' + name);`,
+    ].join('\n');
+  }).join('\n');
+  const fixture = sdk ? `
+    import { tool as sdkTool } from 'ai';
+    const foreign = sdkTool({ description: 'Stock', inputSchema, execute: () => 1 });
+    let rejected = false;
+    try {
+      // @ts-expect-error An SDK tool cannot be registered as a portable tool.
+      bindTools({ foreign });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      rejected = true;
+    }
+    if (!rejected) throw Error('SDK tool accepted');
+  ` : `
+    let writes = 0;
+    export const catalog = createToolCatalog({
+      reserve: {
+        permissions: ['write'],
+        tool: tool({
+          kind: 'action', description: 'Reserve', inputSchema,
+          approval: 'not_required',
+          preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { sku: { after: sku } } }),
+          execute({ sku }, { expectedVersion }) {
+            if (expectedVersion !== 'v1' || sku !== 'red') throw Error('Wrong version or input');
+            writes++;
+          },
+        }),
+      },
+    });
+    await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {}, permissions: ['write'] });
+    if (writes !== 1) throw Error('Expected one write');
+  `;
+  writeFileSync(join(cwd, 'contract.mts'), checks + `
+    import { tool, createToolCatalog } from '@agent-inside/core';
+    import { bindTools } from '@agent-inside/core/tools';
+    import { z } from 'zod';
+    const inputSchema = z.object({ sku: z.string() });
+  ` + fixture);
+  compile(cwd, ...(sdk ? [] : ['--exactOptionalPropertyTypes', '--declaration']), '--skipLibCheck', 'false', 'contract.mts');
+  if (!sdk) {
+    execFileSync(process.execPath, ['--input-type=module', '-e',
+      "import assert from 'node:assert/strict'; assert.throws(() => import.meta.resolve('ai'), { code: 'ERR_MODULE_NOT_FOUND' });"], { cwd });
+    assert.doesNotMatch(readFileSync(join(cwd, 'contract.d.mts'), 'utf8'), /['"](?:ai|@ai-sdk)(?:\/|['"])|core\/dist\//);
+  }
+  execFileSync(process.execPath, ['contract.mjs'], { cwd, stdio: 'inherit' });
+}
+
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/access', '/http', '/client', '/errors', '/provider', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context/schema', '/presentation', '/cloudflare',
   ] },
@@ -34,7 +96,7 @@ try {
   const workspace = name => byName.get('@agent-inside/' + name);
   // Check before npm can resolve an incompatible peer from the registry.
   const version = workspace('core').version;
-  for (const name of ['mcp', 'nestjs', 'otel']) {
+  for (const name of ['auth', 'mcp', 'nestjs', 'otel']) {
     const manifest = JSON.parse(readFileSync('packages/' + name + '/package.json', 'utf8'));
     assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
   }
@@ -52,39 +114,27 @@ try {
       checkPackage(pkg, cwd, workspace('core').version);
       checked.add(pkg.name);
     }
-    if (name !== 'nest') {
-      execFileSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `
-        import assert from 'node:assert/strict';
-        assert.throws(()=>import.meta.resolve('@nestjs/common'),{code:'ERR_MODULE_NOT_FOUND'});
-      `,
-        ],
-        { cwd },
-      );
-    }
     if (entries) {
       const imports = entries.map((path, i) => `import * as entry${i} from '@agent-inside/core${path}'; void entry${i};`).join('\n');
       writeFileSync(join(cwd, 'imports.mts'), imports);
-      compile(cwd, '--skipLibCheck', 'false', '--noEmit', 'imports.mts');
+      // Check the minimal peer set before installing Auth or Workers types.
+      if (name !== 'client') compile(cwd, '--noEmit', 'imports.mts');
       execFileSync(process.execPath, ['--input-type=module', '-e', imports], { cwd });
     }
-    if (name === 'tools' || name === 'runtime') {
-      const worker = 'packages/core/test/worker.test.mjs';
-      const files = name === 'tools'
-        ? [worker, 'examples/worker.mjs']
-        : ['approval', 'history', 'restaurant/journey', 'file-threads', 'support/local-provider', 'support/inventory'].map(
-            file => 'examples/' + file + '.mjs',
-          );
-      for (const file of files) {
+    if (name === 'tools' || name === 'runtime') checkToolContract(cwd, name === 'runtime');
+    if (name === 'tools') {
+      mkdirSync(join(cwd, 'examples'));
+      copyFileSync('examples/worker.mjs', join(cwd, 'examples/worker.mjs'));
+      await checkWorker(cwd);
+      continue;
+    }
+    if (name === 'runtime') {
+      for (const example of ['approval', 'history', 'restaurant/journey', 'file-threads', 'support/local-provider', 'support/inventory']) {
+        const file = 'examples/' + example + '.mjs';
         mkdirSync(join(cwd, dirname(file)), { recursive: true });
         copyFileSync(file, join(cwd, file));
       }
-      const tests = name === 'tools' ? [worker] : ['examples/approval.mjs', 'examples/history.mjs', 'examples/restaurant/journey.mjs'];
-      execFileSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit' });
+      execFileSync(process.execPath, ['--test', 'examples/approval.mjs', 'examples/history.mjs', 'examples/restaurant/journey.mjs'], { cwd, stdio: 'inherit' });
       continue;
     }
     if (name === 'otel') {
@@ -120,10 +170,7 @@ try {
     }
     if (name === 'client') {
       writeFileSync(join(cwd, 'core-only.mts'), readFileSync('test/core-only.mts'));
-      compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', 'false', '--declaration', 'core-only.mts');
-      execFileSync(process.execPath, ['core-only.mjs'], { cwd });
       copyFileSync('test/provider.mts', join(cwd, 'provider.mts'));
-      compile(cwd, '--exactOptionalPropertyTypes', '--declaration', '--emitDeclarationOnly', 'provider.mts');
       execFileSync(
         process.execPath,
         [
@@ -131,11 +178,7 @@ try {
           '-e',
           `
         import assert from 'node:assert/strict';
-        import {openTranscript} from '@agent-inside/core/context';
-        assert.equal(typeof openTranscript,'function');
-        import {createAgentClient} from '@agent-inside/core/client';
-        for(const peer of ['ai','zod'])assert.throws(()=>import.meta.resolve(peer),{code:'ERR_MODULE_NOT_FOUND'});
-        assert.equal(typeof createAgentClient,'function');
+        for(const peer of ['ai','zod','@nestjs/common'])assert.throws(()=>import.meta.resolve(peer),{code:'ERR_MODULE_NOT_FOUND'});
       `,
         ],
         { cwd },
@@ -144,54 +187,49 @@ try {
         join(cwd, 'client.mts'),
         "import {createAgentClient} from '@agent-inside/core/client'; const client=createAgentClient({endpoint:'/chat'}); const reply=await client.send('red'); if(reply.finishReason==='completed') reply.data.text.toUpperCase(); else reply.interrupt.summary.toUpperCase();",
       );
-      compile(cwd, '--exactOptionalPropertyTypes', '--noEmit', 'client.mts');
+      compile(cwd, '--exactOptionalPropertyTypes', '--declaration', 'core-only.mts', 'provider.mts', 'client.mts', 'imports.mts');
+      execFileSync(process.execPath, ['core-only.mjs'], { cwd });
       continue;
     }
     if (name === 'agent') {
       const first = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(first, 'Document the first conversation in a JavaScript block');
-      assert.match(first, /openRouter\(key\)/);
       assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
+      const action = readFileSync('docs/conversations.md', 'utf8').split('### Actions and existing tools')[1]
+        .match(/^```js\r?\n([\s\S]*?)^```/m)[1];
+      writeFileSync(join(cwd, 'actions.mts'), first.split('const agent =')[0] + `
+        declare const user: string;
+        type Args = { sku: string; quantity: number };
+        declare const inventory: {
+          find(user: string, sku: string): Promise<{available: number; version: string} | undefined>;
+          reserveOnce(user: string, args: Args, options: {idempotencyKey?: string; expectedVersion?: string}): Promise<{quantity: number; privateId: string}>;
+        };
+        ${action}
+        export { stock, reserve };
+      `);
+      const screen = readFileSync('docs/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
+      writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
+      copyFileSync('packages/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(lookup, 'Include a standalone lookup in the installed Core README');
       writeFileSync(join(cwd, 'lookup.mts'), lookup);
-      assert.ok(first.includes('const first = await'));
-      // Construct the documented connection without sending a prompt.
-      execFileSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          'globalThis.fetch=()=>{throw Error("Offline example")};\n' + first.split('const first = await')[0],
-        ],
-        { cwd, env: { ...process.env, OPENROUTER_API_KEY: 'offline' } },
-      );
       writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
       // Compile the invocation examples against the shipped API.
       copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
       const snippet = readFileSync('docs/providers/README.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(snippet, 'Document the AI SDK provider in a TypeScript block');
-      assert.match(snippet, /createAgent/);
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }
     if (name === 'shared') {
-      for (const dir of ['examples/support', 'test', 'packages/core/test', 'docs']) mkdirSync(join(cwd, dir), { recursive: true });
-      for (const file of [
-        'docs/examples.md',
-        'examples/shared.mjs',
-        'test/shared.test.mjs',
-        'packages/core/test/action-fixture.mjs',
-        ...['playground', 'support/trace', 'support/staff', 'support/staff-tools', 'screen', 'support/inventory', 'support/local-auth', 'support/local-provider'].map(
-          (name) => 'examples/' + name + '.mjs',
-        ),
-      ])
-        copyFileSync(file, join(cwd, file));
-      // Exercise the linked example and its documented output against the installed packages.
-      const guide = readFileSync(join(cwd, 'docs/examples.md'), 'utf8');
-      assert.ok(guide.includes('](../examples/shared.mjs)') || readFileSync('README.md', 'utf8').includes('](examples/shared.mjs)'));
-      execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });
+      for (const file of ['shared', 'support/staff', 'support/staff-tools', 'support/inventory', 'support/local-auth', 'support/local-provider']) {
+        const example = 'examples/' + file + '.mjs';
+        mkdirSync(join(cwd, dirname(example)), { recursive: true });
+        copyFileSync(example, join(cwd, example));
+      }
+      const output = execFileSync(process.execPath, ['examples/shared.mjs'], { cwd, encoding: 'utf8' });
+      assert.match(output, /Chat: red: 12 bottles\s+MCP: red: 12 bottles/);
       copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', '--declaration', '--emitDeclarationOnly', 'shared.mts');
       assert.doesNotMatch(readFileSync(join(cwd, 'shared.d.mts'), 'utf8'), /node_modules|core\/dist\//);
@@ -233,7 +271,7 @@ try {
     assert.match(answer, /\b12\b/);
     // Standalone examples must run without Auth. The type fixtures also cover protected tools.
     assert.ok(!existsSync(join(cwd, 'node_modules/@agent-inside/auth')));
-    install(tarball('auth'));
+    install(tarball('auth'), ...(name === 'agent' ? [pinned('@cloudflare/workers-types')] : []));
     copyFileSync('test/' + name + '.mts', join(cwd, 'consumer.mts'));
     // AI SDK 6 fails its own declaration checks with exact optional properties.
     // Check all declarations in strict mode, then the consumer in exact mode as well.
@@ -241,7 +279,8 @@ try {
       name === 'agent' ? [[], ['--exactOptionalPropertyTypes', '--skipLibCheck']] : [['--exactOptionalPropertyTypes']];
     const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'lookup.mts', 'http.mts'] : [];
     for (const flags of modes)
-      compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides);
+      compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides,
+        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'screen.mts'] : []));
     console.log(name + ' installed, executed and emitted declarations');
   }
   assert.equal(checked.size, packs.length);

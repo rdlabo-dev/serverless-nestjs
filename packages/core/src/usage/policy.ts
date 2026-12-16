@@ -1,5 +1,6 @@
 import { amount, exceeds } from './decimal.js';
-import { budgetExceeded, settledUSD } from './budget.js';
+import { budgetExceeded } from './budget.js';
+import { settledUSD, usageSummary } from './cost.js';
 import type { TurnUsage } from './accounting.js';
 import { defaultMaxOutputTokens } from './limits.js';
 
@@ -71,19 +72,22 @@ function validate(limit: BudgetLimit): BudgetLimit {
     : { metric, period, reserve, limit: cap };
 }
 
-function charge(rule: BudgetLimit, usage: TurnUsage) {
-  switch (rule.metric) {
-    case 'tokens':
-      return { value: usage.totalTokens, unknown: usage.calls.some(c => c.usageStatus === 'unknown') };
-    case 'cost':
-      return { value: settledUSD(usage), unknown: usage.cost === null };
-    case 'tool.dispatch':
-      if (!usage.entries) throw new TypeError('Missing tool usage');
-      return {
-        value: usage.entries.filter(e => e.metric === 'tool.dispatch' && (!rule.tool || e.source === rule.tool)).length,
-        unknown: false,
-      };
-  }
+function chargesFor(rules: readonly BudgetLimit[], usage: TurnUsage) {
+  const summary = usageSummary(usage);
+  return rules.map(rule => {
+    switch (rule.metric) {
+      case 'tokens':
+        return { value: summary.knownTokens, unknown: summary.totalTokens === null };
+      case 'cost':
+        return { value: settledUSD(usage), unknown: summary.cost === null };
+      case 'tool.dispatch':
+        if (!usage.entries) throw new TypeError('Missing tool usage');
+        return {
+          value: usage.entries.filter(e => e.metric === 'tool.dispatch' && (!rule.tool || e.source === rule.tool)).length,
+          unknown: false,
+        };
+    }
+  });
 }
 
 export function createBudget(options: {
@@ -143,7 +147,7 @@ export function createBudget(options: {
         if (usage !== null && (!usage || !Number.isSafeInteger(usage.totalTokens) || usage.totalTokens < 0 ||
             !Array.isArray(usage.calls) || (usage.cost !== null && (!Number.isFinite(usage.cost) || usage.cost < 0))))
           throw new TypeError('Invalid settlement');
-        const charges = usage && rules.map(rule => charge(rule, usage));
+        const charges = usage && chargesFor(rules, usage);
         return transact(accounts => {
           selected.forEach((key, i) => {
             const row = accounts[key];

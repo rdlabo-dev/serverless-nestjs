@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay, script } from './replay.mjs';
@@ -167,7 +168,11 @@ for (const channel of ['sdk', 'workers']) {
       }, workers);
       const reserve = tool({
         kind, description: 'Reserve', inputSchema: z.strictObject({}),
-        ...(action && { approve: () => false, execute: () => ++writes }),
+        ...(action && {
+          approval: 'required',
+          preview: () => ({ revision: '1', summary: 'Reserve red', changes: { red: { after: 1 } } }),
+          execute: () => ++writes,
+        }),
       });
       const agent = createAgent({ provider, tools: { reserve } });
       const turn = await agent.run('Reserve red', { scope: ['owner'] });
@@ -228,7 +233,7 @@ for (const channel of ['sdk', 'workers']) {
       const custom = scenario === 'host reply' || scenario === 'throwing reply';
       const reserve = tool({
         kind: ToolKind.Action, description: 'Reserve', inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute() {
           writes++;
           if (scenario === 'uncertain write') throw Error('unknown');
@@ -294,7 +299,7 @@ for (const channel of ['sdk', 'workers']) {
       });
       const reserve = tool({
         kind: ToolKind.Action, description: 'Reserve', inputSchema,
-        approve: () => true, execute: () => ++writes,
+        approval: 'not_required', execute: () => ++writes,
       });
       const agent = createAgent({ provider, tools: { check, reserve }, limits: { maxSteps: source === 'provider' ? 2 : 1 } });
       const turn = await agent.run('reserve red', { scope: ['owner'] });

@@ -5,10 +5,11 @@ adapts types and performs I/O. The application owns business facts and permissio
 to act. If adding another language would require copying a decision, put that
 decision in Rust once.
 
-The [shared Rust core](src/lib.rs) serves Workers through Wasm and Python
-through PyO3. The [published TypeScript runtime](../../packages/core/src/README.md)
-uses [Rust decisions](src/policy.rs) as generated finite tables. This lets the
-same synchronous npm code run in Node and Workers without dynamic compilation.
+The [shared Rust engine](src/engine.rs) runs in the [native turn](src/lib.rs)
+and the [npm command driver](src/driver.rs). The native API accepts structured
+receipts. The [TypeScript host](../../packages/core/src/loop/turn.ts) executes
+commands using JS callbacks and supplies facts about native values. Node
+compiles the embedded module once. Workers import a precompiled module.
 Native Rust,
 Swift and Kotlin replays verify the same decisions. The table describes
 ownership across the runtime and its hosts.
@@ -43,11 +44,11 @@ ownership across the runtime and its hosts.
 
 | Remaining code | Reason to keep it and condition for removal |
 | --- | --- |
-| Published turn bindings | The JS host still owns the provider conversation, structured reply tools, native signature sets, asynchronous dispatch and history. Both public paths apply the generated transitions after native argument validation. Keep the binding tests for transformed inputs, resumed reads, cancellation and shared buffers. |
+| Published turn bindings | The JS host still owns the provider conversation, structured reply tools, native values, asynchronous dispatch and history. Both public paths pass interned signatures to the same Rust driver after native argument validation. Keep the binding tests for transformed inputs, resumed reads, cancellation and shared buffers. |
 | Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
 | Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
 | Private host catalog and receipt handling | Workers direct execution is read-only. Python can approve writes and use the journal. Native probes replay fixed proposals. Extend the shared contract and test each host before removing these restrictions. |
-| Published auth and MCP | The Rust tests cover scope selection and delegation. Protocol, authentication and direct execution still use the host. Verify live membership changes and revocation on direct calls before replacing existing scope checks. |
+| Published auth and MCP | The npm and native bindings use the same Rust grant policy for scope intersection and delegation. The npm catalog asks Rust for visibility at discovery and dispatch. The host verifies credentials, refreshes membership and parent grants, checks app-defined resource containment and handles HTTP challenges. |
 
 Keep the TypeScript runtime available until supported package formats load the
 replacement without a new installation requirement. Run the [conformance
@@ -77,3 +78,24 @@ the existing paths. For model-facing changes compare live quality separately.
 Remove the old implementation when the replacement covers its consumers,
 including recovery and deployment. Keep verification tools outside the default
 install. The internal JSON exchange is free to change.
+
+## Model SDK boundary
+
+Every shared agent capability must be usable without installing `ai`.
+Only provider-specific capabilities may require that provider's SDK.
+The published TypeScript runtime remains the rollback path during migration.
+Keep the reference build until the last consumer has moved and both upgrade
+and rollback have been exercised with pending and claimed operations.
+
+| Input | Owner and execution policy |
+| --- | --- |
+| Portable tool | Bind once to a host function. Present a schema to the model and keep the executable in the host. |
+| SDK application tool | Reject registration. Define the operation with Core and let the host enforce approval. |
+| Provider-defined tool | Reject approval requirements the host cannot enforce. Record remote execution separately from local operations. |
+| Model response | The connection translates messages, media, streaming and usage. The runtime owns retry decisions. Disable automatic SDK retries where the runtime retries. |
+
+Keep raw provider messages at the connection boundary. Review sees authorized,
+size-bounded evidence before further generation compression. App references,
+credentials and private result fields stay out of both requests.
+A changed input shape requires a distinct validated execution value. A resumed
+operation must never run an input transformation a second time.

@@ -1,3 +1,4 @@
+import { scopeGrant } from '@agent-inside/core/access';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './cloudflare.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
@@ -88,7 +89,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       Array.isArray(requested) &&
       requested.includes(WorkspaceScope.Read) &&
       new Set(requested).size === requested.length &&
-      requested.every(name => scopes.includes(name) && access.permissions.includes(name));
+      scopeGrant({ current: access.permissions, scopes, requested }).allowsRequested;
     const owner = principal.userId;
     const audience = audienceOf(principal);
     const pendingAudience = actionAudience(principal, access.credentialVersion);
@@ -289,7 +290,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
             if (!needed?.length || needed.includes(WorkspaceScope.Issue) || !needed.some(name => !identity.scopes.includes(name))) return;
             const current = await authorize(identity.principal);
             if (!current || current.credentialVersion !== identity.credentialVersion ||
-                !needed.every(name => scopes.includes(name) && current.permissions.includes(name))) return;
+                !scopeGrant({ current: current.permissions, scopes, requested: needed }).allowsRequested) return;
             const requested = [...new Set([WorkspaceScope.Read, ...needed])].join(' ');
             const metadata = new URL(routes.resourceMetadata, resource).href;
             return new Response('Forbidden', { status: 403, headers: {

@@ -1,3 +1,4 @@
+import { modelUsage } from '../contract.js';
 import { unsupported } from './media.js';
 import { generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { aiSdkUsage, fromAiSdkResult } from './messages.js';
@@ -21,10 +22,7 @@ export function sdkInference(options: {
   const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) => {
     const status = signal?.aborted ? 'cancelled' : 'failed';
     const result = requestFailed(error, usage => ledger.add({ stage, model, ...usage }, status));
-    const { reason, tokens, usageStatus, cost, inputTokens, outputTokens } = result;
-    ledger.add({
-      stage, model, failure: reason, tokens, ...(usageStatus && { usageStatus }), cost, inputTokens, outputTokens,
-    }, status);
+    ledger.add({ stage, model, failure: result.reason, ...modelUsage(result) }, status);
     return result;
   };
   function record(
@@ -92,4 +90,25 @@ export function sdkInference(options: {
     return result.text;
   }
   return { generate, summarize };
+}
+
+// Each session step represents one provider attempt.
+export async function inferOnce(input: {
+  model: LanguageModel;
+  system?: string;
+  messages: ModelMessage[];
+  tools: ToolSet;
+  signal?: AbortSignal;
+}) {
+  const { model, system, messages, tools, signal } = input;
+  return fromAiSdkResult(
+    await generateText({
+      model,
+      messages,
+      tools,
+      maxRetries: 0,
+      ...(system !== undefined && { system }),
+      ...(signal !== undefined && { abortSignal: signal }),
+    }),
+  );
 }

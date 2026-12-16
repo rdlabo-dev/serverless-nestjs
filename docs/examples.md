@@ -5,6 +5,7 @@ from the repository root. They use local data and need no API key.
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |
+| [Music library](../examples/music.mjs) | `node examples/music.mjs` | Two listeners ask the same question. Chat and MCP each return the current listener’s last saved song. |
 | [Chat only](../examples/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
 | [MCP only](../examples/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
 | [Chat and MCP with shared tools](../examples/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
@@ -90,7 +91,7 @@ and only the red lookup runs. The same events work in your application.
 
 ```ts
 const agent = createAgent({
-  provider,
+  model,
   tools,
   onEvent(event) {
     if (event.type === 'tool.completed') {
@@ -132,7 +133,7 @@ const stock = tool({
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: async ({ sku }, { context }) => ({ sku, count: await context.inventory.count(sku) }),
 });
-const agent = createAgent({ provider, tools: { stock }, storage });
+const agent = createAgent({ model, tools: { stock }, storage });
 ```
 
 **On each authenticated request**, pass the authorized inventory service,

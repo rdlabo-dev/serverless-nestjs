@@ -1,5 +1,7 @@
+import { reviewDisplay } from '../tools/preview.js';
+import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
-import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
+import { checkpointPolicy, matchesCheckpoint, matchesTokenScope } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import { pendingApproval, recovery, type StateStore, type ThreadState, type Receipt } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
@@ -8,12 +10,15 @@ import {
   delegatedActions,
   reconcilers,
   resumable,
+  RenewApproval,
+  encode,
   type Pause,
   type ExecutionConfig,
   type InterruptDecision,
 } from '../tools/confirmation.js';
 import type { Runtime } from './conversation.js';
 import type { TurnAccounting } from '../usage/budget.js';
+import { AccessRevoked } from './authorization.js';
 import { finishTurn } from './turn.js';
 
 export function decision(input: InterruptDecision): InterruptDecision {
@@ -40,7 +45,7 @@ function append(count: number, state: Conversation | undefined, message: string,
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
 const executionKeys = {
-  version: true, ttlMs: true, interrupts: true, checkpoints: true,
+  version: true, ttlMs: true, interrupts: true, checkpoints: true, requireApproval: true, reviewPreview: true,
 } satisfies Record<keyof ExecutionConfig, true>;
 
 export function executionFor(
@@ -56,6 +61,11 @@ export function executionFor(
     if (!Object.hasOwn(executionKeys, key)) throw new TypeError('Unknown execution setting: ' + key);
   }
   const { version, ttlMs = 300000, interrupts = false, checkpoints: enabled = false } = settings;
+  const { requireApproval = false, reviewPreview } = settings;
+  if (reviewPreview !== undefined && typeof reviewPreview !== 'function')
+    throw new TypeError('Expected a preview reviewer');
+  if (typeof requireApproval !== 'boolean' || (requireApproval && !interrupts))
+    throw new TypeError('requireApproval requires execution.interrupts');
   if (typeof interrupts !== 'boolean' || typeof enabled !== 'boolean' || !(interrupts || enabled))
     throw new TypeError('Enable execution.checkpoints or execution.interrupts');
   if (
@@ -76,6 +86,10 @@ export function executionFor(
     if (handler) handlers.set(operation.name, handler);
   }
   const policy = interrupts && !enabled ? approvalPolicy(budget) : undefined;
+  // Dispatch scopes are application strings and can equal a serialized token account.
+  // A checkpoint already owns the token scope when present.
+  const matchesBudget = (command: { budgetScope?: string; tokenScope?: string }, tokenScope?: string) =>
+    command.budgetScope === policy?.scope && matchesTokenScope(command.tokenScope, tokenScope);
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
@@ -89,6 +103,8 @@ export function executionFor(
   return {
     checkpoints,
     interrupts,
+    requireApproval,
+    reviewPreview,
     finishWrite,
     async reconcile(
       id: string,
@@ -121,6 +137,7 @@ export function executionFor(
         receipt &&
         (!pending ||
           !matches(pending) ||
+          !matchesBudget(pending, row ? undefined : budgetScope) ||
           (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
       )
         return conflict();
@@ -154,6 +171,7 @@ export function executionFor(
       pause: Pause,
       accounting: TurnAccounting,
       journal?: import('../conversation/checkpoint.js').Journal,
+      tokenScope?: string,
     ) {
       const { nameOfTool: name, input, args, confirmation } = pause;
       if (!handlers.has(name)) throw new TypeError('Unknown interrupt action');
@@ -177,7 +195,8 @@ export function executionFor(
           version,
           ...(delegated(name) && { delegated: true }),
           ...(policy && { budgetScope: policy.scope }),
-          resourceVersion: confirmation.version,
+          ...(!journal && tokenScope !== undefined && { tokenScope }),
+          resourceVersion: encode(confirmation),
           name,
           input,
           args,
@@ -185,7 +204,7 @@ export function executionFor(
       };
       if (interrupt.expiresAt <= Date.now()) return finishTurn(id, accounting, { errorCode: 'thread_conflict' });
       await store.save(key, next);
-      return finishTurn(id, accounting, { interrupt });
+      return finishTurn(id, accounting, { interrupt: { ...interrupt, ...displayPreview(confirmation) } });
     },
     async resume(
       id: string,
@@ -210,7 +229,7 @@ export function executionFor(
       if (recovery(command.state) === 'acknowledge' && approved) return done(completedAction);
       if (command.state === 'declined' && !approved) return done(declined);
       if (!pendingApproval(command)) return fail('thread_conflict');
-      if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
+      if (approved && !matchesBudget(command, state.execution ? undefined : budgetScope)) return fail('thread_conflict');
       observation.admitTool = policy && (name => policy.admit(name));
       let resolved = false;
       const save = async (status: Receipt['state'], text?: string) => {
@@ -228,7 +247,12 @@ export function executionFor(
             : undefined,
           interrupt:
             status === 'claimed'
-              ? { interruptId, state: status, name: command.name, version, ...(command.delegated && { delegated: true }) }
+              ? {
+                  interruptId, state: status, name: command.name, version,
+                  ...(command.delegated && { delegated: true }),
+                  ...(command.budgetScope !== undefined && { budgetScope: command.budgetScope }),
+                  ...(command.tokenScope !== undefined && { tokenScope: command.tokenScope }),
+                }
               : { interruptId, state: status },
         };
         await store.save(key, next);
@@ -267,11 +291,12 @@ export function executionFor(
       try {
         const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
           observation.receipt = unexecutedAction;
-          const accepted = await handler(command, { context, abortSignal: signal }, async () => {
+          const accepted = await handler(command, { context, toolCallId: crypto.randomUUID(), abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
+            if (observation.reauthorize) await observation.reauthorize();
             if (Date.now() >= command.expiresAt) throw new Expired();
-          }, () => { observation.receipt = unknownAction; });
+          }, () => { observation.receipt = unknownAction; }, previewMatches);
           return accepted || undefined;
         });
         if (observation.budgetStopped) return fail('budget_exceeded');
@@ -284,6 +309,34 @@ export function executionFor(
         if (next.execution) await finishWrite(key, next, next.execution.message, text);
         return signal?.aborted ? fail('cancelled') : done(text);
       } catch (error) {
+        if (error instanceof RenewApproval) {
+          try {
+            signal?.throwIfAborted();
+            if (observation.reauthorize) await observation.reauthorize();
+            if (Date.now() >= command.expiresAt || !(await reviewDisplay(error.preview, observation.reviewPreview)))
+              throw new AccessRevoked();
+            if (observation.reauthorize) await observation.reauthorize();
+            signal?.throwIfAborted();
+            if (Date.now() >= command.expiresAt) throw new Expired();
+          } catch {
+            await save('invalidated');
+            return fail(signal?.aborted ? 'cancelled' : 'forbidden');
+          }
+          const interrupt = {
+            interruptId: crypto.randomUUID(),
+            summary: error.preview.summary,
+            expiresAt: command.expiresAt,
+          };
+          await store.save(key, {
+            ...state,
+            interrupt: { ...command, ...interrupt, resourceVersion: encode(error.preview) },
+          });
+          return finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { interrupt: { ...interrupt, ...displayPreview(error.preview) } });
+        }
+        if (error instanceof AccessRevoked) {
+          await save('invalidated');
+          return fail('forbidden');
+        }
         if (error instanceof Expired) {
           await save('expired');
           return fail('thread_conflict');
@@ -292,5 +345,8 @@ export function executionFor(
       }
     },
   };
+}
+function displayPreview({ changes, warnings }: import('../tools/preview.js').ToolPreview) {
+  return { ...(Object.keys(changes).length && { changes }), ...(warnings && { warnings }) };
 }
 class Expired extends Error {}

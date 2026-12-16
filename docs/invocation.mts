@@ -2,7 +2,7 @@
 import { createAgent, ToolKind, tool, type Provider, type ToolContext, type ThreadStore } from '@agent-inside/core';
 import { z } from 'zod';
 
-declare const provider: Provider;
+declare const model: Provider;
 declare const conversations: Required<ThreadStore>;
 declare function requestApproval(interrupt: import('@agent-inside/core').Interrupt): Promise<boolean>;
 declare function reserveStock(quantity: number, key: string, expectedVersion: string): Promise<void>;
@@ -11,8 +11,15 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.object({ quantity: z.number().int().positive() }),
-  approve: ({ quantity }, { context }: ToolContext<{ inventory: number }>) =>
-    quantity <= context.inventory && { summary: 'Reserve ' + quantity + ' bottles?', version: 'v1' },
+  approval: 'required',
+  preview: ({ quantity }, { context }: ToolContext<{ inventory: number; revision: string }>) => {
+    if (quantity > context.inventory) throw new Error('Insufficient stock');
+    return {
+      revision: context.revision,
+      summary: 'Reserve ' + quantity + ' bottles?',
+      changes: { inventory: { before: context.inventory, after: context.inventory - quantity } },
+    };
+  },
   execute: async ({ quantity }, { idempotencyKey, expectedVersion }) => {
     if (!idempotencyKey || !expectedVersion) throw Error('Missing confirmation');
     await reserveStock(quantity, idempotencyKey, expectedVersion);
@@ -20,7 +27,7 @@ const reserve = tool({
 });
 export const agent = createAgent({
   limits: { maxSteps: 4 },
-  provider,
+  model,
   tools: { reserve },
   storage: { conversations },
   execution: { interrupts: true, version: 'v1' },
@@ -28,14 +35,14 @@ export const agent = createAgent({
 // @ts-expect-error Durable execution requires a trusted owner.
 agent.startThread();
 const owner = { scope: ['tenant', 'user'] as const };
-const context = { inventory: 12 };
+const context = { inventory: 12, revision: 'v1' };
 const thread = agent.startThread(owner);
 const decision = { interruptId: 'i', approved: true };
 thread.resume(decision, { context });
 thread.run('stock', { context, output: z.object({ total: z.number() }) });
 // @ts-expect-error No recovery in approval-only mode.
 thread.recover('r', { context });
-const common = { provider, tools: { reserve }, storage: { conversations } };
+const common = { model, tools: { reserve }, storage: { conversations } };
 const recovery = createAgent({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(
   owner,
 );
@@ -87,14 +94,14 @@ turn.output;
 await thread.run('stock', { limits: { usedTokens: 10 } });
 
 // @ts-expect-error A checkpoint needs an actual tool boundary.
-createAgent({ provider, storage: { conversations }, execution: { version: '1', checkpoints: true } });
+createAgent({ model, storage: { conversations }, execution: { version: '1', checkpoints: true } });
 
 const textOptions: import('@agent-inside/core').RunOptions = { limits: { maxSteps: 2 } };
 const threadOptions: import('@agent-inside/core').ThreadRunOptions = { limits: { maxSteps: 2 } };
-createAgent({ provider }).run('stock', textOptions);
-createAgent({ provider }).startThread().run('stock', threadOptions);
+createAgent({ model }).run('stock', textOptions);
+createAgent({ model }).startThread().run('stock', threadOptions);
 declare const ambiguous: { output?: z.ZodType };
 // @ts-expect-error A possible schema cannot select the plain-text response.
-createAgent({ provider }).run('stock', ambiguous);
+createAgent({ model }).run('stock', ambiguous);
 // @ts-expect-error Streamed results require the same output contract.
-createAgent({ provider }).runStreamed('stock', ambiguous);
+createAgent({ model }).runStreamed('stock', ambiguous);

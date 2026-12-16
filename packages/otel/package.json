@@ -32,7 +32,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "verify": "npm run build && node --test test/*.test.mjs",
+    "verify": "npm run build && npm run verify:built",
+    "verify:built": "node --test test/*.test.mjs",
     "prepack": "npm run build"
   }
 }

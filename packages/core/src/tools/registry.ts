@@ -1,25 +1,34 @@
-import { checkedOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
+import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
-import { dispatchCall } from './arguments.js';
-import { actionStart, modelOutput, type ToolContext } from './terminal.js';
-import { checkBoundTool, checkNoPermissions } from './contract.js';
+import { dispatchCall, toolOutcomes } from './arguments.js';
+import { actionStart, consumeApproval, modelOutput, readGrants, type ToolContext } from './terminal.js';
+import { checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
 import { bindOperation, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
+export const definitions = new WeakMap<object, Explicit<ToolInput, unknown>>();
+
+function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput, unknown>): Readonly<T> {
+  definitions.set(value, Object.freeze(definition));
+  return Object.freeze(value);
+}
+
 export const bind = Symbol('bind operation');
 export const actionDefinition = Symbol('portable action');
 export type PortableAction<C extends object> = ToolOperation<C, false> & { readonly [actionDefinition]: true };
+declare const readInput: unique symbol;
 export const readDefinition = Symbol('portable read');
-export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<
+export interface PortableRead<C extends object, R, Protected extends boolean = boolean, S extends ToolInput = ToolInput, Value = R> extends ToolOperation<
   C,
   Protected
 > {
+  readonly [readInput]?: { schema: S; value: Value };
   readonly [readDefinition]: {
     description: string;
     inputSchema: ToolInput;
@@ -48,8 +57,10 @@ export function guardReads(
   guard: ReadGuard<object, GuardFields>,
   tools: Record<string, PortableRead<object, unknown>>,
 ) {
+  if (requiresOwner in tools) throw new TypeError('Apply guards before binding a catalog owner');
   return Object.fromEntries(
     toolEntries(tools, 'input').map(({ name, entry, operation }) => {
+      if (requiresOwner in entry) throw new TypeError('Apply guards before binding a catalog owner');
       const source = entry[readDefinition];
       if (!source || !operation || !('read' in operation)) throw new TypeError('Only reads can be guarded: ' + name);
       const bound = bindGuard(name, source.inputSchema, guard);
@@ -64,9 +75,12 @@ export function guardReads(
           kind: ToolKind.Read,
           description: source.description,
           inputSchema: bound.schema,
-          async execute(args, request) {
+          async execute(args: unknown, request: ToolContext<unknown>) {
             const checked = await prepare(args as Record<string, unknown>, request.context as object, request.abortSignal);
             if ('blocked' in checked) return checked.blocked;
+            const reauthorize = readGrants.get(request);
+            if (reauthorize) await reauthorize();
+            request.abortSignal?.throwIfAborted();
             return source.execute(checked.input, request as ToolContext<object>);
           },
         },
@@ -74,16 +88,17 @@ export function guardReads(
       );
       return [
         name,
-        Object.freeze({
+        definitionOf({
           ...wrapped,
           [readDefinition]: Object.freeze({ ...source, inputSchema: bound.schema, prepare }),
-        }),
+        }, definitions.get(wrapped)!),
       ];
     }),
   );
 }
 
 export function portableRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
+  if (requiresOwner in entry) throw new TypeError('Screen reads cannot use owner-scoped catalog tools');
   if (!(bind in entry)) return;
   const operation = bindTool(name, entry, 'model');
   if (!operation || !('read' in operation) || !(readDefinition in entry))
@@ -160,43 +175,65 @@ export type AgentTools = Record<string, AgentOperation<never>>;
 export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
-type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown> = Operation<S, Result, C> & (
-  | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
-  | ({ kind: 'action'; paginate?: never } & Projection<Result, Raw>)
-  | { kind: 'proposal'; paginate?: never; outputSchema?: never }
-) & {
-  kind: ToolKind;
-  description: string;
-  inputSchema: S;
-  name?: never;
-  needsApproval?: never;
-  constraints?: never;
-};
+// Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
+type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
+  Extract<Operation<S, Result, C, FinalOutput<Result>>, { kind: K }> &
+  Extract<
+    | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
+    | ({ kind: 'action'; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
+    | { kind: 'proposal'; paginate?: never; outputSchema?: never },
+    { kind: K }
+  > & {
+    description: string;
+    inputSchema: S;
+    name?: never;
+    readonly [bind]?: never;
+    needsApproval?: never;
+    constraints?: never;
+  };
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate?: false; permissions?: never },
-): PortableRead<C extends object ? C : object, Output, false>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean; permissions?: never },
-): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false>;
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
+  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate?: false; permissions?: never },
+): PortableRead<C extends object ? C : object, Output, false, S>;
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
+  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate: boolean; permissions?: never },
+): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action'; permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, 'action'> & { permissions?: never },
 ): PortableAction<C extends object ? C : object>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw> & { kind: 'action' | 'proposal'; permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);
-  if (!('kind' in options)) {
-    if ('paginate' in options) throw new TypeError('Pagination requires kind "read"');
-    if ('approve' in options || 'constraints' in options) throw new TypeError('Use kind "action" with approve');
-    return options;
+  if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
+  // Resolve getters once so the policy checked here is also the one dispatched.
+  const definition = { ...options } as Explicit<ToolInput, unknown>;
+  for (const key of [bind, 'name', 'paginate', 'outputSchema', 'approve', 'approval', 'preview', 'consume', 'needsApproval', 'constraints', 'reconcile']) {
+    if (key in options && !Object.hasOwn(definition, key))
+      throw new TypeError('Tool policies must be own enumerable properties');
   }
-  return register(options as Explicit<ToolInput, unknown>);
+  if ('approve' in options) throw new TypeError('Use approval and preview for actions');
+  if (definition.kind === ToolKind.Action) {
+    const { approval, preview } = definition;
+    if (approval !== 'required' && approval !== 'not_required' && typeof approval !== 'function')
+      throw new TypeError('Actions require approval');
+    if ((approval !== 'not_required' || 'preview' in definition) && typeof preview !== 'function')
+      throw new TypeError('Actions requiring approval need a preview');
+  } else if ('approval' in options || 'preview' in options || 'consume' in options) {
+    throw new TypeError('Only actions accept approval and preview');
+  }
+  const { execute } = definition;
+  if (typeof execute === 'function') {
+    definition.execute = (input: object, request: ToolContext<unknown>) =>
+      finalOutput(execute(input, request), request.abortSignal);
+  }
+  return register(definition);
 }
 
 function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[]): ToolOperation {
+  if (bind in options) throw new TypeError('Cannot redefine a registered operation');
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
@@ -215,62 +252,39 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
     const { inputSchema, execute, paginate, ...rest } = options;
     if (typeof execute !== 'function') throw new TypeError('A tool needs an execute handler');
     if (fieldNames(inputSchema).includes('cursor')) throw new TypeError('Use either paginate or a native cursor');
-    return register({
+    const paged = register({
       ...rest,
       inputSchema: extendInput(inputSchema, { cursor: pageCursor }, 'explicit paging'),
-      async execute(args, request) {
+      async execute(args: unknown, request: ToolContext<unknown>) {
         const { cursor, ...input } = args as Record<string, unknown>;
         return pageToolResult(await execute(input, request), typeof cursor === 'string' ? cursor : null);
       },
     }, needed);
+    definitions.set(paged, Object.freeze(options));
+    return paged;
   }
   const { paginate: _paginate, ...definition } = options;
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
-  return Object.freeze({
+  return definitionOf({
     ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
     [required]: needed,
     [bind](name: string, io: SchemaView) {
       return bindOperation({ ...definition, name }, io);
     },
-  } satisfies ToolOperation);
-}
-
-type Protected<S extends ToolInput, Result, C, P extends string, Output = Result, Raw = unknown> = Explicit<S, Result, C, Output, Raw> & {
-  permissions: readonly [P, ...P[]];
-};
-
-export interface PermissionedTool<P extends string> {
-  <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-    options: Protected<S, Result, C, P, Output, Raw> & { kind: typeof ToolKind.Read; paginate?: false },
-  ): PortableRead<C extends object ? C : object, Output, true>;
-  <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
-    options: Protected<S, Result, C, P, Output, Raw> & { kind: typeof ToolKind.Read; paginate: boolean },
-  ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, true>;
-  <S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-    options: Protected<S, Result, C, P, unknown, Raw> & { kind: 'action' | 'proposal' },
-  ): ToolOperation<C extends object ? C : object, true>;
+  } satisfies ToolOperation, options);
 }
 
 export interface PermissionCatalog<P extends string> {
-  readonly tool: PermissionedTool<P>;
   isPermission(value: string): value is P;
 }
 
-/** Use the same permission names when registering tools and resolving live grants. */
+/** Validate permission names independently of tool registration. */
 export function definePermissions<const P extends Record<string, string>>(
   permissions: P,
-): PermissionCatalog<P[keyof P]>;
-export function definePermissions(permissions: Record<string, string>): unknown {
+): PermissionCatalog<P[keyof P]> {
   const known = new Set(requirements(Object.values(permissions)));
-  function define(options: Protected<ToolInput, unknown, unknown, string>) {
-    const { permissions, ...definition } = options;
-    const needed = requirements(permissions);
-    if (!needed.every((name) => known.has(name)))
-      throw new TypeError('Expected permissions from the application catalog');
-    return register(definition, needed);
-  }
-  return Object.freeze({ tool: define, isPermission: (value: string) => known.has(value) });
+  return Object.freeze({ isPermission: (value: string): value is P[keyof P] => known.has(value) });
 }
 
 function bindTool(name: string, entry: object, io: SchemaView) {
@@ -284,7 +298,7 @@ function bindTool(name: string, entry: object, io: SchemaView) {
 // Preserve the map's order for declaration and classify names consistently across providers.
 export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
-    throw new TypeError('Use a tools map keyed by name with tool or defineTool');
+    throw new TypeError('Use a tools map keyed by name with tool()');
   return Object.entries(tools).map(([name, entry]) => {
     if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
       throw new TypeError('Invalid tool name or definition: ' + name);
@@ -326,24 +340,32 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       permits: (granted?: readonly string[]) => permits(needed, granted),
       async execute(
         args: unknown,
-        options: ToolContext<C> & {
+        options: Omit<ToolContext<C>, 'toolCallId'> & {
           calendar?: CalendarOptions;
           permissions?: readonly string[];
+          reauthorize?: () => Promise<void>;
+          /** Trusted hosts atomically consume an exact approval and return its business key. */
+          consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
           onInvalidArguments?: (fields: string[]) => void;
-          /** Best-effort dispatch notification. Use approve for admission decisions. */
+          /** Best-effort dispatch notification. Use authorization for admission decisions. */
           onActionStart?: () => void;
         },
       ) {
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         const context = {
-          experimental_context: options.context,
+          context: options.context,
+          [consumeApproval]: options.consumeApproval,
           [actionStart]: () => observe(() => options.onActionStart?.()),
           abortSignal: options.abortSignal,
           progress: options.progress,
         };
         options.abortSignal?.throwIfAborted();
         if (!(await operation.validate(call, options.onInvalidArguments))) return undefined;
+        if (options.reauthorize) {
+          await options.reauthorize();
+          toolOutcomes.set(call, { end() {}, reauthorize: options.reauthorize });
+        }
         options.abortSignal?.throwIfAborted();
         if ('read' in operation) return operation.read(call, context);
         return modelOutput(operation, await operation.execute(call, context));

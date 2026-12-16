@@ -1,12 +1,25 @@
 # Use Agent Inside from Python
 
-Register typed Python functions with `agent_inside.Agent` and supply a
-provider for generation and review. The shared Rust core checks proposed
-calls, decides when to retry and selects evidence for the next step.
+Give `Agent(model=model, tools=[stock])` the lookup your application already
+uses. Bind the database connection to the current user's store in your
+server code. The model supplies the SKU. Your lookup controls which records
+it can read and what the model sees in the result.
+
+The shared Rust core checks proposed calls, decides when to retry and
+selects evidence for the next step.
 
 The Python binding is available from this checkout as a private wheel.
-There is no published PyPI release or bundled model client. The interface
+There is no published PyPI release. The optional Chat Completions adapter uses HTTPX. The interface
 can change during migration.
+
+## Tool contract coverage
+
+The [portable contract](tool-contract.md) defines the shared behavior.
+The native journal and the low-level Python binding replay the same
+[approval fixtures](../test/fixtures/tool-contract/approval.v1.json)
+as TypeScript. The high-level Python `Agent` still uses the host approval
+callback described below. It does not expose the TypeScript preview API.
+For the journal protocol see the [Rust runtime](../runtime/turn/README.md).
 
 ## Install from source
 
@@ -36,14 +49,18 @@ operating system and architecture.
 
 ## Connect application code
 
-Pass an authorized database connection and your provider to a function
+Use `Agent(model)` or `Agent(model=model)`. Replace the old `provider=` keyword with
+`model=`. Pass `None` explicitly for recovery without a model. If a turn needs
+generation, `Agent(None)` raises a `TypeError` at that point.
+
+Pass an authorized database connection and your model to a function
 like this one. The tool description and type hints become its schema.
 Keep credentials and tenant selection inside your application.
 
 ```python
 from agent_inside import Agent
 
-async def ask_stock(db, provider, question):
+async def ask_stock(db, model, question):
     def stock(sku: str) -> int:
         """Count bottles on hand for one SKU."""
         row = db.execute(
@@ -52,7 +69,7 @@ async def ask_stock(db, provider, question):
         ).fetchone()
         return row[0]
 
-    result = await Agent(provider, tools=[stock]).run(question)
+    result = await Agent(model=model, tools=[stock]).run(question)
     if result.finish_reason != "completed":
         raise RuntimeError(result.finish_reason)
     return result.text
@@ -60,6 +77,60 @@ async def ask_stock(db, provider, question):
 
 Use async handlers for network I/O. Synchronous handlers run inline.
 Return JSON-compatible values and copy mutable buffers before returning.
+
+## Connect a Chat Completions model
+
+After installing the wheel, install the optional HTTP client with
+`python -m pip install 'httpx>=0.27,<1'`. Only the providers module needs it.
+For example, pass this model to `ask_stock` above.
+
+```python
+import os
+from agent_inside.providers import openai_compatible
+
+model = openai_compatible(
+    base_url="https://openrouter.ai/api/v1",
+    api_key=os.environ["OPENROUTER_API_KEY"],
+    model=os.environ["OPENROUTER_MODEL"],
+)
+```
+
+The model must support function calls and forced function selection.
+Each review uses a separate request with the runtime rubric. Set
+`reviewer="another-model-id"` to review with a different model on the same endpoint.
+See [Chat Completions](providers/chat-completions.md) for limitations and costs.
+
+Use `result.usage.input_tokens`, `output_tokens`, `total_tokens` and `cost`.
+A missing count remains unknown. The original `result.total_tokens` and
+`result.cost` remain available. The per-invocation `result.run_id` is for
+correlation only. Use the existing operation identity for write recovery.
+
+## Progress and independent review
+
+For separate endpoints, pass two providers to `Agent(model=primary, reviewer=judge)`.
+Only send conversation and evidence to an authorized reviewer. To reuse HTTP
+connections, pass `client=` with an application-owned `httpx.AsyncClient` to
+`openai_compatible`. Close that client in the application after all runs finish.
+Without a client the adapter creates and closes one per request.
+
+```python
+async def ask(model, reviewer, question):
+    agent = Agent(model=model, reviewer=reviewer)
+    async for event in agent.stream(question):
+        if event["type"] == "run.completed":
+            result = event["result"]
+            if result.status == "completed":
+                return result.text
+            raise RuntimeError(result.error_code or result.status)
+```
+
+Only the final stream event contains the settled result. Earlier events expose
+progress metadata. Use `contextlib.aclosing` if you may exit iteration early.
+Python task cancellation still raises `CancelledError`. Pass a trusted opaque
+`run_id` again when correlating a recovered run. Keep operation identity separate.
+The detailed `finish_reason` remains available. `status` uses the same categories
+as TypeScript’s `finishReason`, including `interrupted` for confirmation and
+`error` for provider failures. Check `error_code` and `retry_after_ms` for details.
 
 ## Implement the provider
 

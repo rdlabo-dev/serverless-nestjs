@@ -4,7 +4,7 @@
 
 ## Direct binding
 
-Use the same provider and tools pattern as OpenRouter and Vercel.
+Pass the Workers connection as the agent model.
 Install `zod@^4.5.4` for the Workers AI binding. It validates the provider response without the AI SDK.
 Configure your Worker's `AI` binding and `GATEWAY_ID`, then enable Jev
 on the gateway. The binding handles classification, generation and review.
@@ -15,8 +15,8 @@ import { workersProvider } from '@agent-inside/core/cloudflare';
 import { tools } from './inventory.mjs';
 
 // Inside the authenticated Worker handler, where env is available.
-const provider = workersProvider(env.AI, env.GATEWAY_ID);
-const agent = createAgent({ provider, tools });
+const model = workersProvider(env.AI, env.GATEWAY_ID);
+const agent = createAgent({ model, tools });
 const thread = agent.startThread();
 const turn = await thread.run('How many red bottles?');
 console.log(turn.text, turn.usage.totalTokens);
@@ -30,7 +30,7 @@ to format a successful write.
 
 To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/worker.mjs)
 with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
-schema and scoped SDK tools](../tools.md#define-tools-that-share-a-scope)
+schema and scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 
 The direct preset uses `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-astra`.

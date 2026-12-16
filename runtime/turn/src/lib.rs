@@ -4,9 +4,11 @@ pub mod access;
 mod bindings;
 mod budget;
 mod dialogue;
+mod engine;
 mod events;
 mod evidence;
 mod failure;
+mod grant;
 mod journal;
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]
 mod native;
@@ -14,10 +16,13 @@ mod policy;
 mod prompts;
 mod routing;
 mod schema;
+mod signals;
 mod snapshot;
+mod tiers;
 mod tool;
 mod usage;
-use policy::{Access, Batch, Event, Write};
+use engine::{Access, Batch, Event, Flow, Recovery, Reviewed};
+use policy::Write;
 use tool::{Call, Kind, Tool};
 
 use prompts::PROMPTS;
@@ -95,6 +100,8 @@ struct Journal {
 enum Phase {
     Start,
     Generate,
+    Normalize(Vec<Call>, usize, Kind),
+    Preview(Call),
     Review(Vec<Call>, usize, Kind),
     Answer(String, Option<Reply>),
     Read(Vec<Call>),
@@ -112,20 +119,17 @@ pub struct Turn {
     phase: Phase,
     events: Option<events::Events>,
     interrupted_stage: Option<&'static str>,
-    remaining: u32,
+    flow: Flow<Call>,
     max_parallel_reads: usize,
     terminal_instructions: Option<String>,
     usage: usage::Usage,
-    retried: bool,
     journaled: bool,
     operation: Option<journal::Operation>,
+    preview: Option<Value>,
     tiers: Vec<&'static str>,
     correction: Option<String>,
     rejected_step: bool,
     required_reply: Option<Reply>,
-    scope: Access,
-    rejected: Vec<Call>,
-    completed: Vec<Call>,
     snapshots: snapshot::Snapshots,
     dialogue: Option<dialogue::Dialogue>,
 }
@@ -162,7 +166,7 @@ impl Turn {
     }
 
     pub fn can_classify(&self) -> bool {
-        matches!(self.phase, Phase::Start) && self.remaining > 0 && !self.usage.exhausted()
+        matches!(self.phase, Phase::Start) && self.flow.remaining > 0 && !self.usage.exhausted()
     }
 
     fn set_limits(
@@ -186,33 +190,37 @@ impl Turn {
     }
 
     fn selected(&self) -> Option<&str> {
-        self.rejected.last().map(|call| call.name.as_str())
+        self.flow.rejected.last().map(|call| call.name.as_str())
     }
 
     fn generate(&mut self, evidence: Value) -> Value {
-        if self.remaining == 0 {
+        self.request_generation(evidence, false)
+    }
+
+    fn request_generation(&mut self, evidence: Value, retry: bool) -> Value {
+        if !self.flow.admit(retry) {
             return json!({"stop":"max_steps"});
         }
-        self.remaining -= 1;
         self.phase = Phase::Generate;
         let tools: Vec<_> = self
+            .flow
             .scope
             .offered(&self.catalog, self.selected())
             .filter(|_| self.required_reply.is_none())
             .map(|tool| &tool.name)
             .collect();
-        let (replies, required) = self.scope.replies(self.selected());
+        let (replies, required) = self.flow.scope.replies(self.selected());
         let system = PROMPTS.system(
             self.terminal_instructions.as_deref(),
             !self.catalog.is_empty(),
             replies,
             self.correction.as_deref(),
             self.rejected_step,
-            !self.completed.is_empty(),
+            !self.flow.completed.is_empty(),
         );
         let required = self.required_reply.map(Reply::tool).or(required);
-        let rejected = match self.scope {
-            Access::Required => self.rejected.last().map(|call| &call.args),
+        let rejected = match self.flow.scope {
+            Access::Required => self.flow.rejected.last().map(|call| &call.args),
             _ => None,
         };
         json!({"generate":{"view":self.snapshots.view(),"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
@@ -248,17 +256,19 @@ impl Turn {
             }
             Some("arguments") => {
                 let (call, _) = rejected.ok_or("expected call")?;
-                self.rejected.push(call.clone());
+                self.flow.rejected.push(call.clone());
                 Event::Arguments
             }
             Some("retry") => {
                 self.promote();
-                Event::Retry(rejected.map(|(_, kind)| kind), !self.completed.is_empty())
+                Event::Retry(
+                    rejected.map(|(_, kind)| kind),
+                    !self.flow.completed.is_empty(),
+                )
             }
             _ => return Err("unsupported verdict"),
         };
-        self.scope = self.scope.next(event);
-        if self.scope == Access::Stop {
+        if !self.flow.transition(event) {
             return Ok(json!({"stop":"max_steps"}));
         }
         self.rejected_step = true;
@@ -267,8 +277,8 @@ impl Turn {
     }
 
     fn review(&mut self, calls: Vec<Call>, index: usize, kind: Kind) -> Value {
-        if self.rejected.contains(&calls[index]) {
-            return json!({"stop": if self.remaining == 0 {"max_steps"} else {"error"}});
+        if self.flow.rejected.contains(&calls[index]) {
+            return json!({"stop": if self.flow.remaining == 0 {"max_steps"} else {"error"}});
         }
         let rubric = PROMPTS.rubric("operation", kind == Kind::Read);
         let request = json!({"review":calls[index], "rubric":rubric});
@@ -287,7 +297,7 @@ impl Turn {
     // A rejected proposal spends a generation, not a transport retry.
     // Preserve the current tool restrictions and any completed reads.
     fn reject(&mut self, reason: &str) -> Value {
-        let mut request = if self.remaining == 0 {
+        let mut request = if self.flow.remaining == 0 {
             self.phase = Phase::End;
             json!({"stop":"exhausted"})
         } else {
@@ -299,13 +309,13 @@ impl Turn {
 
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
-            Proposal::Answer { .. } if matches!(self.scope, Access::Lookup) => {
+            Proposal::Answer { .. } if matches!(self.flow.scope, Access::Lookup) => {
                 return Ok(self.regenerate())
             }
             Proposal::Answer { text, .. } if !has_text(&text) => {
                 return Ok(self.reject("empty_generation"))
             }
-            Proposal::Answer { text, reply } if !matches!(self.scope, Access::Required) => {
+            Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
                 // A retry of a typed terminal reply keeps its rubric even when
                 // the provider omits the kind. Untyped SDK replies stay generic.
                 let reply = match self.correction.as_deref() {
@@ -337,22 +347,42 @@ impl Turn {
                         .iter()
                         .any(|tool| tool.name == call.name && tool.kind == Kind::Read)
                 });
-            match policy::batch(over, reads) {
+            match engine::batch(over, reads) {
                 Batch::MultipleCalls => return Ok(self.reject("multiple_calls")),
                 Batch::InvalidBatch => return Err("invalid batch"),
                 Batch::Parallel => {}
             }
         }
         let Some(kind) = self
+            .flow
             .scope
             .validate(&self.catalog, self.selected(), &calls)?
         else {
             return Ok(self.reject("invalid_call"));
         };
-        if let Some(reason) = policy::rejection(
-            calls.iter().any(|c| self.completed.contains(c)),
-            matches!(calls.as_slice(), [a, b] if a == b),
-        ) {
+        self.prepare(calls, 0, kind)
+    }
+
+    // The host transforms each proposed input once. Everything downstream,
+    // including duplicate detection, operates on the checked execution value.
+    fn prepare(
+        &mut self,
+        calls: Vec<Call>,
+        from: usize,
+        kind: Kind,
+    ) -> Result<Value, &'static str> {
+        for (i, call) in calls.iter().enumerate().skip(from) {
+            let tool = self.tool(call);
+            if kind == Kind::Action && tool.contract_version.is_some() && self.operation.is_none() {
+                return Err("missing operation");
+            }
+            if tool.needs_normalization() {
+                let request = json!({"normalize":call,"contractVersion":tool.contract_version});
+                self.phase = Phase::Normalize(calls, i, kind);
+                return Ok(request);
+            }
+        }
+        if let Some(reason) = self.flow.rejection(&calls, |_| {}) {
             return Ok(self.reject(reason));
         }
         Ok(self.review(calls, 0, kind))
@@ -365,7 +395,11 @@ impl Turn {
 
     fn write(&mut self, call: Call) -> Value {
         self.phase = Phase::Write;
-        json!({"execute":[call]})
+        let mut request = json!({"execute":[call]});
+        if let Some(preview) = &self.preview {
+            request["expectedVersion"] = preview["revision"].clone();
+        }
+        request
     }
 
     fn advance_measured(
@@ -391,52 +425,89 @@ impl Turn {
                 }
                 self.propose(serde_json::from_value(input).map_err(|_| "invalid proposal")?)?
             }
-            Phase::Review(calls, index, kind) => match input.as_str() {
-                Some("accept") if index + 1 < calls.len() => self.review(calls, index + 1, kind),
-                Some("accept") if kind == Kind::Action => {
-                    let request = json!({"approve":calls[0]});
-                    self.phase = Phase::Approve(calls[0].clone());
-                    request
+            Phase::Normalize(mut calls, i, kind) => {
+                if !self.tool(&calls[i]).accepts_normalized(&input) {
+                    return Ok(self.reject("invalid_call"));
                 }
-                Some("accept") => {
-                    self.scope = self.scope.next(Event::Accept);
-                    let request = json!({"execute":calls});
-                    self.phase = Phase::Read(calls);
-                    request
+                calls[i].args = input;
+                self.prepare(calls, i + 1, kind)?
+            }
+            Phase::Preview(call) => {
+                if !journal::valid_preview(&input) {
+                    return Err("invalid preview");
                 }
-                _ => self.repair(&input, Some((&calls[index], kind)))?,
-            },
+                let changed = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|saved| !engine::preview_matches(saved, &input));
+                self.preview = Some(input);
+                if changed {
+                    json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
+                } else {
+                    self.approval_request(call)
+                }
+            }
+            Phase::Review(calls, index, kind) => {
+                match engine::reviewed(input == "accept", index, calls.len()) {
+                    Reviewed::Review(next) => self.review(calls, next, kind),
+                    Reviewed::Dispatch if kind == Kind::Proposal => {
+                        json!({"stop":"proposal","proposal":calls[0]})
+                    }
+                    Reviewed::Dispatch if kind == Kind::Action => {
+                        self.preview_or_approve(calls[0].clone())
+                    }
+                    Reviewed::Dispatch => {
+                        self.flow.transition(Event::Accept);
+                        let request = json!({"execute":calls});
+                        self.phase = Phase::Read(calls);
+                        request
+                    }
+                    Reviewed::Repair => self.repair(&input, Some((&calls[index], kind)))?,
+                }
+            }
             Phase::Read(calls)
                 if input
                     .as_array()
                     .is_some_and(|values| values.len() == calls.len()) =>
             {
-                self.scope = self.scope.next(Event::Observed);
                 self.correction = None;
                 self.snapshots.append(&calls, &input, sizes)?;
-                self.completed.extend(calls);
-                self.rejected.clear();
+                self.flow.observe(calls);
                 self.generate(input)
             }
-            Phase::Approve(call) => match policy::approval(input == true, self.journaled) {
-                Write::Claim => {
-                    let request = json!({"claim":self.record(&call, "claimed")});
-                    self.phase = Phase::Claim(call);
-                    request
+            Phase::Approve(call) => {
+                match policy::approval(
+                    self.matches_receipt(&call, &input, "pending"),
+                    self.journaled,
+                ) {
+                    Write::Claim => {
+                        let request = json!({"claim":self.record(&call, "claimed")});
+                        self.phase = Phase::Claim(call);
+                        request
+                    }
+                    Write::Execute => self.write(call),
+                    Write::Confirm if self.operation.is_some() && input == false => {
+                        json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
+                    }
+                    Write::Confirm => json!({"stop":"confirmation_required"}),
                 }
-                Write::Execute => self.write(call),
-                Write::Confirm if self.operation.is_some() && input == false => {
-                    json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})
-                }
-                Write::Confirm => json!({"stop":"confirmation_required"}),
-            },
-            Phase::Claim(call) if input == true => self.write(call),
+            }
+            Phase::Claim(call) if self.matches_receipt(&call, &input, "claimed") => {
+                self.write(call)
+            }
             Phase::Claim(_) => json!({"stop":"thread_conflict"}),
             Phase::Reconcile => match input["status"].as_str() {
                 Some("completed") => action_receipt(&input["text"]),
                 Some("not_executed") => json!({"stop":"not_executed"}),
                 _ => json!({"stop":"thread_conflict"}),
             },
+            // A confirmed conditional-write rejection requires a fresh operation.
+            // A timeout or uncertain response cannot make this claim reusable.
+            Phase::Write
+                if self.preview.is_some() && input == json!({"status":"version_conflict"}) =>
+            {
+                json!({"stop":"confirmation_required"})
+            }
             Phase::Write
                 if matches!(
                     input.as_array().map(Vec::as_slice),
@@ -461,30 +532,17 @@ impl Turn {
     fn failure(&mut self, failure: Value) -> Value {
         let generation = matches!(self.phase, Phase::Generate);
         self.phase = Phase::End;
-        if !generation || self.retried || self.remaining == 0 || failure["replaySafe"] != true {
-            return json!({"stop":"unavailable"});
-        }
-        use failure::Recovery;
         let delay = &failure["retryAfterMs"];
-        let recovery = failure::recovery(
+        let ms = match self.flow.recovery(
+            generation && failure["replaySafe"] == true,
             failure::reason(&failure).unwrap_or_default(),
-            !delay.is_null(),
-        );
-        let ms = match recovery {
+            (!delay.is_null()).then(|| delay.as_f64().unwrap_or(f64::NAN)),
+        ) {
             Recovery::Shrink if self.snapshots.shrink() => None,
             Recovery::Delay(ms) => Some(ms),
-            Recovery::Wait => {
-                let Some(ms) = delay.as_f64().filter(|ms| {
-                    (0.0..=failure::MAX_DELAY as f64).contains(ms) && ms.fract() == 0.0
-                }) else {
-                    return json!({"stop":"unavailable"});
-                };
-                Some(ms as u64)
-            }
             _ => return json!({"stop":"unavailable"}),
         };
-        self.retried = true;
-        let mut request = self.generate(Value::Null);
+        let mut request = self.request_generation(Value::Null, true);
         if let Some(delay) = ms {
             request["generate"]["delayMs"] = json!(delay);
         }
@@ -496,7 +554,12 @@ impl Turn {
     fn steerable(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(..) | Phase::Read(_)
+            Phase::Generate
+                | Phase::Normalize(..)
+                | Phase::Review(..)
+                | Phase::Answer(..)
+                | Phase::Read(_)
+                | Phase::Preview(_)
         )
     }
 
@@ -505,12 +568,12 @@ impl Turn {
             return Err("unexpected steering");
         }
         self.phase = Phase::End;
-        self.scope = self.scope.next(Event::Redirect);
+        self.flow.redirect();
+        self.preview = None;
         self.required_reply = None;
         self.correction = None;
         self.rejected_step = false;
-        self.completed.clear();
-        self.rejected.clear();
+
         if let Some(op) = &mut self.operation {
             op.question.push('\n');
             op.question.push_str(&text);
@@ -642,7 +705,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     let catalog: Vec<Tool> =
         serde_json::from_str(definitions).map_err(|_| "invalid tool catalog")?;
     for (i, tool) in catalog.iter().enumerate() {
-        if tool.name.is_empty() || catalog[..i].iter().any(|prior| prior.name == tool.name) {
+        if !has_text(&tool.name) || catalog[..i].iter().any(|prior| prior.name == tool.name) {
             return Err("empty or duplicate tool name");
         }
     }
@@ -651,20 +714,17 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         phase: Phase::Start,
         events: None,
         interrupted_stage: None,
-        remaining,
+        flow: Flow::new(remaining.into(), 1),
         max_parallel_reads: 2,
         terminal_instructions: None,
         usage: usage::Usage::new(),
-        retried: false,
         journaled: false,
         operation: None,
+        preview: None,
         tiers: Vec::new(),
         correction: None,
         rejected_step: false,
         required_reply: None,
-        scope: Access::All,
-        rejected: vec![],
-        completed: vec![],
         snapshots: Default::default(),
         dialogue: None,
     })

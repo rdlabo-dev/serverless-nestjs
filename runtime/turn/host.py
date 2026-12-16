@@ -44,7 +44,8 @@ async def replay(case):
                              routing=Metered(None, **next(charges)), max_tokens=case.get("maxTokens"))
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
     return dict(approvals=approvals, prompts=prompts, rubrics=rubrics, calls=calls, reviewed=reviewed, offered=offered, generations=generations,
-                evidence=evidence, totalTokens=result.total_tokens, cost=result.cost, outcome=outcome)
+                evidence=evidence, totalTokens=result.total_tokens, cost=result.cost, outcome=outcome,
+                finishReason=result.finish_reason, text=result.text)
 
 
 async def main():

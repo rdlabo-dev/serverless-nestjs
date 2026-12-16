@@ -1,12 +1,16 @@
-import { checkedOutput, projectOutput, type Projection } from './output.js';
+import { runtime } from '../wasm.js';
+import { requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { ToolInput, ArgumentsOf } from './input.js';
+import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import { bindTools, requirements, tool, type ToolOperation } from './registry.js';
-import { approvedAction } from './receipt.js';
-import { deferredStart, type ToolContext } from './terminal.js';
+import { bindTools, tool, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
+import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
+import { approvalKey } from './confirmation.js';
+import { inspectAction } from './preview.js';
+import type { ToolContext } from './terminal.js';
 
-export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
+export { needsOwner, requiresOwner } from './contract.js';
+
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
   readonly [requiresOwner]: true;
 }
@@ -25,157 +29,105 @@ export interface CatalogAccess<C> {
   allowedTools: string[];
 }
 
-interface Rule<P> {
+interface Rule {
   name: string;
   kind: 'read' | 'action';
-  permission: P;
-  /** Additional delegated permissions. Omit to exclude from restricted connections. */
+  permissions: readonly string[];
   scopes?: readonly string[];
   description: string;
-}
-
-// These policies belong to other builders. A spread must not silently drop them.
-const unsupported = ['permissions', 'approve', 'needsApproval', 'constraints', 'reconcile'] as const;
-type Definition<P> = Rule<P> & { [K in (typeof unsupported)[number]]?: never };
-
-type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Definition<P> & {
-  kind: 'read';
-  /** Page model-facing JSON while keeping the trusted catalog.read result intact. */
-  paginate?: boolean;
-  inputSchema: S;
-  execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
-  prepare?: never;
-  toModelOutput?: never;
-  reply?: never;
-  outputSchema?: StandardSchemaV1<Raw, Value>;
-};
-
-type ReadValue<D extends { execute: (...args: never[]) => unknown; outputSchema?: StandardSchemaV1 }> =
-  D extends { outputSchema: infer Schema extends StandardSchemaV1 }
-    ? StandardSchemaV1.InferOutput<Schema>
-    : Awaited<ReturnType<D['execute']>> |
-      ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
-
-type CatalogAction<C, P, S extends ToolInput, R, Raw> = Definition<P> & {
-  inputSchema: S;
-  kind: 'action';
-  reply?: (result: R) => string;
-  paginate?: never;
-} & Projection<R, Raw> & (
-  | { execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>; prepare?: never }
-  | {
-      execute?: never;
-      /** Read-only checks. Return the write to run after a fresh check. */
-      prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
-    }
-);
-
-export interface RegisterTool<C extends object, P extends string> {
-  <S extends ToolInput, R, Value = R, Raw = unknown>(definition: CatalogRead<C, P, S, R, Value, Raw>): void;
-  <S extends ToolInput, R, Raw = unknown>(definition: CatalogAction<C, P, S, R, Raw>): void;
 }
 
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
   readonly [name: string]: CatalogTool<C>;
 }
 
-export interface ToolCatalog<C, P> {
-  /** Trusted discovery only. Never forward the full catalog to an untrusted caller. */
+type ReadInput<D> = D extends PortableRead<never, unknown, false, infer S, unknown> ? StandardSchemaV1.InferInput<S> : never;
+type ReadValue<D> = D extends PortableRead<never, unknown, false, ToolInput, infer V> ? NonNullable<V> : never;
+
+export interface ScopedCatalog<C extends object> {
+  read<D extends PortableRead<C, unknown, false, ToolInput, unknown>>(
+    definition: D,
+    input: ReadInput<D>,
+    services: C,
+    signal?: AbortSignal,
+  ): Promise<ReadValue<D> | null>;
+  tools: CatalogTools<C>;
+  rules: readonly Rule[];
+  /** Host-only diagnostics. Never expose the raw catalog to a caller. */
   inspect(services: C, canApprove: boolean): readonly {
-    rule: Readonly<Rule<P>>;
+    rule: Readonly<Rule>;
     allowed: boolean;
     visible: boolean;
     approvalUnavailable: boolean;
     missingScopes: readonly string[] | null;
   }[];
-  /** Invoke only an exact registered read. Actions cannot be called through this method. */
-  read<D extends CatalogRead<C, P, ToolInput, unknown>>(
-    definition: D,
-    input: StandardSchemaV1.InferInput<D['inputSchema']>,
-    services: C,
-    signal?: AbortSignal,
-  ): Promise<NonNullable<ReadValue<D>> | null>;
-  tools: CatalogTools<C>;
-  rules: readonly Rule<P>[];
   access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
 }
 
-/** Bind schemas once. Visibility is a discovery filter, authorization runs again on the validated target. */
-export function createToolCatalog<C extends object, P extends string>(options: {
-  /** Resolve the business calendar from the current host context on each request. */
+export interface CatalogOptions<C extends object> {
   calendar?(services: C): CalendarOptions;
-  register: readonly ((add: RegisterTool<C, P>) => void)[];
-  /** Request-local transaction or consistent read context for validation and business execution. */
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
-  /** Return null only for an explicitly unrestricted session. */
   grantedScopes?(services: C): readonly string[] | null;
-  /** Opt in to delegating unannotated tools by kind, including new registrations. */
   defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
-  visible(rule: Readonly<Rule<P>>, context: C): boolean;
-  authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
-}): ToolCatalog<C, P> {
+  visible(rule: Readonly<Rule>, context: C): boolean;
+  authorize(rule: Readonly<Rule>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
+}
+
+export function ownedCatalog<C extends object>(
+  registrations: { name: string; tool: object; scopes: readonly string[] | undefined; permissions: readonly string[] }[],
+  options: CatalogOptions<C>,
+): ScopedCatalog<C> {
+  if (typeof options.visible !== 'function' || typeof options.authorize !== 'function')
+    throw new TypeError('Supply visibility and authorization for a scoped catalog');
   const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
-  const rules: Rule<P>[] = [];
+  const rules: Rule[] = [];
   const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
-  const { grantedScopes } = options;
-  const granted = (services: C) => {
+  const { grantedScopes, defaultScopes } = options;
+  if (defaultScopes !== undefined && typeof grantedScopes !== 'function')
+    throw new TypeError('Catalog defaults require a grantedScopes policy');
+  function evaluate(services: C, canApprove: boolean) {
     const scopes = grantedScopes === undefined ? null : grantedScopes(services);
     if (scopes !== null && !Array.isArray(scopes)) throw new TypeError('Invalid granted scopes');
-    return scopes === null ? null : new Set(scopes);
-  };
-  const decide = (rule: Rule<P>, services: C, canApprove: boolean, scopes: Set<string> | null) => {
-    const approvalUnavailable = rule.kind === 'action' && canApprove !== true;
-    const missingScopes = scopes === null ? [] : rule.scopes?.filter(name => !scopes.has(name)) ?? null;
-    // Existing catalogs may only evaluate actions when an approval path exists.
-    const visible = (!approvalUnavailable || grantedScopes !== undefined) && options.visible(rule, services) === true;
-    return {
-      rule, visible, approvalUnavailable, missingScopes,
-      allowed: visible && !approvalUnavailable && missingScopes?.length === 0,
+    const { core, id } = runtime();
+    for (const key of scopes ?? []) core.granted_scope(id(key));
+    return (rule: Rule) => {
+      const approvalUnavailable = Boolean(core.approval_unavailable(rule.kind === 'action', canApprove === true));
+      const visible = (!approvalUnavailable || grantedScopes !== undefined) && options.visible(rule, services) === true;
+      const missingScopes = scopes === null ? [] : rule.scopes?.filter(key => !core.in_scope(id(key))) ?? null;
+      const allowed = Boolean(core.catalog_access(visible, approvalUnavailable, scopes !== null,
+        rule.scopes !== undefined, Boolean(missingScopes?.length)));
+      return { rule, visible, approvalUnavailable, missingScopes, allowed };
     };
-  };
-  const inspect = (services: C, canApprove: boolean) => {
-    const scopes = granted(services);
-    return rules.map(rule => decide(rule, services, canApprove, scopes));
-  };
+  }
+  const inspect = (services: C, canApprove: boolean) => rules.map(evaluate(services, canApprove));
   const scope = options.scope ?? (<T>(_: C, work: () => Promise<T>) => work());
-  const add = <S extends ToolInput, R, Value, Raw>(
-    definition: CatalogRead<C, P, S, R, Value, Raw> | CatalogAction<C, P, S, R, Raw>,
-  ) => {
-    const { name, kind, permission, description, inputSchema, paginate } = definition;
-    if (kind !== 'read' && kind !== 'action') throw new TypeError('Unsupported tool kind');
-    if (!name.trim() || Object.hasOwn(tools, name)) throw new TypeError('Expected a unique tool name');
-    if ('paginate' in definition && (kind !== 'read' || typeof paginate !== 'boolean'))
-      throw new TypeError('Only reads can paginate');
-    for (const key of unsupported) {
-      if (key in definition) throw new TypeError('Unsupported catalog option ' + key + ' on ' + name);
-    }
-    const scopes = definition.scopes === undefined ? options.defaultScopes?.[kind] : definition.scopes;
+  for (const { name, tool: source, permissions, scopes: declared } of registrations) {
+    toolEntries({ [name]: source }, 'input');
+    const definition = definitions.get(source)!;
+    const { kind, description, inputSchema, paginate } = definition;
+    if (kind === 'proposal') throw new TypeError('Scoped catalogs require reads or actions');
+    if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
+    if ('prepare' in definition) throw new TypeError('Use authorize to check the target');
+    if (kind === 'read' && reads.has(source)) throw new TypeError('A direct read requires a unique registration');
+    const scopes = declared === undefined ? defaultScopes?.[kind] : declared;
     if (scopes !== undefined && (typeof grantedScopes !== 'function' || !Array.isArray(scopes)))
       throw new TypeError('Catalog scopes require a grantedScopes policy and a scope list');
-    const rule = Object.freeze({
-      name, kind, permission, description,
+    const rule = Object.freeze({ name, kind, permissions, description,
       ...(scopes !== undefined && { scopes: scopes.length ? requirements(scopes) : Object.freeze([]) }),
     });
-    type Input = ArgumentsOf<typeof inputSchema>;
+    type Input = StandardSchemaV1.InferOutput<ToolInput>;
     const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
-      const { services, approve } = request.context;
-      if (!decide(rule, services, typeof approve === 'function', granted(services)).allowed)
-        throw new Error('Operation not permitted');
+      if (!evaluate(request.context.services, typeof request.context.approve === 'function')(rule).allowed) throw new Error('Operation not permitted');
       const decision = await options.authorize(rule, structuredClone(input) as Record<string, unknown>, request.context.services);
       if (decision !== undefined) throw new TypeError('authorize must throw on denial and return nothing on success');
       request.abortSignal?.throwIfAborted();
     };
     if (kind === 'read') {
-      if ('prepare' in definition || 'toModelOutput' in definition || 'reply' in definition)
-        throw new TypeError('Only catalog actions support prepare or toModelOutput or reply');
-      const { execute: handler, outputSchema } = definition;
-      if (typeof handler !== 'function') throw new TypeError('Catalog reads require an execute function');
-      const readHandler = handler.bind(definition);
-      const lookup = outputSchema ? checkedOutput(outputSchema, readHandler) : readHandler;
+      const lookup = definition.execute;
       const execute = (input: Input, request: ToolContext<CatalogRequest<C>>) =>
         scope(request.context.services, async () => {
           await check(input, request);
-          return (await lookup(input, request.context.services)) ?? null;
+          return (await lookup(input, { ...request, context: request.context.services })) ?? null;
         });
       const read = tool({ kind: 'read', description, inputSchema, execute });
       tools[name] = paginate
@@ -184,7 +136,7 @@ export function createToolCatalog<C extends object, P extends string>(options: {
       // Trusted composition uses the original schema and the same authorization boundary.
       const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: read })[0]!;
       let bound: ReturnType<typeof bindRead> | undefined;
-      reads.set(definition, async (args, services, abortSignal) => {
+      reads.set(source, async (args, services, abortSignal) => {
         bound ??= bindRead();
         const result = await bound.execute(args, {
           context: { services, approve: undefined, [requiresOwner]: true },
@@ -195,65 +147,72 @@ export function createToolCatalog<C extends object, P extends string>(options: {
         return result;
       });
     } else {
-      const { prepare: preflight, execute } = definition;
-      if (('execute' in definition) === ('prepare' in definition) ||
-          typeof ('prepare' in definition ? preflight : execute) !== 'function')
-        throw new TypeError('Catalog actions require exactly one function, execute or prepare');
-      const prepare = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
+      const authorize = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
         await check(input, request);
-        const write = preflight
-          ? await preflight.call(definition, input, request.context.services)
-          : (key: string) => execute.call(definition, input, request.context.services, key);
-        request.abortSignal?.throwIfAborted();
-        return write;
+        const { toolCallId, abortSignal, progress } = request;
+        return inspectAction(definition, input, { context: request.context.services, toolCallId, abortSignal, progress });
       };
+      // approvedAction shares this private dispatch marker across its two invocation copies.
+      type Dispatch = { notify?: () => void; preview?: string };
       const action = approvedAction(
         async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
           return scope(request.context.services, async () => {
-            await prepare(structuredClone(input), request);
-            deferredStart.set(request, {});
+            const { requirement, preview } = await authorize(input, request);
+            if (requirement === 'required') return;
+            if (preview) {
+              await check(input, request);
+              const review = receiptReviews.get(request);
+              if (review) {
+                if (!(await review(preview))) return;
+                await check(input, request);
+              }
+            }
+            const dispatch: Dispatch = { preview: preview && approvalKey(preview) };
+            deferredStart.set(request, dispatch);
             return request.context.approve?.(name, input, description);
           });
         },
         async (input, key, request) => {
           return scope(request.context.services, async () => {
-            const write = await prepare(input, request);
-            deferredStart.get(request)?.notify?.();
+            const { requirement, preview } = await authorize(input, request);
+            const dispatch: Dispatch | undefined = deferredStart.get(request);
+            if (!dispatch || requirement === 'required') throw new Error('Operation not permitted');
+            if (dispatch.preview !== (preview && approvalKey(preview))) throw new Error('Operation not permitted');
+            if (preview) await check(input, request);
+            dispatch.notify?.();
             request.abortSignal?.throwIfAborted();
-            return write(key);
+            return definition.execute(input, {
+              ...request, context: request.context.services, idempotencyKey: key, expectedVersion: preview?.revision,
+            });
           });
         },
       );
-      const project = projectOutput(definition);
+      const { toModelOutput: project, reconcile } = definition;
       tools[name] = tool({
         kind: 'action',
         description,
         inputSchema,
         ...action,
+        ...(reconcile && {
+          reconcile: (request: Parameters<typeof reconcile>[0] & { context: CatalogRequest<C> }) =>
+            reconcile({ ...request, context: request.context.services }),
+        }),
         ...(definition.reply && { reply: definition.reply }),
         ...(project && { toModelOutput: project }),
       });
     }
     rules.push(rule);
-  };
-  for (const register of options.register) {
-    const result: unknown = register(add);
-    if (result instanceof Promise) {
-      void result.catch(() => {});
-      throw new TypeError('Register tools synchronously');
-    }
   }
   return {
-    /** A trusted host can invoke only the exact registered read, never an action or a look-alike. */
-    async read<D extends CatalogRead<C, P, ToolInput, unknown>>(
+    async read<D extends PortableRead<C, unknown, false, ToolInput, unknown>>(
       definition: D,
-      input: StandardSchemaV1.InferInput<D['inputSchema']>,
+      input: ReadInput<D>,
       services: C,
       signal?: AbortSignal,
-    ): Promise<NonNullable<ReadValue<D>> | null> {
+    ): Promise<ReadValue<D> | null> {
       const invoke = reads.get(definition);
       if (!invoke) throw new TypeError('Expected a registered read');
-      return (await invoke(input, services, signal)) as NonNullable<ReadValue<D>> | null;
+      return (await invoke(input, services, signal)) as ReadValue<D> | null;
     },
     tools: Object.freeze(Object.assign(
       Object.fromEntries<CatalogTool<C>>(

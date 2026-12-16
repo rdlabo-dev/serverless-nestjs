@@ -2,28 +2,37 @@
 
 [Developer guide](../README.md)
 
-| Implementation                             | Answer models                            | Jev                                      |
+Start with the [direct Chat Completions adapter](chat-completions.md) if
+your endpoint supports forced function selection and `parallel_tool_calls`.
+If your app already uses an
+AI SDK model, keep it and use the [AI SDK adapter](#ai-sdk). Both paths
+accept the same application tools.
+
+| Implementation | Answer models | Classification and review (Jev) |
 | ------------------------------------------ | ---------------------------------------- | ---------------------------------------- |
+| [Chat Completions](chat-completions.md) | OpenAI-compatible text model | Separate function call on the same or another endpoint |
 | [AI SDK](#ai-sdk)                          | One or more compatible tool-calling models | `aiSdkDecisions(model)` or your decision function |
 | [OpenRouter](openrouter.md)    | OpenRouter AI SDK provider               | `openRouterJev(client.alpha.decisions)`  |
 | [Vercel AI Gateway](vercel.md) | AI SDK Gateway                           | Gateway Decisions with `typesafe-ai/jev` |
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
 
-All four use the same [stock tool](../../examples/support/inventory.mjs). Replace the
+These connections can use the same [stock tool](../../examples/support/inventory.mjs). Replace the
 fixture with an authorized API call. The root entry accepts direct providers without AI SDK or Zod.
-Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models, OpenRouter and Vercel.
+Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models and the SDK-based OpenRouter and Vercel presets.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
 A single model can handle classification, generation and review. Even a
 short answer may use three model requests. The AI SDK preset needs a model
-that can produce structured decisions. A custom `defineProvider` supplies both
-`decide` and `generate` and must support tool calls even for text replies.
+that can produce structured decisions. A custom `defineProvider` only needs `generate` and model capabilities.
+The default decision adapter requests a single function named `decide`.
+Supply `decide` explicitly to use a dedicated classification and review service.
+The direct runtime requires function calling even for text replies.
 Only tools declared as reads qualify for a required lookup. If none are
 available, the run stops before another generation.
 
 ## What stays the same
 
-Use `createAgent({ provider, tools })` with `tool({ kind: ToolKind.Read, ... })`,
+Use `createAgent({ model, tools })` at the root and `createAgent({ provider, tools })` in the AI SDK entry. Register tools with `tool({ kind: ToolKind.Read, ... })`,
 `ToolKind.Action` or `ToolKind.Proposal` on every preset. Use
 `thread.run(message)` and read `turn.text`, `turn.usage` and
 `turn.trace` across providers. Use [scoped threads](../conversations.md#continue-a-thread) for persistence.
@@ -37,7 +46,7 @@ Use [typed replies](../structured.md) for application-specific results.
 
 |                       | AI SDK models, OpenRouter, Vercel            | Direct Workers binding                                                                                                 |
 | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Existing AI SDK tools | Accepted with SDK semantics                  | Declare the operation with `ToolKind`                                                                  |
+| Application tools | Declare with Core `tool`                  | Declare the operation with `ToolKind`                                                                  |
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../examples/worker.mjs).
@@ -90,13 +99,13 @@ Use `defineProvider` from `@agent-inside/core/provider` to supply a decision
 function and a tool-calling model. The adapter entry has no SDK dependency.
 
 ```ts
-const provider = defineProvider({
+const model = defineProvider({
   models: 'inventory-model',
   capabilities: { 'inventory-model': { tools: true, maxOutputTokens: true } },
   decide,
   generate,
 });
-const agent = createAgent({ provider, tools });
+const agent = createAgent({ model, tools });
 ```
 
 `decide(input, signal)` answers the supplied choice questions for routing and

@@ -6,7 +6,7 @@
 
 ```ts
 const agent = createAgent({
-  provider,
+  model,
   tools,
   limits: { maxSteps: 5, maxTokens: 10000, maxRetries: 1, timeoutMs: 30000 },
 });
@@ -120,9 +120,9 @@ zero to the total without implying a free request. Totals include retries and ex
 `asTool` lets a parent ask a read-only agent a separate question. Import it from `@agent-inside/core`.
 
 ```ts
-const inventory = createAgent({ provider, tools: { stock } });
+const inventory = createAgent({ model, tools: { stock } });
 const concierge = createAgent({
-  provider,
+  model,
   tools: { inventory: asTool(inventory, { description: 'Look up public stock by SKU' }) },
 });
 ```
@@ -136,9 +136,9 @@ The parent reserves and settles usage once. Each child attempt keeps its own cha
 Let a child propose arguments for a single portable Action. The parent owns the durable approval. Both catalogs must use the same action name.
 
 ```ts
-const stock = createAgent({ provider, tools: { reserve } });
+const stock = createAgent({ model, tools: { reserve } });
 const parent = createAgent({
-  provider,
+  model,
   tools: { reserve: asTool(stock, { action: 'reserve', description: 'Reserve stock' }) },
   storage: { conversations },
   execution: { interrupts: true, version: 'stock-v1' },
@@ -147,7 +147,7 @@ const thread = parent.startThread({ scope: [userId] });
 const result = await thread.run('Reserve one bottle of red');
 ```
 
-Use a shared store with `withLock`. Require a confirmation summary and resource version from `approve`. A boolean cannot authorize a child write. For an authenticated parent, include `permissions` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
+Use a shared store with `withLock`. Set `approval: 'required'` and supply a `preview` with a revision, summary and changes. Only a human decision on the stored operation can authorize a child write. For an authenticated parent, include `permissions` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
 
 Show the confirmation to the user and [resume the parent thread](execution.md) with their decision. A new worker can reopen that thread with the same identity. It rechecks access and the exact command before claiming the write. No model runs on resume. Use the idempotency key and implement `reconcile` for uncertain outcomes. Change the parent execution version whenever the child contract changes. This mode excludes checkpoints, nested delegation and MCP binding.
 
@@ -158,7 +158,7 @@ Both `bindTools` and MCP reject delegates because they require a parent run.
 
 ```ts
 const tools = { stock };
-const agent = createAgent({ provider, tools: { ...tools, wine: asTool(wineAgent, { description: 'Search wines' }) } });
+const agent = createAgent({ model, tools: { ...tools, wine: asTool(wineAgent, { description: 'Search wines' }) } });
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools });
 ```
 

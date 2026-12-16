@@ -1,14 +1,15 @@
+import { createToolCatalog } from './permissions.js';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
-import { defineReads } from './catalog.js';
-import { bindTools, tool, definePermissions, type PortableRead } from './registry.js';
+import { formatToolError } from './catalog.js';
+import { bindTools, guardReads, tool, type PortableRead } from './registry.js';
 import { prepareReads } from '../request/policies.js';
 import { draftReply, formatReply } from './rendering.js';
 
 import { Evidence } from './evidence.js';
 type Context = { shop: string; allowed: boolean };
 const reply = (message: string) => ({ message });
-const register = defineReads<Context, ReturnType<typeof reply>>();
+type Reply = ReturnType<typeof reply>;
 const context = { shop: 'east', allowed: true };
 const inputSchema = z.strictObject({});
 const base = { kind: 'read' as const, description: 'stock', inputSchema };
@@ -20,10 +21,14 @@ const guard = {
   check: ({ shop }: { shop: string }, ctx: Context) => (ctx.shop === shop ? undefined : 'Denied'),
 };
 it('shares only explicit reads, including checks and excluding chat formatting', async () => {
-  const { chat, shared } = register({
-    local: { tool: privateRead, enabled: (ctx) => ctx.allowed },
-    stock: { tool: formatReply(stock, format), guard, shared: true },
-  });
+  const shared = guardReads(guard, { stock });
+  const chat = {
+    tools: {
+      local: privateRead,
+      stock: formatReply(shared.stock, value => typeof value === 'string' ? reply(value) : format(value)),
+    },
+    policies: { local: { enabled: (ctx: Context) => ctx.allowed } },
+  };
   // @ts-expect-error Chat-only entries are absent from the external catalog.
   shared.local;
   const [operation] = bindTools(shared);
@@ -36,94 +41,64 @@ it('shares only explicit reads, including checks and excluding chat formatting',
 });
 
 it('preserves permission declarations and scopes error handling to one group', async () => {
-  const permissions = definePermissions({ read: 'read' });
   const fail = () => {
     throw Error('unavailable');
   };
-  const operation = permissions.tool({ ...base, permissions: ['read'], execute: fail });
+  const { operation } = createToolCatalog({ operation: { tool: tool({ ...base, execute: fail }), permissions: ['read'] } });
   const onError = vi.fn(() => reply('Try again'));
-  const { chat, shared } = register({
-    first: { tool: operation, shared: true, guard, onError },
-    second: { tool: operation },
-  });
+  const shared = guardReads(guard, { first: operation });
+  const chat = {
+    tools: { ...shared, second: operation },
+    onToolError: formatToolError<Context, Reply>({ first: onError }),
+  };
   const [op] = bindTools(shared);
   expect(op!.permits([])).toBe(false);
   expect(op!.permits(['read'])).toBe(true);
   const bind = prepareReads({ ...chat, reply });
-  expect(await bind(context, [], [])).toEqual([]);
-  const [first, second] = await bind(context, [], ['read']);
+  expect(await bind(context, [])).toEqual([]);
+  const [first, second] = await bind(context, ['read']);
   expect(await first!.execute({ name: 'first', args: { shop: 'east' } }, {})).toEqual(reply('Try again'));
   await expect(second!.execute({ name: 'second', args: {} }, {})).rejects.toThrow('unavailable');
   expect(onError).toHaveBeenCalledOnce();
 });
-it('rejects ambiguous sharing and misplaced permissions', () => {
-  // @ts-expect-error Chat visibility is not authorization for shared tools.
-  expect(() => register({ bad: { tool: privateRead, shared: true, enabled: () => false } })).toThrow();
-  // @ts-expect-error Permissions live on portable definitions.
-  expect(() => register({ bad: { tool: privateRead, permissions: ['read'] } })).toThrow();
+it('keeps screen-only settings out of shared permissions', () => {
+  const entry = { tool: privateRead, permissions: ['read'], enabled: () => false } as const;
+  expect(() => createToolCatalog({ bad: entry })).toThrow(/tool and permissions/);
+  // @ts-expect-error A screen formatter cannot authorize a shared read.
+  expect(() => createToolCatalog({ bad: { tool: formatReply(privateRead, reply), permissions: ['read'] } })).toThrow();
 });
 
 it('infers guard inputs from each schema and requires sufficient context', () => {
-  register({
-    a: {
-      tool: privateRead,
-      guard: {
-        fields: { shop: z.string() },
-        check: ({ shop }, ctx) => (shop.trim() === ctx.shop ? undefined : 'Denied'),
-      },
-    },
-    b: { tool: privateRead, guard: { fields: { qty: z.number() }, check: ({ qty }) => qty.toFixed() } },
-  });
-  register({
-    bad: {
-      tool: privateRead,
-      // @ts-expect-error The schema supplies numbers.
-      guard: { fields: { shop: z.number() }, check: ({ shop }: { shop: string }) => shop.trim() },
-    },
-  });
-  register({
-    bad: {
-      tool: privateRead,
-      // @ts-expect-error Chat cannot supply admin.
-      guard: { fields: {}, check: (_, ctx: Context & { admin: boolean }) => (ctx.admin ? undefined : 'Denied') },
-    },
-  });
-  const { shared } = register({ stock: { tool: privateRead, shared: true, ...(context.allowed ? { guard } : {}) } });
-  const minimal = register({
-    stock: {
-      tool: privateRead,
-      shared: true,
-      guard: {
-        fields: guard.fields,
-        check: ({ shop }, ctx: Pick<Context, 'shop'>) => (ctx.shop === shop ? undefined : 'Denied'),
-      },
-    },
-  });
-  void bindTools(minimal.shared)[0]!.execute({ shop: 'east' }, { context: { shop: 'east' } });
-  const guarded = { tool: privateRead, shared: true, guard, progress: 'checking' } as const;
-  const plain = { tool: privateRead, shared: true, progress: 'loading' } as const;
-  const conditional = register({ stock: context.allowed ? guarded : plain });
-  const byShop = {
-    ...guarded,
-    guard: { fields: guard.fields, check: (_: unknown, ctx: Pick<Context, 'shop'>) => ctx.shop.trim() },
-  };
-  const byAccess = {
-    ...guarded,
-    guard: {
-      fields: guard.fields,
-      check: (_: unknown, ctx: Pick<Context, 'allowed'>) => (ctx.allowed ? undefined : 'Denied'),
-    },
-  };
-  const mixed = register({ stock: context.allowed ? byShop : byAccess });
+  const reads = { stock: privateRead };
+  const byShop = guardReads({
+    fields: guard.fields,
+    check: ({ shop }, ctx: Pick<Context, 'shop'>) => (shop.trim() === ctx.shop ? undefined : 'Denied'),
+  }, reads);
+  const byAccess = guardReads({
+    fields: { qty: z.number() },
+    check: ({ qty }, ctx: Pick<Context, 'allowed'>) => ctx.allowed ? undefined : qty.toFixed(),
+  }, reads);
+  void bindTools(byShop)[0]!.execute({ shop: 'east' }, { context: { shop: 'east' } });
+  const mixed = context.allowed ? byShop : byAccess;
+  const conditional = context.allowed ? byShop : reads;
   function checkContext() {
+    guardReads({
+      fields: { shop: z.number() },
+      // @ts-expect-error The schema supplies numbers.
+      check: ({ shop }: { shop: string }) => shop.trim(),
+    }, reads);
+    const admin = guardReads({
+      fields: {},
+      check: (_, ctx: Context & { admin: boolean }) => ctx.admin ? undefined : 'Denied',
+    }, reads);
+    // @ts-expect-error The screen cannot supply an admin context.
+    prepareReads({ tools: admin, reply })(context);
     // @ts-expect-error Both possible guards must be supported.
-    bindTools(mixed.shared)[0]!.execute({ shop: 'east' }, { context: { shop: 'east' } });
-    // @ts-expect-error A union of entries must also retain the guard context.
-    bindTools(conditional.shared)[0]!.execute({ shop: 'east' }, { context: {} });
+    bindTools(mixed)[0]!.execute({ shop: 'east' }, { context: { shop: 'east' } });
     // @ts-expect-error Conditional guards still need context.
-    bindTools(shared)[0]!.execute({ shop: 'east' }, { context: {} });
+    bindTools(conditional)[0]!.execute({ shop: 'east' }, { context: {} });
   }
-  expect(Object.keys(shared)).toEqual(['stock']);
+  expect(Object.keys(mixed)).toEqual(['stock']);
 });
 
 it('keeps rejected reads private and preserves the fallback if its reporter fails', async () => {
@@ -138,26 +113,21 @@ it('keeps rejected reads private and preserves the fallback if its reporter fail
     throw new Error('offline');
   });
   const failure = { when: (e: unknown) => e === denied, report, message: (ctx: Context) => ctx.shop };
-  const { chat } = register({
-    a: { tool: bad, onError: failure },
-    b: { tool: bad, onError: { ...failure, when: () => false } },
-  });
-  const [a, b] = await prepareReads({ ...chat, reply })(context);
+  const onToolError = formatToolError<Context, Reply>({ a: failure, b: { ...failure, when: () => false } });
+  const [a, b] = await prepareReads({ tools: { a: bad, b: bad }, onToolError, reply })(context);
   expect(await a!.execute({ name: 'a', args: {} }, {})).toEqual(reply('east'));
   await expect(b!.execute({ name: 'b', args: {} }, {})).rejects.toBe(denied);
   expect(report).toHaveBeenCalledOnce();
   // @ts-expect-error The handler cannot require additional context.
-  register({ bad: { tool: bad, onError: { ...failure, message: (ctx: Context & { admin: string }) => ctx.admin } } });
+  formatToolError<Context, Reply>({ bad: { ...failure, message: (ctx: Context & { admin: string }) => ctx.admin } });
   // @ts-expect-error A tool may throw any value.
-  register({ bad: { tool: bad, onError: { ...failure, when: (e: TypeError) => !!e.message } } });
+  formatToolError<Context, Reply>({ bad: { ...failure, when: (e: TypeError) => !!e.message } });
 });
 
 it('keeps guarded drafting private to chat while sharing the permissioned source', async () => {
-  const permissions = definePermissions({ read: 'read' });
-  const source = permissions.tool({ ...base, permissions: ['read'], execute: () => ({ count: 12 }) });
-  const { chat, shared } = register({
-    stock: { tool: draftReply(source, { instructions: 'Explain', includeQuestion: false }), guard, shared: true },
-  });
+  const { source } = createToolCatalog({ source: { tool: tool({ ...base, execute: () => ({ count: 12 }) }), permissions: ['read'] } });
+  const shared = guardReads(guard, { stock: source });
+  const chat = { tools: { stock: draftReply(shared.stock, { instructions: 'Explain', includeQuestion: false }) } };
   expectTypeOf(shared.stock).toMatchTypeOf<PortableRead<Context, { count: number } | string, true>>();
   const explicit = draftReply<Context>(stock, { instructions: 'Explain' });
   expect(explicit.source).toBe(stock);
@@ -168,7 +138,7 @@ it('keeps guarded drafting private to chat while sharing the permissioned source
   expect(await op!.execute({ shop: 'west' }, access)).toBe('Denied');
   const bind = prepareReads({ ...chat, reply });
   expect(await bind(context)).toEqual([]);
-  const [read] = await bind(context, [], access.permissions);
+  const [read] = await bind(context, access.permissions);
   const run = (shop: string) => read!.execute({ name: 'stock', args: { shop } }, {});
   expect(await run('west')).toEqual(reply('Denied'));
   const evidence = await run('east');
@@ -176,4 +146,39 @@ it('keeps guarded drafting private to chat while sharing the permissioned source
   const answer = vi.fn(async () => '12');
   expect(await evidence.resolve(answer)).toEqual(reply('12'));
   expect(answer).toHaveBeenCalledWith('Explain', { count: 12 }, { includeQuestion: false });
+});
+
+it('types stream consumers against the last yield and validates it before formatting', async () => {
+  async function* execute(): AsyncGenerator<number> {
+    yield 1;
+    yield 12;
+  }
+  const read = tool({ ...base, execute });
+  formatReply(read, value => {
+    expectTypeOf(value).toEqualTypeOf<number | undefined>();
+    return reply(value?.toFixed() ?? 'empty');
+  });
+  // @ts-expect-error The schema must accept the yielded value.
+  tool({ ...base, execute, outputSchema: z.string() });
+  const checked = tool({ ...base, execute: async () => execute(), outputSchema: z.number().transform(String) });
+  formatReply(checked, value => {
+    expectTypeOf(value).toEqualTypeOf<string>();
+    return reply(value);
+  });
+  const [operation] = bindTools({ checked });
+  expect(await operation!.execute({}, { context })).toBe('12');
+  tool({
+    ...base,
+    kind: 'action',
+    approval: 'not_required',
+    execute,
+    reply(value) {
+      expectTypeOf(value).toEqualTypeOf<number | undefined>();
+      return String(value);
+    },
+    toModelOutput(value) {
+      expectTypeOf(value).toEqualTypeOf<number | undefined>();
+      return { count: value ?? 0 };
+    },
+  });
 });

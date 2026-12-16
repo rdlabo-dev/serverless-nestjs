@@ -20,7 +20,7 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
       }));
       return Response.json({
         answers: answers.reverse(),
-        usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
+        usage,
         provider_metadata: { gateway: { cost: '0.001' } },
       });
     }
@@ -66,12 +66,13 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
     ['classify', 'generate', 'review', 'generate', 'review'],
   );
   assert.equal(result.usage.totalTokens, 21);
+  assert.deepEqual(result.usage.calls.filter(c => c.stage !== 'generate').map(c => c.cachedInputTokens), [1, 1, 1]);
   assert.ok(Math.abs(result.usage.cost - 0.007) < 1e-9);
 });
 
 const question = { type: 'choice', instructions: 'Route', criteria: { routine: 'Simple', reasoning: 'Complex' } };
 const decision = { state: { text: 'Example' }, questions: { difficulty: question } };
-const usage = { input_tokens: 2, output_tokens: 1, total_tokens: 3 };
+const usage = { input_tokens: 2, input_tokens_details: { cached_tokens: 1 }, output_tokens: 1, total_tokens: 3 };
 const valid = { name: 'difficulty', type: 'choice', choice: 'routine', confidence: 0.99 };
 
 test('refusal, unknown names and conflicting decisions never lose billed usage', async (t) => {
@@ -86,6 +87,7 @@ test('refusal, unknown names and conflicting decisions never lose billed usage',
   while (responses.length) {
     const result = await jev(decision);
     assert.equal(result.tokens, 3);
+    assert.equal(result.cachedInputTokens, 1);
     assert.equal(result.cost, undefined);
     assert.equal(result.answers.difficulty?.choice, undefined);
   }
@@ -126,9 +128,10 @@ test('a refused review cannot authorize an action even with a valid classificati
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema: z.object({}),
-    approve: () => {
+    approval: 'not_required',
+    preview: () => {
       approved++;
-      return true;
+      return { revision: '1', summary: 'Reserve', changes: {} };
     },
     execute: () => ++writes,
   });

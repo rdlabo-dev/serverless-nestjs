@@ -104,9 +104,10 @@ test('a proposal cannot self-confirm and an approved change gets only validated 
   let writes = 0;
   const change = (approval) =>
     defineAction('change', 'Change', schema, {
-      approve: async (args) => {
+      approval: approval ? 'not_required' : 'required',
+      preview: async (args) => {
         args.day = 99;
-        return approval;
+        return { revision: '1', summary: 'Change', changes: {} };
       },
       execute: async (args) => {
         writes++;
@@ -169,9 +170,13 @@ test('metering records rejected attempts and escalations without overriding pric
 test('an exception releases a reservation after charging completed steps', async () => {
   const { provider } = fixture([]);
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
-  await assert.rejects(createStructuredAgent({ models, provider, budget }).ask('fail'));
+  const events = [];
+  await assert.rejects(createStructuredAgent({ models, provider, budget, onEvent: e => events.push(e) }).ask('fail'));
+  assert.equal(events.at(-1).type, 'run.completed');
+  assert.equal(events.at(-1).totalTokens, null);
   const { outcomes, ...balance } = await budget.snapshot();
-  assert.deepEqual(balance, { tokens: 1, usd: '0.001', unpriced: 1, holds: {} });
+  assert.deepEqual(balance, { tokens: 1, usd: '0.001', unpriced: 1, incompleteTokens: true, holds: {} });
+  assert.equal((await budget.reserve(1)).reply.status, 429);
   assert.equal(outcomes['["routine","small"]'].attempts, 0);
 });
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {

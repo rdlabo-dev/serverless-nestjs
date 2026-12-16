@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { baseline, checkReference, referenceSha256, sha256, traceHash } from './reference.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 import { packTurns } from '../../packages/core/dist/context/history.js';
+import { runtime as turnRuntime } from '../../packages/core/dist/loop/runtime.js';
 import { compactResult } from '../../packages/core/dist/context/live-evidence.js';
 import { routeModel } from '../../packages/core/dist/routing/route-model.js';
-import { reference } from './baseline.mjs';
+
+const report = 'dist/parity.json';
+rmSync(report, { force: true });
+const { reference, runDirect } = await import('./baseline.mjs');
+const { direct } = await import('./direct.mjs');
 
 await build({ entryPoints: ['host.ts'], outfile: 'dist/host.js', format: 'esm', bundle: true });
 const { initSync, replay, Turn } = await import('./dist/host.js');
@@ -37,6 +44,7 @@ const rates = {
 };
 for (const policy of [
   {}, { classification: {} }, { classification: null },
+  { classification: { choice: 'routine', confidence: '1' } },
   { classification: { choice: 'routine', confidence: 0.8 } },
   { classification: { choice: 'routine', confidence: 0.8 }, minConfidence: 0.9 },
   { classification: { choice: 'advanced' } }, { needsReasoning: true },
@@ -81,6 +89,7 @@ for (const n of [1, room, room + 1, 16384]) {
 }
 
 const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
+const { core: evidenceCore } = turnRuntime();
 for (const result of [
   12, 'x'.repeat(189), 'x'.repeat(190), ['赤'.repeat(300)],
   { count: 12, active: true, short: '🍷'.repeat(32), long: '🍷'.repeat(33), rows: ['red'.repeat(500)] },
@@ -92,7 +101,7 @@ for (const result of [
     step([result]);
     const failure = { reason: 'context_length_exceeded', replaySafe: true };
     const retry = step(null, { failure });
-    const expected = compactResult(result);
+    const expected = compactResult(result, false, evidenceCore);
     if (expected) assert.deepEqual(retry.generate.view.generation[0], expected);
     else assert.equal(retry.stop, 'unavailable');
   });
@@ -111,13 +120,7 @@ withTurn(2, [stock], step => {
 const cases = reference.map(row => row.scenario);
 const node = await Promise.all(cases.map(replay));
 const python = JSON.parse(execFileSync('.venv/bin/python', ['-I', 'host.py'], { input: JSON.stringify(cases) }));
-assert.deepEqual(python, node);
-for (const [i, { totalTokens, evidence, ...trace }] of node.entries()) {
-  assert.equal(totalTokens, cases[i].tokens.sdk, cases[i].question);
-  assert.deepEqual(trace, reference[i].expected, cases[i].question);
-  assert.deepEqual(evidence, cases[i].evidence, cases[i].question);
-}
-
+let workerd;
 const worker = new Miniflare({
   telemetry: { enabled: false },
   workers: [{ config: { name: 'probe', compatibilityDate: '2026-06-01',
@@ -140,8 +143,95 @@ try {
     method: 'POST', body: JSON.stringify(cases),
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), node);
+  workerd = await response.json();
 } finally {
   await worker.dispose();
 }
+
+// Keep adapter differences separate from the normalized execution decision.
+// SDK and Workers have already passed the fixture assertions in baseline.mjs.
+const decisions = ['approvals', 'calls', 'reviewed', 'offered', 'generations', 'outcome'];
+const adapterFields = ['finishReason', 'text', 'totalTokens', 'cost'];
+function compare({ sdk, expected, scenario }, observed, rust) {
+  const differs = key => !isDeepStrictEqual(observed[key], sdk[key]);
+  const mismatches = decisions.filter(differs);
+  return {
+    status: 'replayed',
+    executionMatchesSdk: !mismatches.length, mismatches,
+    differencesFromSdk: adapterFields.filter(differs),
+    ...(!rust && { generationEvidence: observed.generationEvidence, reviewEvidence: observed.reviewEvidence }),
+    ...(rust && {
+      evidenceMatchesFixture: isDeepStrictEqual(observed.evidence, scenario.evidence),
+      promptsMatchSdk: isDeepStrictEqual(observed.prompts, expected.prompts),
+      rubricsMatchSdk: isDeepStrictEqual(observed.rubrics, expected.rubrics),
+    }),
+    ...Object.fromEntries([...decisions, ...adapterFields].map(key => [key, observed[key]])),
+  };
+}
+
+async function compareDirect(row) {
+  if (row.scenario.steps.some(s => s.calls?.some(c => c.name === 'reserve'))) {
+    return { status: 'unsupported_action' };
+  }
+  const observed = await runDirect(row.scenario, direct);
+  const shared = row.sdk.offered.map(names => names.filter(name => name === 'stock'));
+  const result = compare(row, observed, false);
+  return {
+    ...result, tokenDeltaFromWorkers: observed.totalTokens - row.workers.totalTokens,
+    readResultsMatchFixture: isDeepStrictEqual(observed.counts, row.scenario.evidence.flat()),
+    matchesSdkOnSharedTools: result.mismatches.every(key => key === 'offered') && isDeepStrictEqual(observed.offered, shared),
+  };
+}
+const directRows = await Promise.all(reference.map(compareDirect));
+const candidate = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
+const scenarios = reference.map((row, i) => ({
+  question: row.scenario.question,
+  expectedCalls: row.scenario.calls,
+  routes: {
+    sdk: { status: 'reference', ...row.sdk },
+    workers: compare(row, row.workers, false),
+    nodeWasm: compare(row, node[i], true),
+    workerdWasm: compare(row, workerd[i], true),
+    python: compare(row, python[i], true),
+    directWorkersWasm: directRows[i],
+  },
+}));
+writeFileSync(report, JSON.stringify({
+  version: 1, source: 'cases.json', mode: 'scripted', decisions,
+  baseline, referenceSha256, candidate: candidate.stdout?.trim() || null, wasmSha256: sha256(wasm),
+  candidateTraceSha256: traceHash(reference),
+  coverage: {
+    sdk: 'TypeScript AI SDK reference. Calls, read results, reviews, text, termination and tokens checked against fixtures.',
+    workers: 'TypeScript Workers provider. Business tools only in offered. Separate terminal rubrics and token fixtures. No reported cost.',
+    nodeWasm: 'Low-level Rust turn. SDK system prompts, rubrics and synthetic charges. Read evidence checked against fixtures.',
+    workerdWasm: 'Same low-level turn and host as Node under Miniflare.',
+    python: 'Installed wheel with the same scripted inputs and SDK usage as Node.',
+    directWorkersWasm: 'Read-only direct.mjs on Node. No classification call. matchesSdkOnSharedTools compares against SDK offers with reserve removed.',
+  },
+  notChecked: ['native Rust, Swift and Kotlin (native/check.mjs)', 'live inference', 'latency',
+    'streaming', 'persistence', 'cancellation', 'identity and permissions'],
+  scenarios,
+}, null, 2) + '\n');
+
+// Fail on regressions even when a diagnostic report was written.
+checkReference(reference);
+const reads = directRows.filter(row => row.status === 'replayed');
+assert.equal(reads.length, 9);
+for (const row of reads) {
+  assert.ok(row.matchesSdkOnSharedTools && row.readResultsMatchFixture, JSON.stringify(row));
+  // The Workers replay spends two synthetic tokens on classification. Direct starts at generation.
+  assert.equal(row.tokenDeltaFromWorkers, -2);
+  assert.equal(row.cost, null);
+}
+assert.deepEqual(workerd, node);
+assert.deepEqual(python, node);
+for (const [i, { totalTokens, evidence, finishReason, text, ...trace }] of node.entries()) {
+  assert.equal(totalTokens, cases[i].tokens.sdk, cases[i].question);
+  assert.deepEqual(trace, reference[i].expected, cases[i].question);
+  assert.deepEqual(evidence, cases[i].evidence, cases[i].question);
+  assert.equal(finishReason, trace.outcome.stop ?? 'completed');
+  assert.equal(text, trace.outcome.complete ?? null);
+}
 console.log(cases.length + ' cases passed on SDK, Workers, Node/Wasm, workerd/Wasm and Python.');
+console.log(reads.length + ' direct Workers/Wasm cases passed on shared tools, ' +
+  (cases.length - reads.length) + ' unsupported action scenarios. See ' + report);

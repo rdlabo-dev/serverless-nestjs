@@ -1,5 +1,7 @@
 import { createModelAssistant } from './model-session.js';
-import { tool } from 'ai';
+import { APICallError } from 'ai';
+import { tool } from '../index.js';
+import { MockLanguageModelV3 } from 'ai/test';
 import type { AssistantInfer } from './model-session.js';
 import type { ModelMessage } from 'ai';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -10,7 +12,7 @@ beforeEach(() => vi.clearAllMocks());
 
 const search = vi.fn(async ({ q }: { q: string }) => `found:${q}`);
 const tools = {
-  searchWines: tool({ inputSchema: z.strictObject({ q: z.string() }), execute: search }),
+  searchWines: tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: search }),
 };
 
 // The embedded-app flow: configure model + tools once, open a session, send
@@ -239,9 +241,9 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
     { id: 'w2', name: 'Chambolle-Musigny', internalSku: 'SKU-002' },
     { id: 'w3', name: 'Gevrey-Chambertin', internalSku: 'SKU-003' },
   ];
-  const searchWines = tool({ inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
+  const searchWines = tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
   const details = vi.fn(async ({ id }: { id: string }) => `details:${id}`);
-  const getWineDetails = tool({ inputSchema: z.strictObject({ id: z.string() }), execute: details });
+  const getWineDetails = tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ id: z.string() }), execute: details });
   const seen: ModelMessage[][] = [];
   // The mock model resolves "the second wine" only from what it can read — it cannot
   // reach the unshown third wine because it is never rendered.
@@ -302,7 +304,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
   expect(rendered).not.toContain('SKU-');
 });
 
-it('executes catalog tools declared with defineTool-style shapes', async () => {
+it('executes bound session operations', async () => {
   const run = vi.fn(async (call: { args: unknown }) => `hit:${JSON.stringify(call.args)}`);
   const assistant = createModelAssistant<{ role?: string }>({
     tools: [
@@ -458,4 +460,37 @@ it('standalone model sessions only cap tool output when explicitly requested', a
     expect(prompt.includes(value)).toBe(cap === undefined);
     expect(prompt.includes('outputOmitted')).toBe(cap !== undefined);
   }
+});
+
+it('allows a raw read to validate into native arguments without requiring a JSON signature', async () => {
+  const read = vi.fn(async () => 'ok');
+  const catalog = [{
+    name: 'read', description: 'read', parameters: { type: 'object', properties: {} },
+    validate(call: { args: unknown }) { call.args = { n: 1n }; return true; },
+    read,
+  }];
+  const assistant = createModelAssistant({
+    tools: catalog,
+    infer: async ({ step }) => step ? { status: 'answer', tokens: 1, answer: 'end' } :
+      { status: 'calls', calls: [{ name: 'read', id: 'x', args: {} }], tokens: 1 },
+  });
+  expect(await assistant.open().send('read')).toBe('end');
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it('prevents hidden SDK retries after a retryable model failure', async () => {
+  const failure = new APICallError({
+    message: 'busy',
+    url: 'https://example.test',
+    requestBodyValues: {},
+    statusCode: 503,
+    isRetryable: true,
+    responseHeaders: { 'retry-after': '0' },
+  });
+  const doGenerate = vi.fn().mockRejectedValue(failure);
+  const model = new MockLanguageModelV3({ doGenerate });
+  const session = createModelAssistant({ model, tools }).open();
+  await expect(session.send('Find a wine')).rejects.toBe(failure);
+  expect(doGenerate).toHaveBeenCalledOnce();
+  expect(search).not.toHaveBeenCalled();
 });

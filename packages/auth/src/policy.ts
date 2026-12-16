@@ -1,3 +1,5 @@
+import { scopeGrant } from '@agent-inside/core/access';
+
 /** Server-verified identity. Use null only for explicitly tenant-wide access. */
 export interface Principal {
   readonly userId: string;
@@ -108,7 +110,7 @@ export async function grant<C extends object>(
     const access = await session(policy, identity.principal).authorize();
     if (!access || access.credentialVersion !== identity.credentialVersion)
       return new Response('Forbidden', { status: 403 });
-    const permissions = access.permissions.filter((name) => scopes.has(name));
+    const { permissions } = scopeGrant({ current: access.permissions, scopes: identity.scopes });
     const context = restrict(policy.restrictions, access.context, identity.restriction, permissions);
     return context ? { context, permissions } : new Response('Forbidden', { status: 403 });
   } catch {

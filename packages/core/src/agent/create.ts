@@ -1,9 +1,10 @@
+import { record } from '../json.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
 import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
-import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
+import { needsOwner, requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import {
   checkLimitPlacement,
   type ReservationLimits,
@@ -74,7 +75,8 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         ? Pick<O, 'tools'>
         : { tools: Record<N, Entry> })
   : never;
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectAssistantOptions, C, Name>;
+type DirectModel = Omit<DirectAssistantOptions, 'provider'> & { model: Provider; reviewer?: Provider };
+export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectModel, C, Name>;
 
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
@@ -121,8 +123,10 @@ export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type RegisteredModels<O> = O extends { provider: { models: Record<string, infer Id> } & ((...args: never[]) => unknown) }
-  ? { models?: Partial<Record<keyof O['provider']['models'], Id>> }
+type RegisteredModels<O> = O extends { model: infer P } | { provider: infer P }
+  ? P extends { models: Record<string, infer Id> } & ((...args: never[]) => unknown)
+    ? { models?: Partial<Record<keyof P['models'], Id>> }
+    : unknown
   : unknown;
 type DurableCatalog<O> = O extends { tools: infer T }
   ? Extract<T[keyof T], { readonly [delegated]: true }> extends never
@@ -135,8 +139,8 @@ type DurableCatalog<O> = O extends { tools: infer T }
     : { execution?: never }
   : unknown;
 type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
-  [K in keyof O as K extends 'limits' | 'execution' ? K : never]:
-    ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
+  [K in keyof O as K extends 'limits' | 'execution' | ('model' extends keyof O ? 'models' : never) ? K : never]:
+    ExactKeys<O[K], K extends 'limits' ? InvocationLimits : K extends 'models' ? Provider['models'] : ExecutionConfig>;
 };
 
 // Both entry points infer capabilities and ownership through the same two signatures.
@@ -154,9 +158,17 @@ export function agentFactory<Options, Scoped, Connection extends { budget?: unkn
   return ((input: object) => registerAgent(input, connect)) as AgentFactory<Options, Scoped>;
 }
 
-export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectAssistantOptions) => {
-  if (!isDirect(config)) throw new TypeError('Use @agent-inside/core/ai-sdk for AI SDK models');
-  return directAssistant(config);
+export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectModel) => {
+  if ('provider' in config) throw new TypeError('Use createAgent({ model }) instead of provider');
+  const { model, reviewer, ...settings } = config;
+  if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
+    throw new TypeError('Expected direct models from @agent-inside/core/provider');
+  if (settings.models !== undefined) {
+    if (!record(settings.models)) throw new TypeError('Expected a models object');
+    for (const tier of Object.keys(settings.models))
+      if (tier !== 'routine' && tier !== 'reasoning' && tier !== 'advanced') throw new TypeError('Unknown model tier: ' + tier);
+  }
+  return directAssistant({ ...settings, provider: model }, reviewer);
 });
 
 function registerAgent<Connection extends { budget?: unknown }>(
@@ -217,8 +229,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
       runtime.catalog.length === tools.length && runtime.catalog.every(isRead))),
     requiresScope:
       !!storage?.conversations ||
-      (!!config.tools && requiresOwner in config.tools) ||
-      tools.some(tool => requiresOwner in tool),
+      (!!config.tools && needsOwner(config.tools)),
     timeZone,
     storage,
     budget: account,

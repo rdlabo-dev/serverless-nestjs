@@ -90,6 +90,10 @@ and coordinate writers across processes. Persist [usage](usage.md) separately.
 
 ### Actions and existing tools
 
+[Migrate SDK handlers](tool-migration.md) to the Core builder. Use a
+[durable conversation](confirmation.md) for human approval. An approval
+applies only to the displayed version of the operation.
+
 Keep the `stock` read from the [first conversation](../README.md#first-conversation)
 and add a second entry in the same map. The key supplies the tool name.
 `ToolKind.Read`, `ToolKind.Proposal` and `ToolKind.Action` are the same
@@ -104,26 +108,34 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.strictObject({ sku: z.string(), quantity: z.number().int().positive() }),
-  approve: (args) => receipts.consumeIfConfirmed(user, args),
-  execute: (args) => inventory.reserveOnce(user, requestId, args),
+  approval: 'required',
+  async preview({ sku, quantity }) {
+    const stock = await inventory.find(user, sku);
+    if (!stock || quantity > stock.available) throw new Error('Insufficient stock');
+    return {
+      revision: stock.version,
+      summary: `Reserve ${quantity} bottles of ${sku}?`,
+      changes: { available: { before: stock.available, after: stock.available - quantity } },
+    };
+  },
+  execute: (args, { idempotencyKey, expectedVersion }) =>
+    inventory.reserveOnce(user, args, { idempotencyKey, expectedVersion }),
   reply: result => `Reserved. ${result.quantity} bottles remain.`,
 });
-const agent = createAgent({ provider, tools: { stock, reserve } });
+const agent = createAgent({ model, tools: { stock, reserve } });
 ```
 
 An Action ends the turn. After `execute` succeeds, the runtime returns
 `Action completed.` or the string from `reply(result)`. Select only public
 data for this text. No model call follows the Action.
 
-Return `false` from `approve` to skip execution and return
-`Confirmation required. No action taken.` To [pause for confirmation](confirmation.md),
-return a summary and version and enable `execution.interrupts` with a locking store.
+The example above returns `Confirmation required. No action taken.`
+until you [enable interrupts with a locking store](confirmation.md).
+On approval the runtime checks the preview again before executing the write.
 Use [structured terminal tools](structured.md) for typed application replies.
 
-On AI SDK connections, register existing AI SDK tools by name in
-the same map. They stay outside the direct read shortlist. The runtime
-leaves SDK tools with `needsApproval` unexecuted. Do not combine an SDK
-approval policy with a Core action.
+Define application tools with `tool` from `@agent-inside/core`. The adapter
+rejects local SDK handlers and provider tools that require SDK approval.
 
 Return a separate value for each concurrent read. If an async handler reuses a mutable
 buffer, copy its contents before resolving. Another handler can overwrite the
@@ -134,7 +146,7 @@ with `return structuredClone(buffer)` before resolving.
 
 Return plain JSON from reads. Dates become UTC ISO strings in model feedback
 and saved history. Project objects with custom `toJSON` methods into public
-fields yourself. An AI SDK tool wrapper can return `undefined` from `retain`
+fields yourself. A public read wrapper on the AI SDK adapter can return `undefined` from `retain`
 to omit the call and its result from future history. This still exposes the
 result to the current model and keeps any separate host references.
 

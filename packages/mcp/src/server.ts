@@ -85,7 +85,7 @@ function buildServer<T extends PortableTools>(
       const access = auth ? await auth.authenticate(request) : supplied;
       if (access instanceof Response) return access;
       if (!access) return new Response('Forbidden', { status: 403 });
-      const { context } = access;
+      const { context, consumeApproval } = access;
       const calendar = { timeZone, ...access.calendar };
       const permissions = access.permissions;
       const names = 'allowedTools' in access ? access.allowedTools : undefined;
@@ -127,6 +127,12 @@ function buildServer<T extends PortableTools>(
               calendar,
               context,
               permissions: grants,
+              consumeApproval,
+              reauthorize: auth && (async () => {
+                const current = await auth.authenticate(request);
+                if (current instanceof Response || !operation.permits(current.permissions))
+                  throw new Error('Tool permission revoked');
+              }),
               abortSignal,
               onActionStart: () => { dispatched = true; },
               onInvalidArguments: (fields) => {

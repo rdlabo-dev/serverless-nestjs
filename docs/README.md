@@ -1,14 +1,21 @@
 # Developer guide
 
-| Language | First run | Next step |
+Start with a screen people already use. In the [music example](../examples/music.mjs),
+the app supplies the current listener’s library through [private context](http.md#pass-private-context-to-a-read).
+The tool returns just the last saved title.
+
+| Start with | First run | Next step |
 | --- | --- | --- |
+| MCP only (Node.js) | [Run the shared example](../README.md#try-it-offline) | [Connect your own route](../packages/mcp/README.md#connect-a-route) |
 | JavaScript / TypeScript | [Chat and MCP without an API key](../README.md#try-it-offline) | [Connect a live model](../README.md#first-conversation) |
-| Python | [Build a wheel and query SQLite](python.md) | [Implement a provider](python.md#implement-the-provider) |
+| Python | [Build a wheel and query SQLite](python.md) | [Connect a live model](python.md#connect-a-chat-completions-model) |
 | Rust | [Build the shared runtime](../runtime/turn/README.md#reproduce) | [Explore the bindings](../runtime/turn/BOUNDARIES.md) |
 
 The npm packages run TypeScript. Python uses the Rust core and currently
 requires a source build. Swift and Kotlin are desktop replay targets.
 The integration guides below cover the JavaScript and TypeScript packages.
+
+[Portable tool contract and conformance status](tool-contract.md)
 
 ## JavaScript and TypeScript
 
@@ -18,21 +25,34 @@ For [delegated access](../packages/mcp/README.md#explain-what-a-connection-can-d
 `node examples/access.mjs` after setup. The [offline example](../examples/access.mjs)
 covers personal notes, shared projects and a changing expense limit.
 
-Start with one tool and a provider. Create the agent once, then open a thread
+For the [inventory walkthrough](../README.md#javascript-and-typescript), register the lookup with `createAgent({ model, tools: { stock } })`.
+Create the agent once, then open a thread
 for each conversation. Each call to `thread.run()` returns a result with the
 answer, completion status and usage. [Learn about threads](conversations.md).
+
+## From a lookup to a reservation
+
+| User request | What to expose | What your app controls |
+| --- | --- | --- |
+| “How many are left?” | [A read](http.md#pass-private-context-to-a-read) | The account, store and records the caller can see |
+| “Fill in six bottles for me.” | [A form proposal](screen.md) | Which fields appear and when the user submits |
+| “Reserve six bottles.” | [An action with required approval](confirmation.md) | The preview, confirmation UI and atomic inventory update |
+
+Each row is an independent choice. A read-only assistant needs just the first.
+See [how a restaurant app uses its existing services](restaurant.md).
 
 ## Build your integration
 
 | I want to                  | Start here                                                                                                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Try it without credentials | [Offline walkthrough](../README.md#try-it-offline)                                                                                                |
-| Connect my provider        | [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
+| Connect my provider        | [OpenAI-compatible Chat Completions](providers/chat-completions.md), [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
 | Add chat and MCP to NestJS | [NestJS module](../packages/nestjs/README.md) and [Lambda example](../examples/serverless-nestjs/) |
 | Return data to MCP and text to chat | [Share a read and format its reply](screen.md#register-a-catalog-once) |
 | Confirm a specific write | [Pause and resume a reviewed action](confirmation.md) |
 | Get typed data | [Validate the answer with Zod](invocation.md#get-a-typed-result) |
 | Bound one request | [Steps, retries, tokens and cancellation](invocation.md) |
+| Upgrade an existing integration | [Breaking changes and migration](tool-migration.md) and [portable contract](tool-contract.md) |
 | Add a lookup or a write    | [Declare tools and confirm actions](conversations.md#actions-and-existing-tools)                                                          |
 | Serve multiple users       | [Server example](../examples/server.mjs) and [thread ownership](conversations.md#continue-a-thread)                                          |
 | Remember corrections       | [History, recent messages and compaction](context.md)                                                                                     |
@@ -64,19 +84,19 @@ when changing execution policy.
 
 ## Choosing the boundary
 
-Start with `createAgent({ provider, tools })`. The map key names each
+For a direct connection, start with `createAgent({ model, tools })`. The map key names each
 operation. Use `tool({ kind: ToolKind.Read, ... })` for a lookup and
-`tool({ kind: ToolKind.Action, approve, execute, ... })` for a confirmed write.
-A plain AI SDK tool keeps SDK semantics. An SDK tool with `needsApproval`
-is never executed locally by the model session.
+`tool({ kind: ToolKind.Action, approval: 'required', preview, execute, ... })` for a confirmed write.
+The [AI SDK adapter](tools.md) accepts Core operations and eligible
+provider-hosted tools. Define every local handler with Core.
 
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `createAgent`             | Portable operations at the root. The `/ai-sdk` factory also accepts SDK tools. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
+| `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | `handleAgent` from `/http` | Run a registered agent with a validated message | Authenticate and limit request size before calling the handler |
-| `createAgentHandler` from `/ai-sdk` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgentHandler` from `/ai-sdk` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
-| `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
+| `createModelAssistant`    | Core operations or provider-hosted tools   | Host owns request admission and billing                                           |
 
 SDK adapters reject raw
 operation options because only the builder binds their approval checks.

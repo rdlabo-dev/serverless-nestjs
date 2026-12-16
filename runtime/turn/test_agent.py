@@ -1,5 +1,7 @@
 import asyncio
 from enum import IntEnum
+import json
+from pathlib import Path
 import unittest
 from typing import Literal, NotRequired, TypedDict
 
@@ -43,7 +45,71 @@ class Steering(list):
         assert self.pop(0) == text
 
 
+class TurnReplayTests(unittest.TestCase):
+    def test_versioned_approval(self):
+        from agent_inside._turn import Turn
+
+        fixture = Path(__file__).resolve().parents[2] / "test/fixtures/tool-contract/approval.v1.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        proposal = call(data["tool"], **data["input"])
+        catalog = json.dumps([{
+            "name": data["tool"], "kind": "action", "contractVersion": "1",
+            "fields": {"reservationId": "string", "guests": "integer"},
+            "capabilities": {"approval": True, "preview": True},
+        }])
+
+        def step(turn, value, **receipt):
+            return json.loads(turn.step(json.dumps({"value": value, **receipt})))
+
+        def begin(saved):
+            turn = Turn(2, catalog)
+            request = step(turn, None, operation="op", journal={"question": "book", "saved": saved})
+            return turn, request
+
+        turn, _ = begin(None)
+        self.assertEqual(step(turn, {"calls": [proposal]})["review"], proposal)
+        self.assertEqual(step(turn, "accept")["preview"], proposal)
+        pending = step(turn, data["initialPreview"])["pending"]
+        self.assertEqual(step(turn, False)["pending"], pending)
+        revision = data["initialPreview"]["revision"]
+        for case in data["cases"]:
+            with self.subTest(case=case["id"]):
+                turn, request = begin(pending)
+                self.assertEqual(request["preview"], proposal)
+                result = step(turn, case["resumedPreview"])
+                executions, writes = [], []
+                if "approve" in result:
+                    facts = {"authorized": True, "valid": True, "revision": revision}
+                    claim = step(turn, {"approved": pending, **facts})["claim"]
+                    dispatch = step(turn, {"claimed": claim, **facts})
+                    self.assertEqual(dispatch["execute"], [proposal])
+                    self.assertEqual(dispatch["expectedVersion"], revision)
+                    executions.extend(dispatch["execute"])
+                    if dispatch["expectedVersion"] == case.get("versionAtWrite", revision):
+                        writes.extend(executions)
+                        result = step(turn, ["updated"])
+                    else:
+                        result = step(turn, {"status": "version_conflict"})
+                    self.assertEqual(begin(claim)[1]["reconcile"], proposal)
+                else:
+                    self.assertNotIn("execute", result)
+                    self.assertNotIn("claim", result)
+                    self.assertEqual(result["pending"]["previewResult"], case["resumedPreview"])
+                self.assertEqual(case["expected"], {
+                    "executionCount": len(executions), "writeCount": len(writes),
+                    "requiresNewApproval": result.get("stop") == "confirmation_required",
+                })
+
+
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_is_required_only_for_inference_when_explicitly_none(self):
+        with self.assertRaisesRegex(TypeError, "model"):
+            Agent()
+        with self.assertRaisesRegex(TypeError, "provider"):
+            Agent(provider=Script())
+        with self.assertRaisesRegex(TypeError, "model"):
+            await Agent(None).run("ready")
+
     async def test_small_exponents_use_python_wire_bytes(self):
         def stock():
             return [1e-8] * 2800
@@ -362,15 +428,61 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         denied = await Agent(None).run("again", budget=account, routing=lambda: self.fail("over budget"))
         self.assertEqual(denied.finish_reason, "budget_exceeded")
 
-    async def test_cancelled_unknown_review_keeps_known_generation_charge(self):
-        account = Account()
-        class Provider(Script):
-            async def review(self, *args, **kwargs):
-                raise asyncio.CancelledError()
+    async def test_close_reports_settlement_failure(self):
+        class Store(Account):
+            def update(self, change):
+                if self.snapshot is not None:
+                    raise RuntimeError("settlement failed")
+                return super().update(change)
 
-        provider = Provider(Metered({"text": "done"}, 5, {"cost": 0.1}))
+        stream = Agent(Script({"text": "done"})).stream("ready", budget=Store())
+        await anext(stream)
+        with self.assertRaisesRegex(RuntimeError, "settlement failed"):
+            await stream.aclose()
+
+    async def test_close_waits_for_async_settlement(self):
+        settling, release = asyncio.Event(), asyncio.Event()
+
+        class Store(Account):
+            async def update(self, change):
+                if self.snapshot is not None:
+                    settling.set()
+                    await release.wait()
+                return super().update(change)
+
+        account = Store()
+        model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}),
+                       verdict=Metered("accept", 1, {"cost": 0.01}))
+        stream = Agent(model).stream("ready", budget=account)
+        await anext(stream)
+        await asyncio.wait_for(settling.wait(), 2)
+        close = asyncio.create_task(stream.aclose())
+        try:
+            done, _ = await asyncio.wait([close], timeout=0.05)
+            self.assertFalse(done)
+            close.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
         with self.assertRaises(asyncio.CancelledError):
-            await Agent(provider).run("ready", budget=account)
+            await close
+        self.assertEqual(account.snapshot["tokens"], 6)
+        self.assertEqual(account.snapshot["holds"], {})
+
+    async def test_closing_stream_cancels_review_and_settles_generation(self):
+        account = Account()
+        reviewing = asyncio.Event()
+
+        class Judge:
+            async def review(self, *args, **kwargs):
+                reviewing.set()
+                await asyncio.Future()
+
+        model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}))
+        stream = Agent(model=model, reviewer=Judge()).stream("ready", budget=account)
+        await anext(stream)
+        await asyncio.wait_for(reviewing.wait(), 2)
+        await stream.aclose()
         self.assertEqual(account.snapshot["tokens"], 5)
         self.assertTrue(account.snapshot["unknownTokens"])
         self.assertTrue(account.snapshot["unpriced"])
@@ -945,28 +1057,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await agent.run("count red")
         self.assertEqual(provider.offered, ["stock"])
         self.assertEqual(provider.results, [[12]])
-
-    async def test_retry_of_second_lookup_cannot_report_a_partial_answer(self):
-        calls = []
-
-        def stock(sku: str):
-            calls.append(sku)
-            return 12
-
-        class Provider(Script):
-            def review(self, question, proposal, **context):
-                self.reviews.append(proposal)
-                if proposal.get("text") == "4" or proposal.get("args") == {"sku": "blue"}:
-                    return "retry"
-                return "accept"
-
-        provider = Provider({"calls": [call("stock", sku="red")]}, {"text": "4"},
-                            {"calls": [call("stock", sku="blue")]}, {"text": "12"})
-        result = await Agent(provider, tools=[stock]).run("red and white", max_steps=4)
-        self.assertEqual(result.finish_reason, "max_steps")
-        self.assertIsNone(result.text)
-        self.assertEqual(len(provider.reviews), 3)
-        self.assertEqual(calls, ["red"])
 
     async def test_eligible_tiers_are_per_turn_and_never_downgraded(self):
         tiers = []

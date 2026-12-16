@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { usageLedger } from '../dist/usage/accounting.js';
@@ -25,7 +26,7 @@ test('usage records distinguish unknown from zero and survive repeated settlemen
 test('resume retains logical run ID and never reuses a charge ID', async () => {
   const reserve = tool({
     kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-    approve: () => ({ summary: 'Reserve', version: 'v1' }), execute: () => ({ secret: true }),
+    approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'v1', changes: {} }), execute: () => ({ secret: true }),
   });
   const thread = createAgent({
     provider: actionSdk([]), tools: { reserve }, onEvent() { throw Error('offline'); },

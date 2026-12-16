@@ -1,3 +1,4 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { threadSnapshot } from '../dist/context/snapshot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -69,7 +70,8 @@ test('model decisions keep usage for both valid and invalid choices', async () =
 });
 
 import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { pageToolResult } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
@@ -108,7 +110,6 @@ test('steering before the first generation invalidates the original read selecti
 
 test('AI SDK decisions require high confidence to resolve a constraint before generation', async () => {
   const { createStructuredAssistant } = await import('@agent-inside/core/experimental/structured');
-  const { defineTerminalTool } = await import('@agent-inside/core/structured');
   for (const confidence of [0.9, 0.89, null]) {
     const jev = aiSdkDecisions(new MockLanguageModelV3({
       doGenerate: async ({ responseFormat }) => completion({

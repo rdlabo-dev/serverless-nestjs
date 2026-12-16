@@ -1,4 +1,5 @@
-import { validRate } from '../usage/cost.js';
+import { runtime } from '../loop/runtime.js';
+import type { Runtime } from '../loop/abi.js';
 import type { Rates } from '../usage/accounting.js';
 import type { Tier } from '../providers/contract.js';
 export type { Tier } from '../providers/contract.js';
@@ -33,8 +34,6 @@ export interface RoutingPolicy<Model, Metadata = unknown> {
 
 const allTiers: Tier[] = ['routine', 'reasoning', 'advanced'];
 
-// Compare like-for-like workloads without guessing the eventual output
-// length. Incomparable prices or missing data preserve the configured tier.
 function modelId(model: unknown) {
   const id =
     typeof model === 'string'
@@ -44,47 +43,22 @@ function modelId(model: unknown) {
         : undefined;
   return typeof id === 'string' ? id : undefined;
 }
-function effectiveRates(model: unknown, rates: Rates) {
-  const id = modelId(model);
-  if (!id || !Object.hasOwn(rates, id)) return;
-  const rate = rates[id]!;
-  const success = rate.successRate ?? 1;
-  if (
-    !Number.isFinite(success) ||
-    success < 0 ||
-    success > 1 ||
-    !validRate(rate.input) ||
-    !validRate(rate.output) ||
-    (rate.cachedInput !== undefined && !validRate(rate.cachedInput))
-  )
-    return;
-  return { input: success ? rate.input / success : Infinity, output: success ? rate.output / success : Infinity };
-}
 
-function preferredTier<Model>(models: Record<Tier, Model>, minimum: Tier, tiers: readonly Tier[], rates?: Rates) {
-  if (!rates) return minimum;
-  let selected = minimum;
-  let best = effectiveRates(models[minimum], rates);
-  if (!best) return minimum;
-  for (const candidate of tiers.slice(tiers.indexOf(minimum) + 1)) {
-    const next = effectiveRates(models[candidate], rates);
-    if (
-      next &&
-      next.input <= best.input &&
-      next.output <= best.output &&
-      (next.input < best.input || next.output < best.output)
-    ) {
-      best = next;
-      selected = candidate;
-    }
-  }
-  return selected;
-}
+// WebAssembly coerces strings and null to numbers. Preserve invalid inputs
+// as missing data so both Rust entry points see the same facts.
+const number = (value: unknown) => typeof value === 'number' ? value : NaN;
 
-// No classifier configured means local-only. A configured classifier that
-// cannot decide must never silently authorize the cheapest model.
 /** Pick a model from the tier catalog using classification and configured prices. */
 export async function routeModel<Model, Metadata>(
+  policy: RoutingPolicy<Model, Metadata>,
+  question: string,
+  context: { hasPriorContext: boolean; needsReasoning?: boolean },
+) {
+  return routeForTurn(runtime().core, policy, question, context);
+}
+
+export async function routeForTurn<Model, Metadata>(
+  core: Runtime,
   policy: RoutingPolicy<Model, Metadata>,
   question: string,
   context: { hasPriorContext: boolean; needsReasoning?: boolean },
@@ -93,24 +67,22 @@ export async function routeModel<Model, Metadata>(
   const classify = question ? policy.classify : undefined;
   const result = classify ? await classify(question, context.hasPriorContext) : undefined;
   const confidence = result?.confidence;
-  const agreed =
-    result?.choice === 'routine' &&
-    confidence !== undefined &&
-    confidence >= (policy.minConfidence ?? 0.8) &&
-    confidence <= 1;
-  const minimum: Tier =
-    result?.choice === 'advanced' ? 'advanced' : local || (classify && !agreed) ? 'reasoning' : 'routine';
-  const tiers = allTiers.filter(t => !policy.eligible || policy.eligible.includes(t));
-  const first = tiers.find(t => allTiers.indexOf(t) >= allTiers.indexOf(minimum));
-  if (!first) throw new Error('No eligible model meets the required tier');
-  const select = (start: Tier) => preferredTier(policy.models, start, tiers, policy.rates);
-  const tier = select(first);
-  policy.onRoute?.(minimum, tier, confidence);
-  const attempts = [tier];
-  while (attempts.at(-1) !== tiers.at(-1)) {
-    const higher = tiers[tiers.indexOf(attempts.at(-1)!) + 1]!;
-    attempts.push(select(higher));
+  const minimum = core.route_begin(
+    !!classify, result?.choice === 'routine', result?.choice === 'advanced',
+    number(confidence), number(policy.minConfidence ?? 0.8), !!local,
+  );
+  for (const [index, name] of allTiers.entries()) {
+    if (index < minimum || (policy.eligible && !policy.eligible.includes(name))) continue;
+    const id = policy.rates && modelId(policy.models[name]);
+    const rate = id && policy.rates && Object.hasOwn(policy.rates, id) ? policy.rates[id] : undefined;
+    core.route_offer(index, number(rate?.input), number(rate?.output),
+      rate?.cachedInput === undefined ? 0 : number(rate.cachedInput), number(rate?.successRate ?? 1));
   }
+  const attempts: Tier[] = [];
+  for (let tier = allTiers[core.route_next()]; tier; tier = allTiers[core.route_next()]) attempts.push(tier);
+  const tier = attempts[0];
+  if (!tier) throw new Error('No eligible model meets the required tier');
+  policy.onRoute?.(allTiers[minimum]!, tier, confidence);
   return {
     tier,
     metadata: result?.metadata,

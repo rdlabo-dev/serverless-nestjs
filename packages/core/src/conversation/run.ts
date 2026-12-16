@@ -1,3 +1,4 @@
+import { usageSummary } from '../usage/cost.js';
 import { Pause } from '../tools/confirmation.js';
 import { failureReason, type FinishReason } from '../agent/turn.js';
 import { responseCode, type AgentErrorCode } from '../transport/errors.js';
@@ -8,7 +9,7 @@ import type { Observer } from './event-types.js';
 import type { StreamSignal } from './events.js';
 
 interface Outcome {
-  usage: { totalTokens: number; budgetStopped?: boolean };
+  usage: { totalTokens: number | null; budgetStopped?: boolean };
   finishReason?: FinishReason;
   errorCode?: AgentErrorCode;
   maxStepsReached?: boolean;
@@ -56,6 +57,7 @@ export async function observeRun<T extends Outcome>(
     const status =
       interrupted ? 'interrupted' : result?.finishReason ??
       (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed');
+    const { totalTokens } = usageSummary(result?.usage ?? { totalTokens: run.tokens, entries: run.meter.snapshot() });
     const end = run.notify({
       type: 'run.completed',
       runId,
@@ -63,7 +65,7 @@ export async function observeRun<T extends Outcome>(
       status,
       ...(errorCode && { errorCode }),
       durationMs: run.elapsed(),
-      totalTokens: result?.usage.totalTokens ?? run.tokens,
+      totalTokens,
     });
     stream?.(end);
   }

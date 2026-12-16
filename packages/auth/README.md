@@ -4,8 +4,9 @@ Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
 tenant and scope, and supplies a fresh set of services and permissions.
 
-For the shared chat and MCP example, install the packages together. For
-authentication alone, install only `@agent-inside/auth`.
+Authentication uses the matching version of Core for shared Rust access
+decisions. Install `@agent-inside/auth` with `@agent-inside/core`. For the
+shared chat and MCP example, include the MCP adapter too.
 
 ```sh
 npm install @agent-inside/auth @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
@@ -30,7 +31,7 @@ The TypeScript example uses your application's `./app` module for membership,
 inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/shared.mjs) for a working local setup.
 
 ```ts
-import { definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';
@@ -39,17 +40,17 @@ const Permission = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue
 const permissions = definePermissions(Permission);
 
 type Services = { inventory: ReturnType<typeof inventoryFor> };
-const tools = {
-  stock: permissions.tool({
-    kind: ToolKind.Read,
-    permissions: [Permission.InventoryRead],
-    description: 'Get the current stock for a SKU',
-    inputSchema: z.object({ sku: z.string() }),
-    async execute({ sku }, { context }: ToolContext<Services>) {
-      return { sku, count: await context.inventory.count(sku) };
-    },
-  }),
-};
+const stock = tool({
+  kind: ToolKind.Read,
+  description: 'Get the current stock for a SKU',
+  inputSchema: z.object({ sku: z.string() }),
+  async execute({ sku }, { context }: ToolContext<Services>) {
+    return { sku, count: await context.inventory.count(sku) };
+  },
+});
+const tools = createToolCatalog({
+  stock: { tool: stock, permissions: [Permission.InventoryRead] },
+});
 
 async function authorize(principal: Principal) {
   const member = await membership(principal);
@@ -63,15 +64,16 @@ async function authorize(principal: Principal) {
 }
 ```
 
-Use your existing string enum or an `as const` map. `permissions.tool` requires
-at least one known permission and checks each name when registering a tool.
+Use your existing string enum or an `as const` map. `createToolCatalog` requires
+at least one permission per tool. The authenticated agent and MCP server check
+each name against the configured permission vocabulary at registration.
 Let TypeScript infer the service and permission types. Supplying only the
 service type as in `createAuth<Services>` leaves grant names typed as `string`.
-Pass the catalog to `createAuth` or `createWorkersOAuthProvider` to check
+Pass `permissions` to `createAuth` or `createWorkersOAuthProvider` to check
 the grants returned by `authorize` against the same names. Use
 `permissions.isPermission` to narrow database strings. Unknown grants are
-discarded at runtime. The catalog never grants access by itself. OAuth scopes remain
-strings on the wire. Use plain `tool()` only for operations without declared permissions.
+discarded at runtime. Declaring a permission never grants it to a caller.
+OAuth scopes remain strings on the wire.
 `createAuth` resolves the credential version once. Custom `AgentAuth` adapters
 must supply both versions in the resolved access object.
 
@@ -93,7 +95,7 @@ import { createMcpServer } from '@agent-inside/mcp';
 
 const resource = 'https://shop.example/mcp';
 const auth = createAuth({ permissions, authorize, resource, storage });
-const agent = createAgent({ provider, tools, auth });
+const agent = createAgent({ model, tools, auth });
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
 ```
 
@@ -101,7 +103,7 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth }
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-const agent = createAgent({ provider, tools, auth: createAuth({ permissions, authorize }) });
+const agent = createAgent({ model, tools, auth: createAuth({ permissions, authorize }) });
 const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
 const budget = { limitTokens, accountId: tenant.id };
 const turn = await agent.run(message, { principal, threadId, budget });
@@ -121,7 +123,11 @@ permissions, tool list, `credentialVersion` and `accessVersion`. Change
 membership with a fresh `credentialVersion` may restart its local access
 counter. When using a single version, never reuse it after re-enrollment.
 A role name alone cannot distinguish these events.
-A changed partition returns `thread_not_found`. Start a fresh conversation.
+A changed partition at turn start returns `thread_not_found`. Start a fresh conversation.
+Chat calls `authorize` again before tool execution and after a write is
+approved and claimed. If access expires or the partition changes during the
+turn, the operation stops with `forbidden`. Keep `authorize` safe to call
+repeatedly and concurrently. The original services remain scoped to the turn.
 Old records remain subject to the host's retention policy.
 
 A per-run budget defaults to the tenant and user across scopes and membership
@@ -438,3 +444,8 @@ obtain with renewed consent. Return undefined for private tools, role denials
 and resource restrictions. A missing scope produces HTTP 403 with a Bearer
 challenge after checking current permissions. Personal tokens never trigger
 an OAuth challenge. Existing credentials retain their original selection.
+
+## Upgrading tools
+
+Keep identity and tenant scope stable on resume. Refresh all grants before dispatch.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

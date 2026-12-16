@@ -1,7 +1,7 @@
 # Install JavaScript and TypeScript packages
 
 Install only the packages you use. MCP, NestJS and OpenTelemetry require the
-same exact version of Core. For a custom provider, start with Core alone.
+same exact version of Core. For a direct Chat Completions connection or a custom provider, start with Core alone.
 
 ```sh
 npm install @agent-inside/core
@@ -9,7 +9,7 @@ npm install @agent-inside/core
 
 | Entry point | Agent Inside packages | Additional dependencies |
 | --- | --- | --- |
-| Chat with a custom provider | [Core](../packages/core/) | None |
+| [Chat Completions](providers/chat-completions.md) or a custom provider | [Core](../packages/core/) | None |
 | Workers AI | Core | `zod@^4.5.4` |
 | Chat with AI SDK models | Core | `ai@^6.0.191 zod@^4.5.4` |
 | MCP only | Core, [MCP](../packages/mcp/) | `zod@^4.5.4` |
@@ -61,7 +61,7 @@ review, plus three model tiers. Follow one guide for credentials and setup.
 | [Cloudflare Workers AI](providers/cloudflare.md) | `workersProvider(env.AI, env.GATEWAY_ID)`           |
 | [Your AI SDK models](providers/README.md#ai-sdk)  | `aiSdk(model)` or `{ models, jev }` |
 
-For portable tools, declare a `ToolKind`. To use an existing AI SDK tool or
+For portable tools, declare a `ToolKind`. To connect a model or
 omit the AI SDK dependency, see [provider capabilities](providers/README.md).
 
 ## One stock lookup, two ways to use it

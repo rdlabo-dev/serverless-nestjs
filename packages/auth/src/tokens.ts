@@ -1,3 +1,4 @@
+import { scopeGrant } from '@agent-inside/core/access';
 import {
   session,
   restrict,
@@ -89,11 +90,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
 
   async function active(parent: Delegation, scopes: readonly string[]) {
     const current = await options.activeScopes?.(parent);
-    return (
-      validScopes(current) &&
-      current.includes(issuePermission) &&
-      scopes.every((scope) => current.includes(scope))
-    );
+    return validScopes(current) && scopeGrant({ current, scopes: current, requested: scopes }).canIssue;
   }
 
   return {
@@ -108,7 +105,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       };
       if (!validRequest(input)) throw new TypeError('Invalid personal token');
       const access = await session(policy, input.principal).authorize();
-      if (!access || ![issuePermission, ...input.scopes].every((scope) => access.permissions.includes(scope)))
+      if (!access || !scopeGrant({ current: access.permissions, scopes: access.permissions, requested: input.scopes }).canIssue)
         throw new TypeError('Invalid token permissions');
       if (
         (policy.restrictions && restriction === undefined) ||
@@ -189,22 +186,17 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         scopes: body.scopes,
         expiresAt: body.expiresAt,
       };
-      if (
-        !validRequest(input) ||
-        input.expiresAt > expiresAt ||
-        !required.every((scope) => input.scopes.includes(scope)) ||
-        !input.scopes.every((scope) => scopes.includes(scope))
-      )
-        return denied();
+      if (!validRequest(input)) return denied();
       const access = await session(policy, principal).authorize();
-      if (
-        !access ||
-        access.credentialVersion !== identity.credentialVersion ||
-        ![issuePermission, ...input.scopes].every((s) => access.permissions.includes(s)) ||
-        !(await active(parent, input.scopes))
-      )
-        return denied();
-      const parentScopes = access.permissions.filter((s) => scopes.includes(s));
+      if (!access || access.credentialVersion !== identity.credentialVersion) return denied();
+      const activeScopes = await options.activeScopes(parent);
+      if (!validScopes(activeScopes)) return denied();
+      const grant = scopeGrant({
+        current: access.permissions, scopes, requested: input.scopes,
+        delegation: { active: activeScopes, required, expiresAt: input.expiresAt, parentExpiresAt: expiresAt },
+      });
+      if (!grant.canDelegate) return denied();
+      const parentScopes = grant.permissions;
       if (
         !restrict(policy.restrictions, access.context, identity.restriction, parentScopes) ||
         !restrict(policy.restrictions, access.context, restriction, input.scopes)

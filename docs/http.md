@@ -80,7 +80,7 @@ For a single question without conversation storage, pass `threadId: null` and
 skip the session update. Authorization, limits and accounting still apply.
 Approval and recovery require a conversation.
 
-Both `approve` and
+Both `preview` and
 `execute` receive the current `context` and `abortSignal`. Never put secrets
 in tool results. Recheck access on every request and start a new scope when
 the user loses access to prior history. Keep one session entry per chat.
@@ -137,24 +137,28 @@ If the server detects a mismatch first, return the 404, clear that session's
 stale ID and let the user start a new chat with their next message. Never
 replay a possible write automatically. Keep the same billing account.
 
-## Pass private context to an AI SDK tool
+## Pass private context to a read
 
 ```ts
-import { tool } from '@agent-inside/core/ai-sdk';
-import { toolContext } from '@agent-inside/core/ai-sdk';
+import { tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Services = { inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
+  kind: 'read',
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
-  execute: ({ sku }, options) => toolContext<Services>(options).inventory.count(sku),
+  execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
 });
 ```
 
-On AI SDK connections you can substitute the above SDK tool in the same
-server example. The runtime passes `context` through `experimental_context`.
-Use a declared `ToolKind` for portable tools and typed context inference.
+Bind `context.inventory` to the store the signed-in user may access on this
+request. Only `sku` comes from the model. If the user switches stores,
+resolve access again and start a conversation scoped to the new store.
+A thread ID alone grants no access.
+
+The inventory service stays on the server. The count it returns can reach
+the model and reviewer, so return only the fields needed for the answer.
 
 ## Store a managed conversation
 

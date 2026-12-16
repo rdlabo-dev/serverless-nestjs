@@ -29,7 +29,7 @@ test('custom provider promotes incapable tiers before routing, preserving limits
       return options.generate();
     },
   });
-  const agent = createAgent({ provider });
+  const agent = createAgent({ model: provider });
   const result = await agent.run('Stock?', { limits: { maxOutputTokens: 100 }, signal: new AbortController().signal });
   assert.equal(result.text, '12 bottles');
   assert.equal(requests.length, 1);
@@ -43,7 +43,11 @@ test('incompatible or undeclared models fail before classification', () => {
   assert.throws(() => defineProvider({ ...options, models: 'unknown' }), /capabilities/);
   assert.throws(() => defineProvider({ ...options, models: 'small' }), /tool calls/);
   const provider = defineProvider({ ...options, models: 'large' });
-  assert.throws(() => createAgent({ provider, models: { routine: 'small' } }), /Unsupported provider model/);
+  assert.throws(() => createAgent({ provider }), /model/);
+  assert.throws(() => createAgent({ model: provider, provider }), /model/);
+  assert.throws(() => createAgent({ model: provider, models: [] }), /models/);
+  assert.throws(() => createAgent({ model: provider, models: { typo: 'large' } }), /tier/);
+  assert.throws(() => createAgent({ model: provider, models: { routine: 'small' } }), /Unsupported provider model/);
 });
 
 test('per-run output limits use only compatible models after overrides', async () => {
@@ -57,10 +61,10 @@ test('per-run output limits use only compatible models after overrides', async (
     },
   });
   const limits = { maxOutputTokens: 32 };
-  const mixed = createAgent({ provider });
+  const mixed = createAgent({ model: provider });
   await mixed.run('Stock?');
   await mixed.run('Stock?', { limits });
-  const restricted = createAgent({ provider, models: { routine: 'large', reasoning: 'large' } });
+  const restricted = createAgent({ model: provider, models: { routine: 'large', reasoning: 'large' } });
   await restricted.run('Stock?', { limits });
   assert.deepEqual(calls, [['small', undefined], ['large', 32], ['large', 32]]);
 });
@@ -90,7 +94,7 @@ function scriptedAgent(path, config, decide, next) {
     },
   });
   const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
-  return path === 'direct' ? createAgent({ provider: direct, ...config }) : createSdkAgent({ provider: sdk, ...config });
+  return path === 'direct' ? createAgent({ model: direct, ...config }) : createSdkAgent({ provider: sdk, ...config });
 }
 
 const scenarios = [
@@ -127,7 +131,7 @@ for (const path of ['direct', 'sdk']) for (const [route, repair, rejectedTool, r
         kind: ToolKind.Action,
         description: 'Update stock',
         inputSchema: z.strictObject({ sku: z.string() }),
-        approve: () => assert.fail('unexpected approval'),
+        approval: 'required', preview: () => assert.fail('unexpected preview'),
         execute: () => assert.fail('unexpected write'),
       }),
     };
@@ -218,7 +222,7 @@ for (const path of ['direct', 'sdk']) {
     });
     const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
     const agent = path === 'direct'
-      ? createAgent({ provider: direct, instructions })
+      ? createAgent({ model: direct, instructions })
       : createSdkAgent({ provider: sdk, instructions });
     const turn = await agent.run('Weeks one and two are both marked. How many bookings are there for the circled week?', { output });
     assert.equal(turn.text, text);

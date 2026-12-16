@@ -1,9 +1,10 @@
-import policy from './policy.js';
+import { Command, Verdict, Reason } from './abi.js';
+import { binding, runtime } from './runtime.js';
 import type { Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
 import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
-import { completedRead, isRead, lookup } from '../tools/reads.js';
+import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
 import { dispatchCall, type ToolCall } from '../tools/arguments.js';
 
@@ -118,314 +119,213 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
   if (!Number.isSafeInteger(options.maxSteps) || options.maxSteps < 1) {
     throw new Error('runTurn requires at least one step');
   }
+  const shared = (options as { [binding]?: ReturnType<typeof runtime> })[binding];
+  const { core: host, id } = shared ?? runtime();
+  host.start(options.maxSteps);
   const items = options.items ?? [];
   const canceled = () => options.signal?.aborted === true;
-  for (let step = 0; step < options.maxSteps; step++) {
-    if (canceled()) {
-      return options.aborted?.() ?? options.exhausted();
+  const stale = () => options.control?.stale === true;
+  const aborted = () => options.aborted?.() ?? options.exhausted();
+  let step = 0;
+  let query!: Query;
+  let result!: Inference;
+  let answer: unknown;
+  let calls: ToolCall[] = [];
+  let context: { value: Context } | undefined;
+  const resolved = () => (context ??= { value: options.context(query, step) }).value;
+  const offered = (call: ToolCall) => query.tools.find(t => t.name === call.name);
+  let value: unknown;
+  let executedTool!: TurnTool<Context, Reply>;
+  let reply!: Reply;
+
+  function output(call: ToolCall, result?: unknown, error?: string) {
+    items.push({ kind: 'output', name: call.name, ...(call.id !== undefined && { callId: call.id }),
+      ...(result !== undefined ? { result } : { error }) });
+  }
+  function record(index: number, fallback: 'skipped' | 'rejected') {
+    const call = calls[index];
+    items.push({ kind: 'call', ...call, step });
+    switch (host.verdict(index)) {
+      case Verdict.Provider: return output(call, call.result, call.error || 'provider_executed');
+      case Verdict.Invalid: return output(call, undefined, 'invalid');
+      case Verdict.NotOffered: return output(call, undefined, 'not_offered');
+      default: return output(call, undefined, fallback);
     }
-    if (options.control?.stale) {
-      await options.control.apply();
-      if (canceled()) return options.aborted?.() ?? options.exhausted();
-    }
-    const query = options.query(step, items);
-    for (const tool of query.tools) checkBoundTool(tool);
-    let result: Inference;
-    try {
-      result = await options.infer(query, step);
-    } catch (error) {
-      if (canceled()) {
-        return options.aborted?.() ?? options.exhausted();
-      }
-      throw error;
-    }
-    options.usage(result.tokens);
-    // Steering replaces a draft. It cannot reopen a terminal provider failure.
-    if (result.status === 'unavailable') {
-      return canceled() ? (options.aborted?.() ?? options.exhausted()) : options.unavailable();
-    }
-    if (options.control?.stale) continue;
-    if (result.status === 'answer') {
-      // A sampled answer is recorded even when the signal landed first —
-      // the trajectory keeps what the model produced; the reply stays
-      // aborted.
-      items.push({ kind: 'answer', value: result.answer });
-      if (canceled()) {
-        return options.aborted?.() ?? options.exhausted();
-      }
-      let reply: Reply;
-      try {
-        if (options.review) {
-          const accepted = await options.review({ answer: result.answer }, query);
-          if (canceled()) return options.aborted?.() ?? options.exhausted();
-          if (options.control?.stale) {
-            items.pop();
-            continue;
-          }
-          if (!accepted) {
-            items[items.length - 1] = { kind: 'answer', value: result.answer, rejected: true };
-            continue;
-          }
-        }
-        options.control?.seal();
-        reply = await options.answer(result.answer);
-      } catch (error) {
-        if (canceled()) {
-          return options.aborted?.() ?? options.exhausted();
-        }
-        throw error;
-      }
-      return canceled() ? (options.aborted?.() ?? options.exhausted()) : reply;
-    }
-    // Remote execution cannot produce a receipt for a locally dispatched tool.
-    if (result.calls.some(call => call.providerExecuted && query.tools.some(tool => tool.terminal && tool.name === call.name))) {
-      options.onRejected?.('unavailable');
-      return canceled() ? (options.aborted?.() ?? options.exhausted()) : options.exhausted();
-    }
-    result = { ...result, calls: result.calls.map((call) => dispatchCall(call, 'agent', options.calendar)) };
-    // 'single' counts every proposed call — provider-executed calls are the
-    // exception: they were never proposed for local dispatch.
-    const withinLimit = result.calls.length <= (options.maxParallelReads ?? 1);
-    const readsOnly = result.calls.length > 1 && withinLimit && result.calls.every((call) => {
-      const tool = query.tools.find((t) => t.name === call.name);
+  }
+  function rest(from = 0, fallback: 'skipped' | 'rejected' = 'skipped') {
+    for (let i = from; i < calls.length; i++) record(i, fallback);
+  }
+
+  async function validate() {
+    const ambiguous = invalidCallIds(calls.map(c => c.id));
+    const reads = calls.length > 1 && calls.every(call => {
+      const tool = offered(call);
       return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
     });
-    const parallel = result.calls.length > 1 &&
-      policy.batch[withinLimit ? 'within' : 'over'][readsOnly ? 'reads' : 'mixed'] === 'parallel';
-    const singleViolation =
-      !parallel &&
-      (options.dispatch ?? 'single') === 'single' &&
-      result.calls.filter((call) => call.providerExecuted !== true).length !== 1;
-    // Every call's verdict is fixed before any tool executes, so an 'each'
-    // dispatch never runs one call before the rest of the response has been
-    // classified.
-    const ambiguous = invalidCallIds(result.calls.map((call) => call.id));
-    const keys = new Set<string>();
-    const checks = await Promise.all(
-      result.calls.map(async (call) => {
-        if (call.id !== undefined && ambiguous.has(call.id)) return 'invalid' as const;
-        if (call.providerExecuted === true) {
-          return 'provider' as const;
-        }
-        if (call.invalid === true || singleViolation) {
-          return 'invalid' as const;
-        }
-        const tool = query.tools.find((candidate) => candidate.name === call.name);
-        if (!tool) {
-          return 'not_offered' as const;
-        }
+    host.begin(calls.length, calls.filter(c => c.providerExecuted !== true).length,
+      options.maxParallelReads ?? 1, reads, options.dispatch === 'each');
+    await Promise.all(calls.map(async (call, i) => {
+      const tool = offered(call);
+      if (!host.check(i, call.id !== undefined && ambiguous.has(call.id), call.providerExecuted === true,
+        call.invalid === true, !!tool)) return;
+      try {
+        const valid = (await tool!.validate?.(call)) !== false;
+        const key = valid && (host.parallel() || (host.evidence() && tool && (lookup in tool || isRead(tool)))) ? id(signature(call)) : 0;
+        host.checked(i, valid, key);
+      } catch (error) {
+        if (!canceled()) throw error;
+      }
+    }));
+  }
+
+  // Only Rust advances the cursor, chooses the review unit or starts another inference.
+  let command = host.next(canceled());
+  for (;;) {
+    switch (command) {
+      case Command.Infer: {
+        if (stale()) await options.control!.apply();
+        if (canceled()) return aborted();
+        step = host.step();
+        context = undefined;
+        query = options.query(step, items);
+        for (const tool of query.tools) checkBoundTool(tool);
         try {
-          if ((await tool.validate?.(call)) === false) return 'invalid' as const;
-          // Compare the transformed value a tool would receive, independent of provider IDs.
-          if (parallel || completedRead in tool) {
-            const key = signature(call);
-            keys.add(key);
-            if (completedRead in tool && typeof tool[completedRead] === 'function' && tool[completedRead](key))
-              return 'completed' as const;
-          }
-          return 'execute' as const;
+          result = await options.infer(query, step);
         } catch (error) {
-          if (canceled()) {
-            return 'skipped' as const;
-          }
+          if (canceled()) return aborted();
           throw error;
         }
-      }),
-    );
-    // All signatures are now available, including repeated reads from earlier steps.
-    const duplicate = parallel && checks.every(v => v === 'execute' || v === 'completed') && keys.size < checks.length;
-    const rejection = policy.rejection[checks.includes('completed') ? 'completed' : 'fresh'][duplicate ? 'duplicate' : 'distinct'];
-    const verdicts = checks.map(v => v === 'completed' ? (rejection ? 'invalid' : 'execute') : v);
-    // context() resolves at most once per step — the host callback is not
-    // re-invoked for a second executable call or a terminal finalize.
-    let context: Context | undefined;
-    let contextReady = false;
-    const resolved = () => {
-      if (!contextReady) {
-        context = options.context(query, step);
-        contextReady = true;
+        options.usage(result.tokens);
+        calls = result.status === 'calls' ? result.calls : [];
+        answer = result.status === 'answer' ? result.answer : undefined;
+        command = host.sampled(result.status === 'unavailable', result.status === 'answer', canceled(), stale(),
+          calls.some(call => call.providerExecuted && query.tools.some(t => t.terminal && t.name === call.name)));
+        break;
       }
-      return context as Context;
-    };
-    // The trajectory records every emitted call and its outcome — calls the
-    // turn ends before reaching (a terminal result, cancellation) keep their
-    // recorded verdict, 'skipped' for ones that were executable.
-    const recordOutcome = (index: number, verdict: 'provider' | 'invalid' | 'not_offered' | 'skipped' | 'rejected') => {
-      const call = result.calls[index]!;
-      items.push({ kind: 'call', ...call, step });
-      items.push(
-        verdict === 'provider'
-          ? {
-              kind: 'output',
-              name: call.name,
-              ...(call.id !== undefined && { callId: call.id }),
-              ...(call.result !== undefined ? { result: call.result } : { error: call.error || 'provider_executed' }),
-            }
-          : { kind: 'output', name: call.name, ...(call.id !== undefined && { callId: call.id }), error: verdict },
-      );
-    };
-    // Records every call from `fromIndex` on without dispatching — the
-    // trajectory keeps them when the turn ends early.
-    const recordRest = (fromIndex: number) => {
-      for (let rest = fromIndex; rest < result.calls.length; rest++) {
-        const restVerdict = verdicts[rest]!;
-        recordOutcome(rest, restVerdict === 'execute' ? 'skipped' : restVerdict);
-      }
-    };
-    // Aborted after sampling: the emitted calls are recorded before the
-    // aborted reply, so the trajectory never loses what the model produced.
-    if (canceled()) {
-      recordRest(0);
-      return options.aborted?.() ?? options.exhausted();
-    }
-    if (options.control?.stale) continue;
-    // One private decision per rejected proposal batch, before any dispatch.
-    if (result.rejection) options.onRejected?.(result.rejection);
-    else if (singleViolation && result.calls.length > 1) options.onRejected?.('multiple_calls');
-    else if (
-      verdicts.includes('not_offered') ||
-      result.calls.some((call) => !call.providerExecuted && !query.tools.some((tool) => tool.name === call.name))
-    )
-      options.onRejected?.('unavailable');
-    else if (rejection === 'duplicate_call') options.onRejected?.('multiple_calls');
-    else if (verdicts.includes('invalid')) options.onRejected?.('invalid_arguments');
-    if (parallel && (rejection || verdicts.some(v => v !== 'execute'))) {
-      recordRest(0);
-      continue;
-    }
-    if (options.review && verdicts.includes('execute')) {
-      const calls = result.calls.filter((_, index) => verdicts[index] === 'execute');
-      let accepted: boolean;
-      try {
-        accepted = true;
-        for (const group of parallel ? calls.map((call) => [call]) : [calls]) {
-          if (canceled() || options.control?.stale || !(await options.review({ calls: group }, query))) {
-            accepted = false;
-            break;
-          }
+      case Command.RecordAnswer:
+        items.push({ kind: 'answer', value: answer });
+        command = host.recorded_answer(canceled(), !!options.review);
+        break;
+      case Command.ReviewAnswer: {
+        let accepted;
+        try {
+          accepted = await options.review!({ answer }, query);
+        } catch (error) {
+          if (canceled()) return aborted();
+          throw error;
         }
-      } catch (error) {
-        if (!canceled()) throw error;
-        recordRest(0);
-        return options.aborted?.() ?? options.exhausted();
+        command = host.reviewed_answer(accepted, canceled(), stale());
+        break;
       }
-      if (canceled()) {
-        recordRest(0);
-        return options.aborted?.() ?? options.exhausted();
-      }
-      if (options.control?.stale) continue;
-      if (!accepted) {
-        options.onRejected?.('review_rejected');
-        verdicts.forEach((verdict, index) => recordOutcome(index, verdict === 'execute' ? 'rejected' : verdict));
-        continue;
-      }
-    }
-    if (parallel) {
-      const context = resolved();
-      try {
-        await readBatch(result.calls, step, items, async (call) => {
-          if (canceled() || options.control?.stale) return;
-          options.onTool?.(call.name);
-          if (canceled() || options.control?.stale) return;
-          return query.tools.find((t) => t.name === call.name)!.execute(call, context);
-        });
-      } catch (error) {
-        if (!canceled()) throw error;
-      }
-      if (canceled()) return options.aborted?.() ?? options.exhausted();
-      continue;
-    }
-    for (const [index, call] of result.calls.entries()) {
-      const verdict = verdicts[index]!;
-      if (verdict !== 'execute') {
-        recordOutcome(index, verdict);
-        continue;
-      }
-      items.push({ kind: 'call', ...call, step });
-      const tool = query.tools.find((candidate) => candidate.name === call.name)!;
-      const skipped = () => {
-        items.push({
-          kind: 'output',
-          name: call.name,
-          ...(call.id !== undefined && { callId: call.id }),
-          error: 'skipped',
-        });
-        recordRest(index + 1);
-        return options.aborted?.() ?? options.exhausted();
-      };
-      if (canceled()) {
-        return skipped();
-      }
-      // context() is host code — it may abort the signal itself or throw
-      // through signal.throwIfAborted().
-      let callContext: Context;
-      try {
-        callContext = resolved();
-      } catch (error) {
-        if (canceled()) {
-          return skipped();
+      case Command.DiscardAnswer:
+        items.pop();
+        command = host.next(canceled());
+        break;
+      case Command.RejectAnswer:
+        items[items.length - 1] = { kind: 'answer', value: answer, rejected: true };
+        command = host.next(canceled());
+        break;
+      case Command.RemoteTerminal:
+        options.onRejected?.('unavailable');
+        return canceled() ? aborted() : options.exhausted();
+      case Command.Validate: {
+        calls = calls.map(call => dispatchCall(call, 'agent', options.calendar));
+        await validate();
+        command = host.validated(canceled(), stale(), !!options.review);
+        if (!canceled() && !stale()) {
+          const reasons = { [Reason.None]: undefined, [Reason.Multiple]: 'multiple_calls',
+            [Reason.Unavailable]: 'unavailable', [Reason.Invalid]: 'invalid_arguments' } as const;
+          const reason = (result.status === 'calls' && result.rejection) || reasons[host.reason()];
+          if (reason) options.onRejected?.(reason);
         }
-        throw error;
+        break;
       }
-      if (canceled()) {
-        return skipped();
+      case Command.Review:
+      case Command.ReviewOne: {
+        const group = command === Command.ReviewOne ? [calls[host.cursor()]] :
+          calls.filter((_, i) => host.verdict(i) === Verdict.Execute);
+        let accepted = false;
+        try {
+          if (!canceled() && !stale()) accepted = await options.review!({ calls: group }, query);
+        } catch (error) {
+          if (!canceled()) throw error;
+        }
+        command = host.reviewed(accepted, canceled(), stale());
+        break;
       }
-      let value: unknown;
-      try {
-        if (!(lookup in tool) && !isRead(tool)) options.control?.seal();
-        options.onTool?.(call.name);
-        if (canceled()) return skipped();
-        value = await tool.execute(call, callContext);
-      } catch (error) {
-        if (canceled()) {
-          items.push({
-            kind: 'output',
-            name: call.name,
-            ...(call.id !== undefined && { callId: call.id }),
-            error: 'aborted',
+      case Command.RejectBatch:
+      case Command.SkipBatch:
+        if (command === Command.RejectBatch) options.onRejected?.('review_rejected');
+        rest(0, command === Command.RejectBatch ? 'rejected' : 'skipped');
+        command = host.next(canceled());
+        break;
+      case Command.Parallel: {
+        const ctx = resolved();
+        try {
+          await readBatch(calls, step, items, async call => {
+            if (canceled() || stale()) return;
+            options.onTool?.(call.name);
+            if (!canceled() && !stale()) return offered(call)!.execute(call, ctx);
           });
-          recordRest(index + 1);
-          return options.aborted?.() ?? options.exhausted();
-        }
-        throw error;
-      }
-      if (canceled()) {
-        items.push({
-          kind: 'output',
-          name: call.name,
-          ...(call.id !== undefined && { callId: call.id }),
-          ...(value !== undefined ? { result: value } : { error: 'rejected' }),
-        });
-        recordRest(index + 1);
-        return options.aborted?.() ?? options.exhausted();
-      }
-      if (value === undefined) {
-        items.push({
-          kind: 'output',
-          name: call.name,
-          ...(call.id !== undefined && { callId: call.id }),
-          error: 'rejected',
-        });
-        continue;
-      }
-      items.push({ kind: 'output', name: call.name, ...(call.id !== undefined && { callId: call.id }), result: value });
-      if (tool.terminal) {
-        recordRest(index + 1);
-        let reply: Reply;
-        try {
-          reply = tool.finalize ? await tool.finalize(value, resolved()) : (value as Reply);
         } catch (error) {
-          if (canceled()) {
-            return options.aborted?.() ?? options.exhausted();
+          if (!canceled()) throw error;
+        }
+        command = host.next(canceled());
+        break;
+      }
+      case Command.Record:
+        record(host.cursor(), 'skipped');
+        command = host.executed(false, canceled());
+        if (command === Command.Aborted) rest(host.cursor());
+        break;
+      case Command.Execute: {
+        const call = calls[host.cursor()];
+        const tool = offered(call)!;
+        executedTool = tool;
+        items.push({ kind: 'call', ...call, step });
+        let started = false;
+        value = undefined;
+        try {
+          if (!canceled()) resolved();
+          if (!canceled()) {
+            started = true;
+            if (!(lookup in tool) && !isRead(tool)) options.control?.seal();
+            options.onTool?.(call.name);
           }
+          if (canceled()) output(call, undefined, 'skipped');
+          else {
+            value = await tool.execute(call, resolved());
+            output(call, value, 'rejected');
+          }
+        } catch (error) {
+          if (!canceled()) throw error;
+          output(call, undefined, started ? 'aborted' : 'skipped');
+        }
+        command = host.executed(!!tool.terminal && value !== undefined, canceled());
+        if (command === Command.Aborted || command === Command.Finalize) rest(host.cursor());
+        break;
+      }
+      case Command.Answer:
+      case Command.Finalize:
+        try {
+          if (command === Command.Answer) {
+            options.control?.seal();
+            reply = await options.answer(answer);
+          } else {
+            const tool = executedTool;
+            reply = tool.finalize ? await tool.finalize(value, resolved()) : value as Reply;
+          }
+        } catch (error) {
+          if (canceled()) return aborted();
           throw error;
         }
-        return canceled() ? (options.aborted?.() ?? options.exhausted()) : reply;
-      }
+        command = host.finished(canceled());
+        break;
+      case Command.Done: return reply;
+      case Command.Aborted: return aborted();
+      case Command.Exhausted: return options.exhausted();
+      case Command.Unavailable: return options.unavailable();
+      default: throw new Error('Invalid turn command');
     }
   }
-  if (canceled()) {
-    return options.aborted?.() ?? options.exhausted();
-  }
-  return options.exhausted();
 }

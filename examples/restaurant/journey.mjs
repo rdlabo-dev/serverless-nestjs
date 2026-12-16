@@ -17,8 +17,14 @@ async function journey(redCount, expected) {
     kind: ToolKind.Action,
     description: 'Order bottles for dinner service',
     inputSchema: z.strictObject({ sku: z.enum(['red', 'white']), bottles: z.int().positive() }),
-    approve: ({ sku, bottles }) => ({ summary: `Order ${bottles} bottles of ${sku}?`, version: '1' }),
-    execute(input) {
+    approval: 'required',
+    preview: ({ sku, bottles }) => ({
+      revision: String(orders.length),
+      summary: `Order ${bottles} bottles of ${sku}?`,
+      changes: { [sku]: { after: bottles } },
+    }),
+    execute(input, { expectedVersion }) {
+      assert.equal(expectedVersion, String(orders.length));
       orders.push(input);
       return input;
     },

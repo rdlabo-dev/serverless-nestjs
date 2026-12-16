@@ -1,17 +1,12 @@
 import { wireValue, omittedOutputs, outputLimit } from '../../context/outputs.js';
 import { reportedCost, tokenCount } from '../../usage/cost.js';
 import { jsonSchema, tool } from 'ai';
-import type { JSONValue, LanguageModel, ModelMessage, ToolSet, generateText } from 'ai';
+import type { JSONValue, LanguageModel, ModelMessage, generateText } from 'ai';
 import { invalidCallIds } from '../../loop/turn.js';
 import type { Inference, Item } from '../../loop/turn.js';
-import type { Sample } from '../../usage/accounting.js';
+import type { ModelUsage } from '../contract.js';
 
-export type GenerationUsage = Pick<
-  Sample,
-  'tokens' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cost' | 'usageStatus'
-> & {
-  model: string;
-};
+export type GenerationUsage = ModelUsage & { model: string };
 
 /** Normalize AI SDK usage fields into a metered `Sample` shape. */
 export function aiSdkUsage(
@@ -38,7 +33,7 @@ export function aiSdkUsage(
       usageStatus: 'unknown' as const,
     }),
     inputTokens: missing ? undefined : usage.inputTokens,
-    ...(usage.inputTokenDetails?.cacheReadTokens && { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }),
+    ...(usage.inputTokenDetails?.cacheReadTokens !== undefined && { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }),
     outputTokens: missing ? undefined : usage.outputTokens,
     cost,
   };
@@ -47,19 +42,12 @@ export function aiSdkUsage(
 // Convert provider-neutral tool definitions into emit-only AI SDK tools. The
 // SDK proposes calls; runTurn validates and executes them itself, so no
 // execute handler is attached.
-export function toAiSdkTools(
-  defs: readonly { name: string; description: string; parameters: object; strict?: boolean }[],
-): ToolSet {
-  return Object.fromEntries(
-    defs.map((def) => [
-      def.name,
-      tool({
-        description: def.description,
-        inputSchema: jsonSchema(def.parameters as Parameters<typeof jsonSchema>[0]),
-        ...(def.strict !== undefined && { strict: def.strict }),
-      }),
-    ]),
-  );
+export function offerOnly(def: { description?: string; parameters: object; strict?: boolean }) {
+  return tool({
+    description: def.description,
+    inputSchema: jsonSchema(def.parameters as Parameters<typeof jsonSchema>[0]),
+    ...(def.strict !== undefined && { strict: def.strict }),
+  });
 }
 
 type Awaitable<T> = T | PromiseLike<T>;
@@ -135,12 +123,15 @@ export async function fromAiSdkResult(result: {
       }
     }
   };
-  const invalid = invalidCallIds((toolCalls ?? []).map((call) => call.toolCallId));
+  // Only remote results need ID matching here. The turn checks all IDs before local dispatch.
+  const invalid = !truncated && toolCalls?.some(call => call.providerExecuted)
+    ? invalidCallIds(toolCalls.map(call => call.toolCallId))
+    : undefined;
   const calls = (toolCalls ?? []).map((call) => {
     // A truncated response is unvalidated: nothing in it executes and
     // partial provider-executed results do not replay.
     const id = call.toolCallId;
-    const eligible = !truncated && call.providerExecuted === true && id !== undefined && !invalid.has(id);
+    const eligible = !truncated && call.providerExecuted === true && id !== undefined && !invalid?.has(id);
     const successes = eligible ? (toolResults?.filter((result) => result.toolCallId === id) ?? []) : [];
     const failures = eligible
       ? (content?.filter((part) => part.type === 'tool-error' && part.toolCallId === id) ?? [])

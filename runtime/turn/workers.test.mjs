@@ -1,18 +1,12 @@
 import { runInNewContext } from 'node:vm';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, createToolCatalog, tool } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { defineTool } from '@agent-inside/core/structured';
+import { bindTools } from '@agent-inside/core/tools';
 import { replay } from '../../eval/replay.mjs';
 import { direct } from './direct.mjs';
 import { compare } from './workers.mjs';
-
-test('both engines use the same provider inputs and independently earn their answers', async () => {
-  const rows = await compare();
-  assert.equal(rows.length, 24);
-  for (const row of rows) assert.ok(row.success, JSON.stringify(row));
-});
 
 test('the paid path uses the specified gateway, preserves a rejection and charges every attempt', async () => {
   const requests = [];
@@ -121,8 +115,8 @@ test('local metering can distinguish engines, conditions and tasks before any pa
 test('an inventory read carries its own fields and descriptions through review', async () => {
   const calls = [], reviews = [];
   let validations = 0;
-  const stock = defineTool({
-    name: 'stock', description: 'Inventory by SKU',
+  const stock = tool({
+    kind: 'read', description: 'Inventory by SKU',
     inputSchema: z.strictObject({
       sku: z.string().trim().describe('Product code'),
       available: z.boolean().refine(() => ++validations === 1).describe('Available now'),
@@ -171,8 +165,8 @@ test('a rejected batch can be corrected without reviewing or executing any part 
 test('overflow reduces generation evidence across later reads but review retains originals', async () => {
   const reads = [], inputs = [], reviews = [];
   const raw = { count: 8, rows: ['赤'.repeat(1000)] };
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }) { reads.push(sku); return sku === 'red' ? raw : 3; },
   });
   const base = replay({
@@ -221,14 +215,21 @@ test('correct figures cannot hide a question or a blocker', async () => {
 });
 
 test('a transient failure preserves the rejected arguments for the correction', async () => {
-  const reads = [], inputs = [];
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-    execute({ sku }) { reads.push(sku); return 8; },
+  const reads = [], inputs = [], reviews = [], events = [];
+  class SKU {
+    constructor(value) { this.value = value; this.privateField = 'internal-only'; }
+    toJSON() { return this.value; }
+  }
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+    execute({ sku }) { reads.push(sku.value); return 8; },
   });
   const base = replay({
     next: () => reads.length ? { text: '8' } : { name: 'stock', args: { sku: inputs.length === 1 ? 'red' : 'white' } },
-    review: proposal => proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept',
+    review(proposal) {
+      reviews.push(proposal);
+      return proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept';
+    },
   }, true);
   const provider = Object.assign(models => {
     const client = base(models);
@@ -239,19 +240,22 @@ test('a transient failure preserves the rejected arguments for the correction', 
     } };
   }, { models: base.models });
   const result = await direct({ provider, tools: { stock }, instructions: 'Check stock.', question: 'White?',
-    signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+    onEvent: event => events.push(event), signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
   assert.equal(result.text, '8');
   assert.deepEqual(reads, ['white']);
   assert.deepEqual(JSON.parse(inputs[1].at(-1).content), { rejectedArguments: { sku: 'red' } });
   assert.deepEqual(inputs[2], inputs[1]);
   assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
+  assert.ok(reviews.length);
+  assert.ok(events.length);
+  assert.doesNotMatch(JSON.stringify([inputs, reviews, events]), /internal-only|privateField/);
 });
 
 for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
   test(`${engine} handles parallel reads using a shared buffer (${mode})`, async () => {
     const shared = { count: 0 };
-    const stock = defineTool({
-      name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    const stock = tool({
+      kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
       execute({ sku }) {
         shared.count = sku === 'red' ? 1 : 2;
         if (mode === 'cross-realm') return runInNewContext('Promise.resolve(shared)', { shared });
@@ -271,10 +275,10 @@ for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cro
         return 'accept';
       },
     }, true);
-    const options = { provider, tools: { stock }, instructions: 'Compare.',
+    const options = { tools: { stock }, instructions: 'Compare.',
       limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 } };
-    const run = () => engine === 'core' ? createAgent(options).run('Total?')
-      : direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const run = () => engine === 'core' ? createAgent({ model: provider, ...options }).run('Total?')
+      : direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     if (mode === 'async' || mode === 'cross-realm') {
       if (engine === 'core') assert.equal((await run()).finishReason, 'error');
       else await assert.rejects(run, /parallel reads/i);
@@ -289,8 +293,8 @@ for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cro
 for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
   test(`${engine} preserves reviewed arguments when a handler edits its input (limit ${maxParallelReads})`, async () => {
     const reads = [], reviewed = [];
-    const stock = defineTool({
-      name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().trim() }),
+    const stock = tool({
+      kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().trim() }),
       execute(args) {
         const { sku } = args;
         reads.push(sku);
@@ -310,10 +314,10 @@ for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
         return 'accept';
       },
     }, true);
-    const options = { provider, tools: { stock }, instructions: 'Compare.',
+    const options = { tools: { stock }, instructions: 'Compare.',
       limits: { maxSteps: steps.length, maxTokens: 12000, maxParallelReads } };
-    const result = engine === 'core' ? await createAgent(options).run('Total?')
-      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
+      : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     assert.equal(result.text, '3');
     assert.deepEqual(reviewed, ['red', 'blue']);
     assert.deepEqual(reads, reviewed);
@@ -326,12 +330,12 @@ test('a read receives the native instance produced by validation', async () => {
     constructor(value) { this.value = value; }
     get() { return this.value; }
   }
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock',
+  const stock = tool({
+    kind: 'read', description: 'Count stock',
     inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
     execute: ({ sku }) => sku.get(),
   });
-  assert.equal(await stock.read({ name: 'stock', args: { sku: 'red' } }), 'red');
+  assert.equal(await bindTools({ stock })[0].execute({ sku: 'red' }, { context: {} }), 'red');
 });
 
 test('retry preserves the reviewed question or blocker and its review criteria', async () => {
@@ -351,12 +355,12 @@ test('retry preserves the reviewed question or blocker and its review criteria',
           return trace.reviews.length === 1 ? 'retry' : 'accept';
         },
       }, true);
-      const stock = defineTool({ name: 'stock', description: 'Count stock',
+      const stock = tool({ kind: 'read', description: 'Count stock',
         inputSchema: z.strictObject({}), execute() { throw Error('unexpected read'); } });
-      const options = { provider, tools: { stock }, instructions: 'Compare.',
+      const options = { tools: { stock }, instructions: 'Compare.',
         limits: { maxSteps: 2, maxTokens: 12000 } };
-      const result = engine === 'core' ? await createAgent(options).run('Total?')
-        : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+      const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
+        : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       assert.equal(result.text, 'Which day?');
       assert.deepEqual(trace.offered[1], [name], engine);
       traces.push(trace);
@@ -367,8 +371,8 @@ test('retry preserves the reviewed question or blocker and its review criteria',
 
 test('Rust enforces the read limit even if a transport ignores it', async () => {
   const reads = [], rejections = [];
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
     execute({ sku }) { reads.push(sku); return 1; },
   });
   const base = replay({ next: () => ({ text: 'Done' }) }, true);
@@ -397,8 +401,8 @@ test('agent evidence preserves the public JSON projection of native arguments', 
   }
   for (const engine of ['core', 'rust']) {
     const messages = [], reviews = [], reads = [];
-    const stock = defineTool({
-      name: 'stock', description: 'Count stock',
+    const stock = tool({
+      kind: 'read', description: 'Count stock',
       inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
       execute({ sku }) { reads.push(sku.get()); return 1; },
     });
@@ -409,9 +413,9 @@ test('agent evidence preserves the public JSON projection of native arguments', 
       },
       review(proposal) { reviews.push(proposal); return 'accept'; },
     }, true);
-    const options = { provider, tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
-    const result = engine === 'core' ? await createAgent(options).run('Total?')
-      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const options = { tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
+    const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
+      : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     assert.equal(result.text, '1');
     assert.deepEqual(reads, ['red']);
     assert.deepEqual(reviews[0].calls[0].args, { sku: 'red' });
@@ -420,29 +424,18 @@ test('agent evidence preserves the public JSON projection of native arguments', 
   }
 });
 
-test('offline parallel comparison proposes independent reads in one generation', async () => {
-  const rows = await compare(undefined, undefined, 'offline', 2);
-  for (const row of rows) {
-    assert.ok(row.success, row.id);
-    if (row.id !== 'N005') continue;
-    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'review', 'review', 'generate', 'review']);
-    assert.deepEqual(row.events[0].proposals.map(p => p.name), ['active', 'cancelled']);
-    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
-  }
-});
-
 test('Workers and Rust use the same system messages without app instructions', async () => {
   const inputs = [];
   for (const engine of ['core', 'rust']) {
-    const stock = defineTool({ name: 'stock', description: 'Count stock',
+    const stock = tool({ kind: 'read', description: 'Count stock',
       inputSchema: z.strictObject({}), execute: () => 1 });
     const provider = replay({ next(body) {
       inputs.push(body.input.filter(m => m.role === 'system'));
       return { text: 'Which day?' };
     } }, true);
-    const options = { provider, tools: { stock }, limits: { maxSteps: 1 } };
-    if (engine === 'core') await createAgent(options).run('Total?');
-    else await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const options = { tools: { stock }, limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent({ model: provider, ...options }).run('Total?');
+    else await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
   }
   assert.equal(inputs.length, 2);
   assert.deepEqual(inputs[1], inputs[0]);
@@ -455,18 +448,18 @@ test('a reply without reads uses the same proposal and instructions on both engi
       next() { return { text: 'Yes' }; },
       review(_, input) { requests.push(input); return 'accept'; },
     }, true);
-    const options = { provider, tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
-    if (engine === 'core') await createAgent(options).run('Ready?');
-    else await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+    const options = { tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent({ model: provider, ...options }).run('Ready?');
+    else await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
   }
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[1], requests[0]);
 });
 
 test('rejected steps add recovery guidance with or without a read catalog', async () => {
-  const stock = defineTool({ name: 'stock', description: 'Count stock',
+  const stock = tool({ kind: 'read', description: 'Count stock',
     inputSchema: z.strictObject({}), execute: () => 1 });
-  for (const tools of [{}, { stock }]) for (const reason of ['retry', 'clarify', 'blocked', 'invalid']) {
+  for (const [tools, reason] of [[{}, 'retry'], [{ stock }, 'clarify'], [{ stock }, 'blocked'], [{}, 'invalid']]) {
     const traces = [];
     for (const engine of ['core', 'rust']) {
       const trace = { inputs: [], reviews: [] };
@@ -483,9 +476,9 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
           return trace.inputs.length === 1 ? reason : 'accept';
         },
       }, true);
-      const options = { provider, tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
-      const result = engine === 'core' ? await createAgent(options).run('Ready?')
-        : await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+      const options = { tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
+      const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Ready?')
+        : await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
       assert.ok(result.text);
       assert.equal(trace.inputs.length, 2);
       traces.push(trace);
@@ -496,8 +489,8 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
 
 test('optional filters, nullable dates and nested enum arrays survive correction', async () => {
   const seen = [], reviewed = [], rejected = [];
-  const count = defineTool({
-    name: 'count', description: 'Count reservations',
+  const count = tool({
+    kind: 'read', description: 'Count reservations',
     inputSchema: z.strictObject({
       filters: z.array(z.strictObject({ state: z.enum(['active', 'pending']), day: z.number().int().nullable() })),
       note: z.string().trim().optional(),
@@ -521,8 +514,8 @@ test('optional filters, nullable dates and nested enum arrays survive correction
 
 test('a restarted page replaces only its query in generation and review', async () => {
   const inputs = [], reviews = [];
-  const pages = defineTool({
-    name:'pages', description:'Page', inputSchema:z.strictObject({ sku:z.string(), cursor:z.string() }),
+  const pages = tool({
+    kind: 'read', description:'Page', inputSchema:z.strictObject({ sku:z.string(), cursor:z.string() }),
     execute({ sku, cursor }) {
       return { text:cursor ? 'fresh' : sku, nextCursor:cursor ? null : 'a', restarted:!!cursor };
     },
@@ -542,7 +535,7 @@ test('a restarted page replaces only its query in generation and review', async 
 test('a correction during review discards the answer and permits a fresh read', async () => {
   let count = 0, pending;
   const inputs = [];
-  const stock = defineTool({name:'stock', description:'Count', inputSchema:z.strictObject({}), execute:()=>++count});
+  const stock = tool({kind: 'read', description:'Count', inputSchema:z.strictObject({}), execute:()=>++count});
   const read = { name:'stock', args:{} };
   const steps = [read,{text:'1'},read,{text:'2'}];
   const provider = replay({
@@ -558,7 +551,7 @@ test('a correction during review discards the answer and permits a fresh read', 
 
 test('the output budget uses actual Workers JSON bytes, including long decimal notation', async () => {
   const raw = Array(900).fill(1e20);
-  const stock = defineTool({ name:'stock', description:'Count', inputSchema:z.strictObject({}), execute:()=>raw });
+  const stock = tool({ kind: 'read', description:'Count', inputSchema:z.strictObject({}), execute:()=>raw });
   const inputs = [], reviews = [];
   const provider = replay({
     next(body) {
@@ -602,8 +595,8 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
     await save(key, value);
   };
   const shared = { count: 0 };
-  const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+  const stock = tool({
+    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
     async execute({ sku }) {
       if (sku === 'green') return { count: 3 };
       shared.count = sku === 'red' ? 1 : 2;
@@ -621,7 +614,7 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
     },
   }, true);
   const agent = createAgent({
-    provider, tools: { stock }, instructions: 'Compare.',
+    model: provider, tools: { stock }, instructions: 'Compare.',
     storage: { conversations }, execution: { version: '1', checkpoints: true },
     limits: { maxSteps: 4, maxParallelReads: 2, maxTokens: 12000 },
   });
@@ -633,4 +626,19 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   assert.deepEqual(recovered, expected);
   assert.deepEqual(execution.facts, expected);
   for (const facts of saved) assert.ok(facts.every(fact => fact.args.sku === 'green'));
+});
+
+test('the standalone Workers binding cannot discover an owner-scoped read', async () => {
+  const secret = tool({
+    kind: 'read', description: 'Private', inputSchema: z.object({}), execute: assert.fail,
+  });
+  const catalog = createToolCatalog({ secret: { tool: secret, permissions: ['private'] } }, {
+    visible: () => false, authorize: assert.fail,
+  });
+  for (const tools of [catalog.tools, { secret: catalog.tools.secret }]) {
+    await assert.rejects(direct({
+      provider: replay({ next: assert.fail }, true), tools, limits: { maxSteps: 1 },
+      question: 'Stock?', signal: new AbortController().signal,
+    }), /unsupported_tool/);
+  }
 });

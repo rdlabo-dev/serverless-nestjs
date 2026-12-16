@@ -4,6 +4,10 @@ on:
     paths:
       - 'runtime/turn/**'
       - 'packages/core/src/**'
+      - 'packages/core/turn.wasm'
+      - 'packages/core/worker.mjs'
+      - 'packages/core/build-wasm.mjs'
+      - 'packages/core/package.json'
       - 'eval/**'
       - '.github/workflows/turn-probe.yml'
 permissions:
@@ -17,14 +21,23 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22.23.3
+          cache: npm
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: npm ci
+      - uses: actions/cache@v4
+        id: bindgen
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-0.2.105-rust-1.100.1
       - run: |
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --version 0.2.105 --locked
-          python3 -m pip install maturin==1.16.0
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target wasm32-unknown-unknown
+          rustup default 1.100.1
+          sh runtime/turn/npm.sh --check
+      - if: steps.bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version 0.2.105 --locked --bin wasm-bindgen
+      - run: python3 -m pip install maturin==1.16.0
       - run: sh runtime/turn/build.sh
       - run: sh runtime/turn/native/check.sh
       - run: python3 runtime/turn/bundle.py

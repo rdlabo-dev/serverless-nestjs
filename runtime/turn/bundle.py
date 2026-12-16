@@ -28,6 +28,7 @@ def assemble():
         "lib/" + native: runtime / "target/native/release" / native,
     }
     for name in ["Cargo.toml", "Cargo.lock", "pyproject.toml", "python/agent_inside/__init__.py",
+                 "python/agent_inside/providers.py",
                  "native/turn.h", "native/module.modulemap", "native/main.rs",
                  "native/main.swift", "native/Replay.kt", "native/jni.c", "inventory.py", "recovery.py"]:
         files["runtime/turn/" + name] = runtime / name
@@ -51,9 +52,10 @@ def smoke(unpacked):
     env = unpacked / ".venv"
     wheel, = unpacked.glob("*.whl")
     with zipfile.ZipFile(wheel) as built:
-        source = unpacked / "runtime/turn/python/agent_inside/__init__.py"
-        if built.read("agent_inside/__init__.py") != source.read_bytes():
-            raise ValueError("Wheel contains a stale Python binding")
+        for module in ("__init__.py", "providers.py"):
+            source = unpacked / "runtime/turn/python/agent_inside" / module
+            if built.read("agent_inside/" + module) != source.read_bytes():
+                raise ValueError(f"Wheel contains a stale Python binding: {module}")
     subprocess.run([sys.executable, "-m", "venv", str(env)], check=True)
     python = env / "bin/python"
     subprocess.run([python, "-I", "-m", "pip", "install", "--no-index", str(wheel)], check=True)

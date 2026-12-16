@@ -4,9 +4,11 @@
 
 ## Register once
 
-Import `createAgent`, `AgentOptions`, `AuthenticatedAgentOptions` and `Provider` from
-`@agent-inside/core` for custom transports and Workers AI. Use
-`@agent-inside/core/ai-sdk` for AI SDK models, OpenRouter, Vercel or a mix of connections.
+Import `createAgent` from `@agent-inside/core` for direct connections,
+including [Chat Completions](providers/chat-completions.md), custom transports
+and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOptions`
+and `Provider` types. Use `@agent-inside/core/ai-sdk` for AI SDK models,
+including the SDK-based OpenRouter and Vercel presets.
 Both factories use the same registration checks and run contracts.
 
 For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
@@ -36,10 +38,10 @@ Ordinary text agents can return `turn.toResponse()` directly. A completed
 
 ## Create an agent
 
-Call `createAgent({ provider, tools, storage })` once for each configuration.
-A [provider](providers/README.md) connects the answer models and Jev. Map each operation
-name to a [tool](conversations.md#actions-and-existing-tools). Omit `storage`
-for local use. On a server, share the agent and bind the current caller on each run.
+Start with `createAgent({ model, tools })` for a [direct connection](providers/README.md).
+Map each operation name to a [tool](conversations.md#actions-and-existing-tools).
+Add `storage` to persist conversations. Create the agent once and bind the
+current caller on each run.
 
 | Method                                  | Returns         | When to use it                                      |
 | --------------------------------------- | --------------- | --------------------------------------------------- |
@@ -75,7 +77,7 @@ Keep the inferred tool keys and service types.
 import { createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
 import type { Principal } from '@agent-inside/auth';
 
-const options = { provider, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+const options = { model, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
 const agent = createAgent(options);
 const request = { principal, threadId } satisfies AuthenticatedRunOptions<Principal>;
 const turn = await agent.run(message, request);
@@ -149,7 +151,7 @@ objects see [structured replies](structured.md).
 | `runId`        | Server-side execution ID. Use it for [checkpoint recovery](execution.md). |
 | `output`       | Validated result on a completed [typed run](invocation.md#get-a-typed-result) only |
 | `threadId`     | ID attempted by this run. A failed first turn creates no saved conversation.                            |
-| `usage`        | This run's `totalTokens`, `cost` in USD or null if unknown, and per-inference `calls`                   |
+| `usage`        | This run's `totalTokens` and USD `cost` (each nullable independently), plus per-inference `calls`                   |
 | `budget`       | Optional post-settlement `limitTokens`, `usedTokens` and `remainingTokens`                              |
 | `trace`        | Server-side routing decisions, calls, reviews and tool activity                                         |
 | `errorCode`    | Machine-readable code on a failed turn. [Translate it in your app](http.md#translate-assistant-errors). |

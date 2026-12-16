@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
+    "packages/core",
     "packages/*"
   ],
   "scripts": {
@@ -12,12 +13,13 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
-    "verify": "npm run verify --workspaces --if-present && node --test eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/restaurant/index.mjs && node examples/restaurant/journey.mjs && node examples/access.mjs && node examples/approval.mjs && node examples/history.mjs && node eval/context.mjs && node eval/compare.mjs && npm run api:check && npm run test:consumer",
+    "verify": "npm run build && npm run verify:built",
+    "verify:built": "npm run verify:built --workspaces && node --test eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/restaurant/index.mjs && node examples/access.mjs && node eval/context.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && npm run api:check && node scripts/consumer.mjs",
     "api:update": "npm run build && node scripts/api.mjs --write",
     "api:check": "node scripts/api.mjs",
     "preview": "npm run build && node scripts/consumer.mjs --keep-packs",
     "test:consumer": "node scripts/consumer.mjs",
-    "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs",
+    "conformance": "node --test test/shared.test.mjs test/conformance.test.mjs packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs packages/core/test/presets.test.mjs",
     "example": "node examples/example.mjs",
     "playground": "node examples/playground.mjs",
     "demo": "node examples/offline.mjs",

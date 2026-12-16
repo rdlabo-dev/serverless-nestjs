@@ -1,16 +1,16 @@
 import { createMcpServer } from '@agent-inside/mcp';
 import { createWorkersOAuthProvider } from '@agent-inside/auth/cloudflare';
-import { definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { z } from 'zod';
 const permissions = definePermissions({ InventoryRead: 'inventory.read' });
-const stock = permissions.tool({
+const stock = tool({
   kind: ToolKind.Read,
   description: 'stock',
-  permissions: ['inventory.read'],
   inputSchema: z.object({}),
   execute: (_, { context }: ToolContext<{ tenant: string }>) => context.tenant,
 });
-const mcp = createMcpServer({ name: 'demo', version: '1', tools: { stock } });
+const tools = createToolCatalog({ stock: { tool: stock, permissions: ['inventory.read'] } });
+const mcp = createMcpServer({ name: 'demo', version: '1', tools });
 const config = {
   mcp,
   resourceMetadata: { resource: 'https://shop.example/mcp' },
@@ -68,17 +68,16 @@ createAuth({ authorize, resource: 'https://example.test/mcp', oauth, activeScope
 const bearer = createMcpServer({
   name: 'shop',
   version: '1',
-  tools: { stock },
+  tools,
   auth: createAuth({ authorize, oauth, resource: 'https://shop.example/mcp' }),
 });
 // @ts-expect-error Only the Worker can authorize the request.
 createWorkersOAuthProvider({ ...config, mcp: bearer, authorize });
 
 import { createWorkersWorkspace, type WorkspaceStore } from '@agent-inside/auth/cloudflare';
-import { createToolCatalog } from '@agent-inside/core/tools';
 type Member = { userId: string; roles: string[] };
-const memberCatalog = createToolCatalog<Member, 'read'>({
-  register: [],
+const entries = {} as const;
+const memberCatalog = createToolCatalog<typeof entries, Member>(entries, {
   visible: () => true,
   async authorize() {},
 });

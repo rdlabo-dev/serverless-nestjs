@@ -1,3 +1,4 @@
+import { usageSummary } from '../usage/cost.js';
 import { projectedResponse } from './projection.js';
 import { InvalidAdmission } from '../usage/limits.js';
 import { agentError, type AgentErrorCode } from './errors.js';
@@ -14,7 +15,7 @@ export function replyResponse(
 ) {
   const meta = {
     threadId: null,
-    usage: { totalTokens: usage.totalTokens },
+    usage: { totalTokens: usageSummary(usage).totalTokens },
     ...(budget && { budget: {
       limitTokens: budget.limitTokens,
       usedTokens: budget.usedTokens,

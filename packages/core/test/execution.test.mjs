@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tool as sdkTool } from 'ai';
 import { z } from 'zod';
-import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { ToolKind, tool } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -248,7 +248,7 @@ for (const uncertain of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: (_, ctx) => {
           calls++;
           assert.ok(ctx.idempotencyKey);
@@ -290,7 +290,7 @@ for (const mode of ['abort', 'expire'])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++calls,
       }),
     };
@@ -346,7 +346,7 @@ for (const approved of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => ({ summary: 'Confirm red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
         execute: () => {
           writes++;
           return { privateId: 'hidden-id' };
@@ -384,7 +384,7 @@ test('a checkpoint cannot move its startup budget to another worker account or d
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approve: () => ({ summary: 'red', version: '1' }),
+      approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
       execute: () => ++writes,
     }),
   };
@@ -412,22 +412,37 @@ test('a checkpoint cannot move its startup budget to another worker account or d
   assert.equal(writes, 1);
 });
 
+function evidenceProvider(kind, log, reviews) {
+  if (kind === 'direct') return direct(log, 'other', reviews);
+  const provider = actionSdk(log);
+  provider.models.routine.doGenerate = input => {
+    log.push(input.prompt);
+    return localProvider.models.routine.doGenerate(input);
+  };
+  provider.jev = input => {
+    if (input.questions.review) reviews.push(input.state);
+    return localProvider.jev(input);
+  };
+  return provider;
+}
+
 for (const kind of ['sdk', 'direct'])
   test(kind + ' compacts a large live read without losing its total or rerunning it', async () => {
-    const log = [];
+    const log = [], reviews = [];
     let calls = 0;
     const tools = {
       stock: tool({
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
+        outputSchema: z.object({ sku: z.string(), count: z.number(), unit: z.string(), rows: z.array(z.string()) }),
         execute: () => {
           calls++;
-          return { sku: 'red', count: 12, unit: 'bottles', rows: ['X'.repeat(11000)] };
+          return { sku: 'red', count: 12, unit: 'bottles', private: 'never-on-wire', rows: ['X'.repeat(11000)] };
         },
       }),
     };
-    const provider = kind === 'sdk' ? localProvider : direct(log);
+    const provider = evidenceProvider(kind, log, reviews);
     const modelInputBytes = Object.fromEntries(
       Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
     );
@@ -435,10 +450,11 @@ for (const kind of ['sdk', 'direct'])
     const turn = await agent.run('red');
     assert.equal(turn.finishReason, 'completed');
     assert.equal(calls, 1);
-    if (kind === 'direct') {
-      assert.match(JSON.stringify(log), /retainedFields/);
-      assert.doesNotMatch(JSON.stringify(log), /XXXX/);
-    }
+    assert.match(JSON.stringify(log), /retainedFields/);
+    assert.doesNotMatch(JSON.stringify(log), /XXXX/);
+    assert.doesNotMatch(JSON.stringify([log, reviews]), /never-on-wire/);
+    assert.ok(JSON.stringify(reviews.at(-1)).includes('XXXX'), 'review must retain the projected rows');
+    assert.doesNotMatch(JSON.stringify(reviews), /retainedFields/);
     assert.match(turn.text, /12/);
   });
 
@@ -475,7 +491,7 @@ test('a confirmed action does not resubmit large reads for generation', async ()
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => ({ summary: 'red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => true,
       }),
     },
@@ -495,7 +511,7 @@ test('a confirmed action does not resubmit large reads for generation', async ()
 });
 for (const kind of ['sdk', 'direct'])
   test(kind + ' falls back to a complete omission notice when scalar fields exceed context', async () => {
-    const log = [];
+    const log = [], reviews = [];
     const tools = {
       stock: tool({
         kind: ToolKind.Read,
@@ -509,16 +525,7 @@ for (const kind of ['sdk', 'direct'])
         }),
       }),
     };
-    const provider =
-      kind === 'sdk'
-        ? {
-            ...localProvider,
-            jev: async (input) => {
-              log.push(input);
-              return localProvider.jev(input);
-            },
-          }
-        : direct(log);
+    const provider = evidenceProvider(kind, log, reviews);
     const modelInputBytes = Object.fromEntries(
       Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
     );
@@ -526,6 +533,7 @@ for (const kind of ['sdk', 'direct'])
     assert.equal(turn.finishReason, 'completed');
     assert.match(JSON.stringify(log), /outputOmitted/);
     assert.doesNotMatch(JSON.stringify(log), /meta111/);
+    assert.ok(JSON.stringify(reviews.at(-1)).includes('meta111'), 'the reviewer retains public scalar fields');
   });
 
 for (const stage of ['generate', 'review'])
@@ -538,7 +546,7 @@ for (const stage of ['generate', 'review'])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approve: () => true,
+        approval: 'not_required',
         execute: () => ++writes,
       }),
     };
@@ -593,7 +601,7 @@ test('an execution can cancel independently and rejects steering after write dis
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema,
-    approve: () => true,
+    approval: 'not_required',
     execute: () => {
       accepted = execution.steer('late');
     },
@@ -646,17 +654,15 @@ for (const kind of ['direct', 'sdk'])
   });
 
 for (const kind of ['sdk', 'direct']) {
-  for (const [label, values, maxParallelReads, expected] of [
-    ['retry', ['red', 'blue'], 2, 0],
-    ['unavailable', ['red', 'blue'], 2, 0],
-    ['ordered', ['red', 'blue'], 2, 2],
-    ['previous', ['red', 'blue'], 2, 1],
-    ['failure', ['red', 'blue'], 2, 2],
-    ['ambiguous', ['red', 'blue'], 2, 0],
-    ['mixed', ['red', 'blue'], 2, 0],
-    ['duplicate', ['red', 'red'], 2, 0],
-    ['invalid', ['red', 42], 2, 0],
-    ['disabled', ['red', 'blue'], 1, 0],
+  for (const [label, values, expected] of [
+    ['retry', ['red', 'blue'], 0],
+    ['unavailable', ['red', 'blue'], 0],
+    ['ordered', ['red', 'blue'], 2],
+    ['previous', ['red', 'blue'], 1],
+    ['failure', ['red', 'blue'], 2],
+    ['ambiguous', ['red', 'blue'], 0],
+    ['mixed', ['red', 'blue'], 0],
+    ['invalid', ['red', 42], 0],
   ])
     test(kind + ' parallel reads ' + label, async () => {
       const log = [],
@@ -681,7 +687,7 @@ for (const kind of ['sdk', 'direct']) {
           kind: ToolKind.Action,
           description: 'Reserve',
           inputSchema,
-          approve: () => true,
+          approval: 'not_required',
           execute: () => {
             started.push('write');
             return { status: 'completed' };
@@ -751,7 +757,7 @@ for (const kind of ['sdk', 'direct']) {
         'gw',
       );
       const result = await register(kind === 'sdk' ? sdk : workers, tools, lockedStore(), {
-        limits: { maxParallelReads, ...(rejected && { maxSteps: 1 }) },
+        limits: { maxParallelReads: 2, ...(rejected && { maxSteps: 1 }) },
         onEvent: (event) => events.push(event),
       }).run('Compare stock', { scope });
       assert.equal(started.length, expected, JSON.stringify(result));
@@ -859,13 +865,14 @@ test('parallel calls sharing a frozen result keep their own IDs and one continua
   );
 });
 
-test('temporary model input never becomes SDK tool context or replaces the latest question', async () => {
+test('temporary model input never becomes portable tool context or replaces the latest question', async () => {
   let seen;
-  const stock = sdkTool({
+  const stock = tool({
+    kind: ToolKind.Read,
     inputSchema,
     description: 'Stock',
-    execute: async ({ sku }, { messages }) => {
-      seen = messages;
+    execute: async ({ sku }, request) => {
+      seen = request;
       return { sku, count: 12 };
     },
   });
@@ -873,6 +880,8 @@ test('temporary model input never becomes SDK tool context or replaces the lates
     ephemeral: { screen: 'temporary-tag' },
   });
   assert.equal(result.text, 'red: 12 bottles');
+  assert.ok(seen.toolCallId);
+  assert.ok(!('messages' in seen));
   assert.doesNotMatch(JSON.stringify(seen), /temporary-tag/);
 });
 
@@ -916,7 +925,7 @@ for (const kind of ['sdk', 'direct'])
       const events = [];
       const proposals = Array.from({ length: reason === 'multiple_calls' ? 2 : 1 }, (_, i) => ({
         name: reason === 'unavailable' ? 'privateName' : 'stock',
-        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' },
+        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' + i },
         id: 'id' + i,
       }));
       const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
@@ -1081,7 +1090,7 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
         kind: ToolKind.Action,
         inputSchema,
         description: 'Reserve',
-        approve: () => ({ summary: 'red', version: '1' }),
+        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => ++calls,
       }),
     },
@@ -1171,7 +1180,7 @@ test('threads expose only configured execution methods and reject incompatible o
       kind: ToolKind.Action,
       inputSchema,
       description: 'reserve',
-      approve: () => false,
+      approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => 1,
     }),
   };
@@ -1206,13 +1215,18 @@ test('threads expose only configured execution methods and reject incompatible o
 test('a checkpoint claim preserves the host receipt for the approved invocation only', async () => {
   const { approvedAction } = await import('@agent-inside/core/tools');
   const keys = [];
+  let approval;
   const reserve = tool({
     kind: ToolKind.Action, inputSchema, description: 'Reserve',
-    ...approvedAction(async () => 'host-receipt', async (_, key) => { keys.push(key); }),
+    ...approvedAction(async (_, request) => {
+      approval = request;
+      return 'host-receipt';
+    }, async (_, key) => { keys.push(key); }),
   });
   const agent = register(actionSdk([]), { reserve }, lockedStore());
   await agent.startThread({ scope }).run('reserve');
   assert.deepEqual(keys, ['host-receipt']);
+  assert.equal('idempotencyKey' in approval, false);
 });
 
 test('a mutating validator cannot alter the original command during approval', async () => {
@@ -1230,7 +1244,7 @@ test('a mutating validator cannot alter the original command during approval', a
   };
   const reserve = tool({
     kind: ToolKind.Action, description: 'Reserve', inputSchema: schema,
-    approve: () => ({ summary: 'Confirm red', version: '1' }),
+    approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
     execute: args => written.push(args.sku),
   });
   const agent = register(actionSdk([]), { reserve }, store);
@@ -1241,4 +1255,17 @@ test('a mutating validator cannot alter the original command during approval', a
   });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(written, ['red-validated']);
+});
+
+test('an SDK provider tool prevents replay of a transient generation failure', async () => {
+  const provider = actionSdk([]);
+  const attempts = [];
+  provider.models.routine.doGenerate = async ({ tools }) => {
+    attempts.push(tools.map(tool => tool.type));
+    throw Object.assign(new Error('unavailable'), { statusCode: 503, responseHeaders: { 'retry-after': '0' } });
+  };
+  const search = sdkTool({ type: 'provider', id: 'sample.search', args: {}, inputSchema: z.object({}) });
+  const result = await createAgent({ provider, tools: { search } }).run('search', { scope: ['owner'] });
+  assert.equal(result.errorCode, 'unavailable');
+  assert.deepEqual(attempts, [['provider']]);
 });

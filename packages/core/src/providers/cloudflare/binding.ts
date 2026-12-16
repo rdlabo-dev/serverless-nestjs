@@ -1,4 +1,4 @@
-import { FailedDecision } from '../failure.js';
+import { cachedTokens, FailedDecision } from '../failure.js';
 import { gatewayUsage, record, type GatewayBinding, type GatewayUsage } from './usage.js';
 import { defaultMaxOutputTokens } from '../../usage/limits.js';
 import type { StructuredFactory } from '../../agent/structured.js';
@@ -57,6 +57,7 @@ function connectJev(ai: JevBinding, gatewayId: string, deadline = Infinity): Jev
       model,
       inputTokens,
       outputTokens,
+      cachedInputTokens: cachedTokens(report),
       tokens: inputTokens + outputTokens,
       ...(cost !== undefined && { cost }),
     };

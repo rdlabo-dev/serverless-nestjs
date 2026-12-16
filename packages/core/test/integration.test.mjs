@@ -1,10 +1,10 @@
+import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { conversationContext } from '../dist/request/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import {
   createStructuredAgent,
-  defineTerminalTool,
   memoryBudgetStore,
   reservedResponseTokens,
   ReplyTool,
@@ -271,11 +271,18 @@ test('cached input affects the estimate while reported charges take precedence',
   for (const cost of [undefined, 0, 0.4]) {
     const p = provider();
     const turn = await createStructuredAgent({
-      provider: { ...p, transport: async () => ({ ...sample, ...(await p.transport()), cost }) },
+      provider: {
+        transport: async () => ({ ...sample, ...(await p.transport()), cost }),
+        jev: async input => ({ ...(await p.jev(input)), ...sample, tokens: 5, model: 'small', cost }),
+      },
       models,
       rates: { small: { input: 10, cachedInput: 1, output: 20 } },
     }).ask('example');
-    assert.equal(turn.usage.calls.find((s) => s.stage === 'generate').cost, cost ?? 33 / 1_000_000);
+    assert.deepEqual(turn.usage.calls.map(s => s.stage), ['classify', 'generate', 'review']);
+    for (const call of turn.usage.calls) {
+      assert.equal(call.cachedInputTokens, 3, call.stage);
+      assert.equal(call.cost, cost ?? 33 / 1_000_000, call.stage);
+    }
   }
 });
 
@@ -447,6 +454,23 @@ test('structured clients validate controls before application schemas over JSON 
     const result = await decode({ data, meta });
     assert.equal(result.finishReason, 'interrupted');
     assert.deepEqual(result.interrupt, interrupt);
+    const detailed = {
+      ...interrupt,
+      changes: { fee: { before: 0, after: 3000 }, seat: { after: { tables: ['A', 'B'], note: null } } },
+      warnings: ['Outdoor seating only'],
+    };
+    assert.deepEqual((await decode({ data, meta: { ...meta, interrupt: detailed } })).interrupt, detailed);
+    for (const fields of [
+      { changes: null }, { changes: [] }, { changes: { fee: {} } },
+      { changes: { fee: 3000 } }, { changes: { fee: { after: 0, extra: 3000 } } },
+      { warnings: 'Fee' }, { warnings: [true] }, { warnings: ['€'.repeat(6000)] },
+      { revision: 'hidden' }, { idempotencyKey: 'private' },
+    ]) {
+      await assert.rejects(
+        decode({ data, meta: { ...meta, interrupt: { ...detailed, ...fields } } }),
+        { code: 'invalid_response' },
+      );
+    }
     for (const malformed of [
       { data, meta: { ...meta, threadId: null } },
       { data, meta: { ...meta, checkpoint: { through: '1', summary: 'unsafe' } } },

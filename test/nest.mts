@@ -2,7 +2,7 @@ import { AgentInsideModule } from '@agent-inside/nestjs';
 import { createAgent, type Provider } from '@agent-inside/core';
 import { z } from 'zod';
 declare const provider: Provider;
-const agent = createAgent({ provider, tools: {} });
+const agent = createAgent({ model: provider, tools: {} });
 AgentInsideModule.forRoot({ agent });
 const mcp = { async handle() { return new Response(); } };
 AgentInsideModule.forRootAsync({ provides: ['agent'], useFactory: async () => ({ agent }) });

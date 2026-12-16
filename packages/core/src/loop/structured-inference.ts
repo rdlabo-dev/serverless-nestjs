@@ -1,3 +1,4 @@
+import { modelUsage } from '../providers/contract.js';
 import { jsonBytes } from '../context/outputs.js';
 import { requestFailed } from '../providers/failure.js';
 import { restrictInference, type turnGeneration } from './generation.js';
@@ -29,18 +30,13 @@ export function structuredInference(
         ledger.add({ stage, model: args[0].model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'),
       );
     }
-    const { tokens, inputTokens, cachedInputTokens, outputTokens, cost } = result;
     ledger.add(
       {
         stage,
-        ...(result.usageStatus && { usageStatus: result.usageStatus }),
+        ...modelUsage(result),
         ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
+        ...(result.status === 'unavailable' && result.retryAfterMs !== undefined && { retryAfterMs: result.retryAfterMs }),
         model: args[0].model,
-        tokens,
-        inputTokens,
-        cachedInputTokens,
-        outputTokens,
-        cost,
       },
       signal?.aborted ? 'cancelled' : result.status === 'unavailable' ? 'failed' : undefined,
     );
@@ -103,6 +99,7 @@ export function structuredInference(
 
       const allowed = query.tools.map((tool) => tool.name);
       return restrictInference(
+        generation.core,
         result,
         query.required ? allowed.filter((name) => name === query.required) : allowed,
         maxParallelReads,

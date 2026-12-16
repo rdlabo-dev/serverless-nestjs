@@ -11,16 +11,22 @@ typed tools with your own provider.
 ## Next release migration
 
 The [Workers](direct.mjs) and [Python](python/agent_inside/__init__.py)
-bindings use the shared core today. The published TypeScript bindings consume
-[turn decisions](../../packages/core/src/loop/policy.ts) and [write decisions](../../packages/core/src/tools/write-policy.ts) for tool scope,
-batch eligibility, duplicate calls, failure classification, retries, approval
-and recovery. The hosts supply native facts and perform I/O. See
-[remaining boundaries](BOUNDARIES.md#remaining-migration-work-for-the-next-release).
+bindings exchange typed receipts with Rust. Both npm paths use the
+[command driver](src/driver.rs) with the same [engine](src/engine.rs).
+Each turn has its own Wasm instance. Only numeric facts and signature IDs
+cross the boundary. JS retains callback receivers, provider IDs, native
+values and cancellation signals.
 
-Change the [Rust policy](src/policy.rs) and its Rust tests together. From this
-directory, regenerate the npm tables with `UPDATE_TURN_POLICY=1 cargo test --locked typescript_policy`.
-Commit the tables with the source. Ordinary Cargo tests compare the entire export.
-No Rust tools or runtime binary are required to install or build the npm packages.
+Run `sh runtime/turn/npm.sh` from the repository root with Rust 1.100.1,
+rustfmt and the wasm32-unknown-unknown target. Commit the generated ABI
+and Wasm together. The same command with `--check` runs the Rust driver
+tests and checks both files. The ordinary npm build embeds the module for
+Node and browsers. Workers use the workerd export condition and a Wasm
+module loader. Consumers need no Rust installation or runtime downloads.
+
+The provider error vocabulary and standalone write rules remain generated
+from [Rust](src/policy.rs). Regenerate them from this directory with
+`UPDATE_TURN_POLICY=1 cargo test --locked typescript_policy`.
 
 Test portable behavior in Rust. Keep integration tests for native values and
 observable effects such as callback order, cancellation, persisted claims and
@@ -454,3 +460,79 @@ permission and expiry ceiling. The host validates identity, credential
 versions, request shape and current revocation state, and owns any token
 issuance. The offline test compares these decisions with Core's Auth package
 using an in-memory store.
+
+## Compare isolated npm builds
+
+Use the [build prerequisites](#reproduce), Node 22.23.3, workerd from the
+lockfile, and a Git checkout with the full history of the [TypeScript
+reference](https://github.com/rdlabo-dev/agent-inside/tree/e380600de2bc0bc595467709381374a405f1007d).
+Run from the repository root after committing the candidate locally.
+The packer builds Git archives of both revisions, so uncommitted changes to
+the packages and binding are excluded. The measurement harness comes from
+the current working tree. Package installation can contact registries.
+The test makes no model requests and publishes nothing.
+
+```sh
+out=$(mktemp -d)
+node runtime/turn/pack-baseline.mjs "$out" &&
+  node runtime/turn/cold-start.mjs "$out"
+```
+
+- `manifest.json` records package and lockfile hashes, public declarations,
+  revisions and sizes. The Rust candidate adds private entries for Wasm and
+  the read-only Workers binding. These are absent from published Core.
+  The two consumers install Core, MCP, Zod and Node types without the AI SDK.
+- `startup.json` records 30 fresh processes per engine per host. Each pair
+  alternates order. Timing begins before spawning Node or workerd and ends
+  when the parent sees the first generation request marker. It includes module
+  loading and Wasm compilation. The scripted gateway then requires one
+  `stock(red)` read and the answer `12`. Missing markers, incomplete runs
+  and incorrect reads cannot pass.
+- The provisional local limits are 600 KiB for Wasm, 300 KiB of compressed
+  Core archive growth and 50 ms for the increase in p95 on each host.
+  Compare the 29th sorted sample for Rust with the 29th for TypeScript.
+  These measure the two packaged read paths, including their different host
+  setup costs. They do not measure live model quality or prove a speedup.
+- Separately, `sh runtime/turn/build.sh` writes `runtime/turn/dist/parity.json`
+  with scripted scenario coverage and differences in execution decisions,
+  output, termination and usage. Inspect unsupported and untested operations
+  before enabling a new route. Neither report authorizes a runtime switch.
+
+## Versioned tools in the Rust replay
+
+The private step protocol accepts a name, optional description, kind and
+closed input schema (`parameters` or legacy scalar `fields`). A read can
+run after review. A proposal ends with `stop: "proposal"` and the reviewed
+call for display. It never dispatches a handler. Only actions require
+approval. If supplied, `capabilities.approval` must agree with the kind.
+Only an action can enable `capabilities.preview`.
+
+Supply `contractVersion` for previews or a host transform. A tool with
+`normalizedParameters` receives one `normalize` request per proposed call.
+The host returns its transformed arguments, including defaults. Rust checks
+that output schema before comparing duplicates or requesting review. Keep
+unsupported schemas on a compatible path selected before starting the turn.
+Increment the version whenever the meaning of a saved call changes.
+
+A versioned action requires an operation ID and trusted journal. Return a
+preview such as `{"revision":"r1","summary":"Add one guest","changes":{"guests":{"before":2,"after":3}}}`.
+Both text fields must be nonblank. Each change contains `before`, `after`
+or both. The only optional field is `warnings`, an array of strings. The
+compact UTF-8 JSON must fit in 16 KiB.
+
+Show the normalized call and preview to the user. Return false to defer
+approval. On resume, recompute the preview from current business data. A
+changed preview stops with `confirmation_required` and a new pending record.
+Only object key order is ignored. Return the exact pending record under
+`approved`, with `authorized` and `valid` set from current permission and
+consent expiry checks, and the current revision for a preview. Repeat those
+checks when claiming and return the atomically acquired claim under
+`claimed` with the same facts.
+
+The host must protect the journal from client edits, enforce permission at
+commit time and use `expectedVersion` from the dispatch for conditional writes.
+Return `{"status":"version_conflict"}` only when that condition prevented the
+write. A retry needs a new operation, preview and consent. An uncertain
+outcome requires reconciliation. A recovered claim requests reconciliation.
+Legacy actions retain their boolean receipts. These extensions are covered
+by a mock host and do not enable writes in the direct Workers adapter.

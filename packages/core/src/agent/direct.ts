@@ -4,16 +4,12 @@ import { snapshot } from '../context/conversation.js';
 
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
-import { operationReceipt } from '../tools/receipt.js';
-import { isRead, checkReads } from '../tools/reads.js';
 import { toolEntries, type AgentOperation } from '../tools/registry.js';
-import { isOperation, type ReadTool } from '../tools/terminal.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import type { Runtime } from './conversation.js';
 import type { bindOperation } from '../tools/define.js';
-import { responseRunner, textPlan, resolveModels, type ResponsePlan, type TextPlan } from './response.js';
+import { responseRunner, textPlan, resolveModels, type TextPlan } from './response.js';
 import type { StructuredPreset } from './structured.js';
-import type { TextReply } from '../tools/replies.js';
 
 export type DirectEntry<C extends object> = AgentOperation<C, false> | ReturnType<typeof bindOperation>;
 
@@ -44,7 +40,7 @@ export function isDirect(options: { provider?: unknown }): options is DirectAssi
   );
 }
 
-export function directAssistant(options: DirectAssistantOptions): Runtime {
+export function directAssistant(options: DirectAssistantOptions, reviewer?: StructuredPreset): Runtime {
   checkNoRequest(options);
   if ('model' in options.provider) throw new TypeError('Choose one model provider or direct transport');
   const { tools, provider, models, ...plan } = options;
@@ -54,44 +50,13 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
   const catalog = toolEntries(tools === undefined ? {} : tools).map(({ entry, operation }) => {
     const definition = operation ?? entry;
     if (!('parameters' in definition) || 'inputSchema' in definition)
-      throw new TypeError('Direct providers require an explicit ToolKind or defineTool');
+      throw new TypeError('Direct providers require a portable tool with an explicit kind');
     return definition;
   });
   const names = catalog.map((tool) => tool.name).sort();
-  checkReads(catalog);
-  const reads: ReadTool[] = [];
-  const operations: ResponsePlan<TextReply>['tools'][number][] = [];
-  for (const tool of catalog) {
-    if (isRead(tool)) {
-      reads.push(tool);
-      continue;
-    }
-    const execute = tool.execute;
-    if (!execute || !isOperation(tool)) throw new TypeError('Expected a declared action or proposal: ' + tool.name);
-    // Writes end the turn. Never expose private handler results in HTTP or history.
-    operations.push({
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-      strict: tool.strict,
-      validate: tool.validate,
-      async execute(call, context) {
-        const result = await execute(call, {
-          messages: [],
-          abortSignal: context.abortSignal,
-          experimental_context: context.experimental_context,
-        });
-        const message = operationReceipt(result);
-        return message ? { message } : undefined;
-      },
-    });
-  }
-  const { settings } = textPlan(
-    { ...plan, provider, models: resolveModels(provider, models), tools: reads.length ? reads : undefined },
-    operations,
-  );
+  const { settings } = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
 
-  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
+  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings, undefined, reviewer);
   return {
     catalog,
     names,

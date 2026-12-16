@@ -21,7 +21,7 @@ The default in-memory account store lives as long as the agent. It retains one r
 Register your implementation of `BudgetStore` once. The server determines the account ID from the authenticated session for each request.
 
 ```ts
-const agent = createAgent({ provider, tools, storage: { usage: transactionalStore } });
+const agent = createAgent({ model, tools, storage: { usage: transactionalStore } });
 const turn = await agent.run(message, {
   scope: [tenantId, userId],
   budget: { accountId: tenantId, monthlyTokens: 500_000 },
@@ -77,7 +77,7 @@ import { modelHistory } from '@agent-inside/core/structured';
 
 const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
 const history = modelHistory();
-const agent = createAgent({ provider, tools, budget, modelHistory: history });
+const agent = createAgent({ model, tools, budget, modelHistory: history });
 ```
 
 Reuse these objects across turns within the same scope. The default store
@@ -156,7 +156,7 @@ Retries can still escalate. Reported charges never use this adjustment.
 
 ```js
 const agent = createAgent({
-  provider,
+  model,
   tools,
   budget: {
     maxTurnTokens: 8000,
@@ -227,15 +227,21 @@ its dollar price have independent sources.
 | `usageStatus` | Provider count | Explicit adapter estimate | Incomplete or absent count |
 | `costStatus` | Supplied charge | Rate calculation | No usable price |
 
-An explicit zero is valid. An incomplete token report contributes only
-the known portion to the total. An adapter with a defensible estimate can
+An explicit zero is valid. An incomplete token report makes the public
+`usage.totalTokens` null, including in HTTP replies and completion events.
+The per-call records and internal settlement ledger retain known counts.
+Check for null before doing arithmetic or displaying a remaining balance. An adapter with a defensible estimate can
 mark its token count as estimated. Supply only actual charges in `cost`. A supplied charge stays reported even when the token count is estimated. The runtime never converts characters
 to a guessed token count. Both reported and estimated counts consume limits.
 If any charge is unknown, the turn cost is null. The monthly store keeps
 known charges and increments `unpriced`. A dollar-limited account then
 blocks further reservations until the host reconciles the missing charge.
-A token-only account still uses the available counts. Keep a provider-side
-quota for a hard billing ceiling.
+With a token limit, the runtime stops admitting model calls when the count
+is unknown. The built-in token account sets `incompleteTokens` and blocks new
+reservations until the host reconciles the account or its period rolls over.
+For stores accepting only a numeric settlement, the runtime conservatively
+settles at least the original reservation when the total is unknown.
+Keep a provider-side quota for a hard billing ceiling.
 
 During a rolling upgrade, keep holds without `createdAt` inline for old workers. Expiry still releases capacity. Drain writers before rolling back to a version that cannot read archived receipts.
 

@@ -64,7 +64,8 @@ export async function drive(
         ));
       } else {
         const { totalTokens, cost, ...outcome } = request;
-        return { approvals, calls, reviewed, prompts, rubrics, offered, generations, evidence, totalTokens, cost, outcome };
+        return { approvals, calls, reviewed, prompts, rubrics, offered, generations, evidence, totalTokens, cost, outcome,
+          finishReason: outcome.stop ?? 'completed', text: outcome.complete ?? null };
       }
     }
   } finally {

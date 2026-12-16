@@ -1,8 +1,8 @@
+import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../examples/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { defineTool } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
@@ -46,7 +46,7 @@ test('direct preset runs a declared read and resumes with its own history and ac
       },
     }),
   };
-  const assistant = createAgent({ provider, tools, models: { routine: 'small' }, budget: { limitTokens: 50000 } });
+  const assistant = createAgent({ model: provider, tools, models: { routine: 'small' }, budget: { limitTokens: 50000 } });
   const thread = assistant.startThread();
   const first = await thread.run('How many red bottles?');
   assert.equal(first.text, '12 bottles');
@@ -63,7 +63,7 @@ test('direct review receives the current question once and retains identical his
   const tools = {
     stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }),
   };
-  const thread = createAgent({ provider, tools }).startThread();
+  const thread = createAgent({ model: provider, tools }).startThread();
   await thread.run(question);
   await thread.run(question);
   const reviews = requests.filter(({ body }) => body.questions?.review).map(({ body }) => body.state);
@@ -73,9 +73,9 @@ test('direct review receives the current question once and retains identical his
 });
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
   const { provider, requests } = workers([answer]);
-  assert.equal((await createAgent({ provider, budget: { limitTokens: 0 } }).run('hi')).toResponse().status, 429);
+  assert.equal((await createAgent({ model: provider, budget: { limitTokens: 0 } }).run('hi')).toResponse().status, 429);
   assert.equal(requests.length, 0);
-  assert.equal((await createAgent({ provider, tools: {} }).startThread().run('hi')).text, '12 bottles');
+  assert.equal((await createAgent({ model: provider, tools: {} }).startThread().run('hi')).text, '12 bottles');
 });
 test('confirmation is separate from review, and action results stay private', async () => {
   for (const [verdict, allowed] of [
@@ -89,16 +89,17 @@ test('confirmation is separate from review, and action results stay private', as
     const reserve = tool({
       ...stock,
       kind: ToolKind.Action,
-      approve: () => {
+      approval: allowed ? 'not_required' : 'required',
+      preview: () => {
         approvals++;
-        return allowed;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
       execute: () => {
         writes++;
         return 'private-id';
       },
     });
-    const thread = createAgent({ provider, tools: { reserve } }).startThread();
+    const thread = createAgent({ model: provider, tools: { reserve } }).startThread();
     if (verdict === 'accept') {
       const result = await thread.run('Reserve red');
       assert.equal(result.text, allowed ? 'Action completed.' : 'Confirmation required. No action taken.');
@@ -110,7 +111,7 @@ test('confirmation is separate from review, and action results stay private', as
 });
 test('direct providers reject unmarked SDK tools and unsupported policies before inference', () => {
   const { provider, requests } = workers([]);
-  const sdk = tool({ ...stock, execute: () => 1 });
+  const sdk = { ...stock, execute: () => 1 };
   for (const options of [
     { tools: { stock: sdk } },
     { context: {} },
@@ -118,9 +119,9 @@ test('direct providers reject unmarked SDK tools and unsupported policies before
     { jev: () => {} },
     { guard: {} },
     { memory: {} },
-    { tools: { other: defineTool({ ...stock, name: 'stock', execute: () => 1 }) } },
+    { tools: { other: bindOperation({ ...stock, kind: 'read', name: 'stock', execute: () => 1 }) } },
   ])
-    assert.throws(() => createAgent({ provider, ...options }), TypeError);
+    assert.throws(() => createAgent({ model: provider, ...options }), TypeError);
   assert.equal(requests.length, 0);
 });
 
@@ -202,13 +203,14 @@ test('Workers binds approval, execution and token settlement to one scoped reque
   const reserve = tool({
     ...stock,
     kind: ToolKind.Action,
-    approve: (_, options) => {
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    approval: (_, options) => {
       seen.push(options.context);
-      return options.context.allowed;
+      return options.context.allowed ? 'not_required' : 'required';
     },
     execute: (_, options) => seen.push(options.context),
   });
-  const assistant = createAgent({ provider, tools: { reserve } });
+  const assistant = createAgent({ model: provider, tools: { reserve } });
   const session = {
     scope: ['venue', 'alice'],
     context: { allowed: true, secret: 'never-send' },
@@ -230,19 +232,20 @@ test('a proposal yields only a safe public status and cancelled approval never w
     ['draft', { sku: 'red' }],
     ['reserve', { sku: 'red' }],
   ]);
-  const draft = defineTool({ ...stock, name: 'draft', kind: ToolKind.Proposal });
+  const draft = tool({ ...stock, kind: ToolKind.Proposal });
   const controller = new AbortController();
   let writes = 0;
   const reserve = tool({
     ...stock,
     kind: ToolKind.Action,
-    approve: () => {
+    approval: 'required',
+    preview: () => {
       controller.abort();
-      return true;
+      return { revision: '1', summary: 'Reserve', changes: {} };
     },
     execute: () => ++writes,
   });
-  const assistant = createAgent({ provider, tools: { draft, reserve } });
+  const assistant = createAgent({ model: provider, tools: { draft, reserve } });
   const result = await assistant.startThread().run('draft');
   assert.equal(result.text, 'Proposal prepared. No action taken.');
   assert.doesNotMatch(JSON.stringify(result.text), /sku/);
@@ -253,7 +256,7 @@ test('a proposal yields only a safe public status and cancelled approval never w
 
 test('root direct preset uses text replies in run, HTTP, and streamed turns', async () => {
   const { provider, requests } = workers([answer, answer, answer, answer]);
-  const assistant = createAgent({ provider });
+  const assistant = createAgent({ model: provider });
   const first = await assistant.run('First question');
   assert.equal(first.text, '12 bottles');
   assert.equal('output' in first, false);
@@ -274,7 +277,7 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
 
 test('a direct mid-turn budget stop preserves billed usage and skips persistence', async () => {
   const { provider } = workers([answer]);
-  const assistant = createAgent({ provider, limits: { maxTokens: 1 } });
+  const assistant = createAgent({ model: provider, limits: { maxTokens: 1 } });
   const result = await assistant.run('How many?');
   assert.equal(result.errorCode, 'budget_exceeded');
   assert.equal(result.usage.totalTokens, 2);
@@ -293,14 +296,15 @@ test('Workers filters reads and actions before routing and preserves only reply 
     reserve: tool({
       ...hidden,
       kind: ToolKind.Action,
-      approve: () => {
+      approval: 'not_required',
+      preview: () => {
         executions++;
-        return true;
+        return { revision: '1', summary: 'Reserve', changes: {} };
       },
     }),
   };
   const { provider, requests } = workers([['reserve', { sku: 'red' }], answer, answer]);
-  const agent = createAgent({ provider, tools });
+  const agent = createAgent({ model: provider, tools });
   const session = { scope: ['venue', 'alice'], context: {}, allowedTools: [] };
   await handleAgent(agent, post(), session);
   const next = await handleAgent(agent, post(), session);
@@ -339,7 +343,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
     }),
     draft: tool({ ...stock, kind: ToolKind.Proposal }),
   };
-  const agent = createAgent({ provider, tools });
+  const agent = createAgent({ model: provider, tools });
   const session = { scope: ['venue', 'bob'], context: {} };
   const first = await handleAgent(agent, post(), { ...session, allowedTools: ['stock', 'draft'] });
   assert.equal(first.status, 200);
@@ -358,7 +362,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
 test('direct agents report a step limit on an unfinished read', async () => {
   const { provider } = workers([['stock', { sku: 'red' }]]);
   const tools = { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) };
-  const turn = await createAgent({ provider, tools, limits: { maxSteps: 1 } }).run('red');
+  const turn = await createAgent({ model: provider, tools, limits: { maxSteps: 1 } }).run('red');
   assert.equal(turn.finishReason, 'max_steps');
   assert.equal('output' in turn, false);
   assert.ok(turn.usage.totalTokens > 0);
@@ -377,7 +381,7 @@ test('the default five read steps can be overridden and narrowed per request', a
       answer,
     ]);
     const agent = createAgent({
-      provider,
+      model: provider,
       tools: { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) },
       limits: { maxSteps: startup },
     });
@@ -397,10 +401,10 @@ test('direct connection and limits are resolved once at registration', async () 
     },
     { models: provider.models },
   );
-  assert.throws(() => createAgent({ provider: factory, modelInputBytes: { small: 0 } }), /input byte limit/);
-  assert.throws(() => createAgent({ provider: factory, maxToolOutputBytes: 0 }), RangeError);
+  assert.throws(() => createAgent({ model: factory, modelInputBytes: { small: 0 } }), /input byte limit/);
+  assert.throws(() => createAgent({ model: factory, maxToolOutputBytes: 0 }), RangeError);
   assert.equal(calls, 0);
-  const agent = createAgent({ provider: factory });
+  const agent = createAgent({ model: factory });
   assert.equal(calls, 1);
   const turns = await Promise.all(['a', 'b'].map((user) => agent.run('red', { scope: [user] })));
   assert.deepEqual(
@@ -424,7 +428,7 @@ test('direct async read validation is reused for execution and zero recent does 
   let checks = 0,
     reads = 0;
   const agent = createAgent({
-    provider,
+    model: provider,
     recentCount: 0,
     storage: { conversations },
     tools: {

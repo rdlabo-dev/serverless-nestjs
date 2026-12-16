@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, randomBytes } from 'node:crypto';
 import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
 import { fileURLToPath } from 'node:url';
 
@@ -127,7 +128,8 @@ async function worker(t, entry) {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
     bundle: true,
-    external: ['cloudflare:workers'],
+    conditions: ['workerd'],
+    external: ['cloudflare:workers', '*.wasm'],
     format: 'esm',
     write: false,
   });
@@ -141,7 +143,10 @@ async function worker(t, entry) {
           compatibilityFlags: ['global_fetch_strictly_public'],
           manifest: {
             mainModule: 'worker.mjs',
-            modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
+            modules: {
+              'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text },
+              'turn.wasm': { type: 'wasm', contents: readFileSync(new URL('../../core/turn.wasm', import.meta.url)) },
+            },
           },
           env: { OAUTH_KV: { type: 'kv', id: 'OAUTH_KV' } },
         },

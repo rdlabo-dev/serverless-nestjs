@@ -1,43 +1,76 @@
 # Agent Inside
 
-**Give your app an AI assistant that can call your existing functions.**
+**Your app already has a UI for humans. Give it one for AI.**
 
-Register a stock lookup once. A customer can ask “How many red bottles do we
-have?” and then “What if we use six?” Agent Inside checks the proposed call
-before execution, can retry with corrected arguments, and reviews the answer
-against the result. You decide which data the user may access.
+“What was the last song I saved?” A listener can ask inside your music app or
+from an external assistant. Both can call the same function you use to
+show their library.
 
-| Start here | What you can use |
-| --- | --- |
-| [JavaScript / TypeScript](#javascript-and-typescript) | npm packages for chat, tools and MCP |
-| [Python](#python) | Build a local wheel from source and register typed functions |
-| [Try it offline](#try-it-offline) | Run chat and MCP with no API key |
+Define your functions as tools once. Use them in an in-app assistant,
+share selected tools over MCP, or do both. Your app decides what each
+person can see and do.
+
+**[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](packages/mcp/README.md#connect-a-route) · [Python](#python)
+
+[What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
+
+## Try it offline
+
+Ask the same question as two listeners. With Node.js 22.19+ and npm, run
+this [music example](examples/music.mjs) with scripted chat and a local MCP client.
+
+```sh
+git clone https://github.com/rdlabo-dev/agent-inside.git
+cd agent-inside
+npm ci
+node examples/music.mjs
+```
+
+```text
+Mia | Chat: Midnight Train | MCP: Midnight Train
+Leo | Chat: Paper Planes | MCP: Paper Planes
+```
+
+Change Mia’s song and run it again. Only her answers change. The app picks
+the library from the session. The tool takes no user ID.
+
+**Try it in your app.** Pick a question people already open your app to answer.
+A traveler might ask “Which terminal do I fly from?” A language learner might
+ask “Which words did I miss yesterday?” Start with the function behind that screen.
+
+[More examples](docs/examples.md) · [Python offline setup](docs/python.md)
 
 ## First conversation
 
 ### JavaScript and TypeScript
 
-This example gives an agent one read-only function. The first question needs
-an inventory lookup. The second uses the answer in the same conversation.
+For a live model, try a two-turn conversation with sample inventory data.
+The first question needs a lookup. The second uses the answer in the same conversation.
 
-Install Core and the OpenRouter dependencies in your Node.js server project.
+Install Core in your Node.js server project. The stock example also uses Zod for input validation.
 
 ```sh
-npm install @agent-inside/core 'ai@^6.0.191' 'zod@^4.5.4' '@openrouter/ai-sdk-provider@^2.9.1' '@openrouter/sdk@^1.4.25'
+npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-Save this as `first.mjs`, set `OPENROUTER_API_KEY` on the server and run
+Choose a [model and endpoint](docs/providers/chat-completions.md) that support
+forced function selection and `parallel_tool_calls`. Set `OPENROUTER_API_KEY`
+and `OPENROUTER_MODEL` on the server. Save this as `first.mjs` and run
 `node first.mjs`. **This sends paid requests.** No repository files are needed.
 
 ```js
-import { tool, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
-import { openRouter } from '@agent-inside/core/openrouter';
+import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { openAICompatible } from '@agent-inside/core/provider';
 import { z } from 'zod';
 
 const key = process.env.OPENROUTER_API_KEY;
-if (!key) throw new Error('Set OPENROUTER_API_KEY');
-const provider = openRouter(key);
+const id = process.env.OPENROUTER_MODEL;
+if (!key || !id) throw new Error('Set OPENROUTER_API_KEY and OPENROUTER_MODEL');
+const model = openAICompatible({
+  baseURL: 'https://openrouter.ai/api/v1',
+  apiKey: key,
+  model: id,
+});
 
 const stock = tool({
   kind: ToolKind.Read,
@@ -46,7 +79,7 @@ const stock = tool({
   execute: ({ sku }) => ({ sku, count: sku === 'red' ? 12 : 0 }),
 });
 
-const agent = createAgent({ provider, tools: { stock } });
+const agent = createAgent({ model, tools: { stock } });
 const thread = agent.startThread();
 
 const first = await thread.run('How many bottles of SKU red are in stock?');
@@ -56,7 +89,8 @@ if (next.finishReason !== 'completed') throw new Error(next.finishReason);
 console.log(first.text, next.text);
 ```
 
-Expect **12 bottles** followed by **6 remaining**. Wording varies.
+Expect **12 bottles** followed by **6 remaining**. The second answer is
+hypothetical. The count is still 12 because the only tool is a read.
 The thread keeps the previous exchange. Give each user their own thread.
 See [TypeScript setup](docs/README.md#typescript-setup) or
 [choose another provider](docs/providers/README.md).
@@ -73,25 +107,29 @@ function’s type hints and docstring to describe the tool to your provider.
 ```python
 from agent_inside import Agent
 
-async def compare(db, provider):
+async def compare(db, model):
     def stock(sku: str) -> int:
         """Count bottles on hand by SKU."""
         return db.execute(
             "SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)
         ).fetchone()[0]
 
-    agent = Agent(provider, tools=[stock])
+    agent = Agent(model=model, tools=[stock])
     return await agent.run("赤と白の在庫をそれぞれ教えて")
 ```
 
 The [complete example](runtime/turn/inventory.py) reads **12 red** and **4 white**
-bottles. The provider supplies generation and review. The wheel is currently
+bottles. Use the [Chat Completions adapter](docs/python.md#connect-a-chat-completions-model) for generation and review. The wheel is currently
 available from source only.
 
 ## Use the same tool over MCP
 
-In the same Node.js project, run `npm install @agent-inside/mcp`.
-Pass the same `stock` tool from the conversation above to both entry points.
+For MCP alone, [connect a route in your backend](packages/mcp/README.md#connect-a-route).
+You only need the `stock` definition and its `tool`, `ToolKind` and `z` imports
+from the JavaScript example. Skip model setup and the API key.
+
+If you followed the chat example, run `npm install @agent-inside/mcp`
+and pass the same `stock` tool to the server.
 
 ```js
 import { createMcpServer } from '@agent-inside/mcp';
@@ -104,22 +142,18 @@ An MCP client can call `stock` directly, without a model.
 See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 [shared permissions example](examples/shared.mjs).
 
-## Try it offline
+## What we didn't build
 
-With Node.js 22.19+ and npm, run the following commands.
-The chat uses scripted model responses. Both paths call the same inventory code.
-
-```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-npm ci
-npm run example
-npm run example:mcp
-```
-
-Chat prints `red: 12 bottles`. MCP lists `stock` and prints `Red bottles: 12`.
-Change the count in [inventory.mjs](examples/support/inventory.mjs) and run
-both again. [More examples](docs/examples.md) · [Python offline setup](docs/python.md)
+- **A chat UI you have to adopt.** Show a reply in your existing screen,
+  [suggest form values](docs/screen.md) or use your own confirmation dialog.
+- **A second user directory.** Keep your login and membership checks.
+  [Limit the tools each user can call](docs/http.md#per-user-tool-permissions)
+  and check record access in your service.
+- **A workflow language.** Reuse the function behind a button so the same
+  rules apply when an agent calls it.
+- **A required agent server.** Run the agent in your existing
+  [HTTP handler](docs/http.md#serve-an-existing-agent) or
+  [NestJS application](packages/nestjs/README.md).
 
 ## Build your integration
 

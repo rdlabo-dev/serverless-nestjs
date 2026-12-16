@@ -88,7 +88,7 @@ impl Turn {
         let turn = Self::configured(limits, definitions)?;
         // Workers requires at least one generation. Python also permits
         // zero generations, e.g. when recovering a claimed operation.
-        if turn.remaining == 0 {
+        if turn.flow.remaining == 0 {
             return Err("invalid_limit".into());
         }
         Ok(turn)
@@ -124,6 +124,12 @@ impl Turn {
     fn finish(&mut self, cancelled: bool) -> String {
         self.interrupt(cancelled)
     }
+    #[staticmethod]
+    fn failure_reason(data: &str) -> Option<String> {
+        let failure = serde_json::from_str(data).ok()?;
+        super::failure::reason(&failure).map(str::to_owned)
+    }
+
     #[staticmethod]
     #[pyo3(name = "configured")]
     fn configured_py(limits: &str, definitions: &str) -> PyResult<Self> {

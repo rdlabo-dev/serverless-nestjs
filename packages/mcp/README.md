@@ -42,8 +42,8 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
 For built-in authentication, use [Agent Inside Auth](https://github.com/rdlabo-dev/agent-inside/blob/main/packages/auth/README.md).
-Use `definePermissions(Permission).tool` to declare the permissions required
-by every tool in the authenticated catalog.
+Use `createToolCatalog({ inventory: { tool: tools.inventory, permissions: ['inventory.read'] } })`
+to declare the permissions required for the authenticated inventory lookup.
 With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
 to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
 Every permission declared by a tool must be present. A trusted adapter can also
@@ -76,9 +76,11 @@ app.all('/mcp', requireMcpAuth, (c) => {
   Clients without that header still need authentication. Configure CORS in your app.
 - Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
   content plus JSON text. Strings are plain text. Other JSON values become JSON text.
-- `ToolKind.Action` requires the same server-side `approve` as the agent.
-  Denial returns `confirmation_required`. Successful writes return `completed` and
-  only fields selected by `toModelOutput`. Handle confirmation and idempotency in the app.
+- Set `approval` on every `ToolKind.Action`. Supply a read-only `preview` when approval
+  is required or depends on the input. Without a matching [host approval](#host-approval),
+  required actions return `confirmation_required`. The server adds no preview tool.
+  Successful writes return `completed`
+  and only fields selected by `toModelOutput`.
   `ToolKind.Proposal` returns `proposed` without executing a write.
 - The adapter sets `readOnlyHint` for reads and proposals and clears it for actions.
   Supply other hints only when known, e.g.
@@ -90,6 +92,43 @@ app.all('/mcp', requireMcpAuth, (c) => {
 
 Run [the offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/mcp.mjs) with `npm run example:mcp` from the repository root.
 The client is a development dependency used for examples and tests.
+
+## Host approval
+
+If your host already collects human decisions, attach `consumeApproval` to the
+trusted access grant for this request. For bearer authentication return it from
+`auth.authenticate(request)` alongside `context` and `permissions`. For manual
+authorization pass it to `handle` with the grant derived from the signed-in session.
+
+```ts
+return mcp.handle(request, {
+  context,
+  permissions,
+  async consumeApproval(name, input, preview) {
+    return approvals.consumeOnce({
+      tenantId: principal.tenantId,
+      userId: principal.userId,
+      name, input, preview,
+    });
+  },
+});
+```
+
+The host receives the tool name, normalized arguments and full validated preview.
+Without a decision, save the target for the trusted approval UI and return
+`undefined`. After the person approves, issue the same call again. Atomically
+consume one unexpired approval matching that user, tenant, operation version,
+name, arguments and complete preview, including the revision, changes and warnings.
+Return its nonempty business idempotency key only on an exact match. Never accept
+an approval flag, key or identity from tool arguments. Keep the decision and key
+out of model-visible results.
+
+Core recomputes the preview after consumption. A change requires fresh approval.
+Bearer authentication is repeated before dispatch. Ensure every authentication
+of the same request resolves the same principal and tenant, and reject revoked
+credentials. Manual hosts must refresh access themselves. Recheck ownership and
+permissions in the business transaction, enforce `expectedVersion`, and deduplicate
+writes using `idempotencyKey`. Reconcile uncertain outcomes before retrying.
 
 ## Bound tool results
 
@@ -115,7 +154,7 @@ If a connection can delegate only part of a user's access, set
 `grantedScopes: context => context.grants` on `createToolCatalog`. Return the
 current list of effective scopes, or explicitly return `null` for a trusted
 session without delegation limits. An empty list is a restricted connection.
-On each tool define `scopes: ['projects.read', 'expenses.submit']` to require
+On each scoped catalog entry alongside `tool` and `permissions`, define `scopes: ['projects.read', 'expenses.submit']` to require
 both. Use `scopes: []` for an operation shared with every restricted connection.
 Omitting the field keeps the tool out of restricted sessions. Existing visibility,
 target authorization and approval checks still apply.
@@ -138,3 +177,8 @@ The Workspace OAuth handler can challenge a denied tool call when the host
 opts into step-up. Mixed tool batches retain their individual results. Hidden operations otherwise return the same unknown-tool
 error as an unregistered name. A failure after dispatch remains an unknown
 outcome. Check the operation status before retrying.
+
+## Upgrading tools
+
+Use the same portable tool definitions as chat. A host can consume an exact approval on the authenticated request.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

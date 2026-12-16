@@ -34,11 +34,13 @@ export function checkpointPolicy(
     throw new TypeError('Checkpoints require portable reads and actions');
   return { reads, writes, version, ttlMs };
 }
+export function matchesCheckpoint(policy: Policy | undefined, row: ExecutionCheckpoint, current?: string): boolean {
+  return !!policy && row.version === policy.version && matchesTokenScope(row.budgetScope, current);
+}
+
 // Named accounts belong to the same ledger wherever they were configured.
 // Keep the v1 scope encoding so existing claims remain recoverable.
-export function matchesCheckpoint(policy: Policy | undefined, row: ExecutionCheckpoint, current?: string): boolean {
-  if (!policy || row.version !== policy.version) return false;
-  const saved = row.budgetScope;
+export function matchesTokenScope(saved?: string, current?: string): boolean {
   if (saved === current) return true;
   if (!saved || !current) return false;
   const [source, monthly, scope] = JSON.parse(current);

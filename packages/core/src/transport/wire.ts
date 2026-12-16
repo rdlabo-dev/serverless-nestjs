@@ -7,12 +7,14 @@ export interface TokenBudget {
 }
 
 export interface TokenReport {
-  usage: { totalTokens: number };
+  usage: { totalTokens: number | null };
   budget: TokenBudget;
 }
 
 export interface Interrupt {
   readonly interruptId: string;
+  readonly changes?: import('../tools/preview.js').ToolPreview['changes'];
+  readonly warnings?: readonly string[];
   readonly summary: string;
   readonly expiresAt: number;
 }

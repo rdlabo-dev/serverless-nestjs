@@ -5,7 +5,7 @@ checkpoints on a trusted thread with a persistent, locking conversation store.
 
 ```ts
 const agent = createAgent({
-  provider, tools, auth,
+  model, tools, auth,
   storage: { conversations },
   execution: { version: 'inventory-v1', checkpoints: true },
 });
@@ -151,6 +151,14 @@ exactly. An absent optional field means no record of that kind. Do not
 substitute null. Treat the complete snapshot as private, including any
 verbatim user statements in the checkpoint. On deletion, remove derived
 memory as well as source rows.
+
+When using interrupts without checkpoints, keep the dispatch budget scope
+or token account on the approval and its claim until reconciliation.
+Older readers reject records with the new token field or a scoped claim.
+Upgrade readers before writing these claims. Earlier writers omitted token accounts and
+claim scopes, so drain outstanding writes under their original configuration
+before upgrading. If the original scope is uncertain, check the business
+receipt directly. Never retry the write to reconstruct a receipt.
 
 ## Durable attachments
 

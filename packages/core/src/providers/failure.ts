@@ -1,9 +1,10 @@
+import type { ModelUsage } from './contract.js';
 import policy from '../loop/policy.js';
 import { tokenCount, reportedCost } from '../usage/cost.js';
 // Normalize machine-readable provider signals only. Free-form messages can
 // contain user text and must never authorize a replay.
 export type FailureReason =
-  'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request';
+  'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -26,15 +27,21 @@ export function providerFailure(error: unknown) {
     status: 'unavailable' as const,
     ...failureUsage(error),
     reason,
-    ...(retryAfterMs !== undefined && { retryAfterMs }),
+    ...(retryAfterMs !== undefined && Number.isSafeInteger(retryAfterMs) && { retryAfterMs }),
   };
 }
+export function cachedTokens(usage: Record<string, unknown>) {
+  return tokenCount(usage.cachedInputTokens ?? object(usage.input_tokens_details).cached_tokens ??
+    object(usage.prompt_tokens_details).cached_tokens ?? object(usage.inputTokenDetails).cacheReadTokens);
+}
+
 // A partial report is a lower bound, independent of retry eligibility.
-export function failureUsage(error: unknown) {
+export function failureUsage(error: unknown): ModelUsage {
   const outer = object(error);
   const usage = object(outer.usage ?? object(outer.data).usage);
   const inputTokens = tokenCount(usage.input_tokens ?? usage.prompt_tokens ?? usage.inputTokens);
   const outputTokens = tokenCount(usage.output_tokens ?? usage.completion_tokens ?? usage.outputTokens);
+  const cachedInputTokens = cachedTokens(usage);
   const total = tokenCount(usage.total_tokens ?? usage.totalTokens);
   const tokens = total ?? (inputTokens ?? 0) + (outputTokens ?? 0);
   const cost = reportedCost(usage.cost);
@@ -43,6 +50,7 @@ export function failureUsage(error: unknown) {
       (inputTokens === undefined || outputTokens === undefined) && { usageStatus: 'unknown' as const }),
     tokens,
     ...(inputTokens !== undefined && { inputTokens }),
+    ...(cachedInputTokens !== undefined && { cachedInputTokens }),
     ...(outputTokens !== undefined && { outputTokens }),
     ...(cost !== undefined && { cost }),
   };

@@ -1,18 +1,14 @@
 import { expect, it } from 'vitest';
-import { aiSdkUsage, fromAiSdkResult, toAiSdkTools, toModelMessages } from './messages.js';
+import { aiSdkUsage, fromAiSdkResult, offerOnly, toModelMessages } from './messages.js';
 import type { Item } from '../../loop/turn.js';
 
-it('toAiSdkTools wraps definitions as emit-only tools', () => {
-  const tools = toAiSdkTools([
-    {
-      name: 'lookup',
-      description: 'Read records',
-      parameters: { type: 'object', properties: { q: { type: 'string' } } },
-    },
-  ]);
-  expect(Object.keys(tools)).toEqual(['lookup']);
-  expect(tools['lookup']!.description).toBe('Read records');
-  expect(tools['lookup']!.execute).toBeUndefined();
+it('presents definitions as emit-only tools', () => {
+  const lookup = offerOnly({
+    description: 'Read records',
+    parameters: { type: 'object', properties: { q: { type: 'string' } } },
+  });
+  expect(lookup.description).toBe('Read records');
+  expect(lookup.execute).toBeUndefined();
 });
 
 it('fromAiSdkResult maps calls, answers, and empty responses', async () => {
@@ -337,7 +333,7 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
   const { MockLanguageModelV3 } = await import('ai/test');
   const { z } = await import('zod');
   const { createModelAssistant } = await import('../../agent/model-session.js');
-  const { tool } = await import('ai');
+  const { tool } = await import('../../tools/registry.js');
   const usage: number[] = [];
   const model = new MockLanguageModelV3({
     doGenerate: async ({ prompt }) => {
@@ -357,7 +353,7 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
   });
   const session = createModelAssistant({
     model,
-    tools: { lookup: tool({ description: 'lookup', inputSchema: z.strictObject({}), execute: async () => 7 }) },
+    tools: { lookup: tool({ kind: 'read', description: 'lookup', inputSchema: z.strictObject({}), execute: async () => 7 }) },
     onUsage: (tokens) => usage.push(tokens),
   }).open();
   expect(await session.send('read')).toBe('done');
@@ -377,6 +373,7 @@ it('reads generation cost from OpenRouter without treating an absent cost as zer
   expect(aiSdkUsage('test', { totalUsage, providerMetadata })).toEqual({
     model: 'test',
     inputTokens: 4,
+    cachedInputTokens: 0,
     outputTokens: 3,
     tokens: 7,
     cost: 0.04,

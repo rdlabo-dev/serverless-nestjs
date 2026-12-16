@@ -74,7 +74,8 @@ function fixed(base, model, events, wire) {
 }
 
 const engines = {
-  core: ({ question, signal, ...options }, onRejected) => createAgent({
+  core: ({ question, signal, provider, ...options }, onRejected) => createAgent({
+    model: provider,
     ...options,
     onEvent(event) {
       if (event.type === 'tool.rejected' && event.reason !== 'review_rejected' && event.reason !== 'budget_exceeded')

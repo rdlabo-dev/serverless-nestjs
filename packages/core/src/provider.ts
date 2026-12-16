@@ -1,3 +1,5 @@
+import { automaticClassification, modelDecisions } from './routing/model-decisions.js';
+import { chatCompletions } from './providers/chat-completions.js';
 import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
 
 export interface ModelCapabilities {
@@ -9,7 +11,7 @@ export interface ProviderOptions<Id extends string> {
   readonly models: Id | Readonly<Record<Tier, Id>>;
   readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
   readonly generate: StructuredTransport;
-  readonly decide: JevDecision;
+  readonly decide?: JevDecision;
 }
 
 export interface DirectProvider<Id extends string> {
@@ -19,9 +21,13 @@ export interface DirectProvider<Id extends string> {
 
 /** Connect a model service to the built-in reviewed tool loop. */
 export function defineProvider<const Id extends string>(options: ProviderOptions<Id>): DirectProvider<Id> {
+  return connect(options);
+}
+
+function connect<Id extends string>(options: ProviderOptions<Id>, decisionModel?: string): DirectProvider<Id> {
   const { models, capabilities, decide, generate } = options;
-  if (typeof decide !== 'function' || typeof generate !== 'function')
-    throw new TypeError('A provider needs decide and generate');
+  if ((decide !== undefined && typeof decide !== 'function') || typeof generate !== 'function')
+    throw new TypeError('Expected provider functions');
   const configured = typeof models === 'string' ? { routine: models, reasoning: models, advanced: models } : models;
   const eligible = new Map<string, boolean>();
   // Even a text-only answer uses a terminal tool. Promote unsupported tiers
@@ -52,10 +58,30 @@ export function defineProvider<const Id extends string>(options: ProviderOptions
       const mid = limited(selected.reasoning, top);
       const low = limited(selected.routine, mid);
       const limitedModels = top && mid && low ? { routine: low, reasoning: mid, advanced: top } : undefined;
-      return { jev: decide, transport: generate, ...(limitedModels && { limitedModels }) };
+      return {
+        [automaticClassification]: decide === undefined,
+        jev: decide ?? modelDecisions(generate, decisionModel ?? selected.routine),
+        transport: generate,
+        ...(limitedModels && { limitedModels }),
+      };
     },
     {
       models: Object.freeze({ routine, reasoning, advanced }),
     },
   );
+}
+
+/** Direct Chat Completions connection with independent routing and review requests. */
+export function openAICompatible<const Id extends string>(options: {
+  baseURL: string;
+  apiKey: string;
+  model: Id;
+  reviewer?: string;
+}): DirectProvider<Id> {
+  const { model } = options;
+  return connect<Id>({
+    models: model,
+    capabilities: { [model]: { tools: true, maxOutputTokens: true } } as Record<Id, ModelCapabilities>,
+    generate: chatCompletions(options),
+  }, options.reviewer);
 }
