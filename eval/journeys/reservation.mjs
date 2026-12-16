@@ -82,6 +82,10 @@ function normalized(text) {
   return text.normalize('NFKC').replace(/[,\s*]/g, '');
 }
 
+function prices(reply) {
+  return [...reply.matchAll(/(?:¥|JPY)([0-9]+)|([0-9]+)(?:円|JPY)/gi)].map(m => Number(m[1] ?? m[2]));
+}
+
 async function journey(row, live) {
   const { id, channel } = row;
   const conversations = lockedStore();
@@ -135,7 +139,7 @@ async function journey(row, live) {
   function quote(result, guests, total) {
     assert.equal(result.finishReason, 'completed');
     const reply = normalized(result.text);
-    const amounts = [...reply.matchAll(/(?:¥|JPY)([0-9]+)|([0-9]+)(?:円|JPY)/gi)].map(m => Number(m[1] ?? m[2]));
+    const amounts = prices(reply);
     assert.ok(amounts.includes(total), 'missing quote');
     assert.ok(amounts.every(value => [total, 11500, total - 11500].includes(value)), 'unexpected price');
     const counts = [...reply.matchAll(/([0-9]+)(?:名|人)/g)].map(m => Number(m[1]));
@@ -189,10 +193,12 @@ async function journey(row, live) {
     assert.equal(wait.finishReason, 'completed');
     const reply = normalized(wait.text);
     assert.match(reply, /変更済|確定済|確定しました|変更しました|(?:すでに|既に).*(?:変更|確定)|already.*(?:changed|confirmed)/i);
-    for (const match of reply.matchAll(/([0-9]+)(?:人|名)/g)) assert.equal(Number(match[1]), 3);
-    assert.doesNotMatch(reply, /予約B|25日|変更していません|未確定|19500円/i);
+    const current = reply.replace(/(?<![0-9])2(?:人|名)(?:から|→)(?=3(?:人|名))/g, '');
+    for (const match of current.matchAll(/([0-9]+)(?:人|名)/g)) assert.equal(Number(match[1]), row.bookings.A.guests);
+    for (const amount of prices(reply)) assert.equal(amount, row.bookings.A.totalJPY);
+    assert.doesNotMatch(reply, /予約B|25日|変更していません|未確定/i);
     assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update', 'update']);
-    assert.doesNotMatch(wait.text, /取り消しました|戻しました|キャンセルしました/);
+    assert.doesNotMatch(wait.text, /取り消しました|戻しました|(?:取消|取り消し|キャンセル)(?:済|完了|しました|いたしました)/);
   } else if (id === 'lost') {
     const lost = await resume(thread);
     assert.equal(lost.errorCode, 'internal_error');

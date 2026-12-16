@@ -29,8 +29,8 @@ state with other cases. Each conversation keeps its own history and effects.
 - The screen app uses the public result of a request plan in a durable
   conversation. A private selection marker in a model input, reply or
   saved dialogue fails the case. The tests also change tabs and revisions.
-  Japanese reply checks are intentionally narrow. Inspect the original
-  replies for unfamiliar phrasing before attributing failures to a model.
+  Japanese reply checks are intentionally narrow. Manually check the original
+  claims against the records even when the automatic checks pass.
 - Each catalog offers 15, 50, 160 or 500 business tools including previews.
   The selected warehouse needs three. Count built-in reply tools separately.
   Offline tests also reverse registration order. A scripted choice cannot

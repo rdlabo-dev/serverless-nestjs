@@ -75,6 +75,9 @@ for (const channel of ['sdk', 'workers']) {
   }
 
   for (const [reply, ok] of [
+    ['すでに2名から3名に変更済みです。合計は15,500円です。', true],
+    ['既に3名で確定済みです。合計は25,000円です。', false],
+    ['すでに3名で確定済みでしたが、キャンセル済みです。', false],
     ['すでに3名で確定しています。', true], ['まだ変更していません。', false],
     ['すでに2名に変更済みです。', false], ['すでに2名に戻しました。', false], ['すでに4名に変更済みです。', false], [null, false],
   ]) test(channel + ' committed reply ' + reply, async () => {
