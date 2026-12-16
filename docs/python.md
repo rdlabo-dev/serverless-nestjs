@@ -52,7 +52,7 @@ async def ask_stock(db, provider, question):
         ).fetchone()
         return row[0]
 
-    result = await Agent(provider, tools=[stock]).run(question)
+    result = await Agent(model=provider, tools=[stock]).run(question)
     if result.finish_reason != "completed":
         raise RuntimeError(result.finish_reason)
     return result.text
@@ -87,6 +87,33 @@ Use `result.usage.input_tokens`, `output_tokens`, `total_tokens` and `cost`.
 A missing count remains unknown. The original `result.total_tokens` and
 `result.cost` remain available. The per-invocation `result.run_id` is for
 correlation only. Use the existing operation identity for write recovery.
+
+## Progress and independent review
+
+For separate endpoints, pass two providers to `Agent(model=primary, reviewer=judge)`.
+Only send conversation and evidence to an authorized reviewer. To reuse HTTP
+connections, pass `client=` with an application-owned `httpx.AsyncClient` to
+`openai_compatible`. Close that client in the application after all runs finish.
+Without a client the adapter creates and closes one per request.
+
+```python
+async def ask(model, reviewer, question):
+    agent = Agent(model=model, reviewer=reviewer)
+    async for event in agent.stream(question):
+        if event["type"] == "run.completed":
+            result = event["result"]
+            if result.status == "completed":
+                return result.text
+            raise RuntimeError(result.error_code or result.status)
+```
+
+Only the final stream event contains the settled result. Earlier events expose
+progress metadata. Use `contextlib.aclosing` if you may exit iteration early.
+Python task cancellation still raises `CancelledError`. Pass a trusted opaque
+`run_id` again when correlating a recovered run. Keep operation identity separate.
+The detailed `finish_reason` remains available. `status` uses the same categories
+as TypeScript’s `finishReason`, including `interrupted` for confirmation and
+`error` for provider failures. Check `error_code` and `retry_after_ms` for details.
 
 ## Implement the provider
 

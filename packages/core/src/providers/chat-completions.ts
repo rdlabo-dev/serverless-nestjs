@@ -47,11 +47,11 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
       signal?.throwIfAborted();
       if (!response.ok || body.error) {
         return providerFailure({ ...body, status: response.status, headers: response.headers })
-          ?? { status: 'unavailable', ...failureUsage(body) };
+          ?? { status: 'unavailable', reason: 'unavailable', ...failureUsage(body) };
       }
     } catch (error) {
       signal?.throwIfAborted();
-      return providerFailure(error) ?? { status: 'unavailable', ...failureUsage(error) };
+      return providerFailure(error) ?? { status: 'unavailable', reason: 'unavailable', ...failureUsage(error) };
     }
     const usage = {
       ...failureUsage(body),
@@ -60,7 +60,7 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
     const choice = object(Array.isArray(body.choices) && body.choices.length === 1 && body.choices[0]);
     const raw = object(choice.message).tool_calls;
     if (choice.finish_reason !== 'tool_calls' || !Array.isArray(raw) || !raw.length)
-      return { status: 'unavailable', ...usage };
+      return { status: 'unavailable', reason: 'invalid_response', ...usage };
     if (raw.length > maxParallelReads)
       return { status: 'calls', ...usage, calls: [], rejection: 'multiple_calls' };
     try {

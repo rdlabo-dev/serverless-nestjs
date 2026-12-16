@@ -207,7 +207,7 @@ class Agent:
         finally:
             if not task.done():
                 task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+            await asyncio.gather(task, return_exceptions=True)
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
                   max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result:

@@ -421,7 +421,7 @@ it('passes HTTP denials through before inference and settles failed turns withou
   expect(load).toHaveBeenCalledOnce();
   expect(h.decide).not.toHaveBeenCalled();
   expect(settle).not.toHaveBeenCalled();
-  expect((await assistant.run('hi', { scope: ['local'] })).usage.totalTokens).toBe(9);
+  expect((await assistant.run('hi', { scope: ['local'] })).usage.totalTokens).toBeNull();
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
   expect(save).not.toHaveBeenCalled();
 });
@@ -832,13 +832,12 @@ it('settles missing reviews without saving fallback text across HTTP and threads
   const h = setup(['draft', 'draft', 'draft']);
   const save = vi.fn(async () => {});
   const settle = vi.fn(async () => {});
+  const offline = openRouterJev({ create: async () => { throw Error('offline'); } });
+  const jev: JevDecision = (input) =>
+    input.questions.review ? offline(input) : h.decide(input);
   const options = {
     models: h.models,
-    jev: openRouterJev({
-      create: async () => {
-        throw Error('offline');
-      },
-    }),
+    jev,
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   };
   const assistant = createAgent({ ...options, storage: { conversations: { load: async () => undefined, save } } });
@@ -848,7 +847,7 @@ it('settles missing reviews without saving fallback text across HTTP and threads
   expect((await assistant.startThread({ scope: ['local'] }).run('hello')).errorCode).toBe('unavailable');
   expect(save).not.toHaveBeenCalled();
   expect(settle).toHaveBeenCalledTimes(2);
-  expect(settle).toHaveBeenCalledWith(expect.objectContaining({ totalTokens: 7 }));
+  expect(settle).toHaveBeenCalledWith(expect.objectContaining({ totalTokens: 9 }));
 });
 
 it.each(['catalog', 'wrapped', 'explicit read', 'tools'])(

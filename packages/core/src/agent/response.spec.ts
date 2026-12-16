@@ -464,7 +464,7 @@ it('keeps the complete oversized turn until every summary fragment passes review
 });
 
 it.each([-5, NaN, Infinity, 0.5])(
-  'stops on invalid classifier usage %s and releases the reservation',
+  'stops on invalid classifier usage %s and blocks a new reservation',
   async (tokens) => {
     const { createStructuredAgent } = await import('../structured.js');
     const transport = vi.fn<StructuredTransport>(async () => ({
@@ -483,7 +483,9 @@ it.each([-5, NaN, Infinity, 0.5])(
     expect(failed.usage.totalTokens).toBe(0);
     expect(transport).not.toHaveBeenCalled();
     const next = await assistant.ask('retry');
-    expect(next.budget).toEqual({ limitTokens: 5, usedTokens: 3, remainingTokens: 2 });
+    expect(next.reply).toMatchObject({ status: 429 });
+    expect(decide).toHaveBeenCalledOnce();
+    expect(transport).not.toHaveBeenCalled();
   },
 );
 
