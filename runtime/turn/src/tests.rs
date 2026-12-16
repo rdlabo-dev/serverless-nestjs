@@ -958,3 +958,16 @@ fn new_evidence_or_steering_allows_a_fresh_review() {
     assert!(!flow.repeated_retry(Some(1)));
     assert!(flow.rejected.is_empty());
 }
+
+#[test]
+fn an_older_argument_rejection_does_not_reclassify_a_later_reply() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    for (sku, verdict) in [("red", "arguments"), ("blue", "clarify")] {
+        turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":sku}}]}))
+            .unwrap();
+        turn.advance(json!(verdict)).unwrap();
+    }
+    let request = turn.advance(json!({"text":"Which one?"})).unwrap();
+    assert_eq!(request["rubric"], PROMPTS.rubric("answer", false));
+}

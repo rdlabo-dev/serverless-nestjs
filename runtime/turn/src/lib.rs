@@ -132,6 +132,7 @@ pub struct Turn {
     correction: Option<String>,
     rejected_step: bool,
     required_reply: Option<Reply>,
+    retry_question: bool,
     snapshots: snapshot::Snapshots,
     dialogue: Option<dialogue::Dialogue>,
 }
@@ -240,15 +241,17 @@ impl Turn {
         verdict: &Value,
         rejected: Option<(&Call, Kind)>,
     ) -> Result<Value, &'static str> {
-        let mut verdict = verdict.as_str();
-        if verdict == Some("retry") {
-            let operation = rejected
-                .filter(|(_, kind)| *kind != Kind::Read)
-                .map(|(call, _)| call.clone());
-            if self.flow.repeated_retry(operation) {
-                verdict = Some("clarify");
-            }
-        }
+        self.retry_question = verdict == "retry"
+            && self.flow.repeated_retry(
+                rejected
+                    .filter(|(_, kind)| *kind != Kind::Read)
+                    .map(|(call, _)| call.clone()),
+            );
+        let verdict = if self.retry_question {
+            Some("clarify")
+        } else {
+            verdict.as_str()
+        };
         let event = match verdict {
             Some("clarify") => {
                 self.required_reply = Some(Reply::Question);
@@ -329,9 +332,7 @@ impl Turn {
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
                 // A repeated rejected call forces a question even on a text-only transport.
                 let reply = match self.correction.as_deref() {
-                    Some("clarify") if !self.flow.rejected.is_empty() => {
-                        reply.or(self.required_reply)
-                    }
+                    Some("clarify") if self.retry_question => reply.or(self.required_reply),
                     Some("retry") => reply.or(self.required_reply),
                     _ => reply,
                 };
@@ -763,6 +764,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         correction: None,
         rejected_step: false,
         required_reply: None,
+        retry_question: false,
         snapshots: Default::default(),
         dialogue: None,
     })
