@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 pub(super) struct Operation {
     pub id: String,
     pub question: String,
+    budget_scope: Option<String>,
 }
 
 pub(super) fn valid_preview(value: &Value) -> bool {
@@ -89,6 +90,9 @@ impl Turn {
             Some(op) => {
                 let mut record =
                     json!({"operation":op.id,"question":op.question,"state":state,"call":call});
+                if let Some(scope) = &op.budget_scope {
+                    record["budgetScope"] = json!(scope);
+                }
                 if let Some(version) = &self.tool(call).contract_version {
                     record["contractVersion"] = json!(version);
                 }
@@ -145,7 +149,10 @@ impl Turn {
             if recovery != "reconcile" {
                 return conflict;
             }
-        } else if saved.get("state").is_some() || saved.get("operation").is_some() {
+        } else if saved.get("state").is_some()
+            || saved.get("operation").is_some()
+            || saved.get("budgetScope").is_some()
+        {
             return conflict;
         }
         self.phase = Phase::Reconcile;
@@ -153,12 +160,19 @@ impl Turn {
     }
 
     pub(super) fn bind(&mut self, id: String, journal: &Journal) -> Result<(), &'static str> {
-        if !has_text(&id) || !has_text(&journal.question) {
+        if !has_text(&id)
+            || !has_text(&journal.question)
+            || journal
+                .budget_scope
+                .as_deref()
+                .is_some_and(|s| !has_text(s))
+        {
             return Err("invalid operation");
         }
         self.operation = Some(Operation {
             id,
             question: journal.question.clone(),
+            budget_scope: journal.budget_scope.clone(),
         });
         Ok(())
     }

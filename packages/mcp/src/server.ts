@@ -52,6 +52,16 @@ export function createMcpServer<T extends PortableTools, C extends object>(
   }
   return buildServer(options);
 }
+function validAccess({ context, permissions, allowedTools }: {
+  context: unknown;
+  permissions?: readonly string[];
+  allowedTools?: readonly string[];
+}, bearer: boolean) {
+  return !!context && typeof context === 'object' && (permissions === undefined
+    ? !bearer && Array.isArray(allowedTools)
+    : Array.isArray(permissions) && allowedTools === undefined);
+}
+
 function buildServer<T extends PortableTools>(
   options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
 ) {
@@ -83,19 +93,11 @@ function buildServer<T extends PortableTools>(
       // When configured, only the authenticator may supply a grant.
       const access = auth ? await auth.authenticate(request) : supplied;
       if (access instanceof Response) return access;
-      if (!access) return new Response('Forbidden', { status: 403 });
+      if (!access || !validAccess(access, !!auth)) return new Response('Forbidden', { status: 403 });
       const { context, consumeApproval } = access;
       const calendar = { timeZone, ...access.calendar };
       const permissions = access.permissions;
       const names = 'allowedTools' in access ? access.allowedTools : undefined;
-      if (
-        !context ||
-        typeof context !== 'object' ||
-        (permissions === undefined
-          ? auth || !Array.isArray(names)
-          : !Array.isArray(permissions) || names !== undefined)
-      )
-        return new Response('Forbidden', { status: 403 });
       const grants = permissions && [...permissions];
       const visible = catalog.filter(
         ({ tool, permits }) =>
@@ -119,7 +121,7 @@ function buildServer<T extends PortableTools>(
               consumeApproval,
               reauthorize: auth && (async () => {
                 const current = await auth.authenticate(request);
-                if (current instanceof Response || !operation.permits(current.permissions))
+                if (current instanceof Response || !validAccess(current, true) || !operation.permits(current.permissions))
                   throw new Error('Tool permission revoked');
               }),
               abortSignal,

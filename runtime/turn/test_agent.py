@@ -297,6 +297,133 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await Agent(script, tools=[page]).run("red")
         self.assertEqual(result.text, "fresh")
 
+    async def test_versioned_reservation_journal(self):
+        import sqlite3
+        fixture = Path(__file__).resolve().parents[2] / "test/fixtures/tool-contract/approval.v1.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        proposal = call(data["tool"], **data["input"])
+        initial = data["initialPreview"]
+        facts = {"authorized": True, "valid": True, "revision": initial["revision"]}
+        db = sqlite3.connect(":memory:", isolation_level=None)
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE reservations(id TEXT PRIMARY KEY, guests INTEGER, revision TEXT, receipt TEXT UNIQUE)")
+
+        class Journal:
+            saved = None
+            preview_result = initial
+
+            def load(self):
+                return self.saved
+
+            def pending(self, record):
+                self.saved = record
+                return True
+
+            def preview(self, name, args):
+                return self.preview_result
+
+            def claim(self, record):
+                if mode == "revoked" or self.saved != {**record, "state": "pending"}:
+                    return False
+                self.saved = record
+                if mode == "cancel":
+                    asyncio.current_task().cancel()
+                return {"claimed": record, **facts}
+
+            def reconcile(self, action):
+                row = db.execute("SELECT guests FROM reservations WHERE receipt=?", (self.saved["operation"],)).fetchone()
+                return {"status": "completed", "text": str(row[0])} if row else {"status": "unknown"}
+
+        def updateReservation(reservationId: str, guests: int, *, expected_version: str):
+            executions.append((reservationId, guests, expected_version))
+            changed = db.execute("UPDATE reservations SET guests=?, revision='v3', receipt=? "
+                                 "WHERE id=? AND revision=? AND receipt IS NULL",
+                                 (guests, operation, reservationId, expected_version))
+            if not changed.rowcount:
+                return {"status": "version_conflict"}
+            if mode == "lost":
+                raise ConnectionError("lost after commit")
+            return "Updated"
+
+        def approve(pending):
+            self.assertEqual(pending, journal.saved)
+            if mode == "tamper":
+                pending["call"]["args"]["guests"] += 1
+            return {"approved": pending, **facts}
+
+        config = {"actions": [updateReservation], "contract_version": "1"}
+        class ReservationModel(Script):
+            def generate(self, question, *, tools, **kwargs):
+                params = tools[data["tool"]]["parameters"]
+                assert set(params["properties"]) == set(data["input"])
+                return Metered({"calls": [proposal]}, 1, {"cost": 0.01})
+
+        async def reject_budget_changes(agent):
+            other = Account()
+            other.scope = "another-shop"
+            saved = json.dumps(journal.saved)
+            for account in (None, other):
+                result = await agent.run("book", **{**options, "budget": account})
+                self.assertEqual(result.finish_reason, "thread_conflict")
+                self.assertEqual(json.dumps(journal.saved), saved)
+            self.assertIsNone(other.snapshot)
+
+        for case in [*data["cases"], *({"id": mode} for mode in ("revoked", "cancel", "tamper", "lost"))]:
+            mode = case["id"]
+            with self.subTest(case=mode):
+                operation = "booking-" + mode
+                journal = Journal()
+                options = {"journal": journal, "operation": operation}
+                executions = []
+                db.execute("INSERT OR REPLACE INTO reservations VALUES ('123', 2, ?, NULL)", (initial["revision"],))
+                first = Agent(ReservationModel(verdict=Metered("accept", 1, {"cost": 0.01})), **config)
+                if mode == "lost":
+                    account = Account()
+                    with self.assertRaisesRegex(ValueError, "scope"):
+                        await first.run("book", budget=account, **options)
+                    self.assertIsNone(account.snapshot)
+                    account.scope = "shop"
+                    options["budget"] = account
+                self.assertEqual((await first.run("book", **options)).status, "interrupted")
+                self.assertEqual(journal.saved["previewResult"], initial)
+                journal.preview_result = case.get("resumedPreview", initial)
+                if "versionAtWrite" in case:
+                    db.execute("UPDATE reservations SET revision=?", (case["versionAtWrite"],))
+                resumed = Agent(None, approve=approve, **config)
+                if mode == "cancel":
+                    with self.assertRaises(asyncio.CancelledError):
+                        await asyncio.create_task(resumed.run("book", **options))
+                    self.assertEqual((await resumed.run("book", **options)).finish_reason, "thread_conflict")
+                elif mode == "lost":
+                    self.assertEqual(journal.saved["budgetScope"], "shop")
+                    await reject_budget_changes(resumed)
+                    correction = Steering(["cancel"])
+                    saved = json.dumps(journal.saved)
+                    ledger = json.dumps(account.snapshot)
+                    stopped = await resumed.run("book", steering=correction, **options)
+                    self.assertEqual(stopped.finish_reason, "thread_conflict")
+                    self.assertEqual(correction, ["cancel"])
+                    self.assertEqual(json.dumps(journal.saved), saved)
+                    self.assertEqual(json.dumps(account.snapshot), ledger)
+                    self.assertEqual(executions, [])
+                    with self.assertRaises(ConnectionError):
+                        await resumed.run("book", **options)
+                    self.assertEqual(journal.saved["budgetScope"], "shop")
+                    await reject_budget_changes(resumed)
+                    self.assertEqual((await resumed.run("book", **options)).text, "4")
+                else:
+                    result = await resumed.run("book", **options)
+                    if mode == "revoked":
+                        self.assertEqual(result.finish_reason, "thread_conflict")
+                    else:
+                        renew = case.get("expected", {}).get("requiresNewApproval", True)
+                        self.assertEqual(result.status, "interrupted" if renew else "completed")
+                expected = case.get("expected", {})
+                self.assertEqual(executions, [("123", 4, "v1")] * expected.get("executionCount", int(mode == "lost")))
+                guests, receipt = db.execute("SELECT guests, receipt FROM reservations").fetchone()
+                self.assertEqual((guests, receipt), (4, operation) if expected.get("writeCount", mode == "lost")
+                                 else (2, None))
+
     async def test_resume_authorizes_exact_saved_action_and_losing_claim_stops(self):
         writes = []
 

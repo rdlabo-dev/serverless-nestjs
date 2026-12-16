@@ -107,10 +107,15 @@ def _schema(hint, parents=()):
     raise TypeError(f"Unsupported tool parameter: {hint!r}")
 
 
-def _describe(fn, kind):
+def _describe(fn, kind, versioned=False):
     hints = get_type_hints(fn)
     fields, required = {}, []
-    for name, param in inspect.signature(fn).parameters.items():
+    parameters = dict(inspect.signature(fn).parameters)
+    if versioned:
+        version = parameters.pop("expected_version", None)
+        if version is None or version.kind != version.KEYWORD_ONLY:
+            raise TypeError(f"{fn.__name__} must accept keyword-only expected_version")
+    for name, param in parameters.items():
         hint = hints.get(name)
         if param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
             raise TypeError(f"{fn.__name__}.{name} must be a keyword")
@@ -162,24 +167,30 @@ def _visible(history, plan):
 class Agent:
     """Register typed reads in tools and writes in actions. Each run owns its turn."""
 
-    def __init__(self, model, *, reviewer=None, tools=(), actions=(), approve=None):
+    def __init__(self, model, *, reviewer=None, tools=(), actions=(), approve=None, contract_version=None):
+        if contract_version is not None and (not isinstance(contract_version, str) or not contract_version.strip()):
+            raise ValueError("Expected a nonempty contract version")
+        self._versioned = contract_version is not None
         self._model = model
         self._reviewer = model if reviewer is None else reviewer
         self._approve = approve
         self._handlers = {}
         self._tools = {}
+        catalog = []
         for kind, functions in (("read", tools), ("action", actions)):
             for fn in functions:
                 name = fn.__name__
                 if name in self._handlers:
                     raise ValueError(f"Duplicate tool: {name}")
-                self._tools[name] = _describe(fn, kind)
+                versioned = kind == "action" and self._versioned
+                tool = _describe(fn, kind, versioned)
+                self._tools[name] = tool
                 self._handlers[name] = fn
-
-        self._catalog = json.dumps([
-            {"name": name, "kind": tool["kind"], "parameters": tool["parameters"]}
-            for name, tool in self._tools.items()
-        ])
+                entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
+                if versioned:
+                    entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
+                catalog.append(entry)
+        self._catalog = json.dumps(catalog)
 
     async def stream(self, question: str, **options):
         """Progress only until the final, settled Result. Closing cancels unfinished work."""
@@ -229,6 +240,11 @@ class Agent:
 
         if callable(routing) and not turn.can_classify():
             routing = None
+        budget_scope = None
+        if self._versioned and budget is not None:
+            budget_scope = getattr(budget, "scope", None)
+            if not isinstance(budget_scope, str) or not budget_scope.strip():
+                raise ValueError("Versioned actions require a nonempty budget.scope")
         saved = await _invoke(journal.load) if journal is not None else None
         grant = None
         active = {}
@@ -246,7 +262,7 @@ class Agent:
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
             return await self._drive(turn, publish, question, routing, journal, saved, prior,
-                                     grant, active, operation, steering, run_id)
+                                     grant, active, operation, steering, run_id, budget_scope)
         except BaseException as error:
             await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
             raise
@@ -265,7 +281,7 @@ class Agent:
                     raise cancelled
 
     async def _drive(self, turn, publish, question, routing, journal, saved, prior,
-                     grant, active, operation, steering, run_id):
+                     grant, active, operation, steering, run_id, budget_scope):
         history = []
         request = {}
         counts = {"inputTokens": 0, "outputTokens": 0}
@@ -310,6 +326,8 @@ class Agent:
             usage["operation"] = operation
         if journal is not None:
             usage["journal"] = {"question": question, "saved": saved}
+            if budget_scope is not None:
+                usage["journal"]["budgetScope"] = budget_scope
         while True:
             # Deliver pending cancellation before claiming or dispatching work,
             # even when the preceding callback was synchronous.
@@ -368,6 +386,11 @@ class Agent:
                 )
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
+            elif "preview" in request:
+                call = request["preview"]
+                response = await _invoke(journal.preview, call["name"], call["args"])
+            elif "approve" in request and "pending" in request:
+                response = self._approve is not None and await _invoke(self._approve, request["pending"])
             elif "approve" in request:
                 call = request["approve"]
                 response = self._approve is not None and await _invoke(
@@ -377,12 +400,16 @@ class Agent:
                 if operation is None:
                     response = await _invoke(journal.claim, question, request["claim"]) is True
                 else:
-                    response = await _invoke(journal.claim, request["claim"]) is True
+                    versioned = "contractVersion" in request["claim"]
+                    claimed = await _invoke(journal.claim, request["claim"])
+                    response = claimed if versioned else claimed is True
             elif "reconcile" in request:
                 response = await _invoke(journal.reconcile, request["reconcile"])
             elif "execute" in request:
                 async def execute(call):
                     name = call["name"]
+                    if "expectedVersion" in request:
+                        return await _invoke(self._handlers[name], expected_version=request["expectedVersion"], **call["args"])
                     result = await _invoke(self._handlers[name], **call["args"])
                     return deepcopy(result) if self._tools[name]["kind"] == "read" else result
 
@@ -392,6 +419,8 @@ class Agent:
                 for result in response:
                     if isinstance(result, BaseException):
                         raise result
+                if "expectedVersion" in request and isinstance(response[0], dict):
+                    response = response[0]
                 if request.get("steerable"):
                     usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
             elif "complete" in request:
