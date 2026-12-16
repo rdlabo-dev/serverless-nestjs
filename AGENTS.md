@@ -2,12 +2,25 @@
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 
+## Product principles
+
+Start with what a person wants to achieve in an existing app. The same
+operation may be available through its UI, an in-app agent or MCP.
+
+1. **Preserve intent.** Distinguish asking, exploring, drafting and committing. Permission to act does not establish a request to act. Apply corrections before continuing.
+2. **Keep the app authoritative.** The host establishes identity, access and business facts. Recheck mutable conditions when committing a change.
+3. **Make consequences understandable.** Before a consequential change, show the target, effects and material tradeoffs to the person deciding. A model verdict cannot grant human approval.
+4. **Preserve user control.** Support clarification, correction, refusal and handoff to the app. Distinguish stopping pending work, recovering an uncertain outcome and undoing a completed write.
+5. **Share capabilities, minimize disclosure.** Decide independently what each caller can invoke and which fields each recipient may see. Include model inputs, saved history and external clients.
+6. **Verify outcomes.** Check the user's constraints against application facts or receipts. A completed run alone proves no business outcome. Resolve uncertain writes before retrying.
+7. **Keep the simple path simple.** Start with one existing function. People who do not need a feature should not have to learn or configure it.
+8. **Optimize for the whole goal.** Count retries, reviews, confirmations and recovery. Preserve safety and task success before reducing user effort, latency or cost.
+
 ## Design
 
 - Keep a turn easy to follow from the user request to the result. A contributor should be able to find where a tool is authorized, executed and stopped without tracing a second implementation.
 - Keep Core and its public API small. Before adding a concept, export or tuning option, identify a consumer requirement and explain why existing APIs cannot meet it.
 - Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.
-- Leave business rules and application permissions with the host.
 - Share execution policy across providers and language bindings. Derive state from existing facts whenever possible.
 - Implement portable decisions once in the [shared Rust turn core](runtime/turn/BOUNDARIES.md). Keep native I/O in the bindings. During the next release migration, test each consumer against the published TypeScript behavior before switching it over.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
@@ -23,7 +36,8 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 
 ## Evaluation
 
-- Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons.
+- Start behavior changes with a [user journey](eval/user-journeys.md). Record the expected outcome, forbidden effects and evidence before proposing a new mechanism.
+- Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons. Unexpected writes or disclosure fail the case regardless of average scores.
 - Separate scripted replay from live measurements. Use synthetic fixtures and keep paid calls opt-in.
 - Compare quality, latency and cost together for routing changes. Establish a measured baseline before setting thresholds.
 - Prefer the simplest implementation that preserves measured quality, including in evaluation code. Require a concrete improvement before adding complexity.
@@ -32,9 +46,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
 
 ## Agent experience
 
-- Keep setup simple for developers and complete the user's task with minimal intervention. Preserve working journeys when changing runtimes.
+- Preserve working journeys when changing runtimes.
 - Let the model choose the next step within authorized capabilities.
-- Apply new user input before continuing an outdated plan.
 - Preserve completed side effects across retries and corrections.
 - Ask only for information or decisions the agent cannot obtain.
-- Test complete user journeys, including corrections and recovery.
