@@ -173,9 +173,9 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
   lookup: (args: ArgumentsOf<S>, options: ToolContext<unknown>) => Facts | Promise<Facts>,
   io: SchemaView = 'model',
 ): ReadTool & { name: Name } {
-  function read(args: ArgumentsOf<S>, options: ToolContext<unknown>) {
+  function read(args: ArgumentsOf<S>, { options, snapshot }: { options: ToolContext<unknown>; snapshot: boolean }) {
     const value = lookup(args, options);
-    if (io !== 'model') return value;
+    if (!snapshot) return value;
     // Snapshot synchronous results before a sibling read can reuse the same object.
     return value instanceof Promise ? value.then(wireValue) : wireValue(value);
   }
@@ -189,7 +189,10 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
       if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
       return true;
     },
-    read: (call, ctx) => execute(call, executionContext(ctx)),
+    read: (call, ctx) => execute(call, {
+      options: executionContext(ctx),
+      snapshot: io === 'model' && agentInput(call) !== undefined,
+    }),
   };
 }
 
