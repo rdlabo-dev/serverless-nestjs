@@ -1,6 +1,11 @@
 # Define tools that share a scope
 
-[Developer guide](README.md)
+[Developer guide](README.md) · [Migrate existing tools](tool-migration.md)
+
+Define the operation once with Core. For a protected catalog, register
+`{ tool: operation, permissions: ['inventory.read'] }` under its public
+name. All listed permissions must be current. A lookup can run without
+approval. A write must declare [its approval policy](confirmation.md).
 
 For a normal conversation with the protected `stock` tool below, pass `auth` to
 `createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.

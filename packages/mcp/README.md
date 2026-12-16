@@ -144,3 +144,8 @@ If an action throws after dispatch, check for `isError` and
 `structuredContent.status === 'outcome_unknown'`. Check the business operation
 before retrying, including when a connection drops without a response.
 Approval failures before dispatch do not carry this status.
+
+## Upgrading tools
+
+Use the same portable tool definitions as chat. A host can consume an exact approval on the authenticated request.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

@@ -394,3 +394,8 @@ For custom stores, keep `get` and `list(owner)` limited to live records.
 Only `list(owner, true)` may include recently expired personal tokens.
 An optional `recordTokenUse(id, at)` receives the token ID and a Unix timestamp
 in milliseconds. Preserve the latest timestamp if requests finish out of order.
+
+## Upgrading tools
+
+Keep identity and tenant scope stable on resume. Refresh all grants before dispatch.
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).

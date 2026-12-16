@@ -90,6 +90,10 @@ and coordinate writers across processes. Persist [usage](usage.md) separately.
 
 ### Actions and existing tools
 
+[Migrate SDK handlers](tool-migration.md) to the Core builder. Use a
+[durable conversation](confirmation.md) for human approval. An approval
+applies only to the displayed version of the operation.
+
 Keep the `stock` read from the [first conversation](../README.md#first-conversation)
 and add a second entry in the same map. The key supplies the tool name.
 `ToolKind.Read`, `ToolKind.Proposal` and `ToolKind.Action` are the same

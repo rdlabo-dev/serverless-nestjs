@@ -141,7 +141,9 @@ for (const [name, build, protocol] of cases) {
         description: 'Reserve item',
         inputSchema: z.object({ sku: z.string() }),
         approval: 'not_required',
-        execute(input) {
+        preview: () => ({ revision: 'private-version', summary: 'Confirm reservation', changes: {} }),
+        execute(input, { expectedVersion }) {
+          assert.equal(expectedVersion, 'private-version');
           assert.deepEqual(input, args);
           steps.push('write');
           return { receipt: 'order-123' };
@@ -161,7 +163,8 @@ for (const [name, build, protocol] of cases) {
       assert.equal(result.text, 'Action completed.');
       assert.match(JSON.stringify(requests[0].tools), /reserve/);
       assert.equal(requests.length, 2);
-      assert.doesNotMatch(JSON.stringify(requests), /order-123/);
+      assert.match(JSON.stringify(requests[0].tools), /"sku"/);
+      assert.doesNotMatch(JSON.stringify(requests), /order-123|private-version|Confirm reservation|idempotencyKey/);
       const expected = content.map((p) => p.text ?? [p.mediaType, Buffer.from(p.data).toString('base64')]);
       for (const [i, body] of requests.entries()) {
         const sent = parts(body, protocol);

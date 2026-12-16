@@ -435,7 +435,7 @@ test('a grant revoked while checking a shared input guard stops the underlying r
   assert.equal(result.errorCode, 'forbidden');
 });
 
-test('revocation during preview prevents model review and dispatch', async () => {
+for (const stage of ['preview', 'review', 'no reviewer']) test('revocation prevents further disclosure at ' + stage, async () => {
   const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
   let active = true;
   const seen = [];
@@ -449,7 +449,7 @@ test('revocation during preview prevents model review and dispatch', async () =>
           kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
           approval: 'required',
           preview() {
-            active = false;
+            if (stage !== 'review') active = false;
             return { revision: '1', summary: 'Private', changes: {} };
           },
           execute() { seen.push('execute'); },
@@ -459,7 +459,13 @@ test('revocation during preview prevents model review and dispatch', async () =>
     storage: { conversations: lockedStore() },
     execution: {
       interrupts: true, version: '1',
-      async reviewPreview(display) { seen.push(display); return 'continue'; },
+      ...(stage !== 'no reviewer' && {
+        async reviewPreview(display) {
+          if (active) active = false;
+          else seen.push(display);
+          return 'continue';
+        },
+      }),
     },
   });
   const result = await agent.startThread({ principal }).run('Reserve red');

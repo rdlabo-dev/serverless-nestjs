@@ -6,6 +6,26 @@ run, and persists the command. Approval executes it and returns the
 [Action reply](conversations.md#actions-and-existing-tools) without another
 model call. See the [type-checked example](invocation.mts).
 
+## Choose who reviews a preview
+
+Set `execution.requireApproval: true` with interrupts to require human
+approval even for immediate actions. An action without a valid preview
+cannot run under that policy. Supply `execution.reviewPreview` to ask a
+host-selected model whether to continue. For example, a host can ask a
+review model to check the fee against the customer's stated limit.
+
+```ts
+async function reviewPreview(display: Omit<ToolPreview, 'revision'>) {
+  return (await reviewModel.check(display)) === 'continue' ? 'continue' as const : 'stop' as const;
+}
+```
+
+The callback receives the summary, changes and optional warnings. The host
+owns its model connection, costs and timeouts. Returning `'continue'` leaves
+all human approval requirements in place. A changed target goes through
+review again before a new interrupt can be issued. A matching resume
+requires no extra inference. Keep sensitive data out of the display fields.
+
 ## Define the action
 
 ```ts

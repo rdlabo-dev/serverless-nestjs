@@ -31,6 +31,7 @@ answer, completion status and usage. [Learn about threads](conversations.md).
 | Confirm a specific write | [Pause and resume a reviewed action](confirmation.md) |
 | Get typed data | [Validate the answer with Zod](invocation.md#get-a-typed-result) |
 | Bound one request | [Steps, retries, tokens and cancellation](invocation.md) |
+| Upgrade an existing integration | [Breaking changes and migration](tool-migration.md) and [portable contract](tool-contract.md) |
 | Add a lookup or a write    | [Declare tools and confirm actions](conversations.md#actions-and-existing-tools)                                                          |
 | Serve multiple users       | [Server example](../examples/server.mjs) and [thread ownership](conversations.md#continue-a-thread)                                          |
 | Remember corrections       | [History, recent messages and compaction](context.md)                                                                                     |
@@ -65,16 +66,16 @@ when changing execution policy.
 Start with `createAgent({ provider, tools })`. The map key names each
 operation. Use `tool({ kind: ToolKind.Read, ... })` for a lookup and
 `tool({ kind: ToolKind.Action, approval: 'required', preview, execute, ... })` for a confirmed write.
-The [AI SDK adapter](tools.md) accepts existing tools. The model session
-never executes a local handler that requires SDK approval.
+The [AI SDK adapter](tools.md) accepts Core operations and eligible
+provider-hosted tools. Define every local handler with Core.
 
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | `handleAgent` from `/http` | Run a registered agent with a validated message | Authenticate and limit request size before calling the handler |
-| `createAgentHandler` from `/ai-sdk` | Server tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgentHandler` from `/ai-sdk` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
-| `createModelAssistant`    | AI SDK map or array of named operations   | Host owns request admission and billing                                           |
+| `createModelAssistant`    | Core operations or provider-hosted tools   | Host owns request admission and billing                                           |
 
 SDK adapters reject raw
 operation options because only the builder binds their approval checks.
