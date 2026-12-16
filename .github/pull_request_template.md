@@ -5,8 +5,9 @@
 ## Impact on app users and developers
 
 <!-- What can each do, and what must they learn or do?
-Show the same task before and after. Explain added work, including setup,
-app code or prompts. If neither workflow changes, one sentence explaining why is enough. -->
+Show the same task before and after. If work increases (including setup,
+app code or prompts), why would a simpler approach fall short?
+If neither workflow changes, one sentence explaining why is enough. -->
 
 ## Checks
 
