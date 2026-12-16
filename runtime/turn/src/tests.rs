@@ -905,10 +905,24 @@ fn mixed_repair_preserves_missing_reads_and_redirect_resets_the_draft() {
     let mut repeated = vec![];
     flow.check_calls(&[1, 2], |i| repeated.push(i));
     assert_eq!(repeated, [0]);
-    assert_eq!(flow.scope, Access::Revising);
+    assert_eq!(flow.scope, Access::Reads);
     flow.check_calls(&[1], |_| {});
     assert_eq!(flow.scope, Access::Draft);
     flow.redirect();
     assert_eq!(flow.scope, Access::All);
     assert!(flow.check_calls(&[1], |_| {}).is_none());
+}
+
+#[test]
+fn repeated_read_after_a_required_lookup_can_draft_before_any_answer_review() {
+    let mut flow = Flow::new(5, 0);
+    flow.transition(Event::Lookup);
+    flow.observe([1]);
+    assert_eq!(flow.scope, Access::Reads);
+    flow.check_calls(&[1], |_| {});
+    assert_eq!(flow.scope, Access::Draft);
+    flow.transition(Event::Lookup);
+    assert_eq!(flow.scope, Access::Lookup);
+    flow.check_calls(&[1], |_| {});
+    assert_eq!(flow.scope, Access::Lookup);
 }

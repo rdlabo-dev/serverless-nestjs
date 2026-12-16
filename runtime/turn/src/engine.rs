@@ -15,7 +15,6 @@ pub fn preview_matches<T: PartialEq>(saved: T, current: T) -> bool {
 pub enum Access {
     All,
     Reads,
-    Revising,
     Draft,
     Lookup,
     Required,
@@ -57,12 +56,11 @@ impl Access {
             (_, Event::Lookup) => Lookup,
             (_, Event::Arguments) => Required,
             (Required | Lookup, Event::Observed) | (Lookup, Event::Accept) => Reads,
-            (Required | Lookup | Reads | Revising, Retry(Some(_), _))
-            | (_, Retry(Some(Kind::Read), true)) => Lookup,
-            (Draft, Retry(None, _)) | (Revising, Event::RepeatedRead) => Draft,
-            (_, Retry(None, true)) => Revising,
-            (Revising, Event::Observed | Event::Accept) => Reads,
-            (Required | Lookup, Retry(None, _)) => Reads,
+            (Required | Lookup | Reads, Retry(Some(_), _)) | (_, Retry(Some(Kind::Read), true)) => {
+                Lookup
+            }
+            (Draft, Retry(None, _)) | (Reads, Event::RepeatedRead) => Draft,
+            (Required | Lookup, Retry(None, _)) | (_, Retry(None, true)) => Reads,
             _ => self,
         }
     }
@@ -71,9 +69,9 @@ impl Access {
         use Access::*;
         Selection {
             all: self == All,
-            reads: matches!(self, All | Reads | Revising | Lookup),
+            reads: matches!(self, All | Reads | Lookup),
             named: self == Required,
-            replies: matches!(self, All | Reads | Revising | Draft | Answer),
+            replies: matches!(self, All | Reads | Draft | Answer),
         }
     }
 }
@@ -120,7 +118,7 @@ impl<T: PartialEq> Flow<T> {
         if duplicate {
             Some(Rejection::DuplicateCall)
         } else if completed {
-            // A single repeated read adds nothing to a rejected draft.
+            // In a read-only phase a single repeat adds no evidence.
             // Mixed batches can still contain a missing fact.
             if calls.len() == 1 {
                 self.transition(Event::RepeatedRead);
