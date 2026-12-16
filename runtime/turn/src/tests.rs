@@ -926,3 +926,48 @@ fn repeated_read_after_a_required_lookup_can_draft_before_any_answer_review() {
     flow.check_calls(&[1], |_| {});
     assert_eq!(flow.scope, Access::Lookup);
 }
+
+#[test]
+fn retrying_the_same_operation_twice_requires_a_reviewed_question() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    for sku in ["red", "blue", "blue"] {
+        let call = json!({"name":"reserve","args":{"sku":sku}});
+        let review = turn.advance(json!({"calls":[call]})).unwrap();
+        assert_eq!(review["review"], call);
+        turn.advance(json!("retry")).unwrap();
+    }
+    assert_eq!(turn.flow.scope, Access::Answer);
+    let request = turn.advance(json!({"text":"Which one?"})).unwrap();
+    assert_eq!(request["rubric"], PROMPTS.rubric("question", false));
+    assert_eq!(
+        turn.advance(json!("accept")).unwrap()["complete"],
+        "Which one?"
+    );
+}
+
+#[test]
+fn new_evidence_or_steering_allows_a_fresh_review() {
+    let mut flow = Flow::new(5, 0);
+    assert!(!flow.repeated_retry(Some(1)));
+    flow.observe([2]);
+    assert!(!flow.repeated_retry(Some(1)));
+    flow.redirect();
+    assert!(!flow.repeated_retry(Some(1)));
+    assert!(!flow.repeated_retry(None));
+    assert!(!flow.repeated_retry(Some(1)));
+    assert!(flow.rejected.is_empty());
+}
+
+#[test]
+fn an_older_argument_rejection_does_not_reclassify_a_later_reply() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    for (sku, verdict) in [("red", "arguments"), ("blue", "clarify")] {
+        turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":sku}}]}))
+            .unwrap();
+        turn.advance(json!(verdict)).unwrap();
+    }
+    let request = turn.advance(json!({"text":"Which one?"})).unwrap();
+    assert_eq!(request["rubric"], PROMPTS.rubric("answer", false));
+}

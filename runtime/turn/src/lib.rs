@@ -240,7 +240,18 @@ impl Turn {
         verdict: &Value,
         rejected: Option<(&Call, Kind)>,
     ) -> Result<Value, &'static str> {
-        let event = match verdict.as_str() {
+        let repeated = verdict == "retry"
+            && self.flow.repeated_retry(
+                rejected
+                    .filter(|(_, kind)| *kind != Kind::Read)
+                    .map(|(call, _)| call.clone()),
+            );
+        let verdict = if repeated {
+            Some("clarify")
+        } else {
+            verdict.as_str()
+        };
+        let event = match verdict {
             Some("clarify") => {
                 self.required_reply = Some(Reply::Question);
                 Event::Clarify
@@ -274,7 +285,7 @@ impl Turn {
             return Ok(json!({"stop":"max_steps"}));
         }
         self.rejected_step = true;
-        self.correction = verdict.as_str().map(str::to_owned);
+        self.correction = verdict.map(str::to_owned);
         Ok(self.generate(Value::Null))
     }
 
@@ -318,9 +329,9 @@ impl Turn {
                 return Ok(self.reject("empty_generation"))
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
-                // A retry of a typed terminal reply keeps its rubric even when
-                // the provider omits the kind. Untyped SDK replies stay generic.
+                // A repeated rejected call forces a question even on a text-only transport.
                 let reply = match self.correction.as_deref() {
+                    Some("clarify") if self.flow.retry_question => reply.or(self.required_reply),
                     Some("retry") => reply.or(self.required_reply),
                     _ => reply,
                 };

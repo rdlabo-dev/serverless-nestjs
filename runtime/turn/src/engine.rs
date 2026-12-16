@@ -98,6 +98,20 @@ pub enum Rejection {
 }
 
 impl<T: PartialEq> Flow<T> {
+    // Allow a fresh review after promotion. A second retry of the same
+    // operation without new evidence can only lead to clarification.
+    pub fn repeated_retry(&mut self, operation: Option<T>) -> bool {
+        if let Some(prior) = self.retrying.take() {
+            if operation.as_ref() == Some(&prior) {
+                self.retry_question = true;
+                self.rejected.push(prior);
+                return true;
+            }
+        }
+        self.retrying = operation;
+        false
+    }
+
     // The host supplies post-validation identities, independent of provider IDs.
     pub fn check_calls(
         &mut self,
@@ -138,6 +152,8 @@ pub struct Flow<T> {
     pub scope: Access,
     pub completed: Vec<T>,
     pub rejected: Vec<T>,
+    retrying: Option<T>,
+    pub retry_question: bool,
 }
 
 pub enum Recovery {
@@ -154,6 +170,8 @@ impl<T> Flow<T> {
             scope: Access::All,
             completed: vec![],
             rejected: vec![],
+            retrying: None,
+            retry_question: false,
         }
     }
     // A second request may have spent the retry while the host was waiting.
@@ -168,6 +186,12 @@ impl<T> Flow<T> {
         true
     }
     pub fn transition(&mut self, event: Event) -> bool {
+        if !matches!(event, Event::Retry(..)) {
+            self.retrying = None;
+            if !matches!(event, Event::Clarify) {
+                self.retry_question = false;
+            }
+        }
         self.scope = self.scope.next(event);
         self.scope != Access::Stop
     }

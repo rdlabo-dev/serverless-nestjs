@@ -154,7 +154,7 @@ export function decisions(
       if (progress.stopped) return false;
       if (call && progress.repeated(call))
         return clarifyRead?.(call.name) ? progress.record('clarify', call) : progress.record('exhausted');
-      if (output && kind === 'answer') {
+      if (output && ('answer' in proposal || kind === 'answer')) {
         const args = call?.args;
         const candidate =
           'answer' in proposal
@@ -185,7 +185,7 @@ export function decisions(
       const verdict = await inspectProposal(state, review, undefined, options.mediaReview?.parts);
       if (observation?.control?.stale) return false;
       if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
-      return progress.record(verdict ?? 'unavailable', call, !!readSchema);
+      return progress.record(verdict ?? 'unavailable', call, !!readSchema, kind === 'operation');
     },
   };
 }

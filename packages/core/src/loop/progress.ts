@@ -28,10 +28,11 @@ export function turnProgress(restoredReads = false) {
     },
     redirect: core.redirect,
     generation: core.generation,
-    record(outcome: keyof typeof outcomes, call?: ToolCall, read = false) {
+    record(outcome: keyof typeof outcomes, call?: ToolCall, read = false, operation = false) {
       if (outcome === 'arguments' && call) selected = call.name;
       proposal = outcome === 'lookup' || outcome === 'blocked' ? undefined : call;
-      return !!core.record(outcomes[outcome], call && outcome === 'arguments' ? id(signature(call)) : 0, !!call, read, restoredReads);
+      const identify = outcome === 'arguments' || (outcome === 'retry' && operation && !read);
+      return !!core.record(outcomes[outcome], call && identify ? id(signature(call)) : 0, !!call, read, restoredReads);
     },
     canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {
       return !!core.can_generate(remaining, hasTool, reply === 'text');
