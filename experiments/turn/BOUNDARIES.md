@@ -1,0 +1,77 @@
+# Where a turn decision belongs
+
+The intended owner of every portable runtime rule is Rust. A language binding
+adapts types and performs I/O. The application owns business facts and permission
+to act. If adding another language would require copying a decision, put that
+decision in Rust once.
+
+Today the [published TypeScript runtime](../../packages/core/src/README.md)
+runs independently. The [private experiment](README.md) exercises
+[Rust](src/lib.rs) through Wasm and PyO3, and checks native replay via
+Rust, Swift and Kotlin. The table describes the intended division of work.
+All published entry points still use their existing implementations.
+
+| Area | Rust decides | Binding, package or application supplies |
+| --- | --- | --- |
+| Turn | Next step, retries, tool visibility, duplicate suppression, stopping and recovery | Input, cancellation signals, actual execution results |
+| Model | Shared instructions, review criteria, tiers, fallback and retry limits | Provider capabilities, model IDs, request encoding, network calls and streaming |
+| Tools | Portable schema constraints, eligible batches, dispatch order and disclosure rules | Native type hints, Standard Schema transforms, validated inputs, actual functions and app-specific projections |
+| Approval | What requires approval, what it must match and how a receipt affects the turn | Authenticated identity, user decision, atomic consumption, idempotent commit and reconciliation |
+| Context | Selection, compression policy, ordering and snapshot invariants | History pages, token measurements, summary calls, storage and locking |
+| Usage | Charge arithmetic, limits and settlement rules | Usage reports, rates, account identity and atomic reservations and settlement |
+| Auth | Scope intersection and delegation rules | Login, OAuth protocol, credential verification, revocation and current membership |
+| MCP | Shared tool contract, allowed operations and result mapping | Protocol SDK, session and transport. Direct calls stay usable without a model or a chat loop |
+| Events | Ordering, public failure categories and retry safety | Native exceptions, cancellation, delivery, OpenTelemetry export and framework integration |
+
+## What the private bindings share
+
+- Workers and Python construct the turn with validated limits before budget
+  reservation or classification. Rust checks the step range, token limit and
+  read concurrency. The adapters guard against lossy JSON conversion. Workers
+  defaults to one read and requires a positive step count. Python defaults to
+  two reads and allows zero generations, including journal recovery. The
+  low-level replay constructor still accepts a step count and a catalog.
+- Rust selects visible dispatch indices and replacements separately for
+  generation and review. A missing index hides a superseded page. A null
+  replacement keeps the original host value. The hosts measure serialized
+  bytes, preserve native argument order and format the selected entries for
+  their providers. Python keeps proposal and verdict pairs together.
+
+## What still has a second implementation
+
+| Remaining code | Reason to keep it and condition for removal |
+| --- | --- |
+| Published [managed tools](../../packages/core/src/agent/managed-tools.ts), [structured tools](../../packages/core/src/agent/structured-tools.ts) and [progress](../../packages/core/src/loop/progress.ts) | Both public paths need duplicate suppression, transformed signatures, steering and recovery. Remove their checks together after both paths use the same Rust decisions and cover resumed reads, retries and cancellation in conformance tests. |
+| Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
+| Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
+| Private host catalog and receipt handling | Workers direct execution is read-only. Python can approve writes and use the journal. Native probes replay fixed proposals. Extend the shared contract and test each host before removing these restrictions. |
+| Published auth and MCP | The experiment tests scope selection and delegation. Protocol, authentication and direct execution still use the host. Verify live membership changes and revocation on direct calls before replacing existing scope checks. |
+
+Keep the TypeScript runtime available until supported package formats load the
+replacement without a new installation requirement. Run the [conformance
+suite](../../test/README.md) and [journeys](../../eval/README.md) for each
+consumer. Check answer quality, duplicate and unsupported claims, cost per
+success and latency under comparable live conditions. Scripted replay can
+establish dispatch parity only. Remove each superseded policy after its last
+consumer has migrated and the rollback path has been tested.
+
+## Follow a write
+
+1. The app exposes only operations the caller can use. Rust can narrow this set.
+2. The binding validates the proposed input and reports the values the tool
+   would receive. Rust decides whether to request review, correction or dispatch.
+3. A dispatch request confers no authority. The host checks current permissions
+   and consumes approval for the exact operation before committing. A stale
+   approval or changed membership must prevent execution.
+4. A confirmed write ends generation. The host supplies the user-facing receipt.
+   An unknown result requires reconciliation before another attempt. A failed
+   save must never turn a completed write into a fresh one.
+
+## Move one rule
+
+Reproduce a user-visible difference. Keep a single decision in Rust for both
+bindings. Compare the offered tools, calls, evidence, cost and result against
+the existing paths. For model-facing changes compare live quality separately.
+Remove the old implementation when the replacement covers its consumers,
+including recovery and deployment. Keep the experiment out of the default
+install until then. The internal JSON exchange is free to change.

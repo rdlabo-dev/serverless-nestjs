@@ -1,3 +1,4 @@
+import prompts from '../loop/prompts.js';
 import { messageInput } from './message-input.js';
 import { defineTerminalTool } from './terminal.js';
 
@@ -18,8 +19,7 @@ export interface TextReply {
   replyOptions?: string[];
 }
 
-export const languageInstructions =
-  'Use the requested language for replies and choices. Otherwise follow the user’s language.';
+export const languageInstructions = prompts.language;
 
 // At most four choices. Try each display order, consuming each occurrence once.
 function containsChoices(text: string, labels: string[], start = 0): boolean {
