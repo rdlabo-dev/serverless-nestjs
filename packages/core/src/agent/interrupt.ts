@@ -1,7 +1,7 @@
 import { reviewDisplay } from '../tools/preview.js';
 import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
-import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
+import { checkpointPolicy, matchesCheckpoint, matchesTokenScope } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import { pendingApproval, recovery, type StateStore, type ThreadState, type Receipt } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
@@ -86,6 +86,10 @@ export function executionFor(
     if (handler) handlers.set(operation.name, handler);
   }
   const policy = interrupts && !enabled ? approvalPolicy(budget) : undefined;
+  // Dispatch scopes are application strings and can equal a serialized token account.
+  // A checkpoint already owns the token scope when present.
+  const matchesBudget = (command: { budgetScope?: string; tokenScope?: string }, tokenScope?: string) =>
+    command.budgetScope === policy?.scope && matchesTokenScope(command.tokenScope, tokenScope);
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
@@ -133,6 +137,7 @@ export function executionFor(
         receipt &&
         (!pending ||
           !matches(pending) ||
+          !matchesBudget(pending, row ? undefined : budgetScope) ||
           (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
       )
         return conflict();
@@ -166,6 +171,7 @@ export function executionFor(
       pause: Pause,
       accounting: TurnAccounting,
       journal?: import('../conversation/checkpoint.js').Journal,
+      tokenScope?: string,
     ) {
       const { nameOfTool: name, input, args, confirmation } = pause;
       if (!handlers.has(name)) throw new TypeError('Unknown interrupt action');
@@ -189,6 +195,7 @@ export function executionFor(
           version,
           ...(delegated(name) && { delegated: true }),
           ...(policy && { budgetScope: policy.scope }),
+          ...(!journal && tokenScope !== undefined && { tokenScope }),
           resourceVersion: encode(confirmation),
           name,
           input,
@@ -222,7 +229,7 @@ export function executionFor(
       if (recovery(command.state) === 'acknowledge' && approved) return done(completedAction);
       if (command.state === 'declined' && !approved) return done(declined);
       if (!pendingApproval(command)) return fail('thread_conflict');
-      if (approved && command.budgetScope !== policy?.scope) return fail('thread_conflict');
+      if (approved && !matchesBudget(command, state.execution ? undefined : budgetScope)) return fail('thread_conflict');
       observation.admitTool = policy && (name => policy.admit(name));
       let resolved = false;
       const save = async (status: Receipt['state'], text?: string) => {
@@ -240,7 +247,12 @@ export function executionFor(
             : undefined,
           interrupt:
             status === 'claimed'
-              ? { interruptId, state: status, name: command.name, version, ...(command.delegated && { delegated: true }) }
+              ? {
+                  interruptId, state: status, name: command.name, version,
+                  ...(command.delegated && { delegated: true }),
+                  ...(command.budgetScope !== undefined && { budgetScope: command.budgetScope }),
+                  ...(command.tokenScope !== undefined && { tokenScope: command.tokenScope }),
+                }
               : { interruptId, state: status },
         };
         await store.save(key, next);
