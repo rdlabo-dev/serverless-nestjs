@@ -217,3 +217,30 @@ test('correct figures cannot hide a question or a blocker', async () => {
     }
   }
 });
+
+test('a transient failure preserves the rejected arguments for the correction', async () => {
+  const reads = [], inputs = [];
+  const stock = defineTool({
+    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }) { reads.push(sku); return 8; },
+  });
+  const base = replay({
+    next: () => reads.length ? { text: '8' } : { name: 'stock', args: { sku: inputs.length === 1 ? 'red' : 'white' } },
+    review: proposal => proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept',
+  }, true);
+  const provider = Object.assign(models => {
+    const client = base(models);
+    return { ...client, transport(query) {
+      inputs.push(query.input);
+      if (inputs.length === 2) return { status: 'unavailable', reason: 'transient', retryAfterMs: 0, tokens: 1 };
+      return client.transport(query);
+    } };
+  }, { models: base.models });
+  const result = await direct({ provider, tools: { stock }, instructions: 'Check stock.', question: 'White?',
+    signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+  assert.equal(result.text, '8');
+  assert.deepEqual(reads, ['white']);
+  assert.deepEqual(JSON.parse(inputs[1].at(-1).content), { rejectedArguments: { sku: 'red' } });
+  assert.deepEqual(inputs[2], inputs[1]);
+  assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
+});
