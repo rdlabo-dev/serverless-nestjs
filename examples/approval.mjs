@@ -1,11 +1,11 @@
-// One signed-in user, one process, no network. The model is scripted.
+// Two demo users, one process, no network. The model is scripted.
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileThreads } from './file-threads.mjs';
-import { previewOf } from '@agent-inside/core/tools';
+import { createToolCatalog } from '@agent-inside/core/tools';
 import { tool, ToolKind } from '@agent-inside/core';
 import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -43,19 +43,41 @@ const reserve = tool({
     reservations.add(idempotencyKey);
   },
 });
-// The person is exploring. Only the read is available, even if the
-// scripted model or reviewer were to choose the wrong operation.
+const tools = createToolCatalog({
+  reserve: {
+    tool: reserve,
+    permissions: ['booking.write'],
+    preview: { permissions: ['booking.view'] },
+  },
+});
+
+// Demo login. In production resolve membership and versions from your server.
+const auth = {
+  session({ shop, userId }) {
+    return {
+      scope: [shop, userId],
+      async authorize() {
+        return {
+          context: {}, accessVersion: '1', credentialVersion: '1',
+          permissions: userId === 'mia' ? ['booking.view', 'booking.write'] : ['booking.view'],
+        };
+      },
+    };
+  },
+};
+
+// A viewer can explore the change without permission to reserve.
 const explore = createAgent({
-  tools: { quote: previewOf(reserve) },
-  provider: skuProvider('quote', ({ changes }) =>
+  tools, auth,
+  provider: skuProvider('preview_reserve', ({ changes }) =>
     'Preview only. Reserved bottles: ' + changes.reserved.before + ' → ' + changes.reserved.after),
 });
-const quote = await explore.run('red');
+const quote = await explore.run('red', { principal: { shop: 'north', userId: 'leo' } });
 assert.equal(quote.text, 'Preview only. Reserved bottles: 0 → 1');
 assert.equal(reservations.size, 0);
 console.log(quote.text, 'Bookings saved:', reservations.size);
 
-// The person now explicitly requests the reservation.
+// A staff member now explicitly requests the reservation.
 const directory = await mkdtemp(join(tmpdir(), 'approval-'));
 const conversations = await fileThreads(directory);
 // A private demo directory with one writer. Reject concurrent attempts.
@@ -66,12 +88,12 @@ conversations.withLock = async (_, work) => {
 };
 const agent = createAgent({
   provider,
-  tools: { reserve },
+  tools, auth,
   storage: { conversations },
   execution: { interrupts: true, version: 'inventory-v1' },
 });
 
-// In a server, derive this scope from the authenticated session on every request.
+// In a server, derive the principal from the authenticated session on every request.
 let shop;
 const client = createAgentClient({
   endpoint: 'https://example.test/reserve',
@@ -80,7 +102,7 @@ const client = createAgentClient({
     const request = new Request(url, init);
     if (!shop) return selection.handle(request);
     const { message } = await readAgentRequest(request);
-    return (await agent.startThread({ scope: [shop, 'staff'] }).run(message)).toResponse();
+    return (await agent.startThread({ principal: { shop, userId: 'mia' } }).run(message)).toResponse();
   },
 });
 
@@ -93,10 +115,11 @@ shop = 'north';
 const result = await client.send('red');
 assert.equal(result.finishReason, 'interrupted');
 assert.equal(reservations.size, 0);
-console.log(result.interrupt.summary);
+assert.deepEqual(result.interrupt.changes.reserved, { before: 0, after: 1 });
+console.log(result.interrupt.summary, result.interrupt.changes);
 
 // Simulate an explicit click. The server reloads the scoped thread, never new tool arguments.
-const thread = agent.resumeThread(result.meta.threadId, { scope: [shop, 'staff'] });
+const thread = agent.resumeThread(result.meta.threadId, { principal: { shop, userId: 'mia' } });
 const confirmed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
 assert.equal(confirmed.finishReason, 'completed');
 assert.equal(confirmed.text, 'Action completed.');

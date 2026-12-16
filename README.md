@@ -173,9 +173,9 @@ access, shows the current terms and collects approval. The booking service
 must check the approved version and deduplicate the write by its business
 key. Omit the catalog's `preview` property if the display must stay private.
 
-The scripted demo uses a standalone read for the question, then a
-separate approval flow. “Preview only. Reserved bottles: 0 → 1” leaves
-zero bookings saved.
+The offline demo uses this catalog for two people. Leo can preview the
+change and saves zero bookings. Mia can request the reservation. Only
+her explicit approval saves one booking.
 
 Run `node examples/approval.mjs` after building to try the [two steps](examples/approval.mjs).
 See [what callers may see](docs/tools.md#ask-what-would-change) and
