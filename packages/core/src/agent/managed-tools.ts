@@ -1,3 +1,4 @@
+import { descriptionOf } from '../tools/contract.js';
 import type { ToolSet } from 'ai';
 import type { AssistantTool, AiAssistantOptions } from './model-session.js';
 import type { Inference } from '../loop/turn.js';
@@ -11,6 +12,7 @@ export function managedTools(
   catalog: readonly AssistantTool[],
   progress: ReturnType<typeof decisions>['progress'],
   review: ReturnType<typeof decisions>['review'],
+  requireApproval: boolean,
   maxParallelReads?: number,
 ) {
   const reads = catalog.filter(isRead);
@@ -30,6 +32,13 @@ export function managedTools(
         names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
       );
       const allowed = Object.keys(advertised);
+      const visible = new Set(allowed);
+      for (const tool of catalog) {
+        const describe = descriptionOf(tool);
+        if (!describe || !visible.has(tool.name)) continue;
+        if (advertised === tools) advertised = { ...tools };
+        advertised[tool.name] = { ...advertised[tool.name]!, description: describe(visible, requireApproval) };
+      }
       const required = !selection.replies;
       return {
         tools: advertised,

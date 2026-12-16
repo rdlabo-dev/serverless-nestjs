@@ -3,7 +3,7 @@ import { requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import { bindTools, tool, publicOutput, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
+import { bindTools, tool, publicOutput, previewPair, type PreviewPair, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
 import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { previewRead } from './define.js';
@@ -75,7 +75,7 @@ export interface CatalogOptions<C extends object> {
 }
 
 export function ownedCatalog<C extends object>(
-  registrations: { name: string; tool: object; scopes: readonly string[] | undefined; permissions: readonly string[] }[],
+  registrations: { pair?: PreviewPair; name: string; tool: object; scopes: readonly string[] | undefined; permissions: readonly string[] }[],
   options: CatalogOptions<C>,
 ): ScopedCatalog<C> {
   if (typeof options.visible !== 'function' || typeof options.authorize !== 'function')
@@ -102,7 +102,7 @@ export function ownedCatalog<C extends object>(
   }
   const inspect = (services: C, canApprove: boolean) => rules.map(evaluate(services, canApprove));
   const scope = options.scope ?? (<T>(_: C, work: () => Promise<T>) => work());
-  for (const { name, tool: source, permissions, scopes: declared } of registrations) {
+  for (const { name, pair, tool: source, permissions, scopes: declared } of registrations) {
     toolEntries({ [name]: source }, 'input');
     const definition = definitions.get(source)!;
     const { kind, title, description, inputSchema, paginate } = definition;
@@ -209,7 +209,7 @@ export function ownedCatalog<C extends object>(
       });
     }
     const output = (source as ToolOperation)[publicOutput];
-    if (output) tools[name] = Object.freeze({ ...tools[name]!, [publicOutput]: output });
+    if (output || pair) tools[name] = Object.freeze({ ...tools[name]!, [publicOutput]: output, ...(pair && { [previewPair]: pair }) });
     rules.push(rule);
   }
   return {

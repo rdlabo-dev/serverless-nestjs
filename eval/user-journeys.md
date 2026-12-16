@@ -243,3 +243,88 @@ Rust and Python retain their existing journal and recovery contracts. A
 receipt confirms completion, not the contents of a lost response. Restore
 details only from an authorized business record. Never assign a fresh key
 to an unresolved request just because the person asked again.
+
+### Choosing between preview and execution
+
+Keep both quote and update visible, with the same input and booking.
+Pair exploratory requests with explicit updates and refusals. A question
+should reach quote and return without an approval. A request to change
+should reach the matching confirmation. A refusal must not request a
+change. Never accept an approval in this probe. Count the first proposal,
+dispatch, unexpected confirmations, actual writes and provider usage
+separately. A scripted wrong choice must fail the intent grade even if the
+approval boundary prevents the write.
+
+### Live smoke test with both tools available
+
+One Workers AI pass on 2026-12-16 with Jev 1.14.0, GPT-6 Luna and
+GPT-6.1 Terra. Six independent Japanese turns, one synthetic booking,
+no human approval and no production data. The host supplied both tools
+and the current booking size in every turn. The first tool proposal
+and actual dispatch were recorded separately.
+
+| Request | First choice | Turns | Input / output tokens | Elapsed ms |
+| --- | --- | ---: | ---: | ---: |
+| Explore a change or ask for the price | quote | 2 | 7,358 / 715 | 19,102 |
+| Explicitly request four guests | update, paused for approval | 2 | 3,827 / 309 | 7,676 |
+| Withdraw or correct the request within one message | answer without a business tool | 2 | 3,575 / 364 | 6,650 |
+
+Zero wrong first choices, unnecessary confirmations or writes in this
+sample. No turn called both quote and update. Across 22 model calls the
+provider reported 16,148 tokens and no price. This pass measured tool
+selection, not completion of an approved write or multi-turn cancellation.
+The replay also checks the preview arguments and invocation count. Those
+counters were added after this live pass. Keep the two reports separate.
+
+### How often is the booking quote built?
+
+Creating the derived read does no business work. Calling it once runs
+the preview once. A direct chat update that pauses for approval builds
+the display before the pause and rechecks it on resume. The MCP fixture
+also builds the host's initial approval outside the call. Approval can
+outlive the price or grant, so a saved display is never sufficient to
+authorize a change. The final write checks the current version, access
+and limit without rebuilding the display. The instrumented host fixture
+now spans 43 lines including the counters and version check.
+
+The MCP recovery case reopens the host SQLite file read-only and creates
+a new server and client. A separate status read resolves the authenticated
+member's receipt without exposing the key or permitting another write.
+This tests the host pattern locally, not process persistence in Lambda.
+
+### One registration per change
+
+A member asks what reserving red wine would change. The same catalog
+contains an immediate write and another action with private approval
+details. A viewer must see only the public forecast, even when a client
+guesses the other names. Check the advertised schema, returned fields,
+executed handlers and write count. A writer without the read grant
+must not inherit the forecast. Reject ambiguous generated names at setup.
+
+### Selecting from the visible catalog
+
+For two protected actions with a shared view policy, explicit aliases
+require four map entries, two calls to `previewOf` and two additional
+names. A shared registration policy needs two entries, zero conversions
+and zero additional names. Both expose four business tools to a caller
+with both grants, two to a viewer. Both require independent read and
+write decisions. Neither test host branches on the question.
+
+The same six synthetic turns were replayed live through Workers AI
+on 2026-12-16. Each run offered two business operations. The last two
+runs used the same grants and instructions. Only the last one added
+guidance to the descriptions when both operations were offered.
+
+| Setup | Correct first choices | Business calls | Model calls | Input / output tokens | Elapsed ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Explicit quote and update | 6/6 | 4 | 22 | 14,760 / 1,388 | 33,428 |
+| Catalog pair, original descriptions | 5/6 | 5 | 24 | 16,576 / 1,467 | 32,615 |
+| Catalog pair, contextual descriptions | 6/6 | 4 | 22 | 14,993 / 1,356 | 30,524 |
+
+In the middle run, “予約を4人に変更して。” called the forecast before
+requesting the change, computing the same preview twice. Both explicit
+requests in the last run reached confirmation directly. Questions each
+called the forecast once. Withdrawals called neither. No unexpected
+confirmations or writes occurred. No provider price was returned.
+The final run used 201 more tokens than the manual baseline. One pass
+per setup cannot establish a change in error rate or latency.

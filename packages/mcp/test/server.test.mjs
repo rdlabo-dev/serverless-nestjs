@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { McpServer, ResourceTemplate, completable, createMcpHandler } from '@modelcontextprotocol/server';
@@ -1240,8 +1242,14 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const { tool: name, input, initialPreview } = JSON.parse(
     readFileSync(new URL('../../../test/fixtures/tool-contract/approval.v1.json', import.meta.url)),
   );
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
+  const directory = mkdtempSync(join(tmpdir(), 'mcp-receipt-'));
+  const path = join(directory, 'host.sqlite');
+  let db = new DatabaseSync(path);
+  t.after(() => {
+    if (db.isOpen) db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  db.exec("CREATE TABLE claims (tenant TEXT, member TEXT, key TEXT PRIMARY KEY)");
   db.exec('CREATE TABLE reservations (id TEXT PRIMARY KEY, guests INTEGER, revision TEXT, receipt TEXT UNIQUE)');
   db.prepare('INSERT INTO reservations VALUES (?, ?, ?, NULL)').run(
     input.reservationId, initialPreview.changes.guests.before, initialPreview.revision,
@@ -1277,6 +1285,7 @@ test('direct reservation writes recheck bearer access and survive a lost respons
             if (operation !== name || !isDeepStrictEqual(args, input) || !isDeepStrictEqual(preview, initialPreview)) return;
             const key = receipt;
             receipt = undefined;
+            if (key === 'approved') db.prepare("INSERT INTO claims VALUES ('shop','alice',?)").run(key);
             return key;
           },
         };
@@ -1304,8 +1313,27 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const results = await Promise.all([run(), run()]);
   assert.deepEqual(results.map(result => result.structuredContent.status).sort(), ['confirmation_required', 'outcome_unknown']);
   assert.deepEqual((await run()).structuredContent, { status: 'confirmation_required' });
+  // A later invocation has no request-local state, only the host's durable
+  // claim. The caller supplies neither a key nor a new write instruction.
+  db.close();
+  db = new DatabaseSync(path, { readOnly: true });
+  const status = tool({
+    kind: 'read', description: 'Check my reservation change', inputSchema: z.strictObject({}),
+    execute(_, { context }) {
+      const row = db.prepare(`SELECT guests FROM claims JOIN reservations ON receipt = key
+        WHERE tenant = ? AND member = ? AND id = ?`).get(context.tenant, context.member, context.reservation);
+      return row ? { status: 'completed', guests: row.guests } : { status: 'unknown' };
+    },
+  });
+  const fresh = createMcpServer({ name: 'restaurant', version: '1', tools: { status } });
+  const context = { tenant: 'shop', member: 'bob', reservation: input.reservationId };
+  const next = await connect(t, fresh, { context, allowedTools: ['status'] }, { pin: '2026-07-28' });
+  const lookup = async () => (await call(next, 'status', {})).structuredContent;
+  assert.deepEqual(await lookup(), { status: 'unknown' });
+  context.member = 'alice';
+  assert.deepEqual(await lookup(), { status: 'completed', guests: input.guests });
+  await assert.rejects(call(next, name, input), { code: -32602 });
   assert.deepEqual(writes, ['approved']);
-  assert.equal(db.prepare('SELECT guests FROM reservations WHERE receipt=?').get('approved')?.guests, input.guests);
   assert.equal(requests.mock.callCount(), 0);
 });
 
@@ -1385,4 +1413,39 @@ test('deferred catalog writes reconcile inside the current scope only', async ()
   assert.equal((await run('red')).status, 'completed');
   await assert.rejects(run('blue'));
   assert.deepEqual(checks, ['red']);
+});
+
+test('catalog previews have independent grants even for immediate writes', async t => {
+  let writes = 0;
+  const action = { kind: 'action', approval: 'not_required', description: 'Reserve', inputSchema,
+    preview, execute() { writes++; } };
+  const reserve = { tool: tool(action), permissions: ['write'], preview: { permissions: ['view'] } };
+  const internal = { tool: tool({ ...action, approval: 'required',
+    preview: () => ({ ...preview({ wine: 'red' }), summary: 'Staff only' }) }), permissions: ['write'] };
+  const tools = createToolCatalog({ reserve, internal });
+  assert.throws(() => createToolCatalog({ preview_reserve: internal, reserve }), /collision/);
+  assert.throws(() => createToolCatalog({ reserve: { ...reserve, preview: { ...reserve.preview, scopes: ['staff'] } } }), TypeError);
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const viewer = await connect(t, server, { context: {}, permissions: ['view'] }, { pin: '2026-07-28' });
+  const listed = (await viewer.listTools()).tools;
+  assert.deepEqual(listed.map(x => x.name), ['preview_reserve']);
+  assert.equal(listed[0].annotations.readOnlyHint, true);
+  assert.ok(listed[0].outputSchema.properties.changes);
+  const result = await call(viewer, 'preview_reserve');
+  assert.deepEqual(result.structuredContent, { summary: 'Reserve red', changes: { red: { after: 1 } } });
+  assert.doesNotMatch(JSON.stringify([listed, result]), /private-version|Staff only/);
+  for (const name of ['reserve', 'preview_internal'])
+    await assert.rejects(call(viewer, name), err => err.code === -32602);
+  const writer = await connect(t, server, { context: {}, permissions: ['write'] });
+  assert.deepEqual((await writer.listTools()).tools.map(x => x.name).sort(), ['internal', 'reserve']);
+  await assert.rejects(call(writer, 'preview_reserve'), err => err.code === -32602);
+  const both = await connect(t, server, { context: {}, permissions: ['view', 'write'] });
+  const descriptions = Object.fromEntries((await both.listTools()).tools.map(x => [x.name, x.description]));
+  assert.match(descriptions.preview_reserve, /call reserve directly/);
+  assert.match(descriptions.reserve, /No prior preview/);
+  assert.doesNotMatch(descriptions.reserve, /confirmation|approval/);
+  assert.deepEqual((await viewer.listTools()).tools, listed);
+  assert.doesNotMatch(listed[0].description, /call reserve directly/);
+  assert.equal((await writer.listTools()).tools.find(x => x.name === 'reserve').description, 'Reserve');
+  assert.equal(writes, 0);
 });

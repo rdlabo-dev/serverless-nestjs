@@ -3344,8 +3344,6 @@ export type { ToolCall } from './tools/call.js';
 // tools.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
-import { type PortableAction, type PortableRead } from './tools/registry.js';
-import type { ToolPreview } from './tools/preview.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export { ToolKind } from './tools/define.js';
@@ -3356,7 +3354,7 @@ export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
-export declare function previewOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
+export { previewReadOf as previewOf } from './tools/registry.js';
 
 // tools/arguments.d.ts
 export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
@@ -3415,7 +3413,7 @@ import { requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import { type PortableRead, type ToolOperation } from './registry.js';
+import { type PreviewPair, type PortableRead, type ToolOperation } from './registry.js';
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
     readonly [requiresOwner]: true;
 }
@@ -3726,25 +3724,39 @@ export type Projection<Result, Input = Fields> = {
 
 // tools/permissions.d.ts
 import { type CatalogOptions, type ScopedCatalog } from './collection.js';
-import { type bind, type delegated, required, type PortableRead, type ToolOperation } from './registry.js';
-export interface ToolRegistration {
-    readonly tool: Pick<ToolOperation<object, false>, typeof bind | typeof delegated | typeof required>;
+import { type bind, type delegated, required, type PortableAction, type PortableRead, type ToolOperation } from './registry.js';
+import type { ToolPreview } from './preview.js';
+interface Grants {
     readonly permissions: readonly [
         string,
         ...string[]
     ];
 }
+export interface ToolRegistration extends Grants {
+    readonly tool: Pick<ToolOperation<object, false>, typeof bind | typeof delegated | typeof required>;
+}
 type Registered<T> = T extends PortableRead<infer C, infer R, false, infer S, infer V> ? PortableRead<C, R, true, S, V> : T extends ToolOperation<infer C, false> ? ToolOperation<C, true> : never;
 export type ToolCatalog<T extends Record<string, ToolRegistration>> = {
     readonly [K in keyof T]: Registered<T[K]['tool']>;
+} & {
+    readonly [K in keyof T as T[K] extends {
+        preview: Grants;
+    } ? `preview_${K & string}` : never]: T[K]['tool'] extends PortableAction<infer C> ? PortableRead<C, Omit<ToolPreview, 'revision'>, true> : never;
 };
-export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T & Record<keyof T, {
-    scopes?: never;
-} & ToolRegistration>): ToolCatalog<T>;
+type Registration<S> = ToolRegistration & {
+    readonly scopes?: S;
+} & ({
+    readonly preview?: never;
+} | {
+    readonly tool: PortableAction<never>;
+    readonly preview: Grants & {
+        readonly scopes?: S;
+    };
+});
+export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T & Record<keyof T, Registration<never>>): ToolCatalog<T>;
 export declare function createToolCatalog<const T extends Record<string, ToolRegistration>, C extends object>(entries: T & Record<keyof T, {
     tool: ToolOperation<C, false>;
-    scopes?: readonly string[];
-}>, options: CatalogOptions<C>): ScopedCatalog<C>;
+} & Registration<readonly string[]>>, options: CatalogOptions<C>): ScopedCatalog<C>;
 
 // tools/preview.d.ts
 import type { ToolContext } from './terminal.js';
@@ -3794,15 +3806,20 @@ export declare function approvedAction<T extends object, R, I extends object = o
 };
 
 // tools/registry.d.ts
-import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { type ToolInput, type ArgumentsOf } from './input.js';
+import { type ToolPreview } from './preview.js';
 import { pageToolResult } from './result-page.js';
 import { type GuardFields, type ReadGuard } from './guard.js';
 import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
+export type PreviewPair = {
+    read: string;
+    action: string;
+    confirmation: boolean;
+};
 export declare const publicOutput: unique symbol;
 export declare const bind: unique symbol;
 export declare const actionDefinition: unique symbol;
@@ -3849,7 +3866,7 @@ export interface AgentOperation<C extends object = object, Protected extends boo
 export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> extends AgentOperation<C, Protected> {
     readonly [delegated]?: never;
     readonly title?: string;
-    readonly [publicOutput]?: StandardSchemaV1;
+    readonly [publicOutput]?: () => Record<string, unknown> | undefined;
 }
 export type AgentTools = Record<string, AgentOperation<never>>;
 export type PortableTools = Record<string, ToolOperation<never>>;
@@ -3895,6 +3912,7 @@ export declare function tool<S extends ToolInput, Result, C extends object | und
 export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
+export declare function previewReadOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
 export interface PermissionCatalog<P extends string> {
     isPermission(value: string): value is P;
 }
@@ -3910,6 +3928,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     title: string | undefined;
     description: string;
     parameters: object;
+    describe: ((visible: ReadonlySet<string>, requireApproval?: boolean) => string) | undefined;
     permissions: readonly string[] | undefined;
     outputSchema: Record<string, unknown> | undefined;
     permits: (granted?: readonly string[]) => boolean;

@@ -144,19 +144,30 @@ See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 
 ## What happens if I reserve a bottle?
 
-For a question, let the person see the change before deciding. Derive a
-read from the [reserve action with a preview](examples/approval.mjs).
+Register the [reservation action](examples/approval.mjs) once in a
+permission catalog for chat and MCP.
 
 ```ts
-import { previewOf } from '@agent-inside/core/tools';
+import { createToolCatalog } from '@agent-inside/core/tools';
 
-const tools = { quote: previewOf(reserve) };
+const tools = createToolCatalog({
+  reserve: {
+    tool: reserve,
+    permissions: ['booking.write'],
+    preview: { permissions: ['booking.view'] },
+  },
+});
 ```
 
-The host chooses this map for exploration in chat or MCP. In the scripted
-demo, “Preview only. Reserved bottles: 0 → 1” leaves zero bookings saved.
-The host makes `reserve` available only for an explicit booking request. The app still
-checks access, shows the current terms and confirms the write.
+A viewer can ask what would change through `preview_reserve`. Someone
+with both grants can request a reservation directly. The framework
+explains the available choices to the model. The app still checks
+access, shows the current terms and confirms the write. Omit the read
+grant if the preview is private.
+
+The scripted demo uses a standalone read for the question, then a
+separate approval flow. “Preview only. Reserved bottles: 0 → 1” leaves
+zero bookings saved.
 
 Run `node examples/approval.mjs` after building to try the [two steps](examples/approval.mjs).
 See [what callers may see](docs/tools.md#ask-what-would-change) and

@@ -391,11 +391,40 @@ Proposals cannot have an output schema.
 
 ## Ask what would change
 
-Import `previewOf` from `@agent-inside/core/tools`. Given an action with a
-preview, use `{ quote: previewOf(update) }` as the tools for a question.
-Derive the read **before** registering permissions. Grant it the same
-resource checks as the update. Grant access to the update only for an
-explicit execution request. Neither the model nor a client sets this grant.
+When chat and MCP share a permission catalog, register each action once.
+Use a separate read grant only where the display is safe to share.
+
+```ts
+const booking = {
+  permissions: ['booking.change'],
+  preview: { permissions: ['booking.view'] },
+} as const;
+
+const tools = createToolCatalog({
+  update: { tool: update, ...booking },
+  cancel: { tool: cancel, ...booking },
+});
+```
+
+The callback on the action computes the effects. The catalog's `preview`
+policy publishes a read named `preview_update` or `preview_cancel`.
+Omit the policy to keep an approval display private. Name collisions
+fail registration. In a scoped catalog, give the read its own scopes
+and check the target in the shared `authorize` callback for both names.
+See [project access](../examples/access.mjs).
+
+With both operations available, the framework explains that an explicit
+change can go straight to the action and that a prior preview is unnecessary.
+It mentions required confirmation when known. With just the read, there
+is no invitation to call a hidden action. No prompt configuration is needed.
+These descriptions guide selection. They cannot establish the user's intent.
+Withhold immediate writes until the host has established an execution request.
+Keep consequential changes behind approval.
+
+For a custom name, a standalone forecast, or a read passed to
+`catalog.read`, derive `quote: previewOf(update)` before registering
+permissions. Import `previewOf` from `@agent-inside/core/tools`.
+Explicit aliases have independent descriptions.
 
 The read runs the same input validation, approval policy and preview. It
 returns only summary, changes and warnings. It never consumes an approval
