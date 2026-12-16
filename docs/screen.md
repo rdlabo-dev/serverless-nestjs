@@ -159,7 +159,7 @@ one-based positions. Resolve them against the original authorized offers
 with `resolveChoices`. Use `nextCalendarDay` from `@agent-inside/core/tools`
 for a civil day increment. The application determines opening days.
 
-Use `createAgent({ provider, tools })` for text and managed threads. For an
+Use `createAgent({ model, tools })` from the root entry for text and managed threads. For an
 app with its own authorized transcript, register `schema` and `prepare` on
 `createAgentHandler`. Core uses `screenReply` by default. Supply `reply` when your
 response requires additional fields. This mode uses a structured

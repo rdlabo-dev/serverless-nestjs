@@ -45,7 +45,7 @@ import { z } from 'zod';
 const key = process.env.OPENROUTER_API_KEY;
 const id = process.env.OPENROUTER_MODEL;
 if (!key || !id) throw new Error('Set OPENROUTER_API_KEY and OPENROUTER_MODEL');
-const provider = openAICompatible({
+const model = openAICompatible({
   baseURL: 'https://openrouter.ai/api/v1',
   apiKey: key,
   model: id,
@@ -58,7 +58,7 @@ const stock = tool({
   execute: ({ sku }) => ({ sku, count: sku === 'red' ? 12 : 0 }),
 });
 
-const agent = createAgent({ model: provider, tools: { stock } });
+const agent = createAgent({ model, tools: { stock } });
 const thread = agent.startThread();
 
 const first = await thread.run('How many bottles of SKU red are in stock?');

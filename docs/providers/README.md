@@ -26,7 +26,7 @@ available, the run stops before another generation.
 
 ## What stays the same
 
-Use `createAgent({ provider, tools })` with `tool({ kind: ToolKind.Read, ... })`,
+Use `createAgent({ model, tools })` at the root and `createAgent({ provider, tools })` in the AI SDK entry. Register tools with `tool({ kind: ToolKind.Read, ... })`,
 `ToolKind.Action` or `ToolKind.Proposal` on every preset. Use
 `thread.run(message)` and read `turn.text`, `turn.usage` and
 `turn.trace` across providers. Use [scoped threads](../conversations.md#continue-a-thread) for persistence.
@@ -93,13 +93,13 @@ Use `defineProvider` from `@agent-inside/core/provider` to supply a decision
 function and a tool-calling model. The adapter entry has no SDK dependency.
 
 ```ts
-const provider = defineProvider({
+const model = defineProvider({
   models: 'inventory-model',
   capabilities: { 'inventory-model': { tools: true, maxOutputTokens: true } },
   decide,
   generate,
 });
-const agent = createAgent({ provider, tools });
+const agent = createAgent({ model, tools });
 ```
 
 `decide(input, signal)` answers the supplied choice questions for routing and

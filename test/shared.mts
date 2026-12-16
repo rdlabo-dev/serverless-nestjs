@@ -28,7 +28,7 @@ const options = { name: 'inventory', version: '1', tools, auth } satisfies Authe
 export const mcp = createMcpServer(options);
 
 declare const provider: Provider;
-export const agent = createAgent({ provider, tools, auth });
+export const agent = createAgent({ model: provider, tools, auth });
 
 type Context = { count: number };
 type Reply = { message: string };
@@ -64,7 +64,7 @@ import { bindTools } from '@agent-inside/core/tools';
 declare const child: ReadAgent<'stock'>;
 declare const writer: ActionAgent<'reserve'>;
 const delegated = { wine: asTool(child, { description: 'Find wine' }) } satisfies import('@agent-inside/core').AgentTools;
-createAgent({ provider, tools: delegated });
+createAgent({ model: provider, tools: delegated });
 // @ts-expect-error A standalone invocation has no parent run.
 bindTools(delegated);
 // @ts-expect-error MCP cannot register a delegated read even inside a mixed catalog.

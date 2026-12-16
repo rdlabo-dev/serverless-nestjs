@@ -36,7 +36,7 @@ Ordinary text agents can return `turn.toResponse()` directly. A completed
 
 ## Create an agent
 
-Call `createAgent({ provider, tools, storage })` once for each configuration.
+Call `createAgent({ model, tools, storage })` once for each configuration.
 A [provider](providers/README.md) connects the answer models and Jev. Map each operation
 name to a [tool](conversations.md#actions-and-existing-tools). Omit `storage`
 for local use. On a server, share the agent and bind the current caller on each run.
@@ -75,7 +75,7 @@ Keep the inferred tool keys and service types.
 import { createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
 import type { Principal } from '@agent-inside/auth';
 
-const options = { provider, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+const options = { model, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
 const agent = createAgent(options);
 const request = { principal, threadId } satisfies AuthenticatedRunOptions<Principal>;
 const turn = await agent.run(message, request);

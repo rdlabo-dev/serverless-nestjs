@@ -275,10 +275,10 @@ for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cro
         return 'accept';
       },
     }, true);
-    const options = { provider, tools: { stock }, instructions: 'Compare.',
+    const options = { tools: { stock }, instructions: 'Compare.',
       limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 } };
-    const run = () => engine === 'core' ? createAgent(options).run('Total?')
-      : direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const run = () => engine === 'core' ? createAgent({ model: provider, ...options }).run('Total?')
+      : direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     if (mode === 'async' || mode === 'cross-realm') {
       if (engine === 'core') assert.equal((await run()).finishReason, 'error');
       else await assert.rejects(run, /parallel reads/i);
@@ -314,10 +314,10 @@ for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
         return 'accept';
       },
     }, true);
-    const options = { provider, tools: { stock }, instructions: 'Compare.',
+    const options = { tools: { stock }, instructions: 'Compare.',
       limits: { maxSteps: steps.length, maxTokens: 12000, maxParallelReads } };
-    const result = engine === 'core' ? await createAgent(options).run('Total?')
-      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
+      : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     assert.equal(result.text, '3');
     assert.deepEqual(reviewed, ['red', 'blue']);
     assert.deepEqual(reads, reviewed);
@@ -357,10 +357,10 @@ test('retry preserves the reviewed question or blocker and its review criteria',
       }, true);
       const stock = tool({ kind: 'read', description: 'Count stock',
         inputSchema: z.strictObject({}), execute() { throw Error('unexpected read'); } });
-      const options = { provider, tools: { stock }, instructions: 'Compare.',
+      const options = { tools: { stock }, instructions: 'Compare.',
         limits: { maxSteps: 2, maxTokens: 12000 } };
-      const result = engine === 'core' ? await createAgent(options).run('Total?')
-        : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+      const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
+        : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       assert.equal(result.text, 'Which day?');
       assert.deepEqual(trace.offered[1], [name], engine);
       traces.push(trace);
@@ -413,9 +413,9 @@ test('agent evidence preserves the public JSON projection of native arguments', 
       },
       review(proposal) { reviews.push(proposal); return 'accept'; },
     }, true);
-    const options = { provider, tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
-    const result = engine === 'core' ? await createAgent(options).run('Total?')
-      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const options = { tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
+    const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
+      : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     assert.equal(result.text, '1');
     assert.deepEqual(reads, ['red']);
     assert.deepEqual(reviews[0].calls[0].args, { sku: 'red' });
@@ -433,9 +433,9 @@ test('Workers and Rust use the same system messages without app instructions', a
       inputs.push(body.input.filter(m => m.role === 'system'));
       return { text: 'Which day?' };
     } }, true);
-    const options = { provider, tools: { stock }, limits: { maxSteps: 1 } };
-    if (engine === 'core') await createAgent(options).run('Total?');
-    else await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    const options = { tools: { stock }, limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent({ model: provider, ...options }).run('Total?');
+    else await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
   }
   assert.equal(inputs.length, 2);
   assert.deepEqual(inputs[1], inputs[0]);
@@ -448,9 +448,9 @@ test('a reply without reads uses the same proposal and instructions on both engi
       next() { return { text: 'Yes' }; },
       review(_, input) { requests.push(input); return 'accept'; },
     }, true);
-    const options = { provider, tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
-    if (engine === 'core') await createAgent(options).run('Ready?');
-    else await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+    const options = { tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
+    if (engine === 'core') await createAgent({ model: provider, ...options }).run('Ready?');
+    else await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
   }
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[1], requests[0]);
@@ -476,9 +476,9 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
           return trace.inputs.length === 1 ? reason : 'accept';
         },
       }, true);
-      const options = { provider, tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
-      const result = engine === 'core' ? await createAgent(options).run('Ready?')
-        : await direct({ ...options, question: 'Ready?', signal: new AbortController().signal });
+      const options = { tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
+      const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Ready?')
+        : await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
       assert.ok(result.text);
       assert.equal(trace.inputs.length, 2);
       traces.push(trace);
@@ -614,7 +614,7 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
     },
   }, true);
   const agent = createAgent({
-    provider, tools: { stock }, instructions: 'Compare.',
+    model: provider, tools: { stock }, instructions: 'Compare.',
     storage: { conversations }, execution: { version: '1', checkpoints: true },
     limits: { maxSteps: 4, maxParallelReads: 2, maxTokens: 12000 },
   });
