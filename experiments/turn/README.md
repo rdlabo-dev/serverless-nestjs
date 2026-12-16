@@ -57,7 +57,7 @@ cover mobile packaging, UI, lifecycle or device-specific behavior.
 After the build, run `node experiments/turn/workers.mjs` locally. The default
 runs [12 synthetic tasks](../../eval/cases.mjs) on each engine, checks the
 generation inputs, tool declarations and review requests against each other,
-and grades actual read calls, answer content and the terminal tool (answer or clarification). The scripted model returns each
+and grades actual read calls, answer content and the terminal tool (answer or clarification). The default serial script returns each
 read separately. A separate test rejects the second of two simultaneous reads
 and checks that neither runs. Offline timings include local mocks only.
 
@@ -104,6 +104,31 @@ within the remaining limits. The comparison records each rejection.
 On context overflow, generation keeps reduced read results for the rest of
 the turn while review retains the original evidence. Writes, multi-turn
 dialogue and streaming have separate offline checks.
+
+## Assess a saved Workers comparison
+
+After the build, run `node experiments/turn/assessment.mjs serial.json`
+or pass `parallel.json` separately. This command uses only the local report
+and a fresh scripted replay at the same read limit. It makes no provider
+requests. Keep the report with the revision that produced it.
+
+Both engines must have exactly one row for each synthetic task. The evaluator
+checks terminal messages and actual calls against the fixtures, recomputes
+totals and p95, and counts the cost of unsuccessful attempts. Rust must have
+at least as many successes as Core. Cost per success may increase by at most
+10% and p95 by at most 20%. Fixed decisions must match. Wrong or unsupported
+answers, extra or repeated calls and dispatches without a matching approved
+proposal or outside the fixture catalog fail the comparison. Completed turns
+must execute every approved read in dispatch order. Catalog checks
+here cover synthetic reads only. They cannot verify real user permissions.
+
+`comparison` stays on hold for incomplete or unpriced runs, zero successes
+on either engine or scripted measurements. Timeouts, cancellations and transport
+errors leave a run incomplete. Only `exhausted`, `max_steps` and `budget_exceeded`
+count as measured failures. A clean scripted replay reports
+zero `fixedDifferences`. A passing provider comparison still covers only
+the synthetic tasks. `migration` remains on hold pending separate application
+tests for actual permissions, writes, recovery and field performance.
 
 ## Use the installed Python wheel
 
