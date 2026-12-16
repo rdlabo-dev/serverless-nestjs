@@ -4,7 +4,9 @@ mod access;
 mod bindings;
 mod budget;
 mod dialogue;
+mod events;
 mod evidence;
+mod failure;
 mod journal;
 mod prompts;
 mod routing;
@@ -104,6 +106,8 @@ enum Phase {
 pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
+    events: Option<events::Events>,
+    interrupted_stage: Option<&'static str>,
     remaining: u32,
     max_parallel_reads: usize,
     terminal_instructions: Option<String>,
@@ -401,7 +405,7 @@ impl Turn {
         if !generation || self.retried || self.remaining == 0 || failure["replaySafe"] != true {
             return json!({"stop":"unavailable"});
         }
-        let (key, value) = match failure["reason"].as_str() {
+        let (key, value) = match failure::reason(&failure) {
             Some("context_length_exceeded") => {
                 if !self.snapshots.shrink() {
                     return json!({"stop":"unavailable"});
@@ -595,6 +599,8 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     Ok(Turn {
         catalog,
         phase: Phase::Start,
+        events: None,
+        interrupted_stage: None,
         remaining,
         max_parallel_reads: 2,
         terminal_instructions: None,

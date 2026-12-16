@@ -114,7 +114,11 @@ impl Turn {
         let mut usage = self.usage.clone();
         if let Some(report) = pending {
             // A callback may fail before a turn receipt is sent.
-            usage.record(self.stage(), report["tokens"].as_u64(), &report["charge"])?;
+            usage.record(
+                self.interrupted_stage.unwrap_or_else(|| self.stage()),
+                report["tokens"].as_u64(),
+                &report["charge"],
+            )?;
         }
         row.tokens = sum(row.tokens, usage.known_tokens)?;
         row.usd = (usd + usage.known_cost).normalized().to_plain_string();

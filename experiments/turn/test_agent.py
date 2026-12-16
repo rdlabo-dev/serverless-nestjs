@@ -316,6 +316,19 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(account.snapshot["usd"], "0.03")
         self.assertEqual([a["stage"] for a in account.attempts], ["classify"])
 
+    async def test_cancel_during_generation_preserves_billing_tier(self):
+        account = Account()
+        class Provider(Script):
+            async def generate(self, *args, **kwargs):
+                asyncio.current_task().cancel()
+                return Metered({"text": "done"}, 5, {"inputTokens": 3, "outputTokens": 2})
+
+        rates = {"routine": {"input": 1, "output": 2}, "review": {"input": 10, "output": 20}}
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.create_task(Agent(Provider()).run("ready", budget=account, routing={"rates": rates}))
+        self.assertEqual(account.snapshot["usd"], "0.000007")
+        self.assertEqual(account.attempts[0]["stage"], "routine")
+
     async def test_account_prices_classification_failed_generation_retry_and_review(self):
         account = Account()
         def classify():
@@ -481,6 +494,54 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(allowed(both, both, tools + tools), [])
         self.assertEqual(allowed(both, both, [{"name": "write", "permissions": []}]), [])
 
+    async def test_observer_cancellation_does_not_lose_the_terminal_event(self):
+        for external in [False, True]:
+            events, reviewing = [], asyncio.Event()
+
+            async def observe(event):
+                events.append(event)
+                if event["type"] == "stage.completed" and event["stage"] == "review":
+                    reviewing.set()
+                    if not external:
+                        asyncio.current_task().cancel()
+                    await asyncio.Event().wait()
+
+            run = asyncio.create_task(Agent(Script({"text": "ok"})).run("hi", on_event=observe))
+            await asyncio.wait_for(reviewing.wait(), 2)
+            if external:
+                run.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await run
+            self.assertEqual([e["sequence"] for e in events], list(range(1, 7)))
+            self.assertEqual([e["type"] for e in events].count("run.completed"), 1)
+            self.assertEqual(events[-1]["type"], "run.completed")
+
+    async def test_sync_cancellation_during_progress_prevents_inference(self):
+        events = []
+
+        def observe(event):
+            events.append(event)
+            if event["type"] == "stage.started":
+                asyncio.current_task().cancel()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.create_task(Agent(None).run("hi", on_event=observe))
+        self.assertEqual(events[-1]["type"], "run.completed")
+        self.assertEqual(events[-1]["status"], "cancelled")
+
+    async def test_provider_signals_drive_ordered_events_without_exposing_details(self):
+        events = []
+        provider = Script(ProviderFailure(status=503, retry_after_ms=0, replay_safe=True), {"text": "ok"})
+        result = await Agent(provider).run("private", on_event=events.append)
+        self.assertEqual(result.text, "ok")
+        self.assertEqual([event["sequence"] for event in events], list(range(1, 9)))
+        self.assertEqual([event.get("status") for event in events if event["type"] == "stage.completed"],
+                         ["failed", "completed", "completed"])
+        self.assertNotIn("private", str(events))
+        self.assertNotIn("ok", str(events))
+        provider = Script(ProviderFailure("transient", status=403, replay_safe=True))
+        self.assertEqual((await Agent(provider).run("private")).finish_reason, "unavailable")
+
     async def test_cancel_after_commit_recovers_without_a_second_write(self):
         committed = asyncio.Event()
         writes = []
@@ -506,11 +567,14 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         journal = Journal()
         provider = Script({"calls": [call("reserve", sku="red")]})
         agent = Agent(provider, actions=[reserve], approve=lambda *_: True)
-        run = asyncio.create_task(agent.run("reserve red", journal=journal))
+        progress = []
+        run = asyncio.create_task(agent.run("reserve red", journal=journal, on_event=progress.append))
         await asyncio.wait_for(committed.wait(), timeout=5)
         run.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await run
+        self.assertEqual([(e["type"], e["status"]) for e in progress[-2:]],
+                         [("tool.completed", "outcome_unknown"), ("run.completed", "cancelled")])
         result = await Agent(None, actions=[reserve]).run("reserve red", journal=journal)
         self.assertEqual(result.text, "Reserved red")
         self.assertEqual(writes, ["red"])

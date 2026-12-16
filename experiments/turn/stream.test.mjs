@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 test('stream announces an offered tool only, then cancellation prevents review and dispatch', async () => {
   const controller = new AbortController();
-  const notices = [], calls = [], requests = [];
+  const notices = [], calls = [], requests = [], progress = [];
   const provider = workersProvider({
     async run(_, body) {
       requests.push(body);
@@ -23,12 +23,17 @@ test('stream announces an offered tool only, then cancellation prevents review a
     provider, tools: fixture(tasks[0], calls), instructions, question: tasks[0].question,
     limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 1 },
     signal: controller.signal,
+    onEvent(event) { progress.push(event); },
     async selected(...args) {
       notices.push(args);
       controller.abort();
     },
   }), { name: 'AbortError' });
   assert.deepEqual(notices, [['active']]);
+  assert.deepEqual(progress.map(e => [e.type, e.status]), [
+    ['run.started', undefined], ['stage.started', undefined], ['tool.selected', undefined],
+    ['stage.completed', 'cancelled'], ['run.completed', 'cancelled'],
+  ]);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].stream, true);
   assert.deepEqual(calls, []);
@@ -39,6 +44,7 @@ test('a running Workers read receives the signal and cancellation prevents anoth
   const { defineTool } = await import('@agent-inside/core/structured');
   const { z } = await import('zod');
   const { replay } = await import('../../eval/replay.mjs');
+  const events = [];
   let received, generations = 0;
   const stock = defineTool({
     name: 'stock', description: 'Count stock', inputSchema: z.strictObject({}),
@@ -50,7 +56,10 @@ test('a running Workers read receives the signal and cancellation prevents anoth
   });
   const provider = replay({ next() { generations++; return { name: 'stock', args: {} }; } }, true);
   await assert.rejects(direct({ provider, tools: { stock }, instructions, question: 'Stock?',
-    limits: { maxSteps: 2 }, signal: controller.signal }), { name: 'AbortError' });
+    limits: { maxSteps: 2 }, signal: controller.signal, onEvent: e => events.push(e) }), { name: 'AbortError' });
+  assert.deepEqual(events.slice(-2).map(e => [e.type, e.status]), [
+    ['tool.completed', 'cancelled'], ['run.completed', 'cancelled'],
+  ]);
   assert.equal(received, controller.signal);
   assert.equal(generations, 1);
 });
@@ -67,4 +76,73 @@ test('non-finite limits cannot become absent during JSON encoding', async () => 
     }
   }
   assert.equal(calls, 0);
+});
+
+test('a late selection cannot announce a read from an earlier generation', async () => {
+  const notices = [], events = [], calls = [];
+  let stale;
+  const provider = () => ({
+    async transport(_, announce) {
+      if (!stale) {
+        stale = announce;
+        await announce('active');
+        return { status: 'calls', calls: [{ name: 'active', args: { day: 0 } }], tokens: 2 };
+      }
+      await stale('cancelled');
+      return { status: 'calls', calls: [{ name: 'answer_question', args: { message: '3' } }], tokens: 1 };
+    },
+    async jev() { return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } }, tokens: 1 }; },
+  });
+  provider.models = { routine: 'demo' };
+  const result = await direct({ provider, tools: fixture(tasks[0], calls), instructions, question: tasks[0].question,
+    limits: { maxSteps: 2 }, signal: new AbortController().signal,
+    selected: async name => notices.push(name), onEvent: event => events.push(event) });
+  await stale('active');
+  assert.deepEqual(notices, ['active']);
+  assert.equal(result.text, '3');
+  assert.deepEqual(events.map(e => e.sequence), events.map((_, i) => i + 1));
+  assert.deepEqual(events.map(e => e.type), [
+    'run.started', 'stage.started', 'tool.selected', 'stage.completed',
+    'stage.started', 'stage.completed', 'tool.started', 'tool.completed',
+    'stage.started', 'stage.completed', 'stage.started', 'stage.completed', 'run.completed',
+  ]);
+  assert.doesNotMatch(JSON.stringify(events), /day|message|arguments|question/);
+});
+
+test('Rust and Core classify machine failure signals before attempting replay', async () => {
+  const { providerFailure } = await import('../../packages/core/dist/providers/failure.js');
+  const { Turn } = await import('./dist/turn_probe.js');
+  for (const signal of [{ status: 401, code: 'server_error' }, { status: 403 }, { status: 429 },
+    { status: 400 }, { status: 503 }, { code: 'ECONNRESET' }, { code: 'ETIMEDOUT' }, { code: 'server_error' },
+    { code: 'rate_limit_exceeded' }, { code: 'invalid_api_key' }, { message: 'retry server_error' }]) {
+    const turn = new Turn(2, '[]');
+    try {
+      turn.step('{"value":null}');
+      const response = JSON.parse(turn.step(JSON.stringify({ value: null, failure: {
+        ...signal, replaySafe: true, retryAfterMs: 0,
+      } })));
+      const reason = providerFailure(signal)?.reason;
+      assert.equal(!!response.generate, ['rate_limit', 'transient'].includes(reason), JSON.stringify(signal));
+    } finally {
+      turn.free();
+    }
+  }
+});
+
+test('Rust drops stale notices in the next generation and seals a cancelled stream', async () => {
+  const { Turn } = await import('./dist/turn_probe.js');
+  const turn = new Turn(2, JSON.stringify([{ name: 'stock', kind: 'read', fields: {} }]));
+  try {
+    turn.watch();
+    const first = JSON.parse(turn.step('{"value":null}')).events.at(-1);
+    const second = JSON.parse(turn.step('{"value":null,"rejection":"invalid_call"}')).events.at(-1);
+    assert.equal(turn.selection(first.stepId, 'stock'), undefined);
+    assert.equal(JSON.parse(turn.selection(second.stepId, 'stock')).name, 'stock');
+    assert.equal(JSON.parse(turn.finish(true)).at(-1).status, 'cancelled');
+    assert.equal(turn.selection(second.stepId, 'stock'), undefined);
+    assert.deepEqual(JSON.parse(turn.finish(true)), []);
+    assert.throws(() => turn.step('{"value":null}'), /closed turn/);
+  } finally {
+    turn.free();
+  }
 });

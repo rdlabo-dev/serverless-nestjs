@@ -90,6 +90,19 @@ test('a classifier callback runs only after admission and is priced even on fail
   assert.equal(calls, 2);
 });
 
+test('abort after generation retains the tier for pending charges', async () => {
+  const budget = account(), controller = new AbortController();
+  const provider = Object.assign(() => ({
+    transport() {
+      controller.abort();
+      return {status:'calls', tokens:5, inputTokens:3, outputTokens:2, calls:[]};
+    },
+  }), {models:{routine:'cheap'}});
+  const routing = {rates:{routine:{input:1,output:2},review:{input:10,output:20}}};
+  await assert.rejects(run(budget, { provider, routing, signal:controller.signal }), {name:'AbortError'});
+  assert.equal(budget.snapshot.usd,'0.000007');
+});
+
 test('charge a malformed classifier receipt but reject invalid limits before routing', async () => {
   const budget = account();
   let calls = 0;

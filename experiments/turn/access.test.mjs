@@ -57,3 +57,40 @@ test('invalid grants and positional arrays cannot authorize a tool', () => {
     { catalog, scopes, current, allowedTools: ['stock'] },
   ]) assert.equal(visible_tools(JSON.stringify(malformed)), '[]');
 });
+
+test('a protected endpoint checks required token scopes separately from tool membership', () => {
+  const input = { catalog: [{ name: 'stock', permissions: ['read'] }], scopes: ['read', 'endpoint'],
+    current: ['read'], required: ['endpoint'] };
+  const list = changes => JSON.parse(visible_tools(JSON.stringify({ ...input, ...changes })));
+  assert.deepEqual(list({}), ['stock']);
+  assert.deepEqual(list({ scopes: ['read'] }), []);
+  assert.deepEqual(list({ current: ['endpoint'] }), []);
+});
+
+test('manual names can select only unprotected operations', () => {
+  const catalog = [{ name: 'stock' }, { name: 'detail' }];
+  const allowedTools = ['stock'];
+  assert.deepEqual(JSON.parse(visible_tools(JSON.stringify({ catalog, allowedTools }))), ['stock']);
+  assert.equal(visible_tools(JSON.stringify({ catalog: [{ name: 'stock', permissions: ['read'] }], allowedTools })), '[]');
+});
+
+test('delegation stays within the parent lifetime, token, membership and current parent scopes', async () => {
+  const { can_delegate } = await import('./dist/turn_probe.js');
+  const { personalTokens } = await import('../../packages/auth/dist/tokens.js');
+  const now = Date.now(), full = ['read', 'detail', 'tokens.issue'];
+  const base = { now, expiresAt: now + 60000, parentExpiresAt: now + 60000,
+    requested: ['read'], required: ['read'], scopes: full, current: full, active: full };
+  for (const changes of [{}, { requested: full }, { requested: [] }, { scopes: ['read'] },
+    { active: null }, { active: ['tokens.issue'] }, { current: ['read'] }, { current: ['tokens.issue'] },
+    { parentExpiresAt: now + 10000 }, { expiresAt: now }, { required: ['detail'] }, { requested: ['other'] }]) {
+    const data = { ...base, ...changes };
+    const tokens = personalTokens({ activeScopes: async () => data.active, storage: { async put() {} } },
+      'local', { authorize: async () => ({ context: {}, accessVersion: 'v', permissions: data.current }) });
+    const response = await tokens.delegate(new Request('https://example.invalid', { method: 'POST',
+      body: JSON.stringify({ label: 'local', scopes: data.requested, expiresAt: data.expiresAt }) }), {
+      principal: { userId: 'u', tenantId: 't', scopeId: null }, credentialVersion: 'v',
+      scopes: data.scopes, expiresAt: data.parentExpiresAt, clientId: 'c', grantId: 'g',
+    }, data.required);
+    assert.equal(can_delegate(JSON.stringify(data)), response.status === 201, JSON.stringify(changes));
+  }
+});

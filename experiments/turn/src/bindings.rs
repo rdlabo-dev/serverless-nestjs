@@ -16,10 +16,14 @@ impl Turn {
             self.phase,
             Phase::Generate | Phase::Review(..) | Phase::Answer(..)
         );
+        let mut failed = false;
         let result = if response.trim_start().starts_with('{') {
             serde_json::from_str(response)
                 .map_err(|_| "invalid receipt")
-                .and_then(|receipt| self.receive(receipt))
+                .and_then(|receipt: super::Receipt| {
+                    failed = !receipt.failure.is_null();
+                    self.receive(receipt)
+                })
         } else {
             Err("invalid receipt")
         };
@@ -31,6 +35,9 @@ impl Turn {
                 }
                 if self.steerable() {
                     request["steerable"] = json!(true);
+                }
+                if let Some(events) = &mut self.events {
+                    events.transition(&mut request, failed);
                 }
                 Ok(request.to_string())
             }
@@ -61,6 +68,17 @@ impl Turn {
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl Turn {
+    pub fn watch(&mut self) {
+        if matches!(self.phase, Phase::Start) {
+            self.events = Some(Default::default());
+        }
+    }
+    pub fn selection(&mut self, step: f64, name: &str) -> Option<String> {
+        self.notice(step, name)
+    }
+    pub fn finish(&mut self, cancelled: bool) -> String {
+        self.interrupt(cancelled)
+    }
     #[wasm_bindgen(constructor)]
     pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
         start(steps, definitions).map_err(String::from)
@@ -76,6 +94,17 @@ impl Turn {
 #[cfg(not(target_arch = "wasm32"))]
 #[pymethods]
 impl Turn {
+    fn watch(&mut self) {
+        if matches!(self.phase, Phase::Start) {
+            self.events = Some(Default::default());
+        }
+    }
+    fn selection(&mut self, step: f64, name: &str) -> Option<String> {
+        self.notice(step, name)
+    }
+    fn finish(&mut self, cancelled: bool) -> String {
+        self.interrupt(cancelled)
+    }
     #[new]
     fn new(steps: u32, definitions: &str) -> PyResult<Self> {
         start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
@@ -94,5 +123,6 @@ impl Turn {
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(crate::access::visible_tools, module)?)?;
+    module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
     module.add_class::<Turn>()
 }
