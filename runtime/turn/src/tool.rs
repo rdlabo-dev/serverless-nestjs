@@ -150,24 +150,18 @@ impl Access {
         catalog: &'a [Tool],
         required: Option<&'a str>,
     ) -> impl Iterator<Item = &'a Tool> {
-        catalog.iter().filter(move |tool| match self {
-            Self::All => true,
-            Self::Reads | Self::Lookup => tool.kind == Kind::Read,
-            Self::Required => required == Some(tool.name.as_str()),
-            Self::Answer | Self::Stop => false,
+        let selection = self.selection();
+        catalog.iter().filter(move |tool| {
+            selection.all
+                || (selection.reads && tool.kind == Kind::Read)
+                || (selection.named && required == Some(tool.name.as_str()))
         })
     }
 
     // Direct transports represent replies with terminal tools.
     pub fn replies(self, required: Option<&str>) -> (bool, Option<&str>) {
-        (
-            !self.requires_tool(),
-            if self == Self::Required {
-                required
-            } else {
-                None
-            },
-        )
+        let selection = self.selection();
+        (selection.replies, required.filter(|_| selection.named))
     }
 
     // A batch is either a single call or two reads. Retain its
@@ -298,6 +292,38 @@ mod tests {
                 }
                 assert!(from_value::<Tool>(invalid.clone()).is_err(), "{invalid}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::Access;
+    use crate::tool::Tool;
+    use serde_json::json;
+
+    #[test]
+    fn stopped_turn_cannot_offer_replies_or_operations() {
+        let tools: Vec<Tool> = serde_json::from_value(json!([
+            {"name":"read","kind":"read","fields":{}},
+            {"name":"write","kind":"action","fields":{}},
+            {"name":"draft","kind":"proposal","fields":{}},
+        ]))
+        .unwrap();
+        assert_eq!(Access::Stop.replies(Some("read")), (false, None));
+        for (scope, expected) in [
+            (Access::All, vec!["read", "write", "draft"]),
+            (Access::Reads, vec!["read"]),
+            (Access::Lookup, vec!["read"]),
+            (Access::Required, vec!["draft"]),
+            (Access::Answer, vec![]),
+            (Access::Stop, vec![]),
+        ] {
+            let actual: Vec<_> = scope
+                .offered(&tools, Some("draft"))
+                .map(|t| t.name.as_str())
+                .collect();
+            assert_eq!(actual, expected, "{scope:?}");
         }
     }
 }

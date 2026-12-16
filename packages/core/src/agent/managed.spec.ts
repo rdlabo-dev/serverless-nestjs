@@ -26,14 +26,14 @@ const call = (sku: string, id = 'a') => ({
 function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string[] = []) {
   const seen: string[] = [];
   const prompts: unknown[] = [];
-  const offered: unknown[] = [];
+  const offered: string[][] = [];
   const model = (modelId: string) =>
     new MockLanguageModelV3({
       modelId,
       doGenerate: async ({ prompt, tools }) => {
         seen.push(modelId);
         prompts.push(prompt);
-        offered.push(tools?.length ?? 0);
+        offered.push(tools?.map(tool => tool.name) ?? []);
         const next = outputs.shift()!;
         const text = typeof next === 'string';
         return {
@@ -83,7 +83,7 @@ it('blocks wrong arguments, promotes, and repairs an unsupported answer without 
   expect(h.seen).toEqual(['small', 'medium', 'medium', 'large']);
   expect(h.read).toHaveBeenCalledOnce();
   expect(h.read).toHaveBeenCalledWith({ sku: 'red' }, expect.anything());
-  expect(h.offered).toEqual([1, 1, 1, 0]);
+  expect(h.offered).toEqual([['stock'], ['stock'], ['stock'], []]);
   expect(result.usage.totalTokens).toBe(38);
   expect(result.usage.cost).toBeCloseTo(0.00504, 9);
 
@@ -518,7 +518,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
   });
   const result = await assistant.ask('red stock');
   expect(result.reply).toBe('12');
-  expect(h.offered).toEqual([1, 2, 2, 2]);
+  expect(h.offered).toEqual([['wrong'], ['wrong', 'stock'], ['wrong', 'stock'], ['wrong', 'stock']]);
   expect(wrong).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
   expect(h.read).toHaveBeenCalledOnce();
@@ -546,7 +546,7 @@ it('mixes SDK tools and catalog reads while restricting an evidence retry to aut
   const result = await assistant.ask('stock?');
   expect(result.reply).toBe('verified');
   expect(h.seen).toEqual(['small', 'small', 'small']);
-  expect(h.offered).toEqual([2, 1, 1]);
+  expect(h.offered).toEqual([['stock', 'other'], ['stock'], ['stock']]);
   expect(h.read).toHaveBeenCalledOnce();
   expect(other).not.toHaveBeenCalled();
 });
@@ -804,7 +804,7 @@ it('keeps a blocked action unavailable while revising the refusal', async () => 
     },
   });
   await agent.run('Reserve red');
-  expect(h.offered.slice(0, 3)).toEqual([1, 0, 0]);
+  expect(h.offered.slice(0, 3)).toEqual([['reserve'], [], []]);
   expect(approve).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });
@@ -815,7 +815,7 @@ it('repairs one SDK call without promoting or replaying it after success', async
   expect(result.reply).toBe('12');
   expect(h.read).toHaveBeenCalledOnce();
   expect(h.read).toHaveBeenCalledWith({ sku: 'red' }, expect.anything());
-  expect(h.offered).toEqual([1, 1, 0]);
+  expect(h.offered).toEqual([['stock'], ['stock'], []]);
   expect(h.seen).toEqual(['small', 'small', 'small']);
 });
 

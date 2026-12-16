@@ -50,13 +50,6 @@ export enum Outcome {
   Unavailable,
   Exhausted,
 }
-export enum Scope {
-  All,
-  Reads,
-  Lookup,
-  Required,
-  Answer,
-}
 export enum Draft {
   Generate,
   Parse,
@@ -92,8 +85,10 @@ export interface Runtime {
   remaining(): number;
   admit(retry: boolean, allowed: boolean): 0 | 1;
   recover(safe: boolean, reason: number, present: boolean, ms: number): number;
-  scope(): Scope;
-  required(): 0 | 1;
+  offers_all(): 0 | 1;
+  offers_reads(): 0 | 1;
+  offers_named(): 0 | 1;
+  offers_replies(): 0 | 1;
   select(): 0 | 1;
   propose_legacy(key: number): 0 | 1;
   dispatched(): void;

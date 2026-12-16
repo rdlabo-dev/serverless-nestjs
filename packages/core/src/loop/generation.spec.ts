@@ -1,3 +1,4 @@
+import { turnProgress } from './progress.js';
 import { it, expect, vi } from 'vitest';
 import { generationGate, turnLimits } from './generation.js';
 import { providerFailure } from '../providers/failure.js';
@@ -45,4 +46,19 @@ it('shares one retry when concurrent host requests wake from the same delay', as
   await Promise.all([gate.run(infer, () => false), gate.run(infer, () => false)]);
   await gate.run(infer, () => false);
   expect(infer).toHaveBeenCalledTimes(4);
+});
+
+it('restricts candidates through selection, correction and a reply-only repair', () => {
+  const progress = turnProgress();
+  expect(progress.selection).toEqual({ all: true, reads: true, replies: true, required: undefined });
+  progress.selectRead('stock');
+  expect(progress.selection).toEqual({ all: false, reads: false, replies: false, required: 'stock' });
+  progress.record('retry', { name: 'stock', args: {} }, true);
+  expect(progress.selection).toEqual({ all: false, reads: true, replies: false, required: undefined });
+  progress.observed({ name: 'count', args: {} });
+  expect(progress.selection).toEqual({ all: false, reads: true, replies: true, required: undefined });
+  progress.record('clarify');
+  expect(progress.selection).toEqual({ all: false, reads: false, replies: true, required: undefined });
+  progress.record('lookup');
+  expect(progress.selection).toEqual({ all: false, reads: false, replies: false, required: undefined });
 });

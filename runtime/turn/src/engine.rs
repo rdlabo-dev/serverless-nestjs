@@ -27,6 +27,16 @@ pub enum Event {
     Retry(Option<Kind>, bool),
 }
 
+// Keep names and concrete tool objects in the host. Both transports use
+// these same permissions to select from the host's authorized candidates.
+#[derive(Clone, Copy)]
+pub struct Selection {
+    pub all: bool,
+    pub reads: bool,
+    pub named: bool,
+    pub replies: bool,
+}
+
 impl Access {
     pub fn next(self, event: Event) -> Self {
         use Access::*;
@@ -46,8 +56,14 @@ impl Access {
         }
     }
 
-    pub fn requires_tool(self) -> bool {
-        matches!(self, Self::Lookup | Self::Required)
+    pub fn selection(self) -> Selection {
+        use Access::*;
+        Selection {
+            all: self == All,
+            reads: matches!(self, All | Reads | Lookup),
+            named: self == Required,
+            replies: matches!(self, All | Reads | Answer),
+        }
     }
 }
 

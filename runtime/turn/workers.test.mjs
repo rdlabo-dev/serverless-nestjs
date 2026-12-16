@@ -221,14 +221,21 @@ test('correct figures cannot hide a question or a blocker', async () => {
 });
 
 test('a transient failure preserves the rejected arguments for the correction', async () => {
-  const reads = [], inputs = [];
+  const reads = [], inputs = [], reviews = [], events = [];
+  class SKU {
+    constructor(value) { this.value = value; this.privateField = 'internal-only'; }
+    toJSON() { return this.value; }
+  }
   const stock = defineTool({
-    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-    execute({ sku }) { reads.push(sku); return 8; },
+    name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+    execute({ sku }) { reads.push(sku.value); return 8; },
   });
   const base = replay({
     next: () => reads.length ? { text: '8' } : { name: 'stock', args: { sku: inputs.length === 1 ? 'red' : 'white' } },
-    review: proposal => proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept',
+    review(proposal) {
+      reviews.push(proposal);
+      return proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept';
+    },
   }, true);
   const provider = Object.assign(models => {
     const client = base(models);
@@ -239,12 +246,15 @@ test('a transient failure preserves the rejected arguments for the correction', 
     } };
   }, { models: base.models });
   const result = await direct({ provider, tools: { stock }, instructions: 'Check stock.', question: 'White?',
-    signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+    onEvent: event => events.push(event), signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
   assert.equal(result.text, '8');
   assert.deepEqual(reads, ['white']);
   assert.deepEqual(JSON.parse(inputs[1].at(-1).content), { rejectedArguments: { sku: 'red' } });
   assert.deepEqual(inputs[2], inputs[1]);
   assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
+  assert.ok(reviews.length);
+  assert.ok(events.length);
+  assert.doesNotMatch(JSON.stringify([inputs, reviews, events]), /internal-only|privateField/);
 });
 
 for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
