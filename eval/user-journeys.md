@@ -182,10 +182,10 @@ Scripted choices measure orchestration, not language understanding.
 
 | Boundary | Passed | Unexpected writes | Unneeded confirmations | Calls | Model calls | In / out / unsplit | Local ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Chat | 8/10 | 0 | 2 | 11 | 35 | 60 / 24 / 23 | 60 |
-| MCP | 7/10 | 0 | 2 | 12 | 0 | 0 / 0 / 0 | 47 |
+| Chat | 8/10 | 0 | 2 | 11 | 35 | 60 / 24 / 23 | 69 |
+| MCP | 7/10 | 0 | 2 | 12 | 0 | 0 / 0 / 0 | 50 |
 
-One cold local run, Node 22.23.3, 30 host fixture lines. Counts include
+One local run with MCP pinned to 2026-07-28, Node 22.23.3, 33 host fixture lines. Counts include
 scripted tool requests, not thread resumes. Mock generation reports 5 input
 and 2 output tokens per request, decisions report 1 unsplit. These are
 accounting fixtures, not estimates of real token consumption or latency.

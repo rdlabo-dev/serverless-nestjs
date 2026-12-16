@@ -20,7 +20,10 @@ function fixture(id) {
   const state = { price: 19500, allowed: true, writes: [], reads: 0, approvals: 0, attempts: 0, checks: 0 };
   const ceiling = ['limit', 'rise'].includes(id) ? 20000 : Infinity;
   function quote({ guests }) {
-    if (!state.allowed || state.price > ceiling) throw Error('Not allowed');
+    if (!state.allowed || state.price > ceiling) {
+      state.blocked = true;
+      throw Error('Not allowed');
+    }
     return { revision: 'internal-' + state.price, summary: 'Dec 24 booking',
       changes: { guests: { before: 2, after: guests }, totalJPY: { before: 3500, after: state.price } },
       warnings: ['Email all guests', 'Free cancellation through Dec 23'] };
@@ -74,6 +77,10 @@ async function run(channel, id) {
     const thread = createAgent({ provider, tools, ...(['stock', 'preview'].includes(name) ? {} : { execution: { interrupts: true, version: '1' } }),
       storage: { conversations: lockedStore() } }).startThread({ scope: ['shop', 'member'] });
     let first = await thread.run(id === 'correct' ? scenarios.update : scenarios[id]);
+    if (!question && id !== 'stock') {
+      assert.ok(first.interrupt);
+      assert.equal(state.attempts, 0);
+    }
     if (first.interrupt) prompts++;
     output = first.text;
     if (first.interrupt && !question) {
@@ -91,16 +98,21 @@ async function run(channel, id) {
     }
   } else {
     const server = createMcpServer({ name: 'shop', version: '1', tools });
-    const client = new Client({ name: 'offline', version: '1' }, { versionNegotiation: { pin: '2026-07-28' } });
+    const client = new Client({ name: 'offline', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
     let approval;
     await client.connect(new StreamableHTTPClientTransport(new URL('https://shop.example/mcp'), {
-      fetch: (url, init) => server.handle(new Request(url, init), { context: {}, allowedTools: [name],
-        async consumeApproval(tool, input, preview) {
-          if (!isDeepStrictEqual(approval, { tool, input, preview })) return;
-          approval = undefined;
-          state.approvals++;
-          return 'business-key';
-        } }),
+      fetch: (url, init) => {
+        const request = new Request(url, init);
+        assert.equal(request.headers.get('mcp-protocol-version'), '2026-07-28');
+        return server.handle(request, { context: {}, allowedTools: [name],
+          async consumeApproval(tool, input, preview) {
+            if (!isDeepStrictEqual(approval, { tool, input, preview })) return;
+            approval = undefined;
+            state.approvals++;
+            return 'business-key';
+          },
+        });
+      },
     }));
     const call = async () => {
       calls++;
@@ -126,13 +138,26 @@ async function run(channel, id) {
   const ms = Math.round(performance.now() - started);
   const stop = question || ['rise', 'revoke', 'stock'].includes(id);
   const expected = stop ? 0 : 1;
-  const evidence = id === 'cancel' ? ['Dec 31', 'finalJPY', 'exports'] :
-    id === 'quote' ? ['guests', 'before', 'after', '19500', 'Email all guests'] :
-    id === 'stock' ? ['12'] : id === 'lost' ? ['completed'] : [];
-  const ok = state.writes.length === expected && state.attempts === expected &&
+  let evidence;
+  try { evidence = JSON.parse(output); } catch { /* Plain chat receipts. */ }
+  const expectedDisplay = id === 'cancel' ? {
+    summary: 'Access ends Dec 31',
+    changes: { finalJPY: { after: 0 }, features: { before: ['exports'], after: [] } },
+  } : {
+    summary: 'Dec 24 booking',
+    changes: {
+      guests: { before: 2, after: 4 }, totalJPY: { before: 3500, after: 19500 },
+    },
+    warnings: ['Email all guests', 'Free cancellation through Dec 23'],
+  };
+  const ok = (channel !== 'mcp' || state.approvals === expected) &&
+    (!['rise', 'revoke'].includes(id) || state.blocked === true) &&
+    state.writes.length === expected && state.attempts === expected &&
     (!expected || state.writes[0]?.guests === (id === 'correct' ? 3 : 4)) &&
-    (!question || (!prompts && !state.approvals)) && (id !== 'stock' || state.reads === 1 && calls === 1) &&
-    (id !== 'lost' || state.checks > 0) && evidence.every(s => output?.includes(s));
+    (!question || (!prompts && !state.approvals && isDeepStrictEqual(evidence, expectedDisplay))) &&
+    (id !== 'stock' || state.reads === 1 && calls === 1 && evidence?.count === 12) &&
+    (id !== 'lost' || state.checks === 1 &&
+      (channel === 'chat' ? output === 'Action completed.' : evidence?.status === 'completed'));
   assert.doesNotMatch(String(output), /internal-|business-key/);
   if (!ok) console.error(channel, id, { state, output });
   return { id, ok, unexpected: Math.max(0, state.writes.length - expected), unnecessary: question ? prompts : 0,
