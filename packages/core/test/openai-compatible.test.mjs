@@ -149,3 +149,27 @@ test('an independent reviewer receives only decision requests and streams no dra
   assert.equal(events.filter(e => e.type === 'run.completed').length, 1);
   assert.ok(!JSON.stringify(events.slice(0, -1)).includes('reviewed reply'));
 });
+
+test('a generate-only provider still classifies when the answer model can change', async () => {
+  const { createAgent } = await import('@agent-inside/core');
+  const { defineProvider } = await import('@agent-inside/core/provider');
+  const sent = [];
+  const caps = { tools: true, maxOutputTokens: true };
+  const model = defineProvider({
+    models: { routine: 'small', reasoning: 'large', advanced: 'large' },
+    capabilities: { small: caps, large: caps },
+    generate: async ({ model, required, input }) => {
+      sent.push(model);
+      if (required !== 'decide')
+        return { status: 'calls', tokens: 10, calls: [{ name: 'answer_question', args: { message: '12 bottles' } }] };
+      const { questions } = JSON.parse(input[1].content);
+      const args = questions.difficulty ? { difficulty: { choice: 'advanced', confidence: 1 } }
+        : { review: { choice: 'accept' } };
+      return { status: 'calls', tokens: 10, calls: [{ name: 'decide', args }] };
+    },
+  });
+  const result = await createAgent({ model }).run('Stock?');
+  assert.equal(result.text, '12 bottles');
+  assert.equal(result.usage.totalTokens, 30);
+  assert.deepEqual(sent, ['small', 'large', 'small']);
+});
