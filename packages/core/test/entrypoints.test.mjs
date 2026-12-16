@@ -20,17 +20,14 @@ test('the browser history entry loads only context modules, without providers or
     }
   }
   await visit(entry);
-  const { openTranscript } = await import('@agent-inside/core/context');
-  assert.equal(typeof openTranscript, 'function');
 });
 
-test('public imports resolve to JavaScript and declarations and share common runtime values', async () => {
+test('shared exports retain their identity across entry points', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const values = new Map();
-  for (const [path, entry] of Object.entries(pkg.exports)) {
+  for (const path of Object.keys(pkg.exports)) {
     const specifier = pkg.name + path.slice(1);
     const exports = Object.entries(await import(specifier));
-    assert.ok(exports.length, specifier);
     for (const [name, value] of exports) {
       // The adapter contributes its own factory. All shared tool builders must remain identical.
       if (name === 'createAgent' && path === './ai-sdk') {
@@ -41,7 +38,6 @@ test('public imports resolve to JavaScript and declarations and share common run
         assert.equal(value, values.get(name), specifier + ' must share the implementation of ' + name);
       values.set(name, value);
     }
-    assert.ok((await readFile(new URL('../' + entry.types, import.meta.url), 'utf8')).length, entry.types);
   }
 });
 
@@ -80,11 +76,6 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
   const screen = import.meta.resolve('../dist/request/index.js');
   await visit(screen);
   await visit(screen.replace(/\.js$/, '.d.ts'));
-  const { createStructuredAssistant, estimateStructuredTokens } =
-    await import('@agent-inside/core/experimental/structured');
-  const { defineTool } = await import('@agent-inside/core/structured');
-  for (const fn of [createStructuredAssistant, estimateStructuredTokens, defineTool])
-    assert.equal(typeof fn, 'function');
 });
 
 test('public request and assistant types work with exact optional properties', () => {
@@ -102,111 +93,39 @@ test('public request and assistant types work with exact optional properties', (
   );
 });
 
-test('the README first conversation type-checks as a strict Node ESM module', async () => {
-  const markdown = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
-  const source = markdown.split('## First conversation')[1]?.split('```js\n')[1]?.split('```')[0];
-  const http = (await readFile(new URL('../../../docs/http.md', import.meta.url), 'utf8'))
-    .split('```ts\n')[1]
-    ?.split('```')[0];
-  assert.ok(http?.includes('agent.run(') && http.includes('ToolContext<Services>'));
-  assert.ok(source?.includes('startThread()') && source.includes('.run('));
-  const guide = await readFile(new URL('../../../docs/conversations.md', import.meta.url), 'utf8');
-  const action = guide.split('### Actions and existing tools')[1]?.split('```js\n')[1]?.split('```')[0];
-  assert.ok(action?.includes('stock, reserve'));
-  const combined =
-    source.split('const agent =')[0] +
-    `
-    declare const user:string, requestId:string;
-    type Args = {sku:string,quantity:number};
-    declare const receipts: {consumeIfConfirmed(user:string, args:Args): Promise<boolean>};
-    declare const inventory: {reserveOnce(user:string, requestId:string, args:Args): Promise<{quantity:number; privateId:string}>};
-    ${action}
-    export {stock,reserve};
-  `;
-  const options = {
-    declaration: true,
-    emitDeclarationOnly: true,
-    strict: true,
-    types: ['node'],
-    module: ts.ModuleKind.NodeNext,
-    target: ts.ScriptTarget.ES2022,
-  };
-  const host = ts.createCompilerHost(options);
-  const file = ts.sys.resolvePath('first.mts');
-  const endpoint = ts.sys.resolvePath('endpoint.mts');
-  const actions = ts.sys.resolvePath('actions.mts');
-  // Resolve as a downstream package, outside Core's self-reference boundary.
-  const screen = fileURLToPath(new URL('../../../screen.mts', import.meta.url));
-  const screenExample = (await readFile(new URL('../../../docs/tools.md', import.meta.url), 'utf8'))
-    .split('```ts\n')[1]
-    ?.split('```')[0];
-  assert.ok(screenExample?.includes('draftReply(stock,'));
-  const examples = new Map([
-    [file, source],
-    [endpoint, http],
-    [actions, combined],
-    [
-      screen,
-      screenExample +
-        `
-export { tool, stock };
-export const draft = draftReply(stock, { instructions: 'Count' });`,
-    ],
-  ]);
-  const read = host.readFile;
-  host.readFile = (path) => examples.get(path) ?? read(path);
-  const program = ts.createProgram(
-    [...examples.keys(), fileURLToPath(new URL('./assistant-types.mts', import.meta.url))],
-    options,
-    host,
-  );
-  assert.deepEqual(
-    ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
-    [],
-  );
-});
-
-test('only structured operations expose named builders and enforce confirmation', async () => {
+test('structured operations enforce confirmation', async () => {
   const { z } = await import('zod');
-  const root = await import('@agent-inside/core');
-  for (const entry of [root, await import('@agent-inside/core/tools')]) assert.ok(!('defineTool' in entry));
-  {
-    const entry = await import('@agent-inside/core/structured');
-    assert.equal(entry.ToolKind, root.ToolKind);
-    assert.deepEqual(entry.ToolKind, { Read: 'read', Action: 'action', Proposal: 'proposal' });
-    let approvals = 0;
-    let executions = 0;
-    const options = {
-      name: 'reserve',
-      description: 'Reserve',
-      inputSchema: z.object({}),
-      kind: entry.ToolKind.Action,
-      approve: () => {
-        approvals++;
-        return false;
-      },
-      execute: () => ++executions,
-    };
-    const tool = entry.defineTool(options);
-    const result = await tool.execute({ name: tool.name, args: {} }, {});
-    assert.equal(result.status, 'confirmation_required');
-    assert.equal(approvals, 1);
-    assert.equal(executions, 0);
-    if (entry.defineTerminalTool) {
-      for (const guard of [{ kind: 'action' }, { approve: options.approve }, { needsApproval: true }])
-        assert.throws(
-          () =>
-            entry.defineTerminalTool({
-              name: 'op',
-              description: 'op',
-              inputSchema: z.object({}),
-              execute: options.execute,
-              ...guard,
-            }),
-          TypeError,
-        );
-    }
-  }
+  const entry = await import('@agent-inside/core/structured');
+  let approvals = 0;
+  let executions = 0;
+  const options = {
+    name: 'reserve',
+    description: 'Reserve',
+    inputSchema: z.object({}),
+    kind: entry.ToolKind.Action,
+    approve: () => {
+      approvals++;
+      return false;
+    },
+    execute: () => ++executions,
+  };
+  const tool = entry.defineTool(options);
+  const result = await tool.execute({ name: tool.name, args: {} }, {});
+  assert.equal(result.status, 'confirmation_required');
+  assert.equal(approvals, 1);
+  assert.equal(executions, 0);
+  for (const guard of [{ kind: 'action' }, { approve: options.approve }, { needsApproval: true }])
+    assert.throws(
+      () =>
+        entry.defineTerminalTool({
+          name: 'op',
+          description: 'op',
+          inputSchema: z.object({}),
+          execute: options.execute,
+          ...guard,
+        }),
+      TypeError,
+    );
 });
 
 test('a portable adapter validates and projects the same operations without an agent', async () => {

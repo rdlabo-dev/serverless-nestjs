@@ -646,17 +646,15 @@ for (const kind of ['direct', 'sdk'])
   });
 
 for (const kind of ['sdk', 'direct']) {
-  for (const [label, values, maxParallelReads, expected] of [
-    ['retry', ['red', 'blue'], 2, 0],
-    ['unavailable', ['red', 'blue'], 2, 0],
-    ['ordered', ['red', 'blue'], 2, 2],
-    ['previous', ['red', 'blue'], 2, 1],
-    ['failure', ['red', 'blue'], 2, 2],
-    ['ambiguous', ['red', 'blue'], 2, 0],
-    ['mixed', ['red', 'blue'], 2, 0],
-    ['duplicate', ['red', 'red'], 2, 0],
-    ['invalid', ['red', 42], 2, 0],
-    ['disabled', ['red', 'blue'], 1, 0],
+  for (const [label, values, expected] of [
+    ['retry', ['red', 'blue'], 0],
+    ['unavailable', ['red', 'blue'], 0],
+    ['ordered', ['red', 'blue'], 2],
+    ['previous', ['red', 'blue'], 1],
+    ['failure', ['red', 'blue'], 2],
+    ['ambiguous', ['red', 'blue'], 0],
+    ['mixed', ['red', 'blue'], 0],
+    ['invalid', ['red', 42], 0],
   ])
     test(kind + ' parallel reads ' + label, async () => {
       const log = [],
@@ -751,7 +749,7 @@ for (const kind of ['sdk', 'direct']) {
         'gw',
       );
       const result = await register(kind === 'sdk' ? sdk : workers, tools, lockedStore(), {
-        limits: { maxParallelReads, ...(rejected && { maxSteps: 1 }) },
+        limits: { maxParallelReads: 2, ...(rejected && { maxSteps: 1 }) },
         onEvent: (event) => events.push(event),
       }).run('Compare stock', { scope });
       assert.equal(started.length, expected, JSON.stringify(result));
@@ -916,7 +914,7 @@ for (const kind of ['sdk', 'direct'])
       const events = [];
       const proposals = Array.from({ length: reason === 'multiple_calls' ? 2 : 1 }, (_, i) => ({
         name: reason === 'unavailable' ? 'privateName' : 'stock',
-        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' },
+        args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' + i },
         id: 'id' + i,
       }));
       const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });

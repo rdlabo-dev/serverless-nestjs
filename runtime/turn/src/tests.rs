@@ -508,15 +508,28 @@ fn completed_reads_reject_the_entire_batch_until_steering() {
 
 #[test]
 fn retry_preserves_the_required_read_after_a_lookup() {
-    let mut turn = inventory();
-    turn.advance(Value::Null).unwrap();
-    turn.advance(json!({"text":"guess"})).unwrap();
-    turn.advance(json!("lookup")).unwrap();
-    let red = json!({"name":"stock","args":{"sku":"red"}});
-    turn.advance(json!({"calls":[red]})).unwrap();
-    let next = turn.advance(json!("retry")).unwrap();
-    assert_eq!(next["generate"]["replies"], false);
-    assert_eq!(next["generate"]["tools"], json!(["stock"]));
+    for (partial, verdict) in [(false, "lookup"), (true, "retry")] {
+        let mut turn = inventory();
+        turn.flow.remaining = if partial { 4 } else { 3 };
+        turn.advance(Value::Null).unwrap();
+        if partial {
+            turn.advance(json!({"calls":[{"name":"stock","args":{"sku":"red"}}]}))
+                .unwrap();
+            turn.advance(json!("accept")).unwrap();
+            turn.advance(json!([12])).unwrap();
+        }
+        turn.advance(json!({"text":"guess"})).unwrap();
+        turn.advance(json!(verdict)).unwrap();
+        turn.advance(json!({"calls":[{"name":"stock","args":{"sku":"blue"}}]}))
+            .unwrap();
+        let next = turn.advance(json!("retry")).unwrap();
+        assert_eq!(next["generate"]["replies"], false);
+        assert_eq!(next["generate"]["tools"], json!(["stock"]));
+        assert_eq!(
+            turn.advance(json!({"text":"12"})).unwrap(),
+            json!({"stop":"max_steps"})
+        );
+    }
 }
 
 #[test]
