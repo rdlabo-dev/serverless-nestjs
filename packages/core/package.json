@@ -145,10 +145,12 @@
     }
   },
   "scripts": {
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && npm run test:built",
+    "test:built": "node --test test/*.test.mjs",
     "build": "tsc -p tsconfig.build.json && node build-wasm.mjs",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
-    "verify": "npm run typecheck && npm test && vitest run src"
+    "verify": "npm run build && npm run verify:built",
+    "verify:built": "npm run typecheck && npm run test:built && vitest run src"
   }
 }

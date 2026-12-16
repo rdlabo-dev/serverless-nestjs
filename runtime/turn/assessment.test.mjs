@@ -4,6 +4,7 @@ import { compare } from './workers.mjs';
 import { assess } from './assessment.mjs';
 
 const fixed = { source: 'offline', maxParallelReads: 1, rows: await compare() };
+const parallel = { source: 'offline', maxParallelReads: 2, rows: await compare(undefined, undefined, 'offline', 2) };
 
 // Fabricated performance measurements exercise the gate without a paid run.
 function sample({ rows: source, maxParallelReads } = fixed) {
@@ -16,9 +17,9 @@ function sample({ rows: source, maxParallelReads } = fixed) {
   return { source: 'cloudflare', model: 'synthetic-test', maxParallelReads, rows };
 }
 
-test('scripted decisions pass separately from provider measurements and deployment', async () => {
-  for (const maxParallelReads of [1, 2]) {
-    const run = { source: 'offline', maxParallelReads, rows: await compare(undefined, undefined, 'offline', maxParallelReads) };
+test('scripted decisions pass separately from provider measurements and deployment', () => {
+  for (const run of [fixed, parallel]) {
+    for (const row of run.rows) assert.ok(row.success, row.id);
     const result = assess(run, run);
     assert.equal(result.fixedDifferences, 0);
     assert.equal(result.comparison, 'hold');
@@ -93,8 +94,11 @@ for (const [label, mutate] of [
   });
 }
 
-test('each parallel proposal needs an approval and must fit the declared batch limit', async () => {
-  const parallel = { source: 'offline', maxParallelReads: 2, rows: await compare(undefined, undefined, 'offline', 2) };
+test('each parallel proposal needs an approval and must fit the declared batch limit', () => {
+  for (const row of parallel.rows.filter(row => row.id === 'N005')) {
+    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'review', 'review', 'generate', 'review']);
+    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
+  }
   const report = sample(parallel);
   assert.equal(assess(report, parallel).comparison, 'pass');
   const serial = assess({ ...report, maxParallelReads: 1 }, fixed);
@@ -117,8 +121,7 @@ test('an interrupted or unavailable run stays on hold even when both engines los
   }
 });
 
-test('a completed turn cannot drop an approved parallel read', async () => {
-  const parallel = { source: 'offline', maxParallelReads: 2, rows: await compare(undefined, undefined, 'offline', 2) };
+test('a completed turn cannot drop an approved parallel read', () => {
   const report = sample(parallel);
   const row = report.rows.find(r => r.id === 'N001' && r.engine === 'rust');
   row.events[0].proposals.push({ name: 'pending', day: 0 });
@@ -133,8 +136,7 @@ test('actual reads must follow the approval order', () => {
   assert.notEqual(assess(report, fixed).comparison, 'pass');
 });
 
-test('a budget stop can prevent a whole batch but cannot split it', async () => {
-  const parallel = { source: 'offline', maxParallelReads: 2, rows: await compare(undefined, undefined, 'offline', 2) };
+test('a budget stop can prevent a whole batch but cannot split it', () => {
   for (const executed of [0, 1, 2]) {
     const report = sample(parallel);
     for (const row of report.rows.filter(r => r.id === 'N005')) {

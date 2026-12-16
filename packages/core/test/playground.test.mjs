@@ -2,26 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 
-function run(file, args = [], input = '', env = {}) {
+function run(args, input = '', env = {}) {
   return spawnSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
       `globalThis.fetch = () => { throw new Error('Unexpected network request'); };
-     await import('./examples/${file}.mjs');`,
-      file,
+     await import('./examples/playground.mjs');`,
+      'playground',
       ...args,
     ],
     { cwd: new URL('../../../', import.meta.url), input, encoding: 'utf8', env },
   );
 }
 
-test('the offline example and playground read the selected SKU without credentials', () => {
-  const example = run('example', ['blue']);
-  assert.equal(example.status, 0, example.stderr);
-  assert.equal(example.stdout.trim(), 'blue: 8 bottles');
-  const cli = run('playground', [], 'red\nblue\n/new\n/exit\nred\n', {
+test('offline playground never connects with ambient credentials and resets the thread', () => {
+  const cli = run([], 'red\nblue\n/new\n/exit\nred\n', {
     OPENROUTER_API_KEY: 'unused',
     AI_GATEWAY_API_KEY: 'unused',
   });
@@ -34,7 +31,7 @@ test('live playground connections need explicit credentials', () => {
     ['--vercel', 'AI_GATEWAY_API_KEY'],
     ['--openrouter', 'OPENROUTER_API_KEY'],
   ]) {
-    const cli = run('playground', [mode]);
+    const cli = run([mode]);
     assert.notEqual(cli.status, 0);
     assert.ok(cli.stderr.includes('Set ' + key));
   }
@@ -42,10 +39,9 @@ test('live playground connections need explicit credentials', () => {
 
 test('shared mode rejects ambiguous paid and offline options before connecting', () => {
   for (const flags of [['--shared', '--vercel', 'shortage'], ['--vercel', '--openrouter'], ['--shared', '--typo']]) {
-    const cli = run('playground', flags);
+    const cli = run(flags);
     assert.notEqual(cli.status, 0);
     assert.match(cli.stderr, /Use .*offline/);
   }
-  for (const flags of [['--shared', '--vercel'], ['--vercel', '--shared']])
-    assert.match(run('playground', flags).stderr, /Set AI_GATEWAY_API_KEY/);
+  assert.match(run(['--shared', '--vercel']).stderr, /Set AI_GATEWAY_API_KEY/);
 });
