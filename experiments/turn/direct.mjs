@@ -7,6 +7,7 @@ import { replyKind, replyTools, languageInstructions } from '../../packages/core
 import { agentInput, dispatchCall, signature } from '../../packages/core/dist/tools/arguments.js';
 import { checkReads, evidenceInstructions, isRead } from '../../packages/core/dist/tools/reads.js';
 import { reviewQuestion } from '../../packages/core/dist/loop/repair.js';
+import { invalidCallIds } from '../../packages/core/dist/loop/turn.js';
 
 initSync({ module: readFileSync(new URL('./dist/turn_probe_bg.wasm', import.meta.url)) });
 
@@ -28,6 +29,7 @@ function catalogFor(tools) {
 
 async function prepare(result, offered) {
   if (!result.calls?.length) return { rejection: result.rejection ?? 'empty_generation' };
+  if (invalidCallIds(result.calls.map(call => call.id)).size) return { rejection: 'invalid_call' };
   // Reuse the exact validated call for review and dispatch, including
   // provider IDs. Only normalized names and arguments cross into Rust.
   const pending = [];

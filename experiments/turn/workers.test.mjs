@@ -144,23 +144,25 @@ test('an inventory read carries its own fields and descriptions through review',
 test('a rejected batch can be corrected without reviewing or executing any part of it', async () => {
   const read = (name, day) => ({ type: 'function_call', name, arguments: JSON.stringify({ day }) });
   const active = read('active', 0), cancelled = read('cancelled', 0);
+  const pair = id => [{ ...active, call_id: 'x' }, { ...cancelled, call_id: id }];
   let attempt;
   const rows = await compare({
     startTurn() { attempt = 0; },
     async run(_, body) {
       if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
         usage: { input_tokens: 1, output_tokens: 1 } };
-      const output = [[active, read('cancelled', 42)], [active, active], [active, cancelled],
+      const output = [[active, read('cancelled', 42)], [active, active], pair('x'), pair('y'),
         [{ type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: '{"active":3,"cancelled":1}' }) }]];
       return { status: 'completed', output: output[attempt++], usage: { total_tokens: 10 } };
     },
   }, 'qa', 'test', 2);
   for (const row of rows.filter(r => r.id === 'N005')) {
     assert.equal(row.success, true, row.engine);
-    assert.equal(row.tokens, 46);
+    assert.equal(row.tokens, 56);
+    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'generate', 'generate', 'generate', 'review', 'review', 'generate', 'review']);
     assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
-    if (row.engine === 'rust') assert.deepEqual(row.events.slice(0, 2).map(e => e.rejection),
-      ['invalid_call', 'duplicate_call']);
+    if (row.engine === 'rust') assert.deepEqual(row.events.slice(0, 3).map(e => e.rejection),
+      ['invalid_call', 'duplicate_call', 'invalid_call']);
   }
 });
 
