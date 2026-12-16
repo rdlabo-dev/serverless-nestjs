@@ -24,6 +24,21 @@ def call(name, **args):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_serial_turn_rejects_a_pair_and_accepts_a_single_retry(self):
+        reads = []
+
+        def stock(sku: str):
+            reads.append(sku)
+            return 1
+
+        red = call("stock", sku="red")
+        provider = Script({"calls": [red, call("stock", sku="blue")]},
+                          {"calls": [red]}, {"text": "one"})
+        result = await Agent(provider, tools=[stock]).run("red", max_parallel_reads=1)
+        self.assertEqual(result.text, "one")
+        self.assertEqual(reads, ["red"])
+        self.assertEqual(provider.reviews, [red, {"text": "one"}])
+
     async def test_blank_receipt_never_completes_or_repeats_a_write(self):
         writes = []
 

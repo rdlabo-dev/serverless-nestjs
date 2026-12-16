@@ -58,6 +58,7 @@ struct Receipt {
     value: Value,
     tokens: Option<u64>,
     max_tokens: Option<u64>,
+    max_parallel_reads: Option<usize>,
     #[serde(default)]
     charge: Value,
     #[serde(default)]
@@ -95,6 +96,7 @@ pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
     remaining: u32,
+    max_parallel_reads: usize,
     usage: usage::Usage,
     retried: bool,
     journaled: bool,
@@ -148,7 +150,7 @@ impl Turn {
             _ => None,
         };
         json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
-            "replies":replies, "required":required, "repair":repair, "rejectedArguments":rejected}})
+            "maxParallelReads":self.max_parallel_reads, "replies":replies, "required":required, "repair":repair, "rejectedArguments":rejected}})
     }
 
     fn promote(&mut self) {
@@ -266,6 +268,9 @@ impl Turn {
             }
             Proposal::Calls { calls } => calls,
         };
+        if calls.len() > self.max_parallel_reads {
+            return Ok(self.reject("multiple_calls"));
+        }
         let kind = self.scope.validate(&self.catalog, &calls)?;
         if matches!(calls.as_slice(), [a, b] if a == b) {
             return Ok(self.reject("duplicate_call"));
@@ -418,6 +423,12 @@ impl Turn {
         if receipt.dialogue.is_some() && !matches!(self.phase, Phase::Start) {
             return Err("unexpected dialogue");
         }
+        if let Some(limit) = receipt.max_parallel_reads {
+            if !matches!(self.phase, Phase::Start) || !(1..=2).contains(&limit) {
+                return Err("invalid parallel read limit");
+            }
+            self.max_parallel_reads = limit;
+        }
         if let Some(limit) = receipt.max_tokens {
             if !matches!(self.phase, Phase::Start) {
                 return Err("invalid token limit");
@@ -490,6 +501,7 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         catalog,
         phase: Phase::Start,
         remaining,
+        max_parallel_reads: 2,
         usage: usage::Usage::new(),
         retried: false,
         journaled: false,

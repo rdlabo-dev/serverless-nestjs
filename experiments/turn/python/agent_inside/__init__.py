@@ -88,11 +88,14 @@ class Agent:
             for name, tool in self._tools.items()
         ])
 
-    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=()) -> Result:
+    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
+                  max_parallel_reads=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
         reduced = {}
         response, usage = _unpack(routing)
+        if max_parallel_reads is not None:
+            usage["maxParallelReads"] = max_parallel_reads
         if prior:
             usage["dialogue"] = {"question": question, "prior": prior}
         if journal is not None:

@@ -103,6 +103,10 @@ The private wheel supports synchronous and async functions. Required keyword
 arguments can be str, bool or integers in the JavaScript safe range. Type
 hints and docstrings produce the provider schema. Rust checks required fields,
 extra keys and scalar types on every call before any proposal reaches review.
+Set `max_parallel_reads=1` on a Python run to require serial reads. The
+Python default remains two and the Workers default is one. Rust enforces
+the limit even when a provider returns a larger batch. Each rejected
+batch consumes a generation without review or dispatch.
 This covers the closed objects in the probe. Standard Schema transforms and
 custom validation stay in the host. Read results must be JSON
 values. Use async functions for nontrivial I/O as sync functions run inline.
