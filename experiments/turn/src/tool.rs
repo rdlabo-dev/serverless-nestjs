@@ -72,18 +72,10 @@ impl Scope {
     }
 
     // Direct transports represent replies with terminal tools.
-    pub fn replies(&self, correction: Option<&str>) -> (bool, Option<&str>) {
+    pub fn replies(&self) -> (bool, Option<&str>) {
         match self {
             Self::Lookup => (false, None),
             Self::Correct(name) => (false, Some(name)),
-            Self::Reply => (
-                true,
-                match correction {
-                    Some("clarify") => Some("ask_user"),
-                    Some("blocked") => Some("explain_blocker"),
-                    _ => None,
-                },
-            ),
             _ => (true, None),
         }
     }

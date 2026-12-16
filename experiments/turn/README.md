@@ -23,9 +23,11 @@ python3 -m pip install maturin==1.16.0
 sh experiments/turn/build.sh
 ```
 
-After the root build, Cargo uses Node to embed the existing Core prompt text.
-Rust selects the review criteria and composes each system message. Neither
-binary needs Node to load these strings at runtime.
+Cargo embeds the [shared prompt catalog](../../packages/core/src/loop/prompts.ts)
+directly. Keep its exported literal valid JSON. Building the wheel or Wasm
+binary requires neither Node nor compiled Core. Rust selects the review
+criteria and keeps a question or blocker mandatory on retry. Hosts with
+free-text responses use the general answer rubric.
 
 The script checks Rust and TypeScript, compiles Wasm, builds a wheel, installs
 it offline into a separate virtual environment, and runs the comparison.

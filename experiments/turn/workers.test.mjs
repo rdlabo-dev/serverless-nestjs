@@ -323,6 +323,37 @@ test('a read receives the native instance produced by validation', async () => {
   assert.equal(await stock.read({ name: 'stock', args: { sku: 'red' } }), 'red');
 });
 
+test('retry preserves the reviewed question or blocker and its review criteria', async () => {
+  for (const name of ['ask_user', 'explain_blocker']) {
+    const traces = [];
+    for (const engine of ['core', 'rust']) {
+      const trace = { offered: [], reviews: [] };
+      const provider = replay({
+        next(body) {
+          trace.offered.push(body.tools.map(t => t.name));
+          const args = { message: 'Which day?' };
+          if (name === 'ask_user') Object.assign(args, { options: [], clarification: 'none' });
+          return { name, args };
+        },
+        review(_, { questions }) {
+          trace.reviews.push(questions.review);
+          return trace.reviews.length === 1 ? 'retry' : 'accept';
+        },
+      }, true);
+      const stock = defineTool({ name: 'stock', description: 'Count stock',
+        inputSchema: z.strictObject({}), execute() { throw Error('unexpected read'); } });
+      const options = { provider, tools: { stock }, instructions: 'Compare.',
+        limits: { maxSteps: 2, maxTokens: 12000 } };
+      const result = engine === 'core' ? await createAgent(options).run('Total?')
+        : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+      assert.equal(result.text, 'Which day?');
+      assert.deepEqual(trace.offered[1], [name], engine);
+      traces.push(trace);
+    }
+    assert.deepEqual(traces[1], traces[0]);
+  }
+});
+
 test('agent evidence preserves the public JSON projection of native arguments', async () => {
   class SKU {
     constructor(value) { this.value = value; this.privateField = 'hidden'; }
