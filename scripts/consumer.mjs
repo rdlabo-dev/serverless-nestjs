@@ -153,6 +153,7 @@ try {
         .split('```js\n')[1]
         .split('```')[0];
       assert.match(first, /openRouter\(key\)/);
+      assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
       assert.ok(first.includes('const first = await'));
       // Construct the documented connection without sending a prompt.
@@ -186,12 +187,10 @@ try {
         ),
       ])
         copyFileSync(file, join(cwd, file));
-      // Run the published snippet in the consumer. Workspace tests run the source example.
-      const quickStart = readFileSync(join(cwd, 'README.md'), 'utf8')
-        .split('## One stock lookup, two ways to use it')[1]
-        .split('```js\n')[1]
-        .split('```')[0];
-      writeFileSync(join(cwd, 'examples/shared.mjs'), quickStart);
+      // Exercise the linked example and its documented output against the installed packages.
+      const guide = readFileSync(join(cwd, 'README.md'), 'utf8');
+      assert.ok(guide.includes('[authenticated example](examples/shared.mjs)'));
+      copyFileSync('examples/shared.mjs', join(cwd, 'examples/shared.mjs'));
       execFileSync(process.execPath, ['--test', 'test/shared.test.mjs'], { cwd, stdio: 'inherit' });
       copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', '--declaration', '--emitDeclarationOnly', 'shared.mts');
