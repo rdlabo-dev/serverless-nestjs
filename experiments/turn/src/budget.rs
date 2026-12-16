@@ -59,7 +59,7 @@ fn sum(a: u64, b: u64) -> Result<u64, &'static str> {
 }
 
 impl Turn {
-    pub(super) fn transact(&self, data: &str) -> Result<String, &'static str> {
+    pub fn transact(&self, data: &str) -> Result<String, &'static str> {
         let Transaction {
             account,
             id,

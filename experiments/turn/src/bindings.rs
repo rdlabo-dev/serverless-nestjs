@@ -1,12 +1,12 @@
-use super::{start, Phase, Turn};
-#[cfg(not(target_arch = "wasm32"))]
+use super::{Phase, Turn};
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 use pyo3::prelude::*;
 use serde_json::json;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
 impl Turn {
-    pub(super) fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
+    pub fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
         // Serde also decodes structs from arrays. In particular, [true,null,null]
         // must never count as an explicit approval. Parse directly to retain
         // duplicate-field rejection.
@@ -81,7 +81,7 @@ impl Turn {
     }
     #[wasm_bindgen(constructor)]
     pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
-        start(steps, definitions).map_err(String::from)
+        super::start(steps, definitions).map_err(String::from)
     }
     pub fn budget(&self, data: &str) -> Result<String, String> {
         self.transact(data).map_err(String::from)
@@ -91,7 +91,7 @@ impl Turn {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymethods]
 impl Turn {
     fn watch(&mut self) {
@@ -107,7 +107,7 @@ impl Turn {
     }
     #[new]
     fn new(steps: u32, definitions: &str) -> PyResult<Self> {
-        start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
+        super::start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
     }
     fn budget(&self, data: &str) -> PyResult<String> {
         self.transact(data)
@@ -119,7 +119,7 @@ impl Turn {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(crate::access::visible_tools, module)?)?;

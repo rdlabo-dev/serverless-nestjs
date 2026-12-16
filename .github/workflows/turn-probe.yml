@@ -26,3 +26,4 @@ jobs:
           cargo install wasm-bindgen-cli --version 0.2.105 --locked
           python3 -m pip install maturin==1.16.0
       - run: sh experiments/turn/build.sh
+      - run: sh experiments/turn/native/check.sh

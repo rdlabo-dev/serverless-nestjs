@@ -1,6 +1,6 @@
 // Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
-mod access;
+pub mod access;
 mod bindings;
 mod budget;
 mod dialogue;
@@ -8,6 +8,8 @@ mod events;
 mod evidence;
 mod failure;
 mod journal;
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]
+mod native;
 mod prompts;
 mod routing;
 mod schema;
@@ -17,7 +19,7 @@ mod usage;
 use tool::{Call, Kind, Scope, Tool};
 
 use prompts::PROMPTS;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 use pyo3::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -102,7 +104,7 @@ enum Phase {
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-#[cfg_attr(not(target_arch = "wasm32"), pyclass)]
+#[cfg_attr(all(not(target_arch = "wasm32"), feature = "python"), pyclass)]
 pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
@@ -588,7 +590,7 @@ impl Turn {
     }
 }
 
-fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
+pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     let catalog: Vec<Tool> =
         serde_json::from_str(definitions).map_err(|_| "invalid tool catalog")?;
     for (i, tool) in catalog.iter().enumerate() {

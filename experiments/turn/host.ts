@@ -5,11 +5,22 @@ import type cases from './cases.json';
 
 import { inventory } from './fixture.ts';
 
-export async function replay(scenario: typeof cases[number] & { charges: { tokens: number, charge: object }[] }) {
-  const turn = new Turn(scenario.maxSteps ?? 5, JSON.stringify([
-    { name: 'stock', kind: 'read', fields: { sku: 'string' } },
-    { name: 'reserve', kind: 'action', fields: { sku: 'string' } },
-  ]));
+export const catalog = JSON.stringify([
+  { name: 'stock', kind: 'read', fields: { sku: 'string' } },
+  { name: 'reserve', kind: 'action', fields: { sku: 'string' } },
+]);
+
+type Scenario = typeof cases[number] & { charges: { tokens: number, charge: object }[] };
+
+export function replay(scenario: Scenario) {
+  return drive(scenario);
+}
+
+export async function drive(
+  scenario: Scenario,
+  capture?: (receipt: string, reply: string) => void,
+) {
+  const turn = new Turn(scenario.maxSteps ?? 5, catalog);
   const { calls, stock, reserve } = inventory();
   const tools = { stock, reserve };
   const approvals = [];
@@ -25,7 +36,10 @@ export async function replay(scenario: typeof cases[number] & { charges: { token
   let response: unknown = null;
   try {
     for (;;) {
-      const request = JSON.parse(turn.step(JSON.stringify({ value: response, ...usage, maxTokens })));
+      const receipt = JSON.stringify({ value: response, ...usage, maxTokens });
+      const reply = turn.step(receipt);
+      capture?.(receipt, reply);
+      const request = JSON.parse(reply);
       maxTokens = undefined;
       usage = undefined;
       if ('generate' in request) {
