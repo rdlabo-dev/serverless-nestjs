@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { MockLanguageModelV3 } from 'ai/test';
-import { threadSnapshot } from '../packages/core/dist/context/snapshot.js';
+import { threadSnapshot } from '../typescript/core/dist/context/snapshot.js';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
-import { localProvider } from '../examples/support/local-provider.mjs';
-import { lookup } from '../examples/support/inventory.mjs';
+import { localProvider } from '../examples/typescript/support/local-provider.mjs';
+import { lookup } from '../examples/typescript/support/inventory.mjs';
 
 // Hold the result size and summary constant to isolate storage growth.
 const model = new MockLanguageModelV3({

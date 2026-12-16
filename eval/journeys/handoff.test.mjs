@@ -6,7 +6,7 @@ import { createAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
-import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
+import { lockedStore } from '../../typescript/core/test/action-fixture.mjs';
 import { fixture } from '../effect-fixture.mjs';
 import { replay } from '../replay.mjs';
 

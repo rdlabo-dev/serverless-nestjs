@@ -1,6 +1,6 @@
 # Vercel AI Gateway
 
-[Overview](../../README.md) · [Stock tool](../../examples/support/inventory.mjs)
+[Overview](../../README.md) · [Stock tool](../../examples/typescript/support/inventory.mjs)
 
 Install core with `ai@^6.0.191` and `zod@^4.5.4`. Set `AI_GATEWAY_API_KEY` on
 the server. This preset takes an explicit Gateway API key, including on

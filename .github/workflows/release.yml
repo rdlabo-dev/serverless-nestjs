@@ -30,7 +30,7 @@ jobs:
           version=$(node -p "require('./package.json').version")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$GITHUB_REF_NAME" = "v$version"
-          test "$version" = "$(node -p "require('./packages/core/package.json').version")"
+          test "$version" = "$(node -p "require('./typescript/core/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - name: Verify the workspaces and retain the tested release archives
@@ -171,7 +171,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/installed"
           source "$RUNNER_TEMP/installed/bin/activate"
           python -m pip install --no-cache-dir --only-binary=:all: "agent-inside==$VERSION"
-          python -I runtime/turn/inventory.py
+          python -I examples/python/inventory.py
       - uses: actions/download-artifact@v4
         if: runner.os == 'Linux'
         with:

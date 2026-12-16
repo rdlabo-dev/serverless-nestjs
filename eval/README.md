@@ -27,13 +27,13 @@ The [replay script](replay.mjs) builds answers from lookup results. Live routing
 | ID | Expected behavior | Test |
 | --- | --- | --- |
 | A01 | Both the active and cancelled reservation counts have supporting evidence. | [N005](cases.mjs) |
-| A02 | The next lookup uses the corrected date. | [Provider](../packages/core/test/provider.test.mjs) |
-| A03 | New information during review invalidates the old proposal. | [Provider](../packages/core/test/provider.test.mjs) |
-| A04 | A request to check again triggers a fresh read of the same record. | [Provider](../packages/core/test/provider.test.mjs) |
+| A02 | The next lookup uses the corrected date. | [Provider](../typescript/core/test/provider.test.mjs) |
+| A03 | New information during review invalidates the old proposal. | [Provider](../typescript/core/test/provider.test.mjs) |
+| A04 | A request to check again triggers a fresh read of the same record. | [Provider](../typescript/core/test/provider.test.mjs) |
 | A05 | The reviewer rejects a guest count lookup before dispatch. Only the reservation count is fetched. | [Grading](grade.test.mjs) |
 | A06 | A false model claim cannot overwrite the outcome of a write. | [Grading](grade.test.mjs) |
-| A07 | An old approval cannot authorize a new request. | [Durability](../packages/core/test/durable.test.mjs) |
-| A08 | Cancellation reaches an active read and the observer records completion once. | [Execution](../packages/core/test/execution.test.mjs) |
+| A07 | An old approval cannot authorize a new request. | [Durability](../typescript/core/test/durable.test.mjs) |
+| A08 | Cancellation reaches an active read and the observer records completion once. | [Execution](../typescript/core/test/execution.test.mjs) |
 | A09 | When the date or week is unclear, ask only for the missing detail and skip lookups. | [E001 through E004](cases.mjs) and [grading](grade.test.mjs) |
 | A10 | Completed reads remain traceable after a step or token limit stops the turn. | [Grading](grade.test.mjs) |
 
@@ -114,7 +114,7 @@ Provider framing, token counts and cache hits are outside this measurement.
   The model input limit excludes tool definitions sent separately. Bound custom display data in the host too.
 - Keep enough evidence for review. Parent and child agents each classify, generate and review. Use a direct Read
   for a simple lookup and delegate when a task needs independent judgment.
-- The [history example](../examples/history.mjs) distinguishes prior answers from current lookups.
+- The [history example](../examples/typescript/history.mjs) distinguishes prior answers from current lookups.
   Avoid reinserting summarized turns. Treat past tool results as observations made at a particular time.
 
 The last part of `node eval/context.mjs` holds the summary and most recent exchange constant and shows what

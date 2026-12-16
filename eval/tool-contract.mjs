@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createToolCatalog, definePermissions, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
-import { localAuth, principal } from '../examples/support/local-auth.mjs';
+import { localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
 import { replay } from './replay.mjs';
 
 const permissions = definePermissions({ Use: 'inventory.use', Private: 'inventory.private' });

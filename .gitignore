@@ -9,3 +9,5 @@ coverage/
 .DS_Store
 npm-debug.log*
 .wrangler/
+.venv/
+__pycache__/

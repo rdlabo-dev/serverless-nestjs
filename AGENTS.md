@@ -58,7 +58,7 @@ work. If neither workflow changes, a one-line reason suffices.
 - Keep Core and its public API small. Add a concept, export or tuning option only for a concrete need the existing API cannot meet. Explain the gap.
 - Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.
 - Share execution policy across providers and language bindings. Derive state from existing facts whenever possible.
-- Implement portable decisions once in the [shared Rust turn core](runtime/turn/BOUNDARIES.md). Keep native I/O in the bindings. During the next release migration, test each consumer against the published TypeScript behavior before switching it over.
+- Implement portable decisions once in the [shared Rust turn core](runtime/BOUNDARIES.md). Keep native I/O in the bindings. During the next release migration, test each consumer against the published TypeScript behavior before switching it over.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
 

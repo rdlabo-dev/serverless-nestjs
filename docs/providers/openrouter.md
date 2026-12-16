@@ -1,6 +1,6 @@
 # OpenRouter
 
-[Overview](../../README.md) · [Cloudflare AI](cloudflare.md) · [Stock tool](../../examples/support/inventory.mjs)
+[Overview](../../README.md) · [Cloudflare AI](cloudflare.md) · [Stock tool](../../examples/typescript/support/inventory.mjs)
 
 The [AI SDK provider](https://github.com/OpenRouterTeam/ai-sdk-provider)
 handles answer generation. The [Decisions client](https://openrouter.ai/typesafe/jev-1.14)

@@ -12,20 +12,22 @@ person can see and do. For a change, let people ask “What would happen?”
 and review the consequences before they commit. The app checks the
 current terms and records the write.
 
-**[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](packages/mcp/README.md#connect-a-route) · [Python](#python)
+**[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](typescript/mcp/README.md#connect-a-route) · [Python](#python)
 
 [What we didn't build](#what-we-didnt-build) · [Upgrading existing tools and approvals](docs/tool-migration.md)
+
+Source code · [TypeScript](typescript/) · [Python](python/) · [Shared Rust runtime](runtime/)
 
 ## Try it offline
 
 Ask the same question as two listeners. With Node.js 22.19+ and npm, run
-this [music example](examples/music.mjs) with scripted chat and a local MCP client.
+this [music example](examples/typescript/music.mjs) with scripted chat and a local MCP client.
 
 ```sh
 git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 npm ci
-node examples/music.mjs
+node examples/typescript/music.mjs
 ```
 
 ```text
@@ -104,7 +106,7 @@ See [TypeScript setup](docs/README.md#typescript-setup) or
 
 ### Python
 
-The Python binding uses the [Rust core](runtime/turn/). The `agent-inside` wheel targets
+The Python binding uses the [Rust core](runtime/). The `agent-inside` wheel targets
 CPython 3.12 on Linux x86_64 (manylinux) and macOS arm64. The [Python guide](docs/python.md) includes a working
 SQLite database and an offline provider. No Node.js installation is required.
 
@@ -125,13 +127,13 @@ async def compare(db, model):
     return await agent.run("赤と白の在庫をそれぞれ教えて")
 ```
 
-The [complete example](runtime/turn/inventory.py) reads **12 red** and **4 white**
+The [complete example](examples/python/inventory.py) reads **12 red** and **4 white**
 bottles. Use the [Chat Completions adapter](docs/python.md#connect-a-chat-completions-model) for generation and review. Before the first PyPI release,
 [build the wheel locally](docs/python.md#install-from-source) with Rust.
 
 ## Use the same tool over MCP
 
-For MCP alone, [connect a route in your backend](packages/mcp/README.md#connect-a-route).
+For MCP alone, [connect a route in your backend](typescript/mcp/README.md#connect-a-route).
 You only need the `stock` definition and its `tool`, `ToolKind` and `z` imports
 from the JavaScript example. Skip model setup and the API key.
 
@@ -146,12 +148,12 @@ const mcp = createMcpServer({ name: 'inventory', version: '1', tools: { stock } 
 
 Authenticate each request and grant access to the tools that user may call.
 An MCP client can call `stock` directly, without a model.
-See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
-[shared permissions example](examples/shared.mjs).
+See the [HTTP handler](typescript/mcp/README.md#connect-a-route) and
+[shared permissions example](examples/typescript/shared.mjs).
 
 ## What happens if I reserve a bottle?
 
-Register the [reservation action](examples/approval.mjs) once in a
+Register the [reservation action](examples/typescript/approval.mjs) once in a
 permission catalog for chat and MCP.
 
 ```ts
@@ -177,9 +179,9 @@ The offline demo uses this catalog for two people. Leo can preview the
 change and saves zero bookings. Mia can request the reservation. Only
 her explicit approval saves one booking.
 
-Run `node examples/approval.mjs` after building to try the [two steps](examples/approval.mjs).
+Run `node examples/typescript/approval.mjs` after building to try the [two steps](examples/typescript/approval.mjs).
 See [what callers may see](docs/tools.md#ask-what-would-change) and
-[how to handle a lost response](packages/mcp/README.md#bound-tool-results).
+[how to handle a lost response](typescript/mcp/README.md#bound-tool-results).
 
 ## What we didn't build
 
@@ -192,7 +194,7 @@ See [what callers may see](docs/tools.md#ask-what-would-change) and
   rules apply when an agent calls it.
 - **A required agent server.** Run the agent in your existing
   [HTTP handler](docs/http.md#serve-an-existing-agent) or
-  [NestJS application](packages/nestjs/README.md).
+  [NestJS application](typescript/nestjs/README.md).
 
 ## Build your integration
 
@@ -207,7 +209,7 @@ is a read. An explicit change request can go straight to the action, which
 handles any required confirmation. MCP clients run their own loop. In both paths your
 service must check permissions and business rules at commit time.
 
-Core bundles the [shared Rust runtime](runtime/turn/) as WebAssembly.
+Core bundles the [shared Rust runtime](runtime/) as WebAssembly.
 Swift and Kotlin exercise it in desktop replay tests. Mobile SDKs and a Capacitor
 plugin are not available yet.
 

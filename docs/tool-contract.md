@@ -74,7 +74,7 @@ The two bindings do not exchange pending records.
 
 ## Conformance status
 
-Run `npm run conformance` after building. [Stock cases](../test/stock.v1.json)
+Run `npm run conformance` after building. [Stock cases](../test/fixtures/stock.v1.json)
 exercise validation and dispatch across Workers, OpenRouter, AI SDK and MCP.
 The SDK tests cover argument mutation, normalization and stream completion.
 
@@ -107,7 +107,7 @@ An action used three. No permission-restricted tool was visible to an
 unauthorized principal. The optional host review callback is disabled
 in this comparison.
 
-The [provider tests](../packages/core/test/media-providers.test.mjs) inject
-responses into real SDK serializers. The [Lambda test](../packages/core/test/lambda-approval.test.mjs)
+The [provider tests](../typescript/core/test/media-providers.test.mjs) inject
+responses into real SDK serializers. The [Lambda test](../typescript/core/test/lambda-approval.test.mjs)
 uses local processes with a shared locking store to verify cold starts,
 identity isolation and concurrent resume. Neither test needs live credentials.

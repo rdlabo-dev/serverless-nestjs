@@ -85,14 +85,14 @@ Both `preview` and
 in tool results. Recheck access on every request and start a new scope when
 the user loses access to prior history. Keep one session entry per chat.
 
-Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../examples/server.mjs).
+Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../examples/typescript/server.mjs).
 Completed text replies include `data.text`, `data.finishReason`, `meta.threadId`,
 `meta.usage.totalTokens` and an optional `meta.budget`. Conversations also
 return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt`. Keep traces and service context private.
 
 ## Per-user tool permissions
 
-For the [shared authorization policy](../packages/auth/README.md), supply a verified
+For the [shared authorization policy](../typescript/auth/README.md), supply a verified
 `principal` instead of manual context, scope or tool names. The server resolves
 permissions after acquiring the thread lock. It partitions stored history by
 principal, access version, permissions and available tools. Use a new access
@@ -167,7 +167,7 @@ See [thread storage](conversations.md#continue-a-thread) for concurrency and iso
 
 ## Browser client
 
-Run [the approval example](../examples/approval.mjs) with `node examples/approval.mjs`
+Run [the approval example](../examples/typescript/approval.mjs) with `node examples/typescript/approval.mjs`
 after building. A signed-in user first receives an immediate shop selection
 prompt with zero tokens. After selecting a shop, the same schema client
 receives a confirmation. Only an explicit approval on the scoped thread

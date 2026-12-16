@@ -16,7 +16,7 @@ accept the same application tools.
 | [Vercel AI Gateway](vercel.md) | AI SDK Gateway                           | Gateway Decisions with `typesafe-ai/jev` |
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
 
-These connections can use the same [stock tool](../../examples/support/inventory.mjs). Replace the
+These connections can use the same [stock tool](../../examples/typescript/support/inventory.mjs). Replace the
 fixture with an authorized API call. The root entry accepts direct providers without AI SDK or Zod.
 Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models and the SDK-based OpenRouter and Vercel presets.
 No Cloudflare runtime or OpenRouter client is required by the core.
@@ -49,7 +49,7 @@ Use [typed replies](../structured.md) for application-specific results.
 | Application tools | Declare with Core `tool`                  | Declare the operation with `ToolKind`                                                                  |
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
-For a project without AI SDK, use the [SDK-free Worker handler](../../examples/worker.mjs).
+For a project without AI SDK, use the [SDK-free Worker handler](../../examples/typescript/worker.mjs).
 The direct entry uses Zod 4 and accepts named definitions in an array.
 Pass [allowedTools](../http.md#per-user-tool-permissions) per run to narrow the catalog.
 Use a [screen plan](../screen.md) for UI proposals and per-screen presentation.
@@ -198,7 +198,7 @@ from `@agent-inside/core/ai-sdk` so TypeScript infers the decision input and sig
 
 ## Verify attachment support
 
-After building, run `node --test packages/core/test/media-providers.test.mjs`.
+After building, run `node --test typescript/core/test/media-providers.test.mjs`.
 This checks the serialized requests from OpenAI Chat and Responses, Gemini,
 Vertex Express, Anthropic and OpenRouter with an offline transport. It covers
 JPEG, PNG, ordered pairs, action and answer review, and refusal to execute

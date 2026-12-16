@@ -13,7 +13,7 @@ For a [confirmed action](confirmation.md), show the interrupt summary,
 changes and warnings again whenever its ID changes. Keep the approval
 button separate from model-generated controls.
 
-Start with the [inventory screen](../examples/screen.mjs) to reuse a permissioned MCP read.
+Start with the [inventory screen](../examples/typescript/screen.mjs) to reuse a permissioned MCP read.
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 
 For an answer that needs no model call, import `immediateReply` from
@@ -204,7 +204,7 @@ options and authorized tools into the plan. The handler accepts the same
 
 ## Structured replies in the restaurant app
 
-Use [the structured example](../examples/structured.ts) with Zod 4 and a direct
+Use [the structured example](../examples/typescript/structured.ts) with Zod 4 and a direct
 transport. The structured entry loads no AI SDK and needs no Workers binding.
 
 ```ts

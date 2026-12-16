@@ -5,7 +5,7 @@ import { createAgent as workersAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog, tool } from '@agent-inside/core/tools';
 import { z } from 'zod';
-import { lockedStore } from '../../packages/core/test/action-fixture.mjs';
+import { lockedStore } from '../../typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';
 import { replay } from '../replay.mjs';
 

@@ -11,7 +11,7 @@ export async function checkWorker(cwd) {
     stdin: {
       resolveDir: cwd,
       contents: `
-        import { answerStock } from './examples/worker.mjs';
+        import { answerStock } from './examples/typescript/worker.mjs';
         const AI = { async run(model, input) {
           if (input.questions) {
             const key = Object.keys(input.questions)[0];

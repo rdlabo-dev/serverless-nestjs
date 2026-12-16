@@ -6,13 +6,13 @@ if (!/^\d+\.\d+\.\d+$/.test(version) || !readFileSync('CHANGELOG.md', 'utf8').sp
   throw new Error('Add release notes for the stable version before tagging.');
 }
 
-const project = 'runtime/turn/pyproject.toml';
+const project = 'python/pyproject.toml';
 const metadata = readFileSync(project, 'utf8');
 const field = /^version = "\d+\.\d+\.\d+"$/gm;
 if (metadata.match(field)?.length !== 1) throw new Error('Expected one Python distribution version.');
 writeFileSync(project, metadata.replace(field, `version = "${version}"`));
 
-const files = globSync('packages/*/package.json');
+const files = globSync('typescript/*/package.json');
 for (const file of files) {
   const pkg = JSON.parse(readFileSync(file, 'utf8'));
   pkg.version = version;

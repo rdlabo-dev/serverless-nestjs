@@ -21,7 +21,7 @@ function headings(file) {
 
 test('local links in the guides resolve to files and headings in this checkout', () => {
   const missing = [];
-  const guides = ['*.md', 'docs/**/*.md', 'packages/*/README.md', 'examples/*/README.md', 'test/README.md', 'runtime/turn/*.md'];
+  const guides = ['*.md', 'docs/**/*.md', 'typescript/*/README.md', 'examples/typescript/*/README.md', 'test/README.md', 'runtime/*.md', 'python/README.md', 'eval/turn/*.md'];
   for (const file of globSync(guides)) {
     for (const [, link] of prose(file).matchAll(/\]\(([^\s)]+)\)/g)) {
       const repo = 'https://github.com/rdlabo-dev/agent-inside/';

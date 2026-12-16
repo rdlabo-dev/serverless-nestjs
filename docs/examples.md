@@ -1,24 +1,33 @@
 # Examples
 
+## Python
+
+With [the Python package installed](python.md), run these offline examples from the repository root.
+
+- [Inventory](../examples/python/inventory.py) · `python -I examples/python/inventory.py` reads two stock counts from SQLite.
+- [Recovery](../examples/python/recovery.py) · `python -I examples/python/recovery.py` resumes a reservation without repeating the write.
+
+## TypeScript
+
 After [setting up the demo](../README.md#try-it-offline), run these examples
 from the repository root. They use local data and need no API key.
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |
-| [Music library](../examples/music.mjs) | `node examples/music.mjs` | Two listeners ask the same question. Chat and MCP each return the current listener’s last saved song. |
-| [Chat only](../examples/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
-| [MCP only](../examples/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
-| [Chat and MCP with shared tools](../examples/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
-| [Chat and MCP with shared permissions](../examples/shared.mjs) | `npm run example:shared` | A signed-in user and a scoped token use the same inventory policy. |
-| [Server and device history](../examples/history.mjs) | `node examples/history.mjs` | Compare a fresh stock lookup with a prior answer retrieved after a page retry. |
-| [Early reply and approval](../examples/approval.mjs) | `node examples/approval.mjs` | Handle a shop selection prompt and an approval request in one typed client. Resume the write on the server. |
-| [Restaurant order estimate](../examples/restaurant/) | `node examples/restaurant/index.mjs` | Check an order estimate over HTTP and MCP with separate business and token budgets. |
+| [Music library](../examples/typescript/music.mjs) | `node examples/typescript/music.mjs` | Two listeners ask the same question. Chat and MCP each return the current listener’s last saved song. |
+| [Chat only](../examples/typescript/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
+| [MCP only](../examples/typescript/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
+| [Chat and MCP with shared tools](../examples/typescript/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
+| [Chat and MCP with shared permissions](../examples/typescript/shared.mjs) | `npm run example:shared` | A signed-in user and a scoped token use the same inventory policy. |
+| [Server and device history](../examples/typescript/history.mjs) | `node examples/typescript/history.mjs` | Compare a fresh stock lookup with a prior answer retrieved after a page retry. |
+| [Early reply and approval](../examples/typescript/approval.mjs) | `node examples/typescript/approval.mjs` | Handle a shop selection prompt and an approval request in one typed client. Resume the write on the server. |
+| [Restaurant order estimate](../examples/typescript/restaurant/) | `node examples/typescript/restaurant/index.mjs` | Check an order estimate over HTTP and MCP with separate business and token budgets. |
 
 For a server integration, try the [Workers AI handler with Hono](providers/cloudflare.md#use-the-handler-with-hono)
-or the [NestJS inventory demo](../examples/serverless-nestjs/README.md#inventory-demo).
+or the [NestJS inventory demo](../examples/typescript/serverless-nestjs/README.md#inventory-demo).
 Both guides include a local check with scripted model responses.
 
-The [authenticated example](../examples/shared.mjs) prints the following counts.
+The [authenticated example](../examples/typescript/shared.mjs) prints the following counts.
 
 ```text
 Chat: red: 12 bottles
@@ -28,7 +37,7 @@ MCP: red: 12 bottles
 Try a second read with `npm run example:shared -- shortage`. Both paths
 return `{"sku":"red","missing":8}` for a target of 20 bottles.
 To try your own lookup, add a read beside `shortage` in
-[staff-tools.mjs](../examples/support/staff-tools.mjs) and pass its name after `--`.
+[staff-tools.mjs](../examples/typescript/support/staff-tools.mjs) and pass its name after `--`.
 The offline model sends `{ sku: 'red' }` to the selected read. Both reads require
 `inventory.read`. The MCP token grants only that permission.
 
@@ -39,10 +48,10 @@ shared tools. Use synthetic data only. The example signs in as a demo user.
 For a separate project, install the [provider dependencies](providers/README.md) first.
 
 Run the standalone examples with `npm run example` for chat or
-`npm run example:mcp` for MCP. [The chat example](../examples/example.mjs) prints `red: 12 bottles`. Change 12 to 24
-in [inventory.mjs](../examples/support/inventory.mjs) and run it again. The answer comes
+`npm run example:mcp` for MCP. [The chat example](../examples/typescript/example.mjs) prints `red: 12 bottles`. Change 12 to 24
+in [inventory.mjs](../examples/typescript/support/inventory.mjs) and run it again. The answer comes
 from the tool. Run `npm run playground` and enter `red` or `blue`, then `/new` to start
-over or `/exit` to quit. The [offline fixture](../examples/support/local-provider.mjs)
+over or `/exit` to quit. The [offline fixture](../examples/typescript/support/local-provider.mjs)
 accepts literal SKUs, always approves and simulates token counts.
 
 For natural language, set the corresponding server key and explicitly run
@@ -121,7 +130,7 @@ if (turn.finishReason === 'completed') console.log(turn.text);
 ## Serve a request
 
 This example uses manual authorization for chat only. For a shared policy, use
-[the authenticated example](../examples/shared.mjs).
+[the authenticated example](../examples/typescript/shared.mjs).
 
 **Once at server startup**, define the tools and connect storage. Handlers
 receive their private services at execution time.
@@ -159,4 +168,4 @@ Omit `threadId` for a new conversation. A different owner or a change to
 ID return HTTP 404 before inference. Start a fresh chat when access changes. By default, the request budget covers all chats
 in that scope. Use durable conversation and usage stores across workers.
 
-[Server example](../examples/server.mjs) · [Typed request context](http.md#share-one-agent) · [Storage and concurrency](conversations.md#continue-a-thread)
+[Server example](../examples/typescript/server.mjs) · [Typed request context](http.md#share-one-agent) · [Storage and concurrency](conversations.md#continue-a-thread)

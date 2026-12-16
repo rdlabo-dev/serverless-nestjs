@@ -1,6 +1,6 @@
 # Cloudflare AI
 
-[Overview](../../README.md) · [OpenRouter](openrouter.md) · [Stock tool](../../examples/support/inventory.mjs)
+[Overview](../../README.md) · [OpenRouter](openrouter.md) · [Stock tool](../../examples/typescript/support/inventory.mjs)
 
 ## Direct binding
 
@@ -28,7 +28,7 @@ service and [scope the store](../conversations.md#continue-a-thread)
 for follow-ups. Use `turn.text` for display. Configure an [Action reply](../conversations.md#actions-and-existing-tools)
 to format a successful write.
 
-To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/worker.mjs)
+To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/typescript/worker.mjs)
 with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
 schema and scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
@@ -49,7 +49,7 @@ and any summary update.
 
 ## Use the handler with Hono
 
-In an existing Hono Worker, copy [worker.mjs](../../examples/worker.mjs)
+In an existing Hono Worker, copy [worker.mjs](../../examples/typescript/worker.mjs)
 beside your entry point. Install Core and `zod@^4.5.4` and configure the direct
 binding above. Register this route after your authentication middleware.
 The middleware must set `readStock` to a function scoped to the current
@@ -64,7 +64,7 @@ app.post('/stock', (c) => answerStock(c.env, c.req.raw, c.get('readStock')));
 Send a JSON POST with `{"message":"How many red bottles?"}` and read
 `data.message` on success. The live route uses Workers AI. To check the
 handler offline from the repository root after `npm ci`, run
-`node --test packages/core/test/worker.test.mjs`. The test supplies a fake
+`node --test typescript/core/test/worker.test.mjs`. The test supplies a fake
 binding and checks that invalid call IDs prevent inventory reads.
 
 ## Alternative with HTTP credentials

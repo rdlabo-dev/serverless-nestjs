@@ -1,15 +1,15 @@
 # Developer guide
 
-Start with a screen people already use. In the [music example](../examples/music.mjs),
+Start with a screen people already use. In the [music example](../examples/typescript/music.mjs),
 the app supplies the current listener’s library through [private context](http.md#pass-private-context-to-a-read).
 The tool returns just the last saved title.
 
 | Start with | First run | Next step |
 | --- | --- | --- |
-| MCP only (Node.js) | [Run the shared example](../README.md#try-it-offline) | [Connect your own route](../packages/mcp/README.md#connect-a-route) |
+| MCP only (Node.js) | [Run the shared example](../README.md#try-it-offline) | [Connect your own route](../typescript/mcp/README.md#connect-a-route) |
 | JavaScript / TypeScript | [Chat and MCP without an API key](../README.md#try-it-offline) | [Connect a live model](../README.md#first-conversation) |
 | Python | [Build a wheel and query SQLite](python.md) | [Connect a live model](python.md#connect-a-chat-completions-model) |
-| Rust | [Build the shared runtime](../runtime/turn/README.md#reproduce) | [Explore the bindings](../runtime/turn/BOUNDARIES.md) |
+| Rust | [Build the shared runtime](../runtime/README.md#reproduce) | [Explore the bindings](../runtime/BOUNDARIES.md) |
 
 Core ships WebAssembly built from the same Rust code as the Python wheel. Swift and Kotlin are desktop replay targets.
 The integration guides below cover the JavaScript and TypeScript packages.
@@ -20,8 +20,8 @@ The integration guides below cover the JavaScript and TypeScript packages.
 
 [Installation and dependencies](install.md) · [Runnable examples](examples.md) · [API reference](api.md)
 
-For [delegated access](../packages/mcp/README.md#explain-what-a-connection-can-do), run
-`node examples/access.mjs` after setup. The [offline example](../examples/access.mjs)
+For [delegated access](../typescript/mcp/README.md#explain-what-a-connection-can-do), run
+`node examples/typescript/access.mjs` after setup. The [offline example](../examples/typescript/access.mjs)
 covers personal notes, shared projects and a changing expense limit.
 
 For the [inventory walkthrough](../README.md#javascript-and-typescript), register the lookup with `createAgent({ model, tools: { stock } })`.
@@ -46,14 +46,14 @@ See [how a restaurant app uses its existing services](restaurant.md).
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Try it without credentials | [Offline walkthrough](../README.md#try-it-offline)                                                                                                |
 | Connect my provider        | [OpenAI-compatible Chat Completions](providers/chat-completions.md), [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
-| Add chat and MCP to NestJS | [NestJS module](../packages/nestjs/README.md) and [Lambda example](../examples/serverless-nestjs/) |
+| Add chat and MCP to NestJS | [NestJS module](../typescript/nestjs/README.md) and [Lambda example](../examples/typescript/serverless-nestjs/) |
 | Return data to MCP and text to chat | [Share a read and format its reply](screen.md#register-a-catalog-once) |
 | Confirm a specific write | [Pause and resume a reviewed action](confirmation.md) |
 | Get typed data | [Validate the answer with Zod](invocation.md#get-a-typed-result) |
 | Bound one request | [Steps, retries, tokens and cancellation](invocation.md) |
 | Upgrade an existing integration | [Breaking changes and migration](tool-migration.md) and [portable contract](tool-contract.md) |
 | Add a lookup or a write    | [Declare tools and confirm actions](conversations.md#actions-and-existing-tools)                                                          |
-| Serve multiple users       | [Server example](../examples/server.mjs) and [thread ownership](conversations.md#continue-a-thread)                                          |
+| Serve multiple users       | [Server example](../examples/typescript/server.mjs) and [thread ownership](conversations.md#continue-a-thread)                                          |
 | Remember corrections       | [History, recent messages and compaction](context.md)                                                                                     |
 | Limit spending             | [Reservations, usage and cost](usage.md)                                                                                                  |
 | Connect a browser          | [HTTP and translated errors](http.md)                                                                                                     |
@@ -127,7 +127,7 @@ The root entry runs direct providers with Core alone. Import `createAgent` from 
 
 With `exactOptionalPropertyTypes` also enabled, AI SDK 6.0.220 reports generic tool type errors in its declaration file. If your project permits it, `skipLibCheck` skips declaration checks while retaining type checks on your application. The direct `/structured` entry avoids the AI SDK dependency and is tested with exact optional properties and full declaration checks.
 
-The [source map](../packages/core/src/README.md) links the public APIs to routing, execution, context and provider modules.
+The [source map](../typescript/core/src/README.md) links the public APIs to routing, execution, context and provider modules.
 
 To try the local build in a separate application, [pack the core workspace](../CONTRIBUTING.md#try-the-package-in-another-project).
 

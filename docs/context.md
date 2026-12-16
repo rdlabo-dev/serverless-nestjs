@@ -20,7 +20,7 @@ It also affects which recent turns the model sees verbatim. With
 pending messages, summaries and relevant past observations. Start a new
 thread when you need a conversation without prior context.
 
-[Compaction](../packages/core/src/context/compaction.ts) keeps the newest three turns outside the
+[Compaction](../typescript/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of
 serialized older text, whichever comes first. To change either threshold,
 set `compaction` on `createAgent` or on `createStructuredAgent` for
@@ -134,15 +134,15 @@ the wording of a question cannot pull an older instruction across a gap.
 An exact identifier such as a parcel number can fall outside that window.
 For a known need, supply an AI SDK `recall` policy with `activeBudget` and
 `searchable`, or set `searchable` or `subjects` on `transcriptFormat`.
-[Keyword matching](../packages/core/src/context/recall.ts) can select an
+[Keyword matching](../typescript/core/src/context/recall.ts) can select an
 unrelated turn with similar phrasing. Project only authorized text.
-[Final packing](../packages/core/src/context/history.ts) keeps that archive group together or drops
+[Final packing](../typescript/core/src/context/history.ts) keeps that archive group together or drops
 it together. The byte limit applies to the history envelope, excluding
 system instructions, schemas, in-turn feedback and output.
 
 Tool results are retained by default. Use `{ tool, retain, references }`
 to project a smaller result and keep private references out of later model
-messages. See [the projection example](../examples/stock.mjs).
+messages. See [the projection example](../examples/typescript/stock.mjs).
 
 For a fixed conversation on `@agent-inside/core/structured`, bind `encryptedConversation({ scope, key, load, save })`
 as the conversation store. Use an AES-GCM CryptoKey and a unique authorized
@@ -169,7 +169,7 @@ Persist the accepted checkpoint with the reply. After a UI action,
 `turn.event(tag, detail)` accepts a configured event prefix. Only trailing
 events in the same scope carry over via `previous`. Reset it on account
 changes. A filtered selection skips global memory.
-[The public transcript example](../examples/screen.mjs) shows
+[The public transcript example](../examples/typescript/screen.mjs) shows
 how to attach business dates and SKUs.
 
 ## Limits between steps
@@ -359,4 +359,4 @@ and are shown chronologically. A reviewed checkpoint represents older
 dialogue. Dated observations may outlive the surrounding prose.
 A gap or an inaccurate summary can hide a correction.
 Ask for clarification or check a current record before relying on a past
-value. See the [offline history example](../examples/history.mjs).
+value. See the [offline history example](../examples/typescript/history.mjs).

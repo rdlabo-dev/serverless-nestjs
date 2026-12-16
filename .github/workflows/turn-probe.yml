@@ -3,12 +3,17 @@ on:
   workflow_call:
   pull_request:
     paths:
-      - 'runtime/turn/**'
-      - 'packages/core/src/**'
-      - 'packages/core/turn.wasm'
-      - 'packages/core/worker.mjs'
-      - 'packages/core/build-wasm.mjs'
-      - 'packages/core/package.json'
+      - 'runtime/**'
+      - 'python/**'
+      - 'examples/python/**'
+      - 'test/native/**'
+      - 'test/fixtures/tool-contract/**'
+      - 'examples/typescript/support/**'
+      - 'typescript/core/src/**'
+      - 'typescript/core/turn.wasm'
+      - 'typescript/core/worker.mjs'
+      - 'typescript/core/build-wasm.mjs'
+      - 'typescript/core/package.json'
       - 'eval/**'
       - '.github/workflows/turn-probe.yml'
 permissions:
@@ -36,10 +41,10 @@ jobs:
       - run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target wasm32-unknown-unknown
           rustup default 1.100.1
-          sh runtime/turn/npm.sh --check
+          sh runtime/npm.sh --check
       - if: steps.bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.105 --locked --bin wasm-bindgen
       - run: python3 -m pip install maturin==1.16.0
-      - run: sh runtime/turn/build.sh
-      - run: sh runtime/turn/native/check.sh
-      - run: python3 runtime/turn/bundle.py
+      - run: sh eval/turn/build.sh
+      - run: sh test/native/check.sh
+      - run: python3 eval/turn/bundle.py

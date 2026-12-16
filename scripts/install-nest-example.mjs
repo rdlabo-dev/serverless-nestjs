@@ -22,7 +22,7 @@ try {
       'zod@4.6.7',
       ...packs.filter((p) => p.name !== '@agent-inside/auth').map((p) => join(dest, p.filename)),
     ],
-    { cwd: 'examples/serverless-nestjs', stdio: 'inherit' },
+    { cwd: 'examples/typescript/serverless-nestjs', stdio: 'inherit' },
   );
 } finally {
   rmSync(dest, { recursive: true, force: true });

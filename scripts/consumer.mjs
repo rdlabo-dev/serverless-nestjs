@@ -97,7 +97,7 @@ try {
   // Check before npm can resolve an incompatible peer from the registry.
   const version = workspace('core').version;
   for (const name of ['auth', 'mcp', 'nestjs', 'otel']) {
-    const manifest = JSON.parse(readFileSync('packages/' + name + '/package.json', 'utf8'));
+    const manifest = JSON.parse(readFileSync('typescript/' + name + '/package.json', 'utf8'));
     assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
   }
   const tarball = name => join(root, workspace(name).filename);
@@ -123,18 +123,18 @@ try {
     }
     if (name === 'tools' || name === 'runtime') checkToolContract(cwd, name === 'runtime');
     if (name === 'tools') {
-      mkdirSync(join(cwd, 'examples'));
-      copyFileSync('examples/worker.mjs', join(cwd, 'examples/worker.mjs'));
+      mkdirSync(join(cwd, 'examples/typescript'), { recursive: true });
+      copyFileSync('examples/typescript/worker.mjs', join(cwd, 'examples/typescript/worker.mjs'));
       await checkWorker(cwd);
       continue;
     }
     if (name === 'runtime') {
       for (const example of ['approval', 'history', 'restaurant/journey', 'file-threads', 'support/local-provider', 'support/inventory']) {
-        const file = 'examples/' + example + '.mjs';
+        const file = 'examples/typescript/' + example + '.mjs';
         mkdirSync(join(cwd, dirname(file)), { recursive: true });
         copyFileSync(file, join(cwd, file));
       }
-      execFileSync(process.execPath, ['--test', 'examples/approval.mjs', 'examples/history.mjs', 'examples/restaurant/journey.mjs'], { cwd, stdio: 'inherit' });
+      execFileSync(process.execPath, ['--test', 'examples/typescript/approval.mjs', 'examples/typescript/history.mjs', 'examples/typescript/restaurant/journey.mjs'], { cwd, stdio: 'inherit' });
       continue;
     }
     if (name === 'otel') {
@@ -146,7 +146,7 @@ try {
       continue;
     }
     if (name === 'nest') {
-      copyFileSync('test/nest.mts', join(cwd, 'nest.mts'));
+      copyFileSync('test/typescript/nest.mts', join(cwd, 'nest.mts'));
       compile(cwd, '--skipLibCheck', '--noEmit', 'nest.mts');
       execFileSync(
         process.execPath,
@@ -169,8 +169,8 @@ try {
       continue;
     }
     if (name === 'client') {
-      writeFileSync(join(cwd, 'core-only.mts'), readFileSync('test/core-only.mts'));
-      copyFileSync('test/provider.mts', join(cwd, 'provider.mts'));
+      writeFileSync(join(cwd, 'core-only.mts'), readFileSync('test/typescript/core-only.mts'));
+      copyFileSync('test/typescript/provider.mts', join(cwd, 'provider.mts'));
       execFileSync(
         process.execPath,
         [
@@ -210,7 +210,7 @@ try {
       `);
       const screen = readFileSync('docs/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
-      copyFileSync('packages/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
+      copyFileSync('typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(lookup, 'Include a standalone lookup in the installed Core README');
@@ -224,13 +224,13 @@ try {
     }
     if (name === 'shared') {
       for (const file of ['shared', 'support/staff', 'support/staff-tools', 'support/inventory', 'support/local-auth', 'support/local-provider']) {
-        const example = 'examples/' + file + '.mjs';
+        const example = 'examples/typescript/' + file + '.mjs';
         mkdirSync(join(cwd, dirname(example)), { recursive: true });
         copyFileSync(example, join(cwd, example));
       }
-      const output = execFileSync(process.execPath, ['examples/shared.mjs'], { cwd, encoding: 'utf8' });
+      const output = execFileSync(process.execPath, ['examples/typescript/shared.mjs'], { cwd, encoding: 'utf8' });
       assert.match(output, /Chat: red: 12 bottles\s+MCP: red: 12 bottles/);
-      copyFileSync('test/shared.mts', join(cwd, 'shared.mts'));
+      copyFileSync('test/typescript/shared.mts', join(cwd, 'shared.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', '--skipLibCheck', '--declaration', '--emitDeclarationOnly', 'shared.mts');
       assert.doesNotMatch(readFileSync(join(cwd, 'shared.d.mts'), 'utf8'), /node_modules|core\/dist\//);
       continue;
@@ -238,7 +238,7 @@ try {
     const example = name === 'agent' ? 'example.mjs' : 'mcp.mjs';
     mkdirSync(join(cwd, 'support'), { recursive: true });
     for (const file of [example, 'support/inventory.mjs', ...(name === 'agent' ? ['support/local-provider.mjs', 'server.mjs'] : [])])
-      copyFileSync('examples/' + file, join(cwd, file));
+      copyFileSync('examples/typescript/' + file, join(cwd, file));
     if (name === 'mcp') {
       execFileSync(
         process.execPath,
@@ -272,7 +272,7 @@ try {
     // Standalone examples must run without Auth. The type fixtures also cover protected tools.
     assert.ok(!existsSync(join(cwd, 'node_modules/@agent-inside/auth')));
     install(tarball('auth'), ...(name === 'agent' ? [pinned('@cloudflare/workers-types')] : []));
-    copyFileSync('test/' + name + '.mts', join(cwd, 'consumer.mts'));
+    copyFileSync('test/typescript/' + name + '.mts', join(cwd, 'consumer.mts'));
     // AI SDK 6 fails its own declaration checks with exact optional properties.
     // Check all declarations in strict mode, then the consumer in exact mode as well.
     const modes =

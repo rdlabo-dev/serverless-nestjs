@@ -79,8 +79,8 @@ classifier and no extra routing questions, the
 can skip difficulty classification. It still reviews the proposed answer.
 Model-based checks consume tokens without using generation steps.
 
-The [Rust driver](../runtime/turn/src/driver.rs) directs the turn. The
-[TypeScript binding](../packages/core/src/loop/turn.ts) calls the model,
+The [Rust driver](../runtime/src/driver.rs) directs the turn. The
+[TypeScript binding](../typescript/core/src/loop/turn.ts) calls the model,
 validators and tools. This diagram covers in-app chat with local tools.
 MCP clients control their own loop. Your app enforces access and human
 approval in both cases.

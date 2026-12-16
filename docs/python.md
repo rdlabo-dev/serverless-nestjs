@@ -35,7 +35,7 @@ The [portable contract](tool-contract.md) defines the shared behavior.
 The Python `Agent` and the native journal replay the same
 [approval fixtures](../test/fixtures/tool-contract/approval.v1.json)
 as TypeScript. See [versioned writes](#versioned-writes) for conditional updates.
-For the journal protocol see the [Rust runtime](../runtime/turn/README.md).
+For the journal protocol see the [Rust runtime](../runtime/README.md).
 
 ### Moving between TypeScript and Python
 
@@ -61,7 +61,7 @@ an external service.
 
 On macOS or Linux, start with CPython 3.12, `venv`,
 stable Rust and a system linker. Keep the full checkout because Rust embeds
-the [prompt catalog](../packages/core/src/loop/prompts.ts). This build
+the [prompt catalog](../typescript/core/src/loop/prompts.ts). This build
 needs no Node.js, npm or Wasm toolchain.
 
 ```sh
@@ -71,14 +71,16 @@ work=$(mktemp -d)
 python3.12 -m venv "$work/env"
 . "$work/env/bin/activate"
 python -m pip install maturin==1.16.0
-maturin build --release --locked --manifest-path runtime/turn/Cargo.toml \
+cd python
+maturin build --release --locked \
   --interpreter "$work/env/bin/python" --out "$work/wheels"
+cd ..
 python -m pip install --no-index "$work"/wheels/*.whl
-python -I runtime/turn/inventory.py
+python -I examples/python/inventory.py
 ```
 
 The last command prints `赤は12本、白は4本です。` (12 red bottles and 4 white).
-The [SQLite example](../runtime/turn/inventory.py) scripts the provider
+The [SQLite example](../examples/python/inventory.py) scripts the provider
 and reads actual rows from an in-memory database. It makes no model calls.
 For another environment, install the wheel with a matching Python version,
 operating system and architecture.
@@ -188,13 +190,13 @@ model and converts its response into Python values.
 
 For a token limit, wrap each generation and review in
 `Metered(value, tokens)` from `agent_inside`. Without complete counts,
-`result.total_tokens` is unknown. See the [binding reference](../runtime/turn/README.md#use-the-installed-python-wheel)
+`result.total_tokens` is unknown. See the [binding reference](../runtime/README.md#use-the-installed-python-wheel)
 for input types, verdicts, pricing, provider failures and prior turns.
 
 Only register reads the caller may use. For writes, register `actions`
 and supply an authenticated `approve(name, args)` callback. Only literal
 `True` permits execution. Recheck permission at commit time. The application
-owns persistence and idempotency. See [write recovery](../runtime/turn/README.md#recover-a-lost-write-response).
+owns persistence and idempotency. See [write recovery](../runtime/README.md#recover-a-lost-write-response).
 
 ## Versioned writes
 
@@ -232,5 +234,5 @@ a scope prevents approval and reconciliation of an existing operation.
   response is lost, `journal.load()` must return the saved claim so
   `journal.reconcile(call)` can look up the receipt without another write.
 
-See the [journal protocol](../runtime/turn/README.md#resume-a-pending-approval)
-and the [SQLite reservation tests](../runtime/turn/test_agent.py).
+See the [journal protocol](../runtime/README.md#resume-a-pending-approval)
+and the [SQLite reservation tests](../python/tests/test_agent.py).
