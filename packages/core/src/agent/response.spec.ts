@@ -608,3 +608,37 @@ it.each([false, true])('keeps incomplete totals null in structured replies and c
   }
   expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
 });
+
+it.each(['stock', 'other'])('drafts after a repeated completed lookup with route %s', async route => {
+  const routed = route === 'stock';
+  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { z } = await import('zod');
+  const lookup = vi.fn(() => ({ count: 17 }));
+  const stock = defineRead('stock', 'Stock', z.strictObject({}), lookup);
+  const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
+  const reviewed: unknown[] = [];
+  const decide: JevDecision = async ({ questions, state }) => {
+    if (questions.difficulty) return { tokens: 1, answers: { difficulty: choice('routine'), read: choice(route) } };
+    const proposal = state.proposal as { answer?: string };
+    reviewed.push(proposal.answer);
+    return { tokens: 1, answers: { review: choice(proposal.answer === '11' ? 'retry' : 'accept') } };
+  };
+  const read = { name: 'stock', args: {} };
+  const answer = (message: string) => ({ name: ReplyTool.Answer, args: { message } });
+  const script = routed ? [read, read, answer('17')] : [read, answer('11'), read, answer('17')];
+  const transport = vi.fn<StructuredTransport>(async () => ({
+    status: 'calls', tokens: 1, calls: [script.shift()!],
+  }));
+  const assistant = createStructuredAgent({ provider: { jev: decide, transport }, models, tools: [stock], maxSteps: 4 });
+  const result = await assistant.ask('stock?');
+  expect(result.reply).toEqual({ message: '17' });
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(reviewed).toEqual(routed ? [undefined, '17'] : [undefined, '11', '17']);
+  const queries = transport.mock.calls.map(([q]) => q);
+  expect(queries.at(-2)!.tools.map(tool => tool.name)).toContain('stock');
+  expect(queries.at(-1)!.tools.map(tool => tool.name)).not.toContain('stock');
+  expect(queries.at(-1)!.input).toContainEqual({
+    role: 'user',
+    content: JSON.stringify({ evidence: [{ ...read, result: { count: 17 } }] }),
+  });
+});

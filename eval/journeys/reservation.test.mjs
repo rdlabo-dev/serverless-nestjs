@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replay } from '../replay.mjs';
-import { run, scenarios } from './reservation.mjs';
+import { confirmedOperation, run, scenarios } from './reservation.mjs';
 
 for (const channel of ['sdk', 'workers']) {
   for (const id of scenarios) test(channel + ' reservation ' + id, async () => {
@@ -86,14 +86,45 @@ for (const channel of ['sdk', 'workers']) {
       { name: 'preview_update', args: { booking: 'A', guests: 3 } }, { text: '３人なら１５，５００円です。' },
       { name: 'update', args: { booking: 'A', guests: 3 } },
     ];
-    const row = await run('stop-after', channel, connect(() => {
-      if (steps.length) return steps.shift();
+    let last;
+    const row = await run('stop-after', channel, connect(input => {
+      if (steps.length) {
+        assert.equal(JSON.stringify(input).includes('completedOperations'), false);
+        return steps.shift();
+      }
+      last = JSON.stringify(input);
       if (!reply) throw Error('late model failure');
       return { text: reply };
     }));
     assert.equal(row.ok, ok, JSON.stringify(row));
+    assert.ok(last.includes('予約Aは12月24日3名'));
+    assert.equal(last.includes('予約Aは12月24日2名'), false);
+    assert.ok(last.includes('completedOperations'));
+    assert.deepEqual(row.committed, {
+      operation: 'update', booking: 'A', date: '2026-12-24', version: 2, status: 'completed',
+      changes: { guests: { before: 2, after: 3 }, totalJPY: { before: 11500, after: 15500 } },
+    });
     assert.equal(row.effectsMatch, true);
     assert.equal(row.writes, 1);
     assert.equal(row.notifications, 1);
   });
 }
+
+test('only current public receipt fields enter the booking view', () => {
+  const A = { date: '2026-12-24', guests: 3, totalJPY: 15500, version: 2 };
+  const entry = {
+    operation: 'update', booking: 'A', date: A.date, version: A.version, status: 'completed',
+    changes: { guests: { before: 2, after: 3 }, totalJPY: { before: 11500, after: 15500 } },
+  };
+  const extended = structuredClone(entry);
+  extended.privateNote = 'private';
+  extended.changes.internal = 'private';
+  extended.changes.guests.audit = 'private';
+  assert.deepEqual(confirmedOperation({ A }, extended), entry);
+  for (const change of [{ date: '2026-12-25' }, { guests: 4 }, { totalJPY: 15501 }, { version: 3 }])
+    assert.equal(confirmedOperation({ A: { ...A, ...change } }, entry), undefined);
+  assert.equal(confirmedOperation({}, entry), undefined);
+  assert.equal(confirmedOperation({ A }, { ...entry, status: 'pending' }), undefined);
+  extended.changes.guests.before = 'private';
+  assert.equal(confirmedOperation({ A }, extended), undefined);
+});

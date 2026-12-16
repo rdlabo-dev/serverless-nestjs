@@ -15,6 +15,7 @@ pub fn preview_matches<T: PartialEq>(saved: T, current: T) -> bool {
 pub enum Access {
     All,
     Reads,
+    Draft,
     Lookup,
     Required,
     Answer,
@@ -25,6 +26,7 @@ pub enum Access {
 pub enum Event {
     Accept,
     Observed,
+    RepeatedRead,
     Redirect,
     Arguments,
     Lookup,
@@ -57,6 +59,7 @@ impl Access {
             (Required | Lookup | Reads, Retry(Some(_), _)) | (_, Retry(Some(Kind::Read), true)) => {
                 Lookup
             }
+            (Draft, Retry(None, _)) | (Reads, Event::RepeatedRead) => Draft,
             (Required | Lookup, Retry(None, _)) | (_, Retry(None, true)) => Reads,
             _ => self,
         }
@@ -68,7 +71,7 @@ impl Access {
             all: self == All,
             reads: matches!(self, All | Reads | Lookup),
             named: self == Required,
-            replies: matches!(self, All | Reads | Answer),
+            replies: matches!(self, All | Reads | Draft | Answer),
         }
     }
 }
@@ -88,13 +91,19 @@ pub fn batch(over_limit: bool, reads_only: bool) -> Batch {
     }
 }
 
+#[derive(PartialEq)]
+pub enum Rejection {
+    DuplicateCall,
+    CompletedRead,
+}
+
 impl<T: PartialEq> Flow<T> {
     // The host supplies post-validation identities, independent of provider IDs.
-    pub fn rejection(
-        &self,
+    pub fn check_calls(
+        &mut self,
         calls: &[T],
         mut on_completed: impl FnMut(usize),
-    ) -> Option<&'static str> {
+    ) -> Option<Rejection> {
         let duplicate = calls
             .iter()
             .enumerate()
@@ -107,9 +116,14 @@ impl<T: PartialEq> Flow<T> {
             }
         }
         if duplicate {
-            Some("duplicate_call")
+            Some(Rejection::DuplicateCall)
         } else if completed {
-            Some("completed_read")
+            // In a read-only phase a single repeat adds no evidence.
+            // Mixed batches can still contain a missing fact.
+            if calls.len() == 1 {
+                self.transition(Event::RepeatedRead);
+            }
+            Some(Rejection::CompletedRead)
         } else {
             None
         }

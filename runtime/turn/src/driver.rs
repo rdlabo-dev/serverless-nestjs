@@ -303,21 +303,21 @@ impl State {
         };
     }
     pub fn validated(&mut self, aborted: bool, stale: bool, review: bool) -> Command {
-        let group = self.parallel && self.verdicts.iter().all(|v| *v == Verdict::Execute);
-        let rejected = self
-            .flow
-            .rejection(&self.keys, |i| self.verdicts[i] = Verdict::Invalid);
         if aborted {
             return Command::SkipBatch;
         }
         if stale {
             return self.next(false);
         }
+        let group = self.parallel && self.verdicts.iter().all(|v| *v == Verdict::Execute);
+        let rejected = self
+            .flow
+            .check_calls(&self.keys, |i| self.verdicts[i] = Verdict::Invalid);
         self.reason = if self.single_violation && self.verdicts.len() > 1 {
             Reason::Multiple
         } else if self.missing {
             Reason::Unavailable
-        } else if group && rejected == Some("duplicate_call") {
+        } else if group && rejected == Some(Rejection::DuplicateCall) {
             Reason::Multiple
         } else if self.verdicts.contains(&Verdict::Invalid) {
             Reason::Invalid

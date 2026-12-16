@@ -868,3 +868,61 @@ fn preview_contract_bounds_compact_utf8_and_keeps_array_order() {
     exact["summary"] = json!(format!("Book€{}", "x".repeat(padding - 2)));
     assert!(!journal::valid_preview(&exact));
 }
+
+#[test]
+fn draft_repair_stops_repeating_a_completed_read_but_lookup_stays_required() {
+    for verdict in ["retry", "lookup"] {
+        let mut turn = inventory();
+        let red = json!({"name":"stock","args":{"sku":"red"}});
+        turn.advance(Value::Null).unwrap();
+        turn.advance(json!({"calls":[red]})).unwrap();
+        turn.advance(json!("accept")).unwrap();
+        turn.advance(json!([12])).unwrap();
+        turn.advance(json!({"text":"wrong"})).unwrap();
+        let next = turn.advance(json!(verdict)).unwrap();
+        assert_eq!(next["generate"]["tools"], json!(["stock"]));
+        let next = turn.advance(json!({"calls":[red]})).unwrap();
+        assert_eq!(next["rejection"], "completed_read");
+        let draft = verdict == "retry";
+        assert_eq!(next["generate"]["replies"], draft);
+        let tools = if draft { json!([]) } else { json!(["stock"]) };
+        assert_eq!(next["generate"]["tools"], tools);
+        if draft {
+            let reviewed = turn.advance(json!({"text":"12"})).unwrap();
+            assert_eq!(reviewed["review"]["text"], "12");
+            let lookup = turn.advance(json!("lookup")).unwrap();
+            assert_eq!(lookup["generate"]["tools"], json!(["stock"]));
+            assert_eq!(lookup["generate"]["replies"], false);
+        }
+    }
+}
+
+#[test]
+fn mixed_repair_preserves_missing_reads_and_redirect_resets_the_draft() {
+    let mut flow = Flow::new(5, 0);
+    flow.observe([1]);
+    flow.transition(Event::Retry(None, true));
+    let mut repeated = vec![];
+    flow.check_calls(&[1, 2], |i| repeated.push(i));
+    assert_eq!(repeated, [0]);
+    assert_eq!(flow.scope, Access::Reads);
+    flow.check_calls(&[1], |_| {});
+    assert_eq!(flow.scope, Access::Draft);
+    flow.redirect();
+    assert_eq!(flow.scope, Access::All);
+    assert!(flow.check_calls(&[1], |_| {}).is_none());
+}
+
+#[test]
+fn repeated_read_after_a_required_lookup_can_draft_before_any_answer_review() {
+    let mut flow = Flow::new(5, 0);
+    flow.transition(Event::Lookup);
+    flow.observe([1]);
+    assert_eq!(flow.scope, Access::Reads);
+    flow.check_calls(&[1], |_| {});
+    assert_eq!(flow.scope, Access::Draft);
+    flow.transition(Event::Lookup);
+    assert_eq!(flow.scope, Access::Lookup);
+    flow.check_calls(&[1], |_| {});
+    assert_eq!(flow.scope, Access::Lookup);
+}
