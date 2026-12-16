@@ -1,4 +1,4 @@
-import { FailedDecision } from '../failure.js';
+import { cachedTokens, FailedDecision } from '../failure.js';
 import { createGateway } from 'ai';
 import type { PresetProvider } from '../../agent/managed.js';
 import type { JevDecision } from '../../routing/jev.js';
@@ -56,6 +56,7 @@ function decisions(apiKey: string): JevDecision {
       model,
       tokens,
       inputTokens,
+      cachedInputTokens: cachedTokens(usage),
       outputTokens,
       cost,
     };

@@ -2840,8 +2840,8 @@ export interface MediaReviewer extends MediaRule {
 
 // providers/ai-sdk/messages.d.ts
 import type { LanguageModel, ModelMessage, generateText } from 'ai';
-import type { Sample } from '../../usage/accounting.js';
-export type GenerationUsage = Pick<Sample, 'tokens' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cost' | 'usageStatus'> & {
+import type { ModelUsage } from '../contract.js';
+export type GenerationUsage = ModelUsage & {
     model: string;
 };
 export declare function aiSdkUsage(model: LanguageModel, result: Pick<Awaited<ReturnType<typeof generateText>>, 'totalUsage' | 'providerMetadata'> & {
@@ -2924,6 +2924,14 @@ import type { ToolCall } from '../tools/call.js';
 import type { FailureReason } from './failure.js';
 export type Tier = 'routine' | 'reasoning' | 'advanced';
 export type UsageStatus = 'reported' | 'estimated' | 'unknown';
+export interface ModelUsage {
+    tokens: number;
+    inputTokens?: number;
+    cachedInputTokens?: number;
+    outputTokens?: number;
+    cost?: number;
+    usageStatus?: UsageStatus;
+}
 export interface ChoiceQuestion<Key extends string = string> {
     type: 'choice';
     instructions: string;
@@ -2934,32 +2942,24 @@ export interface DecisionInput {
     state: Record<string, unknown>;
     questions: Record<string, ChoiceQuestion>;
 }
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<{
+export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
     answers: unknown;
     failure?: FailureReason;
     retryAfterMs?: number;
-    tokens: number;
-    usageStatus?: UsageStatus;
-    cost?: number;
-    inputTokens?: number;
-    outputTokens?: number;
     model?: string;
-} | undefined>;
-export type Inference = {
+}) | undefined>;
+export type Inference = ModelUsage & ({
     status: 'unavailable';
-    tokens: number;
     reason?: FailureReason;
     retryAfterMs?: number;
 } | {
     status: 'answer';
-    tokens: number;
     answer: unknown;
 } | {
     status: 'calls';
-    tokens: number;
     calls: ToolCall[];
     rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
-};
+});
 export interface Declaration {
     name: string;
     description: string;
@@ -2976,13 +2976,7 @@ export type StructuredTransport = (query: StructuredQuery & {
     signal?: AbortSignal;
     maxOutputTokens?: number;
     maxParallelReads?: number;
-}, selected?: (name: string) => Promise<void>) => Promise<Inference & {
-    usageStatus?: UsageStatus;
-    inputTokens?: number;
-    cachedInputTokens?: number;
-    outputTokens?: number;
-    cost?: number;
-}>;
+}, selected?: (name: string) => Promise<void>) => Promise<Inference>;
 
 // providers/failure.d.ts
 export type FailureReason = 'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
@@ -4166,21 +4160,15 @@ import type { TraceTiming } from '../conversation/event-types.js';
 import type { FailureReason } from '../providers/failure.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
-import type { UsageStatus } from '../providers/contract.js';
-export interface Sample {
+import type { ModelUsage, UsageStatus } from '../providers/contract.js';
+export interface Sample extends ModelUsage {
     stage: 'classify' | 'generate' | 'review' | 'compact';
     model?: string;
     difficulty?: Tier;
     failure?: FailureReason;
     retryAfterMs?: number;
     verdict?: 'accept' | Repair;
-    usageStatus?: UsageStatus;
     costStatus?: UsageStatus;
-    tokens: number;
-    inputTokens?: number;
-    cachedInputTokens?: number;
-    outputTokens?: number;
-    cost?: number;
 }
 export type TraceEntry = TraceTiming & ({
     stage: 'route';

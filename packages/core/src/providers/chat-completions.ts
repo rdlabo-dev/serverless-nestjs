@@ -1,7 +1,6 @@
 import type { StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
 import { modelDecisions } from '../routing/model-decisions.js';
-import { tokenCount } from '../usage/cost.js';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -53,10 +52,7 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
       signal?.throwIfAborted();
       return providerFailure(error) ?? { status: 'unavailable', reason: 'unavailable', ...failureUsage(error) };
     }
-    const usage = {
-      ...failureUsage(body),
-      cachedInputTokens: tokenCount(object(object(body.usage).prompt_tokens_details).cached_tokens),
-    };
+    const usage = failureUsage(body);
     const choice = object(Array.isArray(body.choices) && body.choices.length === 1 && body.choices[0]);
     const raw = object(choice.message).tool_calls;
     if (choice.finish_reason !== 'tool_calls' || !Array.isArray(raw) || !raw.length)

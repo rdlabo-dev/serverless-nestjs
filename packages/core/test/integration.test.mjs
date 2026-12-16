@@ -271,11 +271,18 @@ test('cached input affects the estimate while reported charges take precedence',
   for (const cost of [undefined, 0, 0.4]) {
     const p = provider();
     const turn = await createStructuredAgent({
-      provider: { ...p, transport: async () => ({ ...sample, ...(await p.transport()), cost }) },
+      provider: {
+        transport: async () => ({ ...sample, ...(await p.transport()), cost }),
+        jev: async input => ({ ...(await p.jev(input)), ...sample, tokens: 5, model: 'small', cost }),
+      },
       models,
       rates: { small: { input: 10, cachedInput: 1, output: 20 } },
     }).ask('example');
-    assert.equal(turn.usage.calls.find((s) => s.stage === 'generate').cost, cost ?? 33 / 1_000_000);
+    assert.deepEqual(turn.usage.calls.map(s => s.stage), ['classify', 'generate', 'review']);
+    for (const call of turn.usage.calls) {
+      assert.equal(call.cachedInputTokens, 3, call.stage);
+      assert.equal(call.cost, cost ?? 33 / 1_000_000, call.stage);
+    }
   }
 });
 

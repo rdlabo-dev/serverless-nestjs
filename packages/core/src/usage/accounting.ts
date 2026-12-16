@@ -5,10 +5,10 @@ import type { FailureReason } from '../providers/failure.js';
 import { reportedCost, validRate, tokenCount } from './cost.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
-import type { UsageStatus } from '../providers/contract.js';
+import type { ModelUsage, UsageStatus } from '../providers/contract.js';
 export type { UsageStatus } from '../providers/contract.js';
 /** One metered operation inside a turn. */
-export interface Sample {
+export interface Sample extends ModelUsage {
   /** Which stage performed the work. */
   stage: 'classify' | 'generate' | 'review' | 'compact';
   /** Provider-reported model id when known. */
@@ -20,17 +20,8 @@ export interface Sample {
   retryAfterMs?: number;
   /** Review outcome for proposed work. */
   verdict?: 'accept' | Repair;
-  /** Unknown means no reliable token count, even when the numeric placeholder is zero. */
-  usageStatus?: UsageStatus;
   /** Prices derived from rates are estimates, even with exact counts. */
   costStatus?: UsageStatus;
-  /** Total reported tokens for the call. */
-  tokens: number;
-  inputTokens?: number;
-  cachedInputTokens?: number;
-  outputTokens?: number;
-  /** Provider-reported or priced cost for the call. */
-  cost?: number;
 }
 
 export type TraceEntry = TraceTiming &

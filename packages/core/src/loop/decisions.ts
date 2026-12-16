@@ -1,3 +1,4 @@
+import { modelUsage } from '../providers/contract.js';
 import { agentInput, canonicalJson } from '../tools/arguments.js';
 import { record } from '../json.js';
 import { FailedDecision, failureUsage } from '../providers/failure.js';
@@ -62,9 +63,9 @@ export function decisions(
           return undefined;
         }
         if (result) {
-          const { tokens, inputTokens, outputTokens, cost, model, usageStatus, failure, retryAfterMs } = result;
+          const { model, failure, retryAfterMs } = result;
           ledger.add(
-            { stage, tokens, inputTokens, outputTokens, cost, model, usageStatus,
+            { stage, model, ...modelUsage(result),
               ...(failure && { failure }), ...(retryAfterMs !== undefined && { retryAfterMs }) },
             turnSignal?.aborted ? 'cancelled' : failure ? 'failed' : undefined,
           );
