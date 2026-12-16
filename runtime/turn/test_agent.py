@@ -102,6 +102,14 @@ class TurnReplayTests(unittest.TestCase):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_is_required_only_for_inference_when_explicitly_none(self):
+        with self.assertRaisesRegex(TypeError, "model"):
+            Agent()
+        with self.assertRaisesRegex(TypeError, "provider"):
+            Agent(provider=Script())
+        with self.assertRaisesRegex(TypeError, "model"):
+            await Agent(None).run("ready")
+
     async def test_small_exponents_use_python_wire_bytes(self):
         def stock():
             return [1e-8] * 2800
@@ -420,15 +428,61 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         denied = await Agent(None).run("again", budget=account, routing=lambda: self.fail("over budget"))
         self.assertEqual(denied.finish_reason, "budget_exceeded")
 
-    async def test_cancelled_unknown_review_keeps_known_generation_charge(self):
-        account = Account()
-        class Provider(Script):
-            async def review(self, *args, **kwargs):
-                raise asyncio.CancelledError()
+    async def test_close_reports_settlement_failure(self):
+        class Store(Account):
+            def update(self, change):
+                if self.snapshot is not None:
+                    raise RuntimeError("settlement failed")
+                return super().update(change)
 
-        provider = Provider(Metered({"text": "done"}, 5, {"cost": 0.1}))
+        stream = Agent(Script({"text": "done"})).stream("ready", budget=Store())
+        await anext(stream)
+        with self.assertRaisesRegex(RuntimeError, "settlement failed"):
+            await stream.aclose()
+
+    async def test_close_waits_for_async_settlement(self):
+        settling, release = asyncio.Event(), asyncio.Event()
+
+        class Store(Account):
+            async def update(self, change):
+                if self.snapshot is not None:
+                    settling.set()
+                    await release.wait()
+                return super().update(change)
+
+        account = Store()
+        model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}),
+                       verdict=Metered("accept", 1, {"cost": 0.01}))
+        stream = Agent(model).stream("ready", budget=account)
+        await anext(stream)
+        await asyncio.wait_for(settling.wait(), 2)
+        close = asyncio.create_task(stream.aclose())
+        try:
+            done, _ = await asyncio.wait([close], timeout=0.05)
+            self.assertFalse(done)
+            close.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
         with self.assertRaises(asyncio.CancelledError):
-            await Agent(provider).run("ready", budget=account)
+            await close
+        self.assertEqual(account.snapshot["tokens"], 6)
+        self.assertEqual(account.snapshot["holds"], {})
+
+    async def test_closing_stream_cancels_review_and_settles_generation(self):
+        account = Account()
+        reviewing = asyncio.Event()
+
+        class Judge:
+            async def review(self, *args, **kwargs):
+                reviewing.set()
+                await asyncio.Future()
+
+        model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}))
+        stream = Agent(model=model, reviewer=Judge()).stream("ready", budget=account)
+        await anext(stream)
+        await asyncio.wait_for(reviewing.wait(), 2)
+        await stream.aclose()
         self.assertEqual(account.snapshot["tokens"], 5)
         self.assertTrue(account.snapshot["unknownTokens"])
         self.assertTrue(account.snapshot["unpriced"])

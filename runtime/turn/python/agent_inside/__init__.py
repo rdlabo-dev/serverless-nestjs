@@ -162,11 +162,9 @@ def _visible(history, plan):
 class Agent:
     """Register typed reads in tools and writes in actions. Each run owns its turn."""
 
-    def __init__(self, provider=None, *, model=None, reviewer=None, tools=(), actions=(), approve=None):
-        if model is not None and provider is not None:
-            raise TypeError("Choose model or provider")
-        self._provider = model if model is not None else provider
-        self._reviewer = self._provider if reviewer is None else reviewer
+    def __init__(self, model, *, reviewer=None, tools=(), actions=(), approve=None):
+        self._model = model
+        self._reviewer = model if reviewer is None else reviewer
         self._approve = approve
         self._handlers = {}
         self._tools = {}
@@ -179,40 +177,30 @@ class Agent:
                 self._handlers[name] = fn
 
         self._catalog = json.dumps([
-            {"name": name, "kind": tool["kind"],
-             "parameters": tool["parameters"]}
+            {"name": name, "kind": tool["kind"], "parameters": tool["parameters"]}
             for name, tool in self._tools.items()
         ])
 
     async def stream(self, question: str, **options):
         """Progress only until the final, settled Result. Closing cancels unfinished work."""
         queue = asyncio.Queue()
-        terminal = None
-
-        def observe(event):
-            nonlocal terminal
-            if event["type"] == "run.completed":
-                terminal = event
-            else:
-                queue.put_nowait(event)
-
-        task = asyncio.create_task(self.run(question, on_event=observe, **options))
+        task = asyncio.create_task(self.run(question, on_event=queue.put_nowait, **options))
         task.add_done_callback(lambda _: queue.put_nowait(None))
         try:
-            while (event := await queue.get()) is not None:
+            while (event := await queue.get()) is not None and event["type"] != "run.completed":
                 yield event
             result = await task
-            yield {**(terminal or {"type": "run.completed", "sequence": 1}),
+            yield {**(event or {"type": "run.completed", "sequence": 1}),
                    "run_id": result.run_id, "status": result.status, "result": result}
         finally:
-            if not task.done():
-                task.cancel()
+            task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            if not task.cancelled():
+                task.result()  # Surface settlement failures on early close.
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
                   max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result:
-        if run_id is None:
-            run_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4()) if run_id is None else run_id
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("Expected a run ID")
         limits = {"maxSteps": max_steps, "maxTokens": max_tokens, "maxParallelReads": max_parallel_reads}
@@ -264,7 +252,17 @@ class Agent:
             raise
         finally:
             if grant:
-                await asyncio.shield(update(pending=active.get("pending")))
+                settlement = asyncio.create_task(update(pending=active.get("pending")))
+                # Closing the stream and cancelling close itself must both wait for the hold.
+                cancelled = None
+                while not settlement.done():
+                    try:
+                        await asyncio.shield(settlement)
+                    except asyncio.CancelledError as error:
+                        cancelled = cancelled or error
+                settlement.result()
+                if cancelled is not None:
+                    raise cancelled
 
     async def _drive(self, turn, publish, question, routing, journal, saved, prior,
                      grant, active, operation, steering, run_id):
@@ -277,6 +275,13 @@ class Agent:
             for name, total in counts.items():
                 count = charge.get(name) if isinstance(charge, dict) else None
                 counts[name] = total + count if total is not None and type(count) is int and count >= 0 else None
+
+        async def infer(fn, *args, **kwargs):
+            active["pending"] = {}
+            value, metadata = _unpack(await _invoke(fn, question, *args, **kwargs))
+            account(metadata)
+            active["pending"] = metadata
+            return value, metadata
 
         def finish(reason):
             failure = receipt.get("failure") if reason == "unavailable" else None
@@ -318,27 +323,24 @@ class Agent:
             await publish(request.get("events", ()))
             usage = {}
             if "generate" in request:
+                if self._model is None:
+                    raise TypeError("A model is required for generation")
                 data = request["generate"]
                 if "redirect" in data:
                     question += "\n" + data["redirect"]
                     steering.ack(data["redirect"])
                     history.clear()
                 view = data["view"]
-                for user, assistant in data.get("prior", ()):
-                    history.append({"user": user, "assistant": assistant})
+                history.extend({"user": user, "assistant": reply} for user, reply in data.get("prior", ()))
                 if data.get("delayMs"):
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
                 offered = {name: self._tools[name] for name in data["tools"]}
-                active["pending"] = {}
-                response = await _invoke(
-                    self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
+                response, usage = await infer(
+                    self._model.generate, tools=deepcopy(offered), system=data["system"],
                     history=_visible(history, view["generation"]), tier=data["tier"],
                 )
-                response, usage = _unpack(response)
-                account(usage)
-                active["pending"] = usage
                 if "failure" in usage:
                     continue
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
@@ -360,15 +362,10 @@ class Agent:
                             call["args"].setdefault(key, None)
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
-                proposal = request["review"]
-                active["pending"] = {}
-                response = await _invoke(
-                    self._reviewer.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
+                response, usage = await infer(
+                    self._reviewer.review, deepcopy(request["review"]), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(self._tools), history=_visible(history, view["review"]),
                 )
-                response, usage = _unpack(response)
-                account(usage)
-                active["pending"] = usage
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
             elif "approve" in request:
