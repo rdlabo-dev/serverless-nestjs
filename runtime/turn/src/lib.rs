@@ -327,10 +327,9 @@ impl Turn {
                 return Ok(self.reject("empty_generation"))
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
-                // A retry of a typed terminal reply keeps its rubric even when
-                // the provider omits the kind. Untyped SDK replies stay generic.
+                // A clarification is a question even on a text-only transport.
                 let reply = match self.correction.as_deref() {
-                    Some("retry") => reply.or(self.required_reply),
+                    Some("clarify" | "retry") => reply.or(self.required_reply),
                     _ => reply,
                 };
                 if let (Some(required), Some(kind)) = (self.required_reply, reply) {

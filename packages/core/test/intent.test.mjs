@@ -102,7 +102,7 @@ for (const workers of [true, false]) {
           return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
         return workers
           ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
-          : { text: JSON.stringify({ question }) };
+          : { text: offered.length === 3 ? 'malformed' : JSON.stringify({ question }) };
       },
       review(proposal, { questions }) {
         rubrics.push(questions.review);

@@ -229,9 +229,14 @@ fn untyped_retries_keep_the_sdk_rubric() {
         let text = json!({"text":"Which day?"});
         let first = turn.advance(text.clone()).unwrap();
         turn.advance(json!(reason)).unwrap();
-        turn.advance(text.clone()).unwrap();
+        let expected = if reason == "clarify" {
+            json!(PROMPTS.rubric("question", false))
+        } else {
+            first["rubric"].clone()
+        };
+        assert_eq!(turn.advance(text.clone()).unwrap()["rubric"], expected);
         turn.advance(json!("retry")).unwrap();
-        assert_eq!(turn.advance(text).unwrap()["rubric"], first["rubric"]);
+        assert_eq!(turn.advance(text).unwrap()["rubric"], expected);
     }
 }
 
