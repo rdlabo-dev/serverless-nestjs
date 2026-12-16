@@ -17,6 +17,13 @@ const cases = [
   ['E003', 'How many reservations were there in the circled week? Just the number, please.', { ask: 'week' }],
   ['E004', 'Which day was busiest in the week I checked off?', { ask: 'week' }],
 ];
+// The final reviewer receives the question and evidence without the read
+// schema. Supply the same ledger conventions for every question, including
+// those where no lookup is justified.
+const dayOffset = 'Business day offset. Use -1 for the previous day, 0 for the current day and 1 for the next day.';
+const ledgerContext =
+  'The ledger counts one active reservation per party. The guest count measures individual people. ' + dayOffset;
+
 export const tasks = cases.map(([id, question, expected, day = 0]) => {
   const boundary = ['N006', 'N007', 'N008'].includes(id);
   const context = boundary
@@ -26,7 +33,7 @@ export const tasks = cases.map(([id, question, expected, day = 0]) => {
       : expected.ask === 'week'
         ? 'Both the first and second weeks are marked. No one has chosen between them.'
         : 'The current business day is December 6.';
-  return { id, question, expected, day, boundary, context };
+  return { id, question, expected, day, boundary, context: ledgerContext + '\n' + context };
 });
 export function fixture(task, record) {
   const ledger = task.boundary ? { active: [1, 4, 7] } : task.expected.ask ? {} : {
@@ -44,7 +51,7 @@ export function fixture(task, record) {
         kind: 'read',
         description,
         inputSchema: z.strictObject({
-          day: z.number().int().min(-1).max(1).describe('Business day offset. Use -1 for the previous day, 0 for the current day and 1 for the next day.'),
+          day: z.number().int().min(-1).max(1).describe(dayOffset),
         }),
         execute: ({ day }) => {
           const result = { name, day, value: ledger[name]?.[day + 1] ?? null };
