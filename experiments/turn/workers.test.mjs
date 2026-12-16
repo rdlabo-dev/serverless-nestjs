@@ -1,3 +1,4 @@
+import { createAgent } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -243,4 +244,33 @@ test('a transient failure preserves the rejected arguments for the correction', 
   assert.deepEqual(JSON.parse(inputs[1].at(-1).content), { rejectedArguments: { sku: 'red' } });
   assert.deepEqual(inputs[2], inputs[1]);
   assert.ok(JSON.parse(inputs[3].at(-1).content).evidence);
+});
+
+test('review gets the value of each read even when a handler reuses its output', async () => {
+  for (const engine of ['core', 'rust']) {
+    const shared = { count: 0 };
+    const stock = defineTool({
+      name: 'stock', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+      execute({ sku }) { shared.count = sku === 'red' ? 1 : 2; return shared; },
+    });
+    let evidence, first = true;
+    const calls = ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
+    const provider = replay({
+      next() {
+        if (!first) return { text: '3' };
+        first = false;
+        return { calls };
+      },
+      review(proposal, { state }) {
+        if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
+        return 'accept';
+      },
+    }, true);
+    const options = { provider, tools: { stock }, instructions: 'Compare.',
+      limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 } };
+    const result = engine === 'core' ? await createAgent(options).run('Total?')
+      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    assert.equal(result.text, '3');
+    assert.deepEqual(evidence.map(row => row.result.count), [1, 2], engine);
+  }
 });

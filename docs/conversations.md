@@ -125,6 +125,10 @@ the same map. They stay outside the direct read shortlist. The runtime
 leaves SDK tools with `needsApproval` unexecuted. Do not combine an SDK
 approval policy with a Core action.
 
+Return a separate value for each concurrent read. If an async handler reuses a mutable
+buffer, copy its contents before resolving. Another handler can overwrite the
+buffer before the runtime receives the result.
+
 Return plain JSON from reads. Dates become UTC ISO strings in model feedback
 and saved history. Project objects with custom `toJSON` methods into public
 fields yourself. An AI SDK tool wrapper can return `undefined` from `retain`

@@ -136,7 +136,8 @@ class Agent:
                     if (type(args) is not dict or type(call.get("name")) is not str
                             or any(type(k) is not str or type(v) not in _TYPES for k, v in args.items())):
                         raise ValueError("Expected a named call with native scalar arguments")
-                history.append({"proposal": deepcopy(response), "verdicts": []})
+                response = deepcopy(response)
+                history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]
                 response = await _invoke(
@@ -156,9 +157,13 @@ class Agent:
             elif "reconcile" in request:
                 response = await _invoke(journal.reconcile, request["reconcile"])
             elif "execute" in request:
-                batch = request["execute"]
+                async def execute(call):
+                    name = call["name"]
+                    result = await _invoke(self._handlers[name], **call["args"])
+                    return deepcopy(result) if self._tools[name]["kind"] == "read" else result
+
                 response = await asyncio.gather(*(
-                    _invoke(self._handlers[c["name"]], **c["args"]) for c in batch
+                    execute(call) for call in request["execute"]
                 ), return_exceptions=True)
                 for result in response:
                     if isinstance(result, BaseException):
