@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { tool } from '@agent-inside/core';
+import { replay } from '../../../eval/replay.mjs';
+import { createAgent as direct, tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
 
 // Script a plausible but incorrect first proposal. Only the reviewed
@@ -85,5 +86,42 @@ for (const [question, mistake, expected, value] of [
       reviews.slice(0, 2).map((r) => r.proposal.calls[0].args.field),
       [mistake, expected],
     );
+  });
+}
+
+for (const workers of [true, false]) {
+  test((workers ? 'Workers' : 'SDK') + ' asks after two retries of the same validated action', async () => {
+    const offered = [], reviewed = [], effects = [];
+    const question = 'Which quantity should I use?';
+    const connection = replay({
+      next(input) {
+        const names = input.tools?.map(tool => tool.name) ?? [];
+        offered.push(names);
+        if (names.includes('reserve'))
+          return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
+        return workers
+          ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
+          : { text: question };
+      },
+      review(proposal) {
+        const name = proposal.calls?.[0].name;
+        reviewed.push(name ?? 'answer');
+        return name === 'reserve' ? 'retry' : 'accept';
+      },
+    }, workers);
+    const reserve = tool({
+      kind: 'action', approval: 'required', description: 'Reserve an item',
+      inputSchema: z.strictObject({ sku: z.string().trim() }),
+      preview() { effects.push('preview'); return { revision: '1', summary: 'Reserve', changes: {} }; },
+      execute() { effects.push('write'); },
+    });
+    const agent = (workers ? direct : createAgent)({
+      [workers ? 'model' : 'provider']: connection, tools: { reserve },
+    });
+    const result = await agent.run('Go ahead');
+    assert.deepEqual(effects, []);
+    assert.deepEqual(reviewed, ['reserve', 'reserve', workers ? 'ask_user' : 'answer']);
+    assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
+    assert.equal(result.text, question);
   });
 }

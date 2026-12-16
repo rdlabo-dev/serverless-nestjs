@@ -240,7 +240,16 @@ impl Turn {
         verdict: &Value,
         rejected: Option<(&Call, Kind)>,
     ) -> Result<Value, &'static str> {
-        let event = match verdict.as_str() {
+        let mut verdict = verdict.as_str();
+        if verdict == Some("retry") {
+            let operation = rejected
+                .filter(|(_, kind)| *kind != Kind::Read)
+                .map(|(call, _)| call.clone());
+            if self.flow.repeated_retry(operation) {
+                verdict = Some("clarify");
+            }
+        }
+        let event = match verdict {
             Some("clarify") => {
                 self.required_reply = Some(Reply::Question);
                 Event::Clarify
@@ -274,7 +283,7 @@ impl Turn {
             return Ok(json!({"stop":"max_steps"}));
         }
         self.rejected_step = true;
-        self.correction = verdict.as_str().map(str::to_owned);
+        self.correction = verdict.map(str::to_owned);
         Ok(self.generate(Value::Null))
     }
 

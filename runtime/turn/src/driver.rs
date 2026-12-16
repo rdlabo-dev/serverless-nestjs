@@ -457,8 +457,12 @@ impl State {
             Unavailable,
             Exhausted,
         ][code as usize];
-        self.outcome = outcome;
-        let event = match outcome {
+        self.outcome = if outcome == Retry && self.flow.repeated_retry((key != 0).then_some(key)) {
+            Clarify
+        } else {
+            outcome
+        };
+        let event = match self.outcome {
             Accept => Event::Accept,
             Retry => {
                 self.promotions += 1;

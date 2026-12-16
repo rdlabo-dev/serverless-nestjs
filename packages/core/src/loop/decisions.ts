@@ -185,7 +185,7 @@ export function decisions(
       const verdict = await inspectProposal(state, review, undefined, options.mediaReview?.parts);
       if (observation?.control?.stale) return false;
       if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
-      return progress.record(verdict ?? 'unavailable', call, !!readSchema);
+      return progress.record(verdict ?? 'unavailable', call, !!readSchema, kind === 'operation');
     },
   };
 }
