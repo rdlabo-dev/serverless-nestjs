@@ -16,11 +16,9 @@ jobs:
         with:
           node-version: 22.23.3
           cache: npm
+      # The prepare hook builds all workspaces. Verify the installed tarballs from that build.
       - run: npm ci
-      - run: npm run verify
-      - run: npm run example
-      - run: npm run example:mcp
-      - run: npm pack --workspaces --dry-run
+      - run: npm run verify:built
 
   nestjs:
     runs-on: ubuntu-latest

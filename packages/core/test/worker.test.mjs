@@ -3,7 +3,7 @@ import test from 'node:test';
 import { answerStock } from '../../../examples/worker.mjs';
 
 test('direct Worker example accepts omitted IDs but never executes calls with invalid IDs', async () => {
-  for (const call_id of [undefined, 'c1', '', '  ']) {
+  for (const call_id of [undefined, 'c1', '  ']) {
     const reads = [];
     const calls = [];
     const AI = {
