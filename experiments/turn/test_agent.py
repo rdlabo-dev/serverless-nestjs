@@ -178,29 +178,33 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         raw = {"count": 12, "rows": ["赤" * 1000]}
         question = '{"results":["' + "red" * 100 + '"]}'
 
-        def stock():
-            reads.append("stock")
-            return raw
+        def stock(sku: str):
+            reads.append(sku)
+            return raw if sku == "red" else 3
 
         class Provider:
             def generate(self, text, *, history, **kw):
                 assert text == question
                 if not history:
-                    return {"calls": [call("stock")]}
-                result = history[-1]["results"][0]
+                    return {"calls": [call("stock", sku="red")]}
+                result = history[1]["results"][0]
                 if result == raw:
                     return ProviderFailure("context_length_exceeded", replay_safe=True)
                 assert result["outputOmitted"] and result["retainedFields"] == {"count": 12}
-                return {"text": "12"}
+                if len(history) == 2:
+                    return {"calls": [call("stock", sku="blue")]}
+                assert history[-1]["results"] == [3]
+                return {"text": "15"}
 
             def review(self, text, proposal, *, history, **kw):
                 if "text" in proposal:
-                    assert history[-2]["results"] == [raw]
+                    assert history[1]["results"] == [raw]
+                    assert history[-2]["results"] == [3]
                 return "accept"
 
         result = await Agent(Provider(), tools=[stock]).run(question)
-        self.assertEqual(result.text, "12")
-        self.assertEqual(reads, ["stock"])
+        self.assertEqual(result.text, "15")
+        self.assertEqual(reads, ["red", "blue"])
 
     async def test_budget_and_review_failures_prevent_approval(self):
         failure = Metered(ProviderFailure("transient", 0, replay_safe=True), 4)

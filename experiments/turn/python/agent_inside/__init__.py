@@ -91,6 +91,7 @@ class Agent:
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
+        reduced = {}
         response, usage = _unpack(routing)
         if journal is not None:
             usage["journal"] = {"question": question, "saved": await _invoke(journal.load)}
@@ -104,15 +105,16 @@ class Agent:
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
-                messages = deepcopy(history)
                 if "reduced" in data:
-                    rows = (row for row in messages if "results" in row)
-                    for row, results in zip(rows, data["reduced"], strict=True):
-                        row["results"] = results
+                    indices = (i for i, row in enumerate(history) if "results" in row)
+                    reduced = dict(zip(indices, data["reduced"], strict=True))
+                messages = history.copy()
+                for i, results in reduced.items():
+                    messages[i] = {"results": results}
                 offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
-                    history=messages, tier=data["tier"],
+                    history=deepcopy(messages), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
                 if "failure" in usage:
