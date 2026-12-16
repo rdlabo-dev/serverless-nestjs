@@ -327,9 +327,12 @@ impl Turn {
                 return Ok(self.reject("empty_generation"))
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
-                // A clarification is a question even on a text-only transport.
+                // A repeated rejected call forces a question even on a text-only transport.
                 let reply = match self.correction.as_deref() {
-                    Some("clarify" | "retry") => reply.or(self.required_reply),
+                    Some("clarify") if !self.flow.rejected.is_empty() => {
+                        reply.or(self.required_reply)
+                    }
+                    Some("retry") => reply.or(self.required_reply),
                     _ => reply,
                 };
                 if let (Some(required), Some(kind)) = (self.required_reply, reply) {

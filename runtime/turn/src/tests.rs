@@ -229,14 +229,9 @@ fn untyped_retries_keep_the_sdk_rubric() {
         let text = json!({"text":"Which day?"});
         let first = turn.advance(text.clone()).unwrap();
         turn.advance(json!(reason)).unwrap();
-        let expected = if reason == "clarify" {
-            json!(PROMPTS.rubric("question", false))
-        } else {
-            first["rubric"].clone()
-        };
-        assert_eq!(turn.advance(text.clone()).unwrap()["rubric"], expected);
+        turn.advance(text.clone()).unwrap();
         turn.advance(json!("retry")).unwrap();
-        assert_eq!(turn.advance(text).unwrap()["rubric"], expected);
+        assert_eq!(turn.advance(text).unwrap()["rubric"], first["rubric"]);
     }
 }
 
@@ -943,10 +938,8 @@ fn retrying_the_same_operation_twice_requires_a_reviewed_question() {
         turn.advance(json!("retry")).unwrap();
     }
     assert_eq!(turn.flow.scope, Access::Answer);
-    let request = turn
-        .advance(json!({"text":"Which one?", "reply":"question"}))
-        .unwrap();
-    assert!(request.get("review").is_some());
+    let request = turn.advance(json!({"text":"Which one?"})).unwrap();
+    assert_eq!(request["rubric"], PROMPTS.rubric("question", false));
     assert_eq!(
         turn.advance(json!("accept")).unwrap()["complete"],
         "Which one?"

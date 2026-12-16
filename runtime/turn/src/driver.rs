@@ -468,7 +468,7 @@ impl State {
             Retry => {
                 self.promotions += 1;
                 // Regenerating a malformed question must not relax its review rubric.
-                if previous == Clarify {
+                if previous == Clarify && !self.flow.rejected.is_empty() {
                     self.outcome = Clarify;
                 }
                 Event::Retry(
