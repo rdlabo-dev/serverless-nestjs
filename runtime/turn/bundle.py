@@ -8,11 +8,18 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 
 root = Path(__file__).resolve().parents[2]
 runtime = root / "runtime/turn"
 out = runtime / "dist"
+
+
+def built_wheel():
+    version = tomllib.loads((runtime / "pyproject.toml").read_text())["project"]["version"]
+    wheel, = (out / "python").glob(f"agent_inside-{version}-*.whl")
+    return wheel
 
 
 def assemble():
@@ -27,7 +34,7 @@ def assemble():
         "README.md": runtime / "BUNDLE.md",
         "lib/" + native: runtime / "target/native/release" / native,
     }
-    for name in ["Cargo.toml", "Cargo.lock", "pyproject.toml", "python/agent_inside/__init__.py",
+    for name in ["Cargo.toml", "Cargo.lock", "pyproject.toml", "LICENSE", "PYTHON.md", "python/agent_inside/__init__.py",
                  "python/agent_inside/providers.py",
                  "native/turn.h", "native/module.modulemap", "native/main.rs",
                  "native/main.swift", "native/Replay.kt", "native/jni.c", "inventory.py", "recovery.py"]:
@@ -37,7 +44,7 @@ def assemble():
     for name in ["package.json", "turn_probe.js", "turn_probe.d.ts",
                  "turn_probe_bg.wasm", "turn_probe_bg.wasm.d.ts"]:
         files["wasm/" + name] = out / name
-    wheel, = (out / "python").glob("agent_inside_turn_probe-*.whl")
+    wheel = built_wheel()
     files[wheel.name] = wheel
     archive = out / f"turn-probe-{sys.platform}-{platform.machine()}.tar.gz"
     with tarfile.open(archive, "w:gz") as bundle:

@@ -4,7 +4,7 @@ on:
     tags: ['v*']
 permissions:
   contents: read
-concurrency: npm-release
+concurrency: agent-inside-release
 defaults:
   run:
     shell: bash
@@ -54,8 +54,34 @@ jobs:
           path: ${{ steps.preview.outputs.path }}
           if-no-files-found: error
 
-  publish:
+  runtime:
     needs: validate
+    uses: ./.github/workflows/turn-probe.yml
+
+  wheels:
+    needs: validate
+    uses: ./.github/workflows/wheels.yml
+
+  preflight:
+    needs: [runtime, wheels]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: wheels
+          merge-multiple: true
+      - run: node scripts/wheels.mjs
+
+  publish:
+    needs: [validate, preflight]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -90,8 +116,85 @@ jobs:
             npm publish "$file" --access public --provenance
           done
 
-  release:
+  pypi:
     needs: publish
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: wheels
+          merge-multiple: true
+      - id: stage
+        run: node scripts/wheels.mjs --stage | tee /dev/stderr | grep '^pending=' >> "$GITHUB_OUTPUT"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        if: steps.stage.outputs.pending != '0'
+
+  installed:
+    needs: [validate, pypi]
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: wheels
+          merge-multiple: true
+      - name: Check PyPI digests and install from the public index
+        run: |
+          node scripts/wheels.mjs --published
+          python -m venv "$RUNNER_TEMP/installed"
+          source "$RUNNER_TEMP/installed/bin/activate"
+          python -m pip install --no-cache-dir --only-binary=:all: "agent-inside==$VERSION"
+          python -I runtime/turn/inventory.py
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: packages
+      - name: Verify npm latest and install all five packages
+        if: runner.os == 'Linux'
+        run: |
+          specs=()
+          for package in core auth mcp otel nestjs; do
+            name="@agent-inside/$package"
+            test "$(npm view "$name" dist-tags.latest)" = "$VERSION"
+            integrity="sha512-$(openssl dgst -sha512 -binary "agent-inside-$package-$VERSION.tgz" | openssl base64 -A)"
+            test "$(npm view "$name@$VERSION" dist.integrity)" = "$integrity"
+            specs+=("$name@$VERSION")
+          done
+          cd "$RUNNER_TEMP"
+          mkdir consumer && cd consumer
+          npm init -y
+          npm install --ignore-scripts "${specs[@]}"
+          node --input-type=module -e "await import('@agent-inside/core')"
+
+  release:
+    needs: installed
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,4 +206,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Agent Inside ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json id >/dev/null; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json name,tagName,isDraft,body |
+            jq -e --rawfile notes notes.md '.name == env.GITHUB_REF_NAME and .tagName == .name and
+              (.isDraft | not) and (.body | gsub("\r"; "") | sub("\n+$"; "")) == ($notes | sub("\n+$"; ""))'

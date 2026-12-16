@@ -1,0 +1,85 @@
+name: Python wheels
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - 'runtime/turn/**'
+      - 'packages/core/src/loop/prompts.ts'
+      - 'test/fixtures/tool-contract/**'
+      - 'package.json'
+      - 'LICENSE'
+      - 'scripts/version.mjs'
+      - '.github/workflows/wheels.yml'
+      - '.github/workflows/release.yml'
+permissions:
+  contents: read
+jobs:
+  wheel:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: macos-15
+            platform: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build a portable CPython wheel
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python -m pip install 'maturin[zig]==1.16.0'
+            set -- --zig --compatibility manylinux_2_17 --auditwheel check
+          else
+            python -m pip install maturin==1.16.0
+            set -- --compatibility pypi
+          fi
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          maturin build --release --locked --manifest-path runtime/turn/Cargo.toml \
+            --interpreter python --out wheels "$@"
+      - name: Verify the installed wheel with and without the chat extra
+        run: |
+          python -m venv "$RUNNER_TEMP/consumer"
+          source "$RUNNER_TEMP/consumer/bin/activate"
+          set -- wheels/*.whl
+          test "$#" -eq 1
+          python -m pip install --no-index "$1"
+          python -I - <<'PY'
+          import json, sys
+          from importlib.metadata import distribution
+          from pathlib import Path
+          wheel, = Path('wheels').glob('*.whl')
+          dist = distribution('agent-inside')
+          assert dist.version == json.loads(Path('package.json').read_text())['version']
+          assert wheel.name.startswith(f'agent_inside-{dist.version}-cp312-cp312-')
+          if sys.platform == 'linux':
+              assert 'manylinux_2_17_x86_64' in wheel.name
+          else:
+              assert 'macosx_' in wheel.name and wheel.name.endswith('_arm64.whl')
+          assert 'chat' in dist.metadata.get_all('Provides-Extra', [])
+          PY
+          python -I runtime/turn/inventory.py
+          python -I runtime/turn/test_agent.py
+          python -I runtime/turn/recovery.py
+          python -m pip install "$1[chat]"
+          python -m pip check
+          python -I -c 'import httpx'
+          python -I runtime/turn/test_openai_compatible.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: wheels/*.whl
+          if-no-files-found: error

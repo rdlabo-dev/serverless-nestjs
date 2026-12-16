@@ -6,6 +6,11 @@ Chat, structured plans and MCP now share one [tool contract](tool-contract.md).
 Import `tool` from `@agent-inside/core`, declare the kind and choose an
 explicit approval policy for each action.
 
+For direct registration, change `createAgent({ provider, tools })` to
+`createAgent({ model: provider, tools })`. The existing provider instance
+can be reused. See the [Python upgrade notes](python.md#choose-an-installation)
+if you also run the Python binding.
+
 Upgrade the affected packages and application code together. There is no
 deprecation period, compatibility adapter or intermediate package release.
 

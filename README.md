@@ -97,8 +97,8 @@ See [TypeScript setup](docs/README.md#typescript-setup) or
 
 ### Python
 
-The Python binding uses the [Rust core](runtime/turn/). Build the wheel locally
-with CPython 3.12 and Rust. The [Python guide](docs/python.md) includes a working
+The Python binding uses the [Rust core](runtime/turn/). The `agent-inside` wheel targets
+CPython 3.12 on Linux x86_64 (manylinux) and macOS arm64. The [Python guide](docs/python.md) includes a working
 SQLite database and an offline provider. No Node.js installation is required.
 
 Ask for counts of red and white bottles in one question. The agent uses the
@@ -119,8 +119,8 @@ async def compare(db, model):
 ```
 
 The [complete example](runtime/turn/inventory.py) reads **12 red** and **4 white**
-bottles. Use the [Chat Completions adapter](docs/python.md#connect-a-chat-completions-model) for generation and review. The wheel is currently
-available from source only.
+bottles. Use the [Chat Completions adapter](docs/python.md#connect-a-chat-completions-model) for generation and review. Before the first PyPI release,
+[build the wheel locally](docs/python.md#install-from-source) with Rust.
 
 ## Use the same tool over MCP
 
@@ -165,8 +165,8 @@ See the [HTTP handler](packages/mcp/README.md#connect-a-route) and
 Model review can miss mistakes. Enforce permissions and validate business
 rules in your own services, including when an approved write is committed.
 
-The published npm packages run TypeScript. The [shared Rust runtime](runtime/turn/)
-also has Swift and Kotlin desktop replay tests. Mobile SDKs and a Capacitor
+Core bundles the [shared Rust runtime](runtime/turn/) as WebAssembly.
+Swift and Kotlin exercise it in desktop replay tests. Mobile SDKs and a Capacitor
 plugin are not available yet.
 
 [Developer guide](docs/README.md) · [API reference](docs/api.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

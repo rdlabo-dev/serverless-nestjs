@@ -13,7 +13,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "verify": "npm run build && npm run verify:built",
-    "verify:built": "npm run verify:built --workspaces && node --test eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/restaurant/index.mjs && node eval/context.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && npm run api:check && node scripts/consumer.mjs",
+    "verify:built": "npm run verify:built --workspaces && node --test test/release.test.mjs eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/restaurant/index.mjs && node eval/context.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && npm run api:check && node scripts/consumer.mjs",
     "api:update": "npm run build && node scripts/api.mjs --write",
     "api:check": "node scripts/api.mjs",
     "preview": "npm run build && node scripts/consumer.mjs --keep-packs",

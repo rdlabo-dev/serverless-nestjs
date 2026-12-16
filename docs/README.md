@@ -11,8 +11,7 @@ The tool returns just the last saved title.
 | Python | [Build a wheel and query SQLite](python.md) | [Connect a live model](python.md#connect-a-chat-completions-model) |
 | Rust | [Build the shared runtime](../runtime/turn/README.md#reproduce) | [Explore the bindings](../runtime/turn/BOUNDARIES.md) |
 
-The npm packages run TypeScript. Python uses the Rust core and currently
-requires a source build. Swift and Kotlin are desktop replay targets.
+Core ships WebAssembly built from the same Rust code as the Python wheel. Swift and Kotlin are desktop replay targets.
 The integration guides below cover the JavaScript and TypeScript packages.
 
 [Portable tool contract and conformance status](tool-contract.md)

@@ -182,7 +182,7 @@ If you ran the full comparison build, use its installed wheel with
 repository root. The [SQLite example](inventory.py) uses a scripted provider
 and queries a local database for the actual counts.
 
-The private wheel supports synchronous and async functions. Use keyword
+The Python wheel supports synchronous and async functions. Use keyword
 arguments typed with `str`, `bool`, safe `int`, homogeneous `Literal`, `list[T]`,
 or nonrecursive `TypedDict` with optional `NotRequired` keys. A parameter
 annotated `T | None` accepts null but remains required unless its default
@@ -442,7 +442,7 @@ a remote commit. Resume an interrupted write with its original journal and ID.
 
 [access.test.mjs](access.test.mjs) uses the existing MCP server and an
 in-process client. It compares listings and direct calls with the same Rust
-selection available in the private Python wheel. No turn or model is needed.
+selection available in the Python wheel. No turn or model is needed.
 
 For each request the host serializes a protected catalog of names and
 required permissions, verified token scopes and current application grants.
