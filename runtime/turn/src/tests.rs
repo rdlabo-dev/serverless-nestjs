@@ -689,3 +689,29 @@ fn reservation_contract() {
     updates += result["execute"].as_array().map_or(0, Vec::len);
     assert_eq!(updates, 1);
 }
+
+#[test]
+fn accepted_proposal_completes_without_dispatch() {
+    let mut turn = start(2, r#"[{"name":"suggest","kind":"proposal","fields":{}}]"#).unwrap();
+    turn.events = Some(Default::default());
+    let mut result = Value::Null;
+    for value in [
+        Value::Null,
+        json!({"calls":[{"name":"suggest","args":{}}]}),
+        json!("accept"),
+    ] {
+        result =
+            serde_json::from_str(&turn.step_json(&json!({"value":value}).to_string()).unwrap())
+                .unwrap();
+        assert!(result.get("execute").is_none() && result.get("approve").is_none());
+        assert!(!result["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "tool.started"));
+    }
+    assert_eq!(result["stop"], "proposal");
+    let end = result["events"].as_array().unwrap().last().unwrap();
+    assert_eq!(end["type"], "run.completed");
+    assert_eq!(end["status"], "completed");
+}
