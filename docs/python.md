@@ -8,9 +8,26 @@ it can read and what the model sees in the result.
 The shared Rust core checks proposed calls, decides when to retry and
 selects evidence for the next step.
 
-The Python binding is available from this checkout as a private wheel.
-There is no published PyPI release. The optional Chat Completions adapter uses HTTPX. The interface
-can change during migration.
+## Choose an installation
+
+Before the first PyPI release, use the [source build](#install-from-source).
+Once version 0.2.0 is available, use a fresh CPython 3.12 environment on
+Linux x86_64 (manylinux) or macOS arm64. The wheel includes the Rust
+extension. No compiler is required for a matching wheel.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --only-binary=:all: 'agent-inside==0.2.0'
+python -I -c 'from agent_inside import Agent'
+```
+
+For Chat Completions, install `agent-inside[chat]==0.2.0` to include HTTPX.
+If you used the private `agent-inside-turn-probe` wheel, start with a clean
+environment because both distributions provide the same `agent_inside`
+import. Pass `model=` when constructing `Agent`. Close streams explicitly
+when exiting early and handle errors raised during close. Only the final
+event contains a settled result.
 
 ## Tool contract coverage
 

@@ -3,10 +3,23 @@ requires = ["maturin>=1.9,<2"]
 build-backend = "maturin"
 
 [project]
-name = "agent-inside-turn-probe"
-version = "0.0.0"
-requires-python = ">=3.12"
-classifiers = ["Private :: Do Not Upload"]
+name = "agent-inside"
+version = "0.1.0"
+description = "Run typed Python tools with an application-controlled agent and a shared Rust runtime"
+readme = "PYTHON.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+]
+
+[project.urls]
+Documentation = "https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python.md"
+Repository = "https://github.com/rdlabo-dev/agent-inside"
+Issues = "https://github.com/rdlabo-dev/agent-inside/issues"
 
 [project.optional-dependencies]
 chat = ["httpx>=0.27,<1"]

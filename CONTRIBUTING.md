@@ -44,20 +44,52 @@ for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release
 
-1. Review the [public API](test/api/) and add a `## X.Y.Z` section to the
-   [changelog](CHANGELOG.md) in a PR. Run `npm ci`, `npm run verify` and
-   `npm run preview`. Merge after review and check main CI.
-2. From a clean, up-to-date main checkout run `npm run release -- patch`.
-   Choose `patch`, `minor` or `major` to match the changelog. Pass the increment
-   instead of a literal version with the pinned `np` CLI. The root is private. `np` runs the npm version
-   hook to align all five manifests, Core peer pins and the lockfile in
-   one commit, then pushes that commit and its `vX.Y.Z` tag.
-3. Follow the Release workflow on GitHub. The tag starts verification,
-   publication of the tested archives and GitHub Release creation. All five
-   packages must trust this repository and `release.yml` for npm publishing.
-   Only the publish job can request an ID token. No npm token is needed.
-4. If publication stops, rerun the failed job on the same commit. It skips an
-   existing version only if its registry integrity matches the tested archive.
-   Investigate mismatches before publishing a new version.
-5. Confirm all five npm latest tags, test a fresh install and check the public
-   release notes and tag on GitHub.
+One tag covers five npm archives, two CPython 3.12 wheels and one
+GitHub Release. Core embeds the shared Rust runtime as Wasm. Keep the
+Rust crate, native replay bundle and desktop examples internal.
+
+### Before tagging
+
+- Confirm ownership of all five npm packages. Each must trust
+  `rdlabo-dev/agent-inside` and `release.yml` for npm trusted publishing.
+- Set up the GitHub `pypi` environment with release tag restrictions and
+  reviewers. In PyPI, configure a pending trusted publisher for the first
+  release of `agent-inside` (owner `rdlabo-dev`, repository `agent-inside`,
+  workflow `release.yml`, environment `pypi`). Verify the existing publisher
+  on later releases. A missing project page does not guarantee the name is
+  available. Resolve naming and ownership before tagging.
+- Review the [public API](test/api/) and [Python guide](docs/python.md).
+  Add a nonempty `## X.Y.Z` section to the [changelog](CHANGELOG.md) in
+  a PR. Include upgrade steps for persistent records and identify any
+  differences between bindings.
+- Run `npm ci`, `npm run verify` and `npm run preview`. Confirm the
+  [Rust replay](.github/workflows/turn-probe.yml) and [wheel builds](.github/workflows/wheels.yml)
+  pass on the intended changes. Check the replay logs for skipped native
+  toolchains. Merge after review and check main CI.
+
+### Publish once
+
+From clean, up-to-date main, run `npm run release -- minor` for 0.1.0 to
+0.2.0. Choose `patch`, `minor` or `major` for subsequent releases. The
+pinned `np` CLI takes an increment. It runs the version hook to align the
+five manifests, Core peer pins, lockfile and Python project version, then
+pushes the commit and its `vX.Y.Z` tag. This command starts publication.
+
+Follow the [Release workflow](.github/workflows/release.yml) on the tag.
+Check the tested npm archives, both wheels and shared runtime checks before
+approving publication to PyPI. Confirm all five npm `latest` tags and
+install the released packages in a fresh project. On Linux x86_64
+(manylinux) and macOS arm64, install the exact wheel version from PyPI in
+a clean CPython 3.12 environment and run `python -I runtime/turn/inventory.py`.
+Verify that the public GitHub Release targets the same commit, has the
+exact tag as its title and includes the changelog section and migration links.
+
+### Recover a partial release
+
+The registries publish independently. If a job stops, preserve the tag
+and tested artifacts. Compare npm `dist.integrity` and PyPI file SHA-256
+digests against the corresponding archives. Stop on any mismatch or
+missing evidence. For a transient failure, rerun failed jobs on the
+same workflow run to resume with the missing files. If only release notes
+failed, check for an existing GitHub Release before retrying. Never move a
+published tag or use the release command again to retry a failed job.

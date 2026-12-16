@@ -6,6 +6,12 @@ if (!/^\d+\.\d+\.\d+$/.test(version) || !readFileSync('CHANGELOG.md', 'utf8').sp
   throw new Error('Add release notes for the stable version before tagging.');
 }
 
+const project = 'runtime/turn/pyproject.toml';
+const metadata = readFileSync(project, 'utf8');
+const field = /^version = "\d+\.\d+\.\d+"$/gm;
+if (metadata.match(field)?.length !== 1) throw new Error('Expected one Python distribution version.');
+writeFileSync(project, metadata.replace(field, `version = "${version}"`));
+
 const files = globSync('packages/*/package.json');
 for (const file of files) {
   const pkg = JSON.parse(readFileSync(file, 'utf8'));
@@ -14,4 +20,4 @@ for (const file of files) {
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
 }
 execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], { stdio: 'inherit' });
-execFileSync('git', ['add', ...files, 'package-lock.json']);
+execFileSync('git', ['add', project, ...files, 'package-lock.json']);

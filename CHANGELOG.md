@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0
+
+### Breaking changes
+
+- Define local tools with Core `tool({ kind, ... })` for chat, structured plans and MCP. Direct AI SDK tool registration and the old definition helpers are removed. Catalog entries require every listed permission. See the [migration guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/tool-migration.md) and [#204](https://github.com/rdlabo-dev/agent-inside/pull/204).
+- Actions must declare `approval`. Supply a preview for required or dynamic approval. A changed preview requires a fresh decision. Before deploying, drain old approvals, reconcile uncertain writes with their original keys and change `execution.version`. Keep conditional updates and idempotency in your service.
+- Pass `model` when registering an agent directly in [TypeScript](https://github.com/rdlabo-dev/agent-inside/pull/211) or [Python](https://github.com/rdlabo-dev/agent-inside/pull/212). Close interrupted Python streams explicitly and handle settlement errors.
+- For [rolling upgrades](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/execution.md#rolling-upgrades), deploy readers that accept `previewVersion: 1` before enabling new writers. Route unresolved approvals and claims to the original runtime, including during rollback ([#217](https://github.com/rdlabo-dev/agent-inside/pull/217)).
+- Workspace grants and delegated tokens now enforce resource restrictions. Review OAuth scopes, step-up handling and MCP tool results against the [updated authorization and MCP behavior](https://github.com/rdlabo-dev/agent-inside/pull/171).
+
+### Installation and runtime
+
+- Upgrade the `@agent-inside` npm packages you use together to 0.2.0. Core includes the Rust turn runtime as WebAssembly. JavaScript consumers need no Rust installation.
+- Python wheels target CPython 3.12 on Linux x86_64 (manylinux) and macOS arm64. Install `agent-inside==0.2.0` in a clean environment and import `agent_inside`. The [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md) covers the optional Chat Completions adapter and [versioned approval and write recovery](https://github.com/rdlabo-dev/agent-inside/pull/216). Keep unfinished Python actions on their original journal.
+- Use [Chat Completions](https://github.com/rdlabo-dev/agent-inside/pull/195) directly for generation and review. Usage accounting preserves [cached tokens](https://github.com/rdlabo-dev/agent-inside/pull/207) across model operations. Write recovery retains the [approved budget scope](https://github.com/rdlabo-dev/agent-inside/pull/214).
+
+[Compare v0.1.0 and v0.2.0](https://github.com/rdlabo-dev/agent-inside/compare/v0.1.0...v0.2.0)
+
 ## 0.1.0
 
 This is the first stable npm release of Agent Inside. Define a tool once and use it in an in-app assistant and an MCP server.

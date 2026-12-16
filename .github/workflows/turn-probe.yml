@@ -1,5 +1,6 @@
 name: Shared Rust turn runtime
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'runtime/turn/**'
