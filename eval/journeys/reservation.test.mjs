@@ -86,12 +86,21 @@ for (const channel of ['sdk', 'workers']) {
       { name: 'preview_update', args: { booking: 'A', guests: 3 } }, { text: '３人なら１５，５００円です。' },
       { name: 'update', args: { booking: 'A', guests: 3 } },
     ];
-    const row = await run('stop-after', channel, connect(() => {
-      if (steps.length) return steps.shift();
+    let last;
+    const row = await run('stop-after', channel, connect(input => {
+      if (steps.length) {
+        assert.equal(JSON.stringify(input).includes('confirmedChange'), false);
+        return steps.shift();
+      }
+      last = JSON.stringify(input);
       if (!reply) throw Error('late model failure');
       return { text: reply };
     }));
     assert.equal(row.ok, ok, JSON.stringify(row));
+    assert.ok(last.includes('予約Aは12月24日3名'));
+    assert.equal(last.includes('予約Aは12月24日2名'), false);
+    assert.ok(last.includes('confirmedChange'));
+    assert.deepEqual(row.committed, { booking: 'A', date: '2026-12-24', guests: 3, totalJPY: 15500, version: 2, status: 'completed' });
     assert.equal(row.effectsMatch, true);
     assert.equal(row.writes, 1);
     assert.equal(row.notifications, 1);

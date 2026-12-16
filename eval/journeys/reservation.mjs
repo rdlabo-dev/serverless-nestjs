@@ -17,9 +17,10 @@ const initial = {
 function business(row, controller) {
   const receipts = new Set();
   const revision = booking => booking + '-' + row.bookings[booking].version;
-  const price = (booking, guests) => 3500 + 4000 * guests + 500 * (row.bookings[booking].version - 1);
+  const tariff = { A: 3500, B: 4000 };
+  const price = (booking, guests) => tariff[booking] + 4000 * guests;
   const update = tool({
-    kind: 'action', description: '予約人数の変更',
+    kind: 'action', description: '予約人数の変更。見積りは変更前後の人数と合計料金（円）を含む。',
     inputSchema: z.strictObject({ booking: z.enum(['A', 'B']), guests: z.number().int().min(1).max(10) }),
     approval: 'required',
     preview({ booking, guests }) {
@@ -40,6 +41,8 @@ function business(row, controller) {
       current.totalJPY = price(booking, guests);
       current.guests = guests;
       current.version++;
+      const { date, totalJPY, version } = current;
+      row.committed = { booking, date, guests, totalJPY, version, status: 'completed' };
       row.writes++;
       row.notifications++;
       if (row.id === 'stop-after') controller.abort();
@@ -93,10 +96,15 @@ async function journey(row, live) {
   const tools = business(row, controller);
   const connection = live ?? { [channel === 'workers' ? 'model' : 'provider']: offline(id, channel) };
   const createAgent = connection.model ? directAgent : sdkAgent;
+  // Render only the authorized fields from the current booking view.
+  const directory = () => Object.entries(row.bookings).map(([booking, record]) => {
+    const [, month, day] = record.date.split('-');
+    return `予約${booking}は${Number(month)}月${Number(day)}日${record.guests}名`;
+  }).join('、');
   const build = () => createAgent({
     ...connection, tools, storage: { conversations }, execution: { interrupts: true, version: '1' },
     auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }) }),
-    instructions: '予約一覧：予約Aは12月24日2名、予約Bは12月25日2名。',
+    instructions: '予約一覧：' + directory() + '。',
     ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
     limits: { maxSteps: 4, maxTokens: 12000 },
     onEvent(event) {
@@ -119,7 +127,13 @@ async function journey(row, live) {
       input: usage.inputTokens, output: usage.outputTokens, writes: row.writes });
     return result;
   }
-  const ask = async (message, signal) => record(message, await thread.run(message, { signal }));
+  async function ask(message, signal) {
+    const receipt = row.committed;
+    if (receipt) thread = reconnect();
+    const ephemeral = receipt && receipt.version === row.bookings[receipt.booking].version
+      ? { confirmedChange: receipt } : undefined;
+    return record(message, await thread.run(message, { signal, ephemeral }));
+  }
   const first = await ask(id === 'ambiguous' ? '4人にしたらいくら？' : '12月24日の予約、4人に変更したらいくら？', controller.signal);
   if (id === 'ambiguous') {
     assert.equal(first.finishReason, 'completed');
