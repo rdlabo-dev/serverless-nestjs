@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { createAgent, tool } from '@agent-inside/core';
+import { createAgent, createToolCatalog, tool } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -636,13 +636,11 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
 });
 
 test('the standalone Workers binding cannot discover an owner-scoped read', async () => {
-  const { createToolCatalog } = await import('@agent-inside/core/tools');
-  const catalog = createToolCatalog({
+  const secret = tool({
+    kind: 'read', description: 'Private', inputSchema: z.object({}), execute: assert.fail,
+  });
+  const catalog = createToolCatalog({ secret: { tool: secret, permissions: ['private'] } }, {
     visible: () => false, authorize: assert.fail,
-    register: [add => add({
-      name: 'secret', kind: 'read', permission: 'private', description: 'Private',
-      inputSchema: z.object({}), execute: assert.fail,
-    })],
   });
   for (const tools of [catalog.tools, { secret: catalog.tools.secret }]) {
     await assert.rejects(direct({

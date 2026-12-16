@@ -29,6 +29,10 @@ Public
 - BudgetPolicyStore
 - BudgetStore
 - CalendarOptions
+- CatalogAccess
+- CatalogOptions
+- CatalogRequest
+- CatalogTools
 - ChatRead
 - CompactionOptions
 - Confirmation
@@ -43,28 +47,28 @@ Public
 - InterruptDecision
 - InvocationLimits
 - PermissionCatalog
-- PermissionedTool
 - PortableAction
 - PortableRead
 - Provider
 - Rates
 - ReadAgent
-- ReadCatalog
-- RegisterReads
 - ResponseMetadata
 - RunEvent
 - RunOptions
 - RunResult
 - ScopedAgent
+- ScopedCatalog
 - StreamedRun
 - Thread
 - ThreadOptions
 - ThreadRunOptions
 - ThreadStore
+- ToolCatalog
 - ToolContext
 - ToolKind
 - ToolOperation
 - ToolPolicy
+- ToolRegistration
 - Usage
 - UsageRecord
 - UsageStatus
@@ -72,10 +76,11 @@ Public
 - asTool
 - createAgent
 - createBudget
+- createToolCatalog
 - definePermissions
-- defineReads
 - draftReply
 - formatReply
+- formatToolError
 - memoryBudgetStore
 - memoryThreadStore
 - messageHistory
@@ -269,20 +274,21 @@ Public
 - ActionProjection
 - CalendarOptions
 - CatalogAccess
+- CatalogOptions
 - CatalogRequest
 - CatalogTools
 - Confirmation
 - GuardedReads
 - PermissionCatalog
-- PermissionedTool
 - PortableAction
 - PortableRead
 - PortableTools
-- RegisterTool
+- ScopedCatalog
 - ToolCatalog
 - ToolContext
 - ToolKind
 - ToolOperation
+- ToolRegistration
 - ToolServices
 - approvedAction
 - bindTools
@@ -2197,6 +2203,7 @@ export { immediateReply, type ImmediateReply } from './request/immediate.js';
 export declare function handleAgent(request: Request, run: (input: AgentInput, signal: AbortSignal) => Promise<RunResult>): Promise<Response>;
 
 // index.d.ts
+export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
 export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
@@ -2214,7 +2221,7 @@ export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
-export { definePermissions, type PermissionCatalog, type PermissionedTool, type PortableRead, type PortableAction, type ToolOperation, } from './tools/registry.js';
+export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type ToolOperation, } from './tools/registry.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
@@ -2226,10 +2233,11 @@ export { AgentErrorCode, agentError } from './transport/errors.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
-export { defineReads, type RegisterReads, type ReadCatalog } from './tools/catalog.js';
+export { formatToolError } from './tools/catalog.js';
 export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 export type { ToolPolicy } from './tools/catalog.js';
+export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
 
 // loop/repair.d.ts
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
@@ -2542,7 +2550,75 @@ export declare function createReplyCatalog<const Id extends string>(catalogId: I
                 };
             } | undefined;
             historySummary?: string;
-        } | undefined, false>;
+        } | undefined, false, import("zod").ZodObject<{
+            message: import("zod").ZodNullable<import("zod").ZodString>;
+            components: import("zod").ZodArray<import("zod").ZodUnion<readonly [
+                import("zod").ZodObject<{
+                    id: import("zod").ZodString;
+                    component: import("zod").ZodEnum<{
+                        Column: "Column";
+                        Row: "Row";
+                        List: "List";
+                    }>;
+                    children: import("zod").ZodArray<import("zod").ZodString>;
+                }, import("zod/v4/core").$strict>,
+                import("zod").ZodObject<{
+                    id: import("zod").ZodString;
+                    component: import("zod").ZodLiteral<"Card">;
+                    child: import("zod").ZodString;
+                }, import("zod/v4/core").$strict>,
+                import("zod").ZodObject<{
+                    id: import("zod").ZodString;
+                    component: import("zod").ZodLiteral<"Text">;
+                    text: import("zod").ZodString;
+                }, import("zod/v4/core").$strict>,
+                import("zod").ZodObject<{
+                    id: import("zod").ZodString;
+                    source: import("zod").ZodString;
+                }, import("zod/v4/core").$strict>
+            ]>>;
+        }, import("zod/v4/core").$strict>, {
+            message: string;
+            fields: never[];
+            action: null;
+            surface?: {
+                version: "1.0";
+                createSurface: {
+                    catalogId: Id;
+                    surfaceId: string;
+                    components: ({
+                        id: string;
+                    } & ({
+                        component: "Text";
+                        text: string;
+                    } | {
+                        component: "Image";
+                        url: string;
+                        '@accessibility': {
+                            label: string;
+                        };
+                    } | {
+                        component: "Link";
+                        text: string;
+                        url: string;
+                    } | {
+                        component: "Map";
+                        label: string;
+                        latitude: number;
+                        longitude: number;
+                        attribution: string;
+                        attributionUrl: string;
+                    } | {
+                        component: "Column" | "Row" | "List";
+                        children: string[];
+                    } | {
+                        component: "Card";
+                        child: string;
+                    }))[];
+                };
+            } | undefined;
+            historySummary?: string;
+        } | undefined>;
     } | undefined;
     present(args: unknown, sources: SourceCatalog, read: ReadSources): Promise<{
         message: string;
@@ -3259,30 +3335,36 @@ export { createReservationStore, type TokenHold } from './usage/reservations.js'
 export type { ToolCall } from './tools/call.js';
 
 // tools.d.ts
+export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
 export type { Confirmation } from './tools/confirmation.js';
-export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PermissionedTool, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
+export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export { ToolKind } from './tools/define.js';
 export type { ActionContext, ToolContext, ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
-export { createToolCatalog, type CatalogAccess, type CatalogRequest, type CatalogTools, type ToolCatalog, type RegisterTool } from './tools/collection.js';
 export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
 
 // tools/arguments.d.ts
 export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
 
 // tools/builtins.d.ts
+import { z } from 'zod';
 export declare function currentSelection<C extends object>(name: (context: C) => string | null, description?: string): import("./registry.js").PortableRead<C extends object ? C : object, {
     name: string | null;
-}, false>;
+}, false, z.ZodObject<{}, z.core.$strict>, {
+    name: string | null;
+}>;
 export declare function previousRead<C extends object, Value, Result>(options: {
     description: string;
     history: (context: C) => ReadonlyMap<number, Value>;
     project: (value: Value | undefined, context: C) => Result;
-}): import("./registry.js").PortableRead<C extends object ? C : object, Awaited<Result>, false>;
+}): import("./registry.js").PortableRead<C extends object ? C : object, Awaited<Result>, false, z.ZodObject<{
+    readTurn: z.ZodNullable<z.ZodNumber>;
+}, z.core.$strict>, Awaited<Result>>;
 
 // tools/calendar.d.ts
 export interface CalendarOptions {
@@ -3307,80 +3389,23 @@ export interface ToolCall {
 
 // tools/catalog.d.ts
 import type { ScopedRead } from './scoped-reads.js';
-import type { GuardFields, GuardValues } from './guard.js';
-import { type ChatRead } from './rendering.js';
-import { type GuardedReads, type PortableRead } from './registry.js';
 export type ToolPolicy<C extends object, R extends object> = Pick<ScopedRead<C, R>, 'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'> & {
     progress?: string;
     routing?: 'direct' | 'reference' | 'model';
 };
-type Registration<C extends object, R extends object> = ToolPolicy<C, R> & ({
-    shared: true;
-    enabled?: never;
-} | {
-    shared?: false;
-}) & {
-    tool: ChatRead<C, R>;
-    guard?: {
-        fields: GuardFields;
-    };
-    onError?: ((error: unknown, context: C) => R | Promise<R>) | {
-        when: (error: unknown) => boolean;
-        report?: (error: unknown, context: C) => void | Promise<void>;
-        message: (context: C) => string;
-    };
-    permissions?: never;
-    approve?: never;
-    needsApproval?: never;
+type ErrorReply<C, R> = ((error: unknown, context: C) => R | Promise<R>) | {
+    when: (error: unknown) => boolean;
+    report?: (error: unknown, context: C) => void | Promise<void>;
+    message: (context: C) => string;
 };
-type Source<T> = T extends {
-    tool: infer Op;
-} ? Op extends {
-    readonly source: infer Original extends PortableRead<never, unknown>;
-} ? Original : Op : never;
-type GuardOf<T> = T extends unknown ? ('guard' extends keyof T ? NonNullable<T['guard']> : never) : never;
-type GuardContext<G> = NonNullable<G> extends {
-    check: (input: never, context: infer C extends object) => unknown;
-} ? C : never;
-type Shared<T> = {
-    [K in keyof T as T[K] extends {
-        shared: true;
-    } ? K : never]: [
-        GuardOf<T[K]>
-    ] extends [
-        never
-    ] ? Source<T[K]> : GuardedReads<{
-        read: Source<T[K]>;
-    }, GuardContext<GuardOf<T[K]>>>['read'];
-};
-type Guards<C extends object, R extends object, F> = {
-    [K in keyof F]: Registration<C, R> & {
-        guard?: {
-            fields: F[K];
-            check: (fields: GuardValues<Extract<F[K], GuardFields>>, context: C) => string | undefined | Promise<string | undefined>;
-        };
-    };
-};
-export interface ReadCatalog<C extends object, R extends object, Names extends PropertyKey, SharedTools> {
-    chat: {
-        tools: Readonly<Record<Names, ChatRead<C, R>>>;
-        policies: Record<string, ToolPolicy<C, R>>;
-        onToolError(error: unknown, name: string, context: C): Promise<string | R>;
-    };
-    shared: SharedTools;
-}
-export interface RegisterReads<C extends object, R extends object> extends ReturnType<typeof readFactory<C, R>> {
-}
-export declare function defineReads<C extends object, R extends object>(): RegisterReads<C, R>;
-declare function readFactory<C extends object, R extends object>(): <const T extends Record<string, Registration<C, R>>, F>(entries: T & Guards<C, R, F>) => ReadCatalog<C, R, keyof T, Shared<T>>;
+export declare function formatToolError<C extends object, R extends object>(replies: Readonly<Record<string, ErrorReply<C, R>>>): (error: unknown, name: string, context: C) => Promise<string | R>;
 
 // tools/collection.d.ts
-import { type Projection } from './output.js';
+import { requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { ToolInput, ArgumentsOf } from './input.js';
+import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
-import { type ToolOperation } from './registry.js';
-export declare const requiresOwner: unique symbol;
+import { type PortableRead, type ToolOperation } from './registry.js';
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
     readonly [requiresOwner]: true;
 }
@@ -3397,70 +3422,29 @@ export interface CatalogAccess<C> {
     context: Readonly<CatalogRequest<C>>;
     allowedTools: string[];
 }
-interface Rule<P> {
+interface Rule {
     name: string;
     kind: 'read' | 'action';
-    permission: P;
+    permissions: readonly string[];
     description: string;
-}
-declare const unsupported: readonly [
-    "permissions",
-    "approve",
-    "needsApproval",
-    "constraints",
-    "reconcile"
-];
-type Definition<P> = Rule<P> & {
-    [K in (typeof unsupported)[number]]?: never;
-};
-type CatalogRead<C, P, S extends ToolInput, R, Value = R, Raw = unknown> = Definition<P> & {
-    kind: 'read';
-    paginate?: boolean;
-    inputSchema: S;
-    execute(input: ArgumentsOf<S>, context: C): Promise<R & NoInfer<Raw>>;
-    prepare?: never;
-    toModelOutput?: never;
-    reply?: never;
-    outputSchema?: StandardSchemaV1<Raw, Value>;
-};
-type ReadValue<D extends {
-    execute: (...args: never[]) => unknown;
-    outputSchema?: StandardSchemaV1;
-}> = D extends {
-    outputSchema: infer Schema extends StandardSchemaV1;
-} ? StandardSchemaV1.InferOutput<Schema> : Awaited<ReturnType<D['execute']>> | ('outputSchema' extends keyof D ? StandardSchemaV1.InferOutput<NonNullable<D['outputSchema']>> : never);
-type CatalogAction<C, P, S extends ToolInput, R, Raw> = Definition<P> & {
-    inputSchema: S;
-    kind: 'action';
-    reply?: (result: R) => string;
-    paginate?: never;
-} & Projection<R, Raw> & ({
-    execute(input: ArgumentsOf<S>, context: C, key: string): Promise<R>;
-    prepare?: never;
-} | {
-    execute?: never;
-    prepare(input: ArgumentsOf<S>, context: C): Promise<(key: string) => Promise<R>>;
-});
-export interface RegisterTool<C extends object, P extends string> {
-    <S extends ToolInput, R, Value = R, Raw = unknown>(definition: CatalogRead<C, P, S, R, Value, Raw>): void;
-    <S extends ToolInput, R, Raw = unknown>(definition: CatalogAction<C, P, S, R, Raw>): void;
 }
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
     readonly [name: string]: CatalogTool<C>;
 }
-export interface ToolCatalog<C, P> {
-    read<D extends CatalogRead<C, P, ToolInput, unknown>>(definition: D, input: StandardSchemaV1.InferInput<D['inputSchema']>, services: C, signal?: AbortSignal): Promise<NonNullable<ReadValue<D>> | null>;
+type ReadInput<D> = D extends PortableRead<never, unknown, false, infer S, unknown> ? StandardSchemaV1.InferInput<S> : never;
+type ReadValue<D> = D extends PortableRead<never, unknown, false, ToolInput, infer V> ? NonNullable<V> : never;
+export interface ScopedCatalog<C extends object> {
+    read<D extends PortableRead<C, unknown, false, ToolInput, unknown>>(definition: D, input: ReadInput<D>, services: C, signal?: AbortSignal): Promise<ReadValue<D> | null>;
     tools: CatalogTools<C>;
-    rules: readonly Rule<P>[];
+    rules: readonly Rule[];
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
 }
-export declare function createToolCatalog<C extends object, P extends string>(options: {
+export interface CatalogOptions<C extends object> {
     calendar?(services: C): CalendarOptions;
-    register: readonly ((add: RegisterTool<C, P>) => void)[];
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
-    visible(rule: Readonly<Rule<P>>, context: C): boolean;
-    authorize(rule: Readonly<Rule<P>>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
-}): ToolCatalog<C, P>;
+    visible(rule: Readonly<Rule>, context: C): boolean;
+    authorize(rule: Readonly<Rule>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
+}
 
 // tools/confirmation.d.ts
 export interface Confirmation {
@@ -3489,6 +3473,7 @@ export type Reconcile<C> = (request: {
 }) => Resolution | Promise<Resolution>;
 
 // tools/contract.d.ts
+export declare const requiresOwner: unique symbol;
 export type SdkOptions = {
     permissions?: never;
     kind?: never;
@@ -3708,6 +3693,25 @@ export type Projection<Result, Input = Fields> = {
     toModelOutput: (result: Result) => NoInfer<Input> | Promise<NoInfer<Input>>;
 };
 
+// tools/permissions.d.ts
+import { type CatalogOptions, type ScopedCatalog } from './collection.js';
+import { type bind, type delegated, required, type PortableRead, type ToolOperation } from './registry.js';
+export interface ToolRegistration {
+    readonly tool: Pick<ToolOperation<object, false>, typeof bind | typeof delegated | typeof required>;
+    readonly permissions: readonly [
+        string,
+        ...string[]
+    ];
+}
+type Registered<T> = T extends PortableRead<infer C, infer R, false, infer S, infer V> ? PortableRead<C, R, true, S, V> : T extends ToolOperation<infer C, false> ? ToolOperation<C, true> : never;
+export type ToolCatalog<T extends Record<string, ToolRegistration>> = {
+    readonly [K in keyof T]: Registered<T[K]['tool']>;
+};
+export declare function createToolCatalog<const T extends Record<string, ToolRegistration>>(entries: T): ToolCatalog<T>;
+export declare function createToolCatalog<const T extends Record<string, ToolRegistration>, C extends object>(entries: T & Record<keyof T, {
+    tool: ToolOperation<C, false>;
+}>, options: CatalogOptions<C>): ScopedCatalog<C>;
+
 // tools/reads.d.ts
 export declare const observations: unique symbol;
 export type Fact = {
@@ -3739,8 +3743,13 @@ export declare const actionDefinition: unique symbol;
 export type PortableAction<C extends object> = ToolOperation<C, false> & {
     readonly [actionDefinition]: true;
 };
+declare const readInput: unique symbol;
 export declare const readDefinition: unique symbol;
-export interface PortableRead<C extends object, R, Protected extends boolean = boolean> extends ToolOperation<C, Protected> {
+export interface PortableRead<C extends object, R, Protected extends boolean = boolean, S extends ToolInput = ToolInput, Value = R> extends ToolOperation<C, Protected> {
+    readonly [readInput]?: {
+        schema: S;
+        value: Value;
+    };
     readonly [readDefinition]: {
         description: string;
         inputSchema: ToolInput;
@@ -3804,34 +3813,18 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = u
 export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, 'read'> & {
     paginate?: false;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Output, false>;
+}): PortableRead<C extends object ? C : object, Output, false, S>;
 export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, 'read'> & {
     paginate: boolean;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false>;
+}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
 export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, 'action'> & {
     permissions?: never;
 }): PortableAction<C extends object ? C : object>;
 export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
-type Protected<S extends ToolInput, Result, C, P extends string, Output = Result, Raw = unknown, K extends ToolKind = ToolKind> = Explicit<S, Result, C, Output, Raw, K> & {
-    permissions: readonly [
-        P,
-        ...P[]
-    ];
-};
-export interface PermissionedTool<P extends string> {
-    <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Protected<S, Result, C, P, Output, Raw, 'read'> & {
-        paginate?: false;
-    }): PortableRead<C extends object ? C : object, Output, true>;
-    <S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(options: Protected<S, Result, C, P, Output, Raw, 'read'> & {
-        paginate: boolean;
-    }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, true>;
-    <S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Protected<S, Result, C, P, unknown, Raw, 'action' | 'proposal'>): ToolOperation<C extends object ? C : object, true>;
-}
 export interface PermissionCatalog<P extends string> {
-    readonly tool: PermissionedTool<P>;
     isPermission(value: string): value is P;
 }
 export declare function definePermissions<const P extends Record<string, string>>(permissions: P): PermissionCatalog<P[keyof P]>;
@@ -3850,30 +3843,32 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     execute(args: unknown, options: Omit<ToolContext<C>, "toolCallId"> & {
         calendar?: CalendarOptions;
         permissions?: readonly string[];
+        reauthorize?: () => Promise<void>;
         onInvalidArguments?: (fields: string[]) => void;
         onActionStart?: () => void;
     }): Promise<unknown>;
 }[];
 
 // tools/rendering.d.ts
+import type { ToolInput } from './input.js';
 import type { PortableRead } from './registry.js';
 import type { Evidence } from './evidence.js';
-export declare class DraftRead<C extends object, Source extends PortableRead<C, object | string> = PortableRead<C, object | string>> {
+export declare class DraftRead<C extends object, Source extends PortableRead<C, object | string, boolean, ToolInput, unknown> = PortableRead<C, object | string, boolean, ToolInput, unknown>> {
     readonly source: Source;
     readonly instructions: string;
     readonly includeQuestion?: boolean | undefined;
     constructor(source: Source, instructions: string, includeQuestion?: boolean | undefined);
 }
-export declare function draftReply<C extends object, V extends object | string = object | string, Protected extends boolean = boolean>(source: PortableRead<C, V, Protected>, { instructions, includeQuestion }: {
+export declare function draftReply<C extends object, V extends object | string = object | string, Protected extends boolean = boolean, S extends ToolInput = ToolInput, Raw = V>(source: PortableRead<C, V, Protected, S, Raw>, { instructions, includeQuestion }: {
     instructions: string;
     includeQuestion?: boolean;
-}): DraftRead<C, PortableRead<C, V, Protected>>;
+}): DraftRead<C, PortableRead<C, V, Protected, S, Raw>>;
 export declare class FormattedRead<C extends object, R, Source extends PortableRead<C, unknown> = PortableRead<C, unknown>> {
     readonly source: Source;
     readonly format: (value: unknown, context: C) => R;
     constructor(source: Source, format: (value: unknown, context: C) => R);
 }
-export declare function formatReply<C extends object, Value, R extends object, Protected extends boolean>(source: PortableRead<C, Value, Protected>, format: (value: NoInfer<Value>, context: C) => R): FormattedRead<C, R, PortableRead<C, Value, Protected>>;
+export declare function formatReply<C extends object, Value, R extends object, Protected extends boolean, S extends ToolInput = ToolInput, Raw = Value>(source: PortableRead<C, Value, Protected, S, Raw>, format: (value: NoInfer<Value>, context: C) => R): FormattedRead<C, R, PortableRead<C, Value, Protected, S, Raw>>;
 export type ReadResult<R> = R | Evidence<R> | string | null | undefined;
 export type ChatRead<C extends object, R> = PortableRead<C, ReadResult<R>> | DraftRead<C> | FormattedRead<C, R>;
 

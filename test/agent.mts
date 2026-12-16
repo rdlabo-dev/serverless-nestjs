@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import {
   createAgent,
+  createToolCatalog,
   definePermissions,
   tool,
   ToolKind,
@@ -13,15 +14,17 @@ import { z } from 'zod';
 
 declare const provider: Provider;
 const permissions = definePermissions({ Read: 'inventory.read' });
-export const tools = {
-  inventory: permissions.tool({
-    kind: ToolKind.Read,
-    description: 'Look up stock',
+export const tools = createToolCatalog({
+  inventory: {
     permissions: ['inventory.read'],
-    inputSchema: z.object({ sku: z.string() }),
-    execute: ({ sku }, { context }: ToolContext<{ count(sku: string): number }>) => context.count(sku),
-  }),
-};
+    tool: tool({
+      kind: ToolKind.Read,
+      description: 'Look up stock',
+      inputSchema: z.object({ sku: z.string() }),
+      execute: ({ sku }, { context }: ToolContext<{ count(sku: string): number }>) => context.count(sku),
+    }),
+  },
+});
 export const auth = createAuth({
   permissions,
   authorize: async () => ({
@@ -145,7 +148,7 @@ const action = {
 } as const;
 const protectedOptions = {
   ...options,
-  tools: { ...tools, reserve: permissions.tool({ ...action, permissions: ['inventory.read'] }) },
+  tools: { ...tools, ...createToolCatalog({ reserve: { tool: tool(action), permissions: ['inventory.read'] } }) },
 };
 const approval = createAgent({ ...protectedOptions, storage, execution: interrupts }).startThread({ principal });
 approval.resume(decision);
@@ -254,9 +257,8 @@ const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens
 // @ts-expect-error A monthly account cannot set invocation limits.
 monthlyBudget(misplacedMonthlyCap);
 
-import { createToolCatalog } from '@agent-inside/core/tools';
-export const catalog = createToolCatalog<{ id: string }, 'view'>({
-  register: [],
+const entries = {} as const;
+export const catalog = createToolCatalog<typeof entries, { id: string }>(entries, {
   visible: () => true,
   authorize: async () => {},
 });
@@ -353,15 +355,15 @@ interface InventoryCount { remaining: number }
 const converted = toStandardJsonSchema(v.pipe(
   v.object({ count: v.number() }), v.transform(({ count }): InventoryCount => ({ remaining: count })),
 ));
-const valibotStock = permissions.tool({
-  kind: ToolKind.Read, description: 'stock', permissions: ['inventory.read'], inputSchema: converted,
+const valibotStock = tool({
+  kind: ToolKind.Read, description: 'stock', inputSchema: converted,
   execute: (input) => {
     // @ts-expect-error Only the transformed value reaches the handler.
     input.count;
     return input.remaining.toFixed();
   },
 });
-createAgent({ provider, tools: { valibotStock }, auth });
+createAgent({ provider, tools: createToolCatalog({ valibotStock: { tool: valibotStock, permissions: ['inventory.read'] } }), auth });
 
 const arrayTool = { kind: ToolKind.Read, description: 'list', execute: () => 0 } as const;
 // @ts-expect-error Tool inputs must be objects.

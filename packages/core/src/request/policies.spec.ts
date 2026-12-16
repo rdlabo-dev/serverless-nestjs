@@ -1,13 +1,13 @@
+import { createToolCatalog } from '../tools/permissions.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool as portable } from '../tools/registry.js';
 import { tool } from 'ai';
 import { Evidence } from '../tools/evidence.js';
-import { bindTools, definePermissions, guardReads } from '../tools/registry.js';
+import { bindTools, guardReads } from '../tools/registry.js';
 import { prepareReads, toolContext } from './policies.js';
 import { draftReply, formatReply } from '../tools/rendering.js';
 
-const catalog = definePermissions({ Stock: 'stock', Shop: 'shop' });
 type Shop = { shop: string; allowed: boolean };
 const reply = (message: string) => ({ message });
 const context = { shop: 'north', allowed: true };
@@ -270,12 +270,16 @@ it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { c
 
 it('filters portable reads before routing and retains the screen guard and input schema', async () => {
   const execute = vi.fn(({ item }: { item: string }, options: { context: Shop }) => options.context.shop + '/' + item);
-  const stock = catalog.tool({
-    kind: 'read',
-    permissions: ['stock', 'shop'],
-    description: 'Stock',
-    inputSchema,
-    execute,
+  const { stock } = createToolCatalog({
+    stock: {
+      permissions: ['stock', 'shop'],
+      tool: portable({
+        kind: 'read',
+        description: 'Stock',
+        inputSchema,
+        execute,
+      }),
+    },
   });
   const bind = prepareReads({
     tools: { stock },
@@ -319,7 +323,7 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
 
 it('drafts only on screen and preserves the public read, guard and permissions', async () => {
   const execute = vi.fn(async () => ({ stock: 12 }));
-  const stock = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
+  const { stock } = createToolCatalog({ stock: { tool: portable({ kind: 'read', description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
   const bind = prepareReads({
     tools: { stock: draftReply(stock, { instructions: 'Explain stock', includeQuestion: false }) },
     reply: (text) => ({ text }),
@@ -348,7 +352,7 @@ it('validates the original definition before adding shared fields', () => {
 });
 it('checks grants and shared inputs before progress, formatting, drafting or a standalone read', async () => {
   const execute = vi.fn(async (args: { item: string }) => ({ stock: args.item.length }));
-  const source = catalog.tool({ kind: 'read', permissions: ['stock'], description: 'Stock', inputSchema, execute });
+  const { source } = createToolCatalog({ source: { tool: portable({ kind: 'read', description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
   const { stock } = guardReads(
     { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
     { stock: source },

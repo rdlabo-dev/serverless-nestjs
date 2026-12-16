@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { definePermissions, ToolKind, tool } from '@agent-inside/core';
+import { createToolCatalog, definePermissions, ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
@@ -32,18 +32,20 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
       accessVersion: '1',
     }));
     const calls = [];
-    const tools = {
-      stock: permissions.tool({
-        kind: ToolKind.Read,
+    const tools = createToolCatalog({
+      stock: {
         permissions: ['inventory.read'],
-        description: 'Stock',
-        inputSchema: z.strictObject({ sku: z.string().max(50), quantity: z.number().int().min(1).max(100) }),
-        execute: (args) => {
-          calls.push(args);
-          return { stock: 12 };
-        },
-      }),
-    };
+        tool: tool({
+          kind: ToolKind.Read,
+          description: 'Stock',
+          inputSchema: z.strictObject({ sku: z.string().max(50), quantity: z.number().int().min(1).max(100) }),
+          execute: (args) => {
+            calls.push(args);
+            return { stock: 12 };
+          },
+        }),
+      },
+    });
     let schema, input, feedback;
     const sdk = actionSdk([]);
     sdk.jev = async ({ questions }) => ({ answers: answers(questions), tokens: 1 });

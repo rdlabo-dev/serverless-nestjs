@@ -271,13 +271,17 @@ connect({
 
 import { createAuth } from '@agent-inside/auth';
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
-import { definePermissions } from '@agent-inside/core/tools';
-const confidential = definePermissions({ Price: 'price.read' }).tool({
-  kind: ToolKind.Read,
-  description: 'Price',
-  permissions: ['price.read'],
-  inputSchema: base.inputSchema,
-  execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+import { createToolCatalog as registerTools } from '@agent-inside/core/tools';
+const { confidential } = registerTools({
+  confidential: {
+    permissions: ['price.read'],
+    tool: portable({
+      kind: ToolKind.Read,
+      description: 'Price',
+      inputSchema: base.inputSchema,
+      execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+    }),
+  },
 });
 const auth = createAuth({
   authorize: async () => ({ permissions: ['price.read'], accessVersion: '1', context: { prices: { red: 2 } } }),
@@ -473,15 +477,21 @@ if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'comple
 const missingFormatter: RequestAgentOptions<{message:string}, object, {message:string; tag:string}> = standardRequest;
 
 import { createToolCatalog } from '@agent-inside/core/tools';
-const readStock = { ...base, name: 'stock', permission:'see', kind:'read', async execute({sku}:{sku:string}){return sku.length;} } as const;
-const catalog=createToolCatalog<{userId:number},'see'>({
- register:[add=>add(readStock)],visible:()=>true,authorize:async()=>{},
+const readStock = tool({ ...base, kind: 'read', execute: ({sku}) => sku.length });
+const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
+const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
+  visible: () => true, authorize: async () => {},
 });
+const privateEntries = { special: { tool: tool({
+  ...base, kind: 'read', execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
+}), permissions: ['see'] } } as const;
+// @ts-expect-error The host must supply the service required by the handler.
+createToolCatalog<typeof privateEntries, {}>(privateEntries, { visible: () => true, authorize: async () => {} });
 const quantity:number|null=await catalog.read(readStock,{sku:'red'},{userId:1});
 // @ts-expect-error A read keeps its original schema.
 await catalog.read(readStock,{sku:3},{userId:1});
 // @ts-expect-error No action can be invoked as a read.
-await catalog.read({...readStock,kind:'action'},{sku:'red'},{userId:1});
+await catalog.read(action,{sku:'red'},{userId:1});
 const scopedCatalog = createAgent({ provider: vercelGateway('test'), tools: catalog.tools });
 const staff = catalog.access({userId:1});
 // @ts-expect-error Tool visibility is not a conversation owner.
@@ -522,7 +532,7 @@ portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpp
 // @ts-expect-error Only reads can paginate.
 portableOperation({ ...pageConfig, kind: 'action', approve: () => true, execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
-definePermissions({ Read: 'read' }).tool({ ...pageConfig, permissions: ['read'], kind: 'proposal' });
+registerTools({ stock: { tool: portable({ ...pageConfig, kind: 'proposal' }), permissions: ['read'] } });
 
 import { tool as sdkDefinition } from '@agent-inside/core/ai-sdk';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
@@ -566,23 +576,11 @@ const badAction = {
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
 portable(badAction);
 // @ts-expect-error Permissioned tools use the same output contract.
-definePermissions({ Read: 'read' }).tool({ ...badAction, permissions: ['read'] });
-declare const addChecked: import('@agent-inside/core/tools').RegisterTool<{}, 'read'>;
-const registeredRead = {
-  ...checkedRead, name: 'stock', permission: 'read', execute: async () => '2',
-} as const;
-const extraGrants = { permissions: ['read'] };
-const extraApproval = { needsApproval: true };
-// @ts-expect-error Catalog tools declare a single permission.
-addChecked({ ...registeredRead, ...extraGrants });
-// @ts-expect-error Catalog reads cannot require SDK approval.
-addChecked({ ...registeredRead, ...extraApproval });
-const preparedRead = { ...registeredRead, prepare: async () => async () => '2' };
-// @ts-expect-error Read tools do not support preparation.
-addChecked(preparedRead);
-const { approve: portableApproval, ...invalidProjection } = badAction;
-// @ts-expect-error Catalog projections must produce valid fields.
-addChecked({ ...invalidProjection, name: 'bad', permission: 'read' });
+registerTools({ stock: { tool: portable(badAction), permissions: ['read'] } });
+// @ts-expect-error Every catalog entry has a nonempty permission list.
+createToolCatalog({ stock: { tool: readStock, permissions: [] } });
+// @ts-expect-error SDK approval cannot override portable registration.
+createToolCatalog({ stock: { tool: tool({ ...base, kind: 'read', execute: () => 1, needsApproval: true }), permissions: ['read'] } });
 // @ts-expect-error Optional null must be declared in the schema.
 portable({ ...checkedRead, outputSchema: outputShape, execute: () => Math.random() > .5 ? null : { n: 1 } });
 // @ts-expect-error Low-level tools must never silently ignore validation.
@@ -592,32 +590,23 @@ const validAction = {
 };
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
-definePermissions({ Read: 'read' }).tool({ ...validAction, permissions: ['read'] });
-// @ts-expect-error Catalog approval belongs to the request, never the definition.
-addChecked({ ...validAction, name: 'invalid', permission: 'read' });
-const { approve: _approval, ...catalogAction } = validAction;
-addChecked({ ...catalogAction, name: 'valid', permission: 'read' });
+registerTools({ stock: { tool: portable(validAction), permissions: ['read'] } });
 const stockOutput = { kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
-definePermissions({ Read: 'read' }).tool({ ...stockOutput, permissions: ['read'], execute: async ({ sku }) => sku.length });
-addChecked({ ...stockOutput, name: 'stock', permission: 'read', execute: async ({ sku }) => sku.length });
-addChecked({ kind:'read', description:'Stock', inputSchema:z.object({sku:z.string()}), outputSchema:z.number(), name:'inline', permission:'read', execute:async ({sku})=>sku.length });
-// @ts-expect-error An unchecked null is not valid catalog output.
-addChecked({ ...stockOutput, kind: 'read', name: 'badRead', permission: 'read', execute: async () => Math.random() > .5 ? null : 2 });
-const conditionalRead = {
-  kind: 'read', name: 'stock', permission: 'read', description: 'Stock', inputSchema: z.object({}),
-  ...(Math.random() > .5 && { outputSchema: z.string().transform(Number) }),
-  execute: async () => '12',
-} as const;
-addChecked(conditionalRead);
-declare const checkedCatalog: import('@agent-inside/core/tools').ToolCatalog<{}, 'read'>;
+registerTools({ stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }), permissions: ['read'] } });
+// @ts-expect-error Unchecked null is not valid catalog output.
+registerTools({ stock: { tool: portable({ ...stockOutput, execute: async () => Math.random() > .5 ? null : 2 }), permissions: ['read'] } });
+const untransformed = { kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: async () => '12' } as const;
+const conditionalRead = Math.random() > .5
+  ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
+  : portable(untransformed);
+const checkedCatalog = createToolCatalog({ stock: { tool: conditionalRead, permissions: ['read'] } },
+  { visible: () => true, authorize: async () => {} });
 const possible: number | string | null = await checkedCatalog.read(conditionalRead, {}, {});
 // @ts-expect-error A conditional transform may still yield a string.
 const definite: number | null = await checkedCatalog.read(conditionalRead, {}, {});
-const { outputSchema: optionalTransform, ...untransformed } = conditionalRead;
-const selectedRead = Math.random() > .5 ? { ...untransformed, outputSchema: z.string().transform(Number) } : untransformed;
 // @ts-expect-error A conditional definition also includes the transformed result.
-const onlyString: string | null = await checkedCatalog.read(selectedRead, {}, {});
+const onlyString: string | null = await checkedCatalog.read(conditionalRead, {}, {});
 
 agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
 // @ts-expect-error Remote URLs cannot be substituted for attachment bytes.

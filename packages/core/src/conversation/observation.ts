@@ -48,6 +48,7 @@ export class Observation {
   control?: import('./control.js').Control;
   tokens = 0;
   budgetStopped = false;
+  reauthorize?: () => Promise<void>;
   admitTool?: (name: string) => boolean | Promise<boolean>;
   rejected = (reason: import('./event-types.js').Rejection) =>
     this.notify({
@@ -201,7 +202,7 @@ export class Observation {
       if (receipt) this.receipt = receipt;
       this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, name, status });
     };
-    toolOutcomes.set(call, end);
+    toolOutcomes.set(call, { end, reauthorize: this.reauthorize });
     try {
       this.publish({ ...step, type: 'tool.started', name });
       signal?.throwIfAborted();
@@ -210,6 +211,8 @@ export class Observation {
         journal.checkAttachments();
         const prior = journal.lookup(call);
         if (prior) {
+          if (this.reauthorize) await this.reauthorize();
+          signal?.throwIfAborted();
           end('completed');
           return structuredClone(prior.result) as R;
         }
@@ -228,6 +231,7 @@ export class Observation {
         end('rejected');
         return undefined;
       }
+      if (this.reauthorize) await this.reauthorize();
       this.meter.tool(name);
       signal?.throwIfAborted();
       if (this.owner) delegatedProposals.add(call);

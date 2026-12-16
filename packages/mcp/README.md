@@ -42,8 +42,8 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
 For built-in authentication, use [Agent Inside Auth](https://github.com/rdlabo-dev/agent-inside/blob/main/packages/auth/README.md).
-Use `definePermissions(Permission).tool` to declare the permissions required
-by every tool in the authenticated catalog.
+Use `createToolCatalog({ inventory: { tool: tools.inventory, permissions: ['inventory.read'] } })`
+to declare the permissions required for the authenticated inventory lookup.
 With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
 to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
 Every permission declared by a tool must be present. A trusted adapter can also

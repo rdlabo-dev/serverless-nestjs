@@ -13,12 +13,6 @@ export type Projection<Result, Input = Fields> =
       toModelOutput: (result: Result) => NoInfer<Input> | Promise<NoInfer<Input>>;
     };
 
-export function projectOutput<Result, Raw>(policy: Projection<Result, Raw>) {
-  if (policy.outputSchema === undefined) return policy.toModelOutput;
-  if (typeof policy.toModelOutput !== 'function') throw new TypeError('An action output schema requires toModelOutput');
-  return checkedOutput(policy.outputSchema, policy.toModelOutput);
-}
-
 // Only public values cross this boundary. Validation errors may contain
 // private fields, so never forward diagnostics from the schema.
 export function checkedOutput<A extends unknown[], T>(schema: StandardSchemaV1<unknown, T>, execute: (...args: A) => unknown) {

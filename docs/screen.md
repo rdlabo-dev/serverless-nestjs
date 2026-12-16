@@ -39,26 +39,30 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
 ## Register a catalog once
 
-For multiple portable reads, keep each operation and its settings together.
-Only `shared: true` entries are included in `shared`. All entries are available
-to chat subject to the current grants. A group is an object of defaults.
+Select the reads the host can share with MCP. Register their permissions
+once, apply shared input guards, then format the same reads for the screen.
+Keep screen-only tools such as `previousCount` in the screen map.
 
 ```ts
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { defineReads, formatReply } from '@agent-inside/core';
+import { createToolCatalog, formatReply, formatToolError } from '@agent-inside/core';
+import { guardReads } from '@agent-inside/core/tools';
 import { screenReply } from '@agent-inside/core/structured';
+import { createMcpServer } from '@agent-inside/mcp';
 
-const ledger = { guard: shopGuard, onError: ledgerError };
-const { chat, shared } = defineReads<Services, Reply>()({
-  inventory: {
-    tool: formatReply(inventory, ({ sku, count }) => screenReply(sku + ' has ' + count + ' bottles left.')),
-    ...ledger,
-    shared: true,
+const shared = guardReads(shopGuard, createToolCatalog({
+  inventory: { tool: inventory, permissions: ['inventory.read'] },
+}));
+const agent = createAgentHandler({
+  provider, schema, prepare,
+  tools: {
+    inventory: formatReply(shared.inventory, value =>
+      screenReply(typeof value === 'string' ? value : value.sku + ' has ' + value.count + ' bottles left.')),
+    previousCount,
   },
-  previousCount: { tool: previousCount, enabled: ctx => !!ctx.previous },
+  policies: { previousCount: { enabled: ctx => !!ctx.previous } },
+  onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
 });
-
-const agent = createAgentHandler({ ...chat, provider, schema, prepare });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
 ```
 
@@ -68,12 +72,14 @@ model call. Keep private fields out of the read result even if the chat
 formatter ignores them.
 
 For authenticated MCP use permissioned tools and supply the current grants
-in the chat request's `prepare` result. Use `guard` for shared input checks.
+in the chat request's `prepare` result. Use `guardReads` for shared input checks.
 Use `enabled` only for chat-only entries. Renderers, progress, routing and
-`onError(error, context)` apply to chat only. The MCP adapter receives the
+`onToolError` apply to chat only. The MCP adapter receives the
 original portable result after the same guard. Check that it is safe to share.
 
-For a known recoverable failure, use `onError: { when, report, message }`.
+Pass a map of tool names to `formatToolError`. Each value is either a reply
+function receiving `(error, context)` or a policy with `{ when, report, message }`.
+Failures for tools without a handler propagate.
 Only a synchronous `when(error)` returning true enables the fallback.
 Core calls the optional `report(error, context)` once and formats
 `message(context)` even if reporting fails. Let authorization failures
@@ -113,11 +119,9 @@ reply summary.
 
 ## Share reads without sharing the chat response
 
-With `defineReads`, wrap a portable read in `formatReply` for deterministic text or
-`draftReply` for a reviewed model draft. In either case, `shared: true` exposes
-only the guarded source operation, with its original permissions.
-
-For separate catalogs, use `guardReads` from `@agent-inside/core/tools` to validate a shared field on every path.
+Wrap a portable read in `formatReply` for deterministic text or
+`draftReply` for a reviewed model draft. Use `guardReads` from
+`@agent-inside/core/tools` to validate a shared field on every path.
 The guard receives the authenticated context. The operation receives only its own arguments.
 Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
 
@@ -136,7 +140,7 @@ const chat = {
 A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
 Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
 Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
-Keep permissions on the portable definition and authorize current access on each request.
+Declare permissions in `createToolCatalog` and authorize current access on each request.
 Chat routing (`direct`, `reference`, or `model`) and `enabled` control discovery in chat only.
 Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
 The supplied dialogue stays visible. Filter it by authorized scope before submission.

@@ -14,6 +14,7 @@ import {
 } from '../tools/confirmation.js';
 import type { Runtime } from './conversation.js';
 import type { TurnAccounting } from '../usage/budget.js';
+import { AccessRevoked } from './authorization.js';
 import { finishTurn } from './turn.js';
 
 export function decision(input: InterruptDecision): InterruptDecision {
@@ -270,6 +271,7 @@ export function executionFor(
           const accepted = await handler(command, { context, toolCallId: crypto.randomUUID(), abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
+            if (observation.reauthorize) await observation.reauthorize();
             if (Date.now() >= command.expiresAt) throw new Expired();
           }, () => { observation.receipt = unknownAction; });
           return accepted || undefined;
@@ -284,6 +286,10 @@ export function executionFor(
         if (next.execution) await finishWrite(key, next, next.execution.message, text);
         return signal?.aborted ? fail('cancelled') : done(text);
       } catch (error) {
+        if (error instanceof AccessRevoked) {
+          await save('invalidated');
+          return fail('forbidden');
+        }
         if (error instanceof Expired) {
           await save('expired');
           return fail('thread_conflict');

@@ -1,4 +1,4 @@
-import { tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { tool, createToolCatalog, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -6,21 +6,20 @@ type Services = { inventory: { count(wine: string): number } };
 const inputSchema = z.strictObject({ wine: z.string() });
 const Permission = { InventoryRead: 'inventory.read' } as const;
 const permissions = definePermissions(Permission);
-const protectedTool = permissions.tool;
-const draft = { kind: ToolKind.Proposal, description: 'Draft', inputSchema } as const;
+const draft = tool({ kind: ToolKind.Proposal, description: 'Draft', inputSchema });
 // @ts-expect-error Misspelled application permission.
-protectedTool({ ...draft, permissions: ['inventory.raed'] });
+createToolCatalog({ draft: { tool: draft, permissions: ['inventory.raed' satisfies typeof Permission.InventoryRead] } });
 // @ts-expect-error Protected tools require permissions.
-protectedTool(draft);
+createToolCatalog({ draft: { tool: draft } });
 // @ts-expect-error Empty permission lists cannot grant access.
-protectedTool({ ...draft, permissions: [] });
-const inventory = protectedTool({
+createToolCatalog({ draft: { tool: draft, permissions: [] } });
+const stock = tool({
   kind: ToolKind.Read,
   description: 'Count bottles',
-  permissions: [Permission.InventoryRead],
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
+const { inventory } = createToolCatalog({ inventory: { tool: stock, permissions: [Permission.InventoryRead] } });
 const propose = tool({ kind: ToolKind.Proposal, description: 'Propose', inputSchema });
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools: { inventory, propose } });
 declare const request: Request;
@@ -109,21 +108,8 @@ const personal = createAuth({
 });
 personal.tokens.list({ userId: 'alice', tenantId: 'org', scopeId: 'shop' });
 
-import { createToolCatalog } from '@agent-inside/core/tools';
-const catalog = createToolCatalog<Services, 'read'>({
-  register: [
-    (add) =>
-      add({
-        name: 'lookup',
-        kind: 'read',
-        description: 'Stock',
-        permission: 'read',
-        inputSchema,
-        async execute(input, services) {
-          return services.inventory.count(input.wine);
-        },
-      }),
-  ],
+const entries = { lookup: { tool: stock, permissions: ['read'] } } as const;
+const catalog = createToolCatalog<typeof entries, Services>(entries, {
   visible: () => true,
   async authorize() {},
 });

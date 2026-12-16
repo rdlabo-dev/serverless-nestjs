@@ -1,5 +1,6 @@
+import { createToolCatalog } from '../tools/permissions.js';
 import { defineRead } from '../tools/terminal.js';
-import { tool, definePermissions } from '../tools/registry.js';
+import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
 import { structuredResponse } from '../experimental-structured.js';
 import type { StructuredProvider } from '../structured.js';
@@ -564,8 +565,7 @@ it('uses only portable, host-authorized operations in a structured map', async (
   const { z } = await import('zod');
   const plan = { models, provider: { jev, transport: run } };
   const base = { description: 'Stock', inputSchema: z.object({}) };
-  const permissions = definePermissions({ Read: 'stock.read' });
-  const read = permissions.tool({ ...base, kind: 'read', permissions: ['stock.read'], execute: () => 42 });
+  const { read } = createToolCatalog({ read: { tool: tool({ ...base, kind: 'read', execute: () => 42 }), permissions: ['stock.read'] } });
   // @ts-expect-error The structured host has no authenticated grants.
   expect(() => createStructuredAgent({ ...plan, tools: { read } })).toThrow(/permissions/);
   const execute = vi.fn(() => ({ private: 'hidden' }));

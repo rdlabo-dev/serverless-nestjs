@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { definePermissions, ToolKind, bindTools } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind, bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth } from '../../examples/support/local-auth.mjs';
@@ -16,11 +16,14 @@ test('a scoped MCP token never gains extra operations or retains revoked access'
     context: {}, permissions: current, credentialVersion: 'login', accessVersion: current.join(','),
   }));
   let dispatched = 0;
-  const read = (...permissionsNeeded) => permissions.tool({
-    kind: ToolKind.Read, description: 'Stock', permissions: permissionsNeeded,
+  const read = tool({
+    kind: ToolKind.Read, description: 'Stock',
     inputSchema: z.strictObject({}), execute() { dispatched++; return { stock: 12 }; },
   });
-  const tools = { stock: read('read'), details: read('read', 'detail') };
+  const tools = createToolCatalog({
+    stock: { tool: read, permissions: ['read'] },
+    details: { tool: read, permissions: ['read', 'detail'] },
+  });
   const catalog = bindTools(tools, { auth }).map(({ name, permissions }) => ({ name, permissions }));
   const server = createMcpServer({ name: 'inventory', version: '1', tools, auth });
   for (const scopes of [['read'], ['detail'], ['read', 'detail']]) {
