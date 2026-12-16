@@ -7,6 +7,7 @@ mod evidence;
 mod prompts;
 mod routing;
 mod schema;
+mod snapshot;
 mod tool;
 mod usage;
 use tool::{Call, Kind, Scope, Tool};
@@ -66,6 +67,8 @@ struct Receipt {
     #[serde(default)]
     failure: Value,
     rejection: Option<String>,
+    steer: Option<String>,
+    result_bytes: Option<Vec<usize>>,
     journal: Option<Journal>,
     dialogue: Option<dialogue::Dialogue>,
 }
@@ -110,6 +113,8 @@ pub struct Turn {
     scope: Scope,
     rejected: Vec<Call>,
     completed: Vec<Call>,
+    snapshots: snapshot::Snapshots,
+    dialogue: Option<dialogue::Dialogue>,
 }
 
 fn has_text(text: &str) -> bool {
@@ -151,7 +156,7 @@ impl Turn {
             Scope::Correct(_) => self.rejected.last().map(|call| &call.args),
             _ => None,
         };
-        json!({"generate":{"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
+        json!({"generate":{"view":self.snapshots.view(),"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
             "maxParallelReads":self.max_parallel_reads, "replies":replies, "required":required, "rejectedArguments":rejected}})
     }
 
@@ -289,7 +294,16 @@ impl Turn {
         Ok(self.review(calls, 0, kind))
     }
 
+    #[cfg(test)]
     fn advance(&mut self, input: Value) -> Result<Value, &'static str> {
+        self.advance_measured(input, None)
+    }
+
+    fn advance_measured(
+        &mut self,
+        input: Value,
+        sizes: Option<&[usize]>,
+    ) -> Result<Value, &'static str> {
         // Consume the pending operation before crossing back into the host.
         // A malformed receipt must never reopen a write.
         let phase = std::mem::replace(&mut self.phase, Phase::End);
@@ -331,6 +345,7 @@ impl Turn {
                     self.scope = Scope::Reads;
                 }
                 self.correction = None;
+                self.snapshots.append(&calls, &input, sizes)?;
                 self.completed.extend(calls);
                 self.rejected.clear();
                 self.generate(input)
@@ -390,7 +405,7 @@ impl Turn {
 
     // Only generation may be retried. Reuse the same tier and existing
     // history. The host already appended the last tool result.
-    fn failure(&mut self, mut failure: Value) -> Value {
+    fn failure(&mut self, failure: Value) -> Value {
         let generation = matches!(self.phase, Phase::Generate);
         self.phase = Phase::End;
         if !generation || self.retried || self.remaining == 0 || failure["replaySafe"] != true {
@@ -398,12 +413,11 @@ impl Turn {
         }
         let (key, value) = match failure["reason"].as_str() {
             Some("context_length_exceeded") => {
-                let Some(results) =
-                    evidence::reduce(failure["results"].take(), self.completed.len())
-                else {
+                if !self.snapshots.shrink() {
                     return json!({"stop":"unavailable"});
-                };
-                ("reduced", results)
+                }
+                self.retried = true;
+                return self.generate(Value::Null);
             }
             Some("transient") if failure["retryAfterMs"].is_null() => ("delayMs", json!(100)),
             Some("transient" | "rate_limit") => {
@@ -423,12 +437,47 @@ impl Turn {
         request
     }
 
+    // The host owns the input queue. A correction invalidates pending work,
+    // not usage, the authorized catalog, provider retry limits or step counts.
+    fn steerable(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Generate | Phase::Review(..) | Phase::Answer(..) | Phase::Read(_)
+        )
+    }
+
+    fn redirect(&mut self, text: String) -> Result<Value, &'static str> {
+        if !has_text(&text) || !self.steerable() {
+            return Err("unexpected steering");
+        }
+        self.phase = Phase::End;
+        self.scope = Scope::All;
+        self.required_reply = None;
+        self.correction = None;
+        self.rejected_step = false;
+        self.completed.clear();
+        self.rejected.clear();
+        self.snapshots = Default::default();
+        let mut next = self.generate(Value::Null);
+        if let Some(generate) = next.get_mut("generate") {
+            if let Some(dialogue) = &mut self.dialogue {
+                dialogue.extend(&text);
+                generate["prior"] = json!(dialogue.recent());
+            }
+            generate["redirect"] = json!(text);
+        }
+        Ok(next)
+    }
+
     fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
         }
         if receipt.dialogue.is_some() && !matches!(self.phase, Phase::Start) {
             return Err("unexpected dialogue");
+        }
+        if receipt.result_bytes.is_some() && !matches!(self.phase, Phase::Read(_)) {
+            return Err("unexpected read measurements");
         }
         if let Some(instructions) = receipt.terminal_instructions {
             if !matches!(self.phase, Phase::Start) {
@@ -483,20 +532,32 @@ impl Turn {
 
         // Charge the full response, then gate further work. An approved
         // final answer needs no more work, even when its review hit the cap.
-        let finished = matches!(self.phase, Phase::Answer(..)) && receipt.value == "accept";
+        let finished = receipt.steer.is_none()
+            && matches!(self.phase, Phase::Answer(..))
+            && receipt.value == "accept";
         if !finished && !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
         }
+        // The provider retry gate owns failures. A correction must never
+        // authorize another attempt after an unrecoverable failure.
+        if !receipt.failure.is_null() {
+            if receipt.steer.is_some() {
+                self.phase = Phase::End;
+                return Ok(json!({"stop":"unavailable"}));
+            }
+            return Ok(self.failure(receipt.failure));
+        }
+        if let Some(text) = receipt.steer {
+            return self.redirect(text);
+        }
         if let Some(reason) = receipt.rejection {
             return Ok(self.reject(&reason));
         }
-        if !receipt.failure.is_null() {
-            return Ok(self.failure(receipt.failure));
-        }
-        let mut request = self.advance(receipt.value)?;
+        let mut request = self.advance_measured(receipt.value, receipt.result_bytes.as_deref())?;
         if let (Some(dialogue), Some(generate)) = (receipt.dialogue, request.get_mut("generate")) {
             generate["prior"] = json!(dialogue.recent());
+            self.dialogue = Some(dialogue);
         }
         Ok(request)
     }
@@ -526,6 +587,8 @@ fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         scope: Scope::All,
         rejected: vec![],
         completed: vec![],
+        snapshots: Default::default(),
+        dialogue: None,
     })
 }
 

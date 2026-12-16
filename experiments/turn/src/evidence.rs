@@ -2,8 +2,7 @@ use serde_json::{json, Value};
 
 // Match Core compactResult on the portable JSON representation. Never
 // present a truncated list as a complete result.
-fn compact(value: &Value) -> Option<Value> {
-    let bytes = value.to_string().len();
+pub fn compact(value: &Value, bytes: usize) -> Option<Value> {
     if bytes < 192 {
         return None;
     }
@@ -27,20 +26,4 @@ fn compact(value: &Value) -> Option<Value> {
         }
     }
     Some(notice)
-}
-
-// The binding supplies only results of executed reads, grouped in dispatch order.
-pub fn reduce(mut results: Value, completed: usize) -> Option<Value> {
-    let mut changed = false;
-    let mut seen = 0;
-    for group in results.as_array_mut()? {
-        for value in group.as_array_mut()? {
-            seen += 1;
-            if let Some(smaller) = compact(value) {
-                *value = smaller;
-                changed = true;
-            }
-        }
-    }
-    (changed && seen == completed).then_some(results)
 }

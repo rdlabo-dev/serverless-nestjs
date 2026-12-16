@@ -303,3 +303,54 @@ fn constraints_survive_without_a_native_validator() {
         assert!(!compiled.accepts(&invalid));
     }
 }
+
+#[test]
+fn redirect_discards_pending_approval_without_refunding_tokens() {
+    let mut t = inventory();
+    t.step_json(r#"{"value":null,"maxTokens":10}"#).unwrap();
+    t.step_json(r#"{"value":{"calls":[{"name":"reserve","args":{"sku":"red"}}]},"tokens":4}"#)
+        .unwrap();
+    let next = t
+        .step_json(r#"{"value":"accept","tokens":3,"steer":"Stock only"}"#)
+        .unwrap();
+    let next: Value = serde_json::from_str(&next).unwrap();
+    assert_eq!(next["generate"]["redirect"], "Stock only");
+    let stop = t
+        .step_json(r#"{"value":{"text":"done"},"tokens":3}"#)
+        .unwrap();
+    assert!(stop.contains("budget_exceeded"));
+}
+
+#[test]
+fn restarted_page_hides_only_older_pages_of_its_query() {
+    let mut t = start(
+        5,
+        r#"[{"name":"list","kind":"read","fields":{"cursor":"string","sku":"string"}}]"#,
+    )
+    .unwrap();
+    t.advance(Value::Null).unwrap();
+    let mut next = Value::Null;
+    for (sku, cursor, text, restarted) in [
+        ("red", "", "old", false),
+        ("white", "", "other", false),
+        ("red", "a", "new", true),
+    ] {
+        t.advance(json!({"calls":[{"name":"list","args":{"sku":sku,"cursor":cursor}}]}))
+            .unwrap();
+        t.advance(json!("accept")).unwrap();
+        next = t
+            .advance(json!([{"text":text,"nextCursor":null,"restarted":restarted}]))
+            .unwrap();
+    }
+    assert_eq!(next["generate"]["view"]["hidden"], json!([0]));
+}
+
+#[test]
+fn steering_cannot_reopen_a_terminal_provider_failure() {
+    let mut t = inventory();
+    t.step_json(r#"{"value":null}"#).unwrap();
+    let stop = t
+        .step_json(r#"{"value":null,"failure":{"reason":"authentication"},"steer":"try again"}"#)
+        .unwrap();
+    assert!(stop.contains("unavailable"));
+}

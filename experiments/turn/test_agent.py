@@ -24,7 +24,46 @@ def call(name, **args):
     return {"name": name, "args": args}
 
 
+class Steering(list):
+    def peek(self):
+        return self[0] if self else None
+
+    def ack(self, text):
+        assert self.pop(0) == text
+
+
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_small_exponents_use_python_wire_bytes(self):
+        def stock():
+            return [1e-8] * 2800
+
+        class Provider(Script):
+            def review(self, question, proposal, *, history, **kwargs):
+                if "text" in proposal:
+                    assert history[1]["results"][0]["originalBytes"] == 16801
+                return "accept"
+
+        provider = Provider({"calls": [call("stock")]}, {"text": "incomplete"})
+        await Agent(provider, tools=[stock]).run("stock")
+
+    async def test_correction_at_limits_remains_in_queue(self):
+        for steps, tokens, reason in [(1, 10, "max_steps"), (2, 2, "budget_exceeded")]:
+            queue = Steering()
+
+            class Provider(Script):
+                def review(self, *args, **kwargs):
+                    queue.append("cancel")
+                    return Metered("accept", 1)
+
+            def reserve():
+                self.fail("stale write")
+
+            provider = Provider(Metered({"calls": [call("reserve")]}, 1))
+            agent = Agent(provider, actions=[reserve], approve=lambda *_: self.fail("stale approval"))
+            result = await agent.run("reserve", max_steps=steps, max_tokens=tokens, steering=queue)
+            self.assertEqual(result.finish_reason, reason)
+            self.assertEqual(queue, ["cancel"])
+
     async def test_signature_defaults_do_not_leak_across_shared_argument_dicts(self):
         seen = []
 
@@ -120,6 +159,66 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(provider.reviews, [])
         self.assertEqual(len(approved), 1)
         self.assertEqual(len(written), 1)
+
+    async def test_steering_prevents_stale_approval_and_reselects_history(self):
+        pending, writes = Steering(), []
+
+        def reserve():
+            writes.append(True)
+            return "saved"
+
+        class Provider:
+            def generate(self, question, *, history, **kwargs):
+                if question == "reserve":
+                    assert len(history) == 1
+                    return {"calls": [call("reserve")]}
+                assert question.endswith("cancel")
+                assert not history
+                return {"text": "cancelled"}
+
+            def review(self, question, proposal, **kwargs):
+                if "name" in proposal:
+                    pending.append("x"*16384 + "cancel")
+                return "accept"
+
+        agent = Agent(Provider(), actions=[reserve], approve=lambda *_: True)
+        result = await agent.run("reserve", prior=[("a", "b")],
+                                 steering=pending)
+        self.assertEqual(result.text, "cancelled")
+        self.assertEqual(pending, [])
+        self.assertEqual(writes, [])
+
+    async def test_write_seals_steering_before_approval(self):
+        pending = Steering()
+
+        def reserve():
+            pending.append("new input")
+            return "saved"
+
+        agent = Agent(Script({"calls": [call("reserve")]}), actions=[reserve], approve=lambda *_: True)
+        result = await agent.run("reserve", steering=pending)
+        self.assertEqual(result.text, "saved")
+        self.assertEqual(pending, ["new input"])
+
+    async def test_stale_and_oversized_results_never_reach_review(self):
+        def page(sku: str, cursor: str):
+            if sku == "huge":
+                return "赤"*6000
+            return {"text": "fresh" if cursor else "stale", "restarted": bool(cursor), "nextCursor": None}
+
+        class Provider(Script):
+            def review(self, question, proposal, *, history, **kwargs):
+                if "text" in proposal:
+                    assert "stale" not in str(history)
+                    assert history[0]["proposal"]["calls"] == [call("page", sku="huge", cursor="")]
+                    assert history[1]["results"][0]["originalBytes"] == 18002
+                    assert history[3]["results"][0]["text"] == "fresh"
+                return "accept"
+
+        script = Provider({"calls": [call("page", sku="red", cursor=""), call("page", sku="huge", cursor="")]},
+                          {"calls": [call("page", sku="red", cursor="a")]}, {"text":"fresh"})
+        result = await Agent(script, tools=[page]).run("red")
+        self.assertEqual(result.text, "fresh")
 
     async def test_serial_turn_rejects_a_pair_and_accepts_a_single_retry(self):
         reads = []

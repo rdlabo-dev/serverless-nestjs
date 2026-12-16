@@ -1,4 +1,5 @@
 // Read-only Workers binding for the private turn experiment.
+import { jsonBytes } from '../../packages/core/dist/context/outputs.js';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readChoice } from '@agent-inside/core/experimental/agent';
@@ -59,7 +60,7 @@ function reviewInput(question, messages, request, tool, call) {
   return { state, questions: { review } };
 }
 
-export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected }) {
+export async function direct({ provider, tools, instructions, limits, question, signal, selected, onRejected, steering, prior = [] }) {
   // Wasm coerces steps to u32 and JSON maps non-finite numbers to null.
   // Reject lossy inputs before Rust applies the turn policy.
   if (!Number.isInteger(limits.maxSteps) || limits.maxSteps < 1 || limits.maxSteps > 0xffffffff ||
@@ -68,12 +69,17 @@ export async function direct({ provider, tools, instructions, limits, question, 
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const turn = new Turn(limits.maxSteps, JSON.stringify(catalogFor(tools)));
-  const step = (value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata })));
+  let request;
+  const step = (value, metadata) => {
+    const steer = request?.steerable && !metadata?.failure ? steering?.peek() : undefined;
+    return JSON.parse(turn.step(JSON.stringify({ value, ...metadata, steer })));
+  };
   const receipt = ({ tokens, cost }) => ({ tokens, charge: { cost } });
   const evidence = [];
-  let messages, pending, reduced;
+  let messages, pending, history = [];
   try {
-    let request = step(null, {
+    request = step(null, {
+      dialogue: prior.length ? { question, prior } : undefined,
       terminalInstructions: instructions ?? '', maxTokens: limits.maxTokens, maxParallelReads: limits.maxParallelReads ?? 1,
     });
     for (;;) {
@@ -81,18 +87,28 @@ export async function direct({ provider, tools, instructions, limits, question, 
       if (request.rejection) onRejected?.(request.rejection);
       if (request.generate) {
         const g = request.generate;
+        if (g.redirect) {
+          question += '\n' + g.redirect;
+          steering.ack(g.redirect);
+          evidence.length = 0;
+          pending = undefined;
+        }
+        if (g.prior) history = g.prior.flatMap(([user, assistant]) => [
+          { role: 'user', content: user }, { role: 'assistant', content: assistant },
+        ]);
         if (g.delayMs) await delay(g.delayMs, undefined, { signal });
         const offered = [...(g.replies ? replies : []), ...g.tools.map(name => tools[name])]
           .filter(tool => !g.required || tool.name === g.required);
         messages = g.system.map(content => ({ role: 'system', content }));
+        messages.push(...history);
         const input = [...messages, { role: 'user', content: question }];
-        if (g.reduced) reduced = g.reduced.flat();
         const message = data => ({ role: 'user', content: JSON.stringify(data) });
         if (evidence.length) {
-          const original = message({ evidence });
-          messages.push(original);
-          input.push(reduced ? message({ evidence: evidence.map((row, i) =>
-            i < reduced.length ? { ...row, result: reduced[i] } : row) }) : original);
+          const hidden = new Set(g.view.hidden);
+          const visible = reduced => evidence.flatMap((row, i) => hidden.has(i) ? [] :
+            [{ ...row, result: reduced?.[i] ?? g.view.omitted[i] ?? row.result }]);
+          messages.push(message({ evidence: visible() }));
+          input.push(message({ evidence: visible(g.view.reduced) }));
         }
         if (g.rejectedArguments) {
           const rejected = message({ rejectedArguments: g.rejectedArguments });
@@ -109,7 +125,6 @@ export async function direct({ provider, tools, instructions, limits, question, 
         if (result.status === 'unavailable') {
           request = step(null, { ...receipt(result), failure: {
             reason: result.reason, retryAfterMs: result.retryAfterMs, replaySafe: true,
-            results: result.reason === 'context_length_exceeded' ? [evidence.map(row => row.result)] : undefined,
           } });
           continue;
         }
@@ -129,7 +144,8 @@ export async function direct({ provider, tools, instructions, limits, question, 
           return { name: call.name, args: call.args, result: await tool.read(call, { abortSignal: signal }) };
         }));
         evidence.push(...rows);
-        request = step(rows.map(row => row.result));
+        const results = rows.map(row => row.result);
+        request = step(results, { resultBytes: results.map(jsonBytes) });
       } else {
         return { text: request.complete, errorCode: request.stop, usage: request };
       }

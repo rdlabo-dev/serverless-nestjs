@@ -112,10 +112,10 @@ for (const result of [
     step({ calls: [{ name: 'stock', args: { sku: 'red' } }] });
     step('accept');
     step([result]);
-    const failure = { reason: 'context_length_exceeded', replaySafe: true, results: [[result]] };
+    const failure = { reason: 'context_length_exceeded', replaySafe: true };
     const retry = step(null, { failure });
     const expected = compactResult(result);
-    if (expected) assert.deepEqual(retry.generate.reduced, [[expected]]);
+    if (expected) assert.deepEqual(retry.generate.view.reduced[0], expected);
     else assert.equal(retry.stop, 'unavailable');
   });
 }

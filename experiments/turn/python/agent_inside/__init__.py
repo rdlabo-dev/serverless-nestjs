@@ -34,6 +34,10 @@ class ProviderFailure:
     replay_safe: bool = False
 
 
+def _wire(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
 def _unpack(result):
     metadata = {}
     if isinstance(result, Metered):
@@ -103,6 +107,31 @@ async def _invoke(fn, /, *args, **kwargs):
     return await result if inspect.isawaitable(result) else result
 
 
+def _visible(history, view, *, generation=False):
+    """Apply Rust's indices to adjacent proposal/results pairs in the native transcript."""
+    rows = []
+    hidden = set(view["hidden"])
+    reduced = view["reduced"] if generation else {}
+    offset = 0
+    for row in history:
+        if "results" not in row:
+            rows.append(row)
+            continue
+        proposal = rows.pop()
+        group = row["results"]
+        indices = [i for i in range(len(group)) if offset + i not in hidden]
+        if indices:
+            rows.append({"proposal": {"calls": [proposal["proposal"]["calls"][i] for i in indices]},
+                         "verdicts": [proposal["verdicts"][i] for i in indices]})
+            values = []
+            for i in indices:
+                key = str(offset + i)
+                values.append(reduced.get(key, view["omitted"].get(key, group[i])))
+            rows.append({"results": values})
+        offset += len(group)
+    return deepcopy(rows)
+
+
 class Agent:
     """Register typed reads in tools and writes in actions. Each run owns its turn."""
 
@@ -126,10 +155,10 @@ class Agent:
         ])
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
-                  max_parallel_reads=None) -> Result:
+                  max_parallel_reads=None, steering=None) -> Result:
         turn = Turn(max_steps, self._catalog)
         history = []
-        reduced = {}
+        request = {}
         response, usage = _unpack(routing)
         if max_parallel_reads is not None:
             usage["maxParallelReads"] = max_parallel_reads
@@ -142,31 +171,30 @@ class Agent:
             # even when the preceding callback was synchronous.
             await asyncio.sleep(0)
             receipt = {"value": response, "maxTokens": max_tokens, **usage}
-            request = json.loads(turn.step(json.dumps(receipt, allow_nan=False)))
+            if request.get("steerable") and steering is not None and "failure" not in usage:
+                receipt["steer"] = steering.peek()
+            request = json.loads(turn.step(_wire(receipt)))
             usage, max_tokens = {}, None
             if "generate" in request:
                 data = request["generate"]
+                if "redirect" in data:
+                    question += "\n" + data["redirect"]
+                    steering.ack(data["redirect"])
+                    history.clear()
+                view = data["view"]
                 for user, assistant in data.get("prior", ()):
                     history.append({"user": user, "assistant": assistant})
                 if data.get("delayMs"):
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
-                if "reduced" in data:
-                    indices = (i for i, row in enumerate(history) if "results" in row)
-                    reduced = dict(zip(indices, data["reduced"], strict=True))
-                messages = history.copy()
-                for i, results in reduced.items():
-                    messages[i] = {"results": results}
                 offered = {name: self._tools[name] for name in data["tools"]}
                 response = await _invoke(
                     self._provider.generate, question, tools=deepcopy(offered), system=data["system"],
-                    history=deepcopy(messages), tier=data["tier"],
+                    history=_visible(history, view, generation=True), tier=data["tier"],
                 )
                 response, usage = _unpack(response)
                 if "failure" in usage:
-                    if usage["failure"]["reason"] == "context_length_exceeded":
-                        usage["failure"]["results"] = [row["results"] for row in history if "results" in row]
                     continue
                 if type(response) is not dict or type(response.get("calls", [])) is not list:
                     raise ValueError("Expected a proposal")
@@ -190,7 +218,7 @@ class Agent:
                 proposal = request["review"]
                 response = await _invoke(
                     self._provider.review, question, deepcopy(proposal), rubric=json.loads(request["rubric"]),
-                    tools=deepcopy(self._tools), history=deepcopy(history),
+                    tools=deepcopy(self._tools), history=_visible(history, view),
                 )
                 response, usage = _unpack(response)
                 if "failure" not in usage:
@@ -216,6 +244,8 @@ class Agent:
                 for result in response:
                     if isinstance(result, BaseException):
                         raise result
+                if request.get("steerable"):
+                    usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
             elif "complete" in request:
                 return Result(request["complete"], "completed", request["totalTokens"], request["cost"])
             else:
