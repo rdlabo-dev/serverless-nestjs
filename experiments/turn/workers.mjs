@@ -35,7 +35,7 @@ function fixed(base, model, events, wire) {
           tools: query.tools.map(({ name, description, parameters }) => ({ name, description, parameters })) }));
         const result = await client.transport(query, selected);
         events.push({ stage: 'generate', ...reported(result), status: result.status,
-          rejection: result.rejection ?? result.reason,
+          rejection: result.rejection, failure: result.reason,
           proposals: result.calls?.map(({ name, args }) => ({ name, day: args?.day })) });
         return result;
       },
@@ -54,8 +54,14 @@ function fixed(base, model, events, wire) {
 }
 
 const engines = {
-  core: ({ question, signal, ...options }) => createAgent(options).run(question, { signal }),
-  rust: (options, events) => direct({ ...options, onRejected(reason) { events.at(-1).rejection = reason; } }),
+  core: ({ question, signal, ...options }, onRejected) => createAgent({
+    ...options,
+    onEvent(event) {
+      if (event.type === 'tool.rejected' && event.reason !== 'review_rejected' && event.reason !== 'budget_exceeded')
+        onRejected(event.reason);
+    },
+  }).run(question, { signal }),
+  rust: (options, onRejected) => direct({ ...options, onRejected }),
 };
 
 async function runCase(task, engine, { binding, gateway, model, limits }, wire) {
@@ -69,9 +75,14 @@ async function runCase(task, engine, { binding, gateway, model, limits }, wire) 
   const question = task.context + '\n' + task.question;
   const signal = AbortSignal.timeout(60000);
   const start = performance.now();
+  // Keep one reason per proposal, even if the transport reported it first.
+  function onRejected(reason) {
+    const generation = events.at(-1);
+    if (generation?.stage === 'generate') generation.rejection ??= reason;
+  }
   let text, error;
   try {
-    ({ text, errorCode: error } = await engines[engine]({ question, signal, provider, tools, instructions, limits }, events));
+    ({ text, errorCode: error } = await engines[engine]({ question, signal, provider, tools, instructions, limits }, onRejected));
   } catch (e) {
     if (!binding) throw e;
     error = signal.aborted ? 'timeout' : typeof e === 'string' ? e : e?.code ?? e?.name ?? 'error';
