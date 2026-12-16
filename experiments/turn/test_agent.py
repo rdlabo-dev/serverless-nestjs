@@ -199,6 +199,39 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await agent.run("reserve")
         self.assertEqual(writes, [1])
 
+    async def test_journal_never_redispatches_a_claimed_write(self):
+        def reserve(sku: str):
+            self.fail("unexpected dispatch")
+
+        class Journal:
+            saved = None
+            lookups = 0
+
+            def load(self):
+                return self.saved
+
+            def claim(self, question, call):
+                self.saved = {"question": question, "call": call}
+                return False  # Another request acquired the same key.
+
+            async def reconcile(self, call):
+                self.lookups += 1
+                return {"status": self.outcome}
+
+        journal = Journal()
+        proposal = {"calls": [call("reserve", sku="red")]}
+        agent = Agent(Script(proposal), actions=[reserve], approve=lambda *_: True)
+        self.assertEqual((await agent.run("red", journal=journal)).finish_reason, "thread_conflict")
+        for outcome, expected in [("unknown", "thread_conflict"), ("completed", "thread_conflict"),
+                                  ("not_executed", "not_executed")]:
+            journal.outcome = outcome
+            self.assertEqual((await agent.run("red", journal=journal)).finish_reason, expected)
+        # Removed capability and stale schema cannot expose the receipt.
+        self.assertEqual((await Agent(None).run("red", journal=journal)).finish_reason, "thread_conflict")
+        journal.saved["call"]["args"] = {"sku": 42}
+        self.assertEqual((await agent.run("red", journal=journal)).finish_reason, "thread_conflict")
+        self.assertEqual(journal.lookups, 3)
+
     async def test_argument_correction_cannot_switch_to_a_write(self):
         def stock(sku: str):
             self.fail("rejected read")
