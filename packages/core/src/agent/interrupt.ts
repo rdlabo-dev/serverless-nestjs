@@ -1,4 +1,4 @@
-import { reviewDisplay } from '../tools/preview.js';
+import { reviewDisplay, validatePreview } from '../tools/preview.js';
 import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint, matchesTokenScope } from '../conversation/checkpoint.js';
@@ -196,6 +196,7 @@ export function executionFor(
           ...(delegated(name) && { delegated: true }),
           ...(policy && { budgetScope: policy.scope }),
           ...(!journal && tokenScope !== undefined && { tokenScope }),
+          previewVersion: 1,
           resourceVersion: encode(confirmation),
           name,
           input,
@@ -279,6 +280,16 @@ export function executionFor(
         (!matchesCheckpoint(checkpoints, state.execution, budgetScope) || state.execution.write)
       )
         return fail('thread_conflict');
+      // Earlier approvals stored an opaque revision here. Detect those
+      // before admission so the original worker can still resume the turn.
+      let preview;
+      try {
+        preview = validatePreview(JSON.parse(command.resourceVersion));
+      } catch {
+        if (command.previewVersion === undefined) return fail('thread_conflict');
+        await save('invalidated');
+        return fail('forbidden');
+      }
       const handler = handlers.get(command.name);
       if (!handler || !matches(command) || (allowed && !allowed.includes(command.name))) {
         await save('invalidated');
@@ -291,7 +302,7 @@ export function executionFor(
       try {
         const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
           observation.receipt = unexecutedAction;
-          const accepted = await handler(command, { context, toolCallId: crypto.randomUUID(), abortSignal: signal }, async () => {
+          const accepted = await handler({ ...command, preview }, { context, toolCallId: crypto.randomUUID(), abortSignal: signal }, async () => {
             if (Date.now() >= command.expiresAt) throw new Expired();
             await save('claimed');
             if (observation.reauthorize) await observation.reauthorize();
@@ -329,7 +340,7 @@ export function executionFor(
           };
           await store.save(key, {
             ...state,
-            interrupt: { ...command, ...interrupt, resourceVersion: encode(error.preview) },
+            interrupt: { ...command, ...interrupt, previewVersion: 1, resourceVersion: encode(error.preview) },
           });
           return finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { interrupt: { ...interrupt, ...displayPreview(error.preview) } });
         }
