@@ -166,11 +166,21 @@ class Agent:
             turn.watch()
 
         async def publish(events):
+            # Rust already committed the event sequence. Drain the batch before
+            # propagating cancellation, including a queued terminal event.
+            cancelled = None
             for event in events:
                 try:
                     await _invoke(on_event, event)
+                except asyncio.CancelledError as error:
+                    cancelled = error
                 except Exception:
                     pass  # Diagnostic observers cannot change dispatch.
+            if cancelled is not None:
+                raise cancelled
+            if events:
+                # A synchronous observer can also cancel the current task.
+                await asyncio.sleep(0)
 
         if callable(routing) and (max_tokens == 0 or max_steps == 0):
             routing = None
