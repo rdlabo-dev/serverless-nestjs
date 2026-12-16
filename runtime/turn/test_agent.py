@@ -428,6 +428,18 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         denied = await Agent(None).run("again", budget=account, routing=lambda: self.fail("over budget"))
         self.assertEqual(denied.finish_reason, "budget_exceeded")
 
+    async def test_close_reports_settlement_failure(self):
+        class Store(Account):
+            def update(self, change):
+                if self.snapshot is not None:
+                    raise RuntimeError("settlement failed")
+                return super().update(change)
+
+        stream = Agent(Script({"text": "done"})).stream("ready", budget=Store())
+        await anext(stream)
+        with self.assertRaisesRegex(RuntimeError, "settlement failed"):
+            await stream.aclose()
+
     async def test_close_waits_for_async_settlement(self):
         settling, release = asyncio.Event(), asyncio.Event()
 

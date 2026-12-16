@@ -193,14 +193,14 @@ class Agent:
             yield {**(event or {"type": "run.completed", "sequence": 1}),
                    "run_id": result.run_id, "status": result.status, "result": result}
         finally:
-            if not task.done():
-                task.cancel()
+            task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            if not task.cancelled():
+                task.result()  # Surface settlement failures on early close.
 
     async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
                   max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result:
-        if run_id is None:
-            run_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4()) if run_id is None else run_id
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("Expected a run ID")
         limits = {"maxSteps": max_steps, "maxTokens": max_tokens, "maxParallelReads": max_parallel_reads}
