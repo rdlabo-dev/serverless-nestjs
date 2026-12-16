@@ -11,8 +11,10 @@ Give a tool an optional `title` for people. Use `event.title ?? event.name` on
 `tool.started` and `tool.completed`. Show `interrupt.title` when present above
 the approval summary, changes and warnings. Keep using the map key for
 calls and permissions. MCP clients receive the same title in `tools/list`.
-Update Core clients before enabling titles on actions that require approval.
-Older clients reject the extra `title` field in approval interrupts.
+Upgrade clients before sending new approvals. The 0.1.0 client silently
+drops `changes`, `warnings` and `title`. Even without a title, keep old
+clients on the old route until the screen shows the full decision.
+See [upgrade order](tool-migration.md#upgrade-order-from-010).
 
 For a normal conversation with the protected `stock` tool below, pass `auth` to
 `createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.

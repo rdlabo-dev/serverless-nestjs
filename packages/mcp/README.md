@@ -79,7 +79,7 @@ app.all('/mcp', requireMcpAuth, (c) => {
   content plus JSON text. See [wire behavior](#wire-behavior) for other values and compatibility.
 - Set `approval` on every `ToolKind.Action`. Supply a read-only `preview` when approval
   is required or depends on the input. Without a matching [host approval](#host-approval),
-  required actions return `confirmation_required`. The server adds no preview tool.
+  required actions return `confirmation_required`. A preview callback alone publishes no read.
   Successful writes return `completed`
   and only fields selected by `toModelOutput`.
   `ToolKind.Proposal` returns `proposed` without executing a write.
@@ -378,8 +378,11 @@ See the [breaking changes and migration guide](https://github.com/rdlabo-dev/age
 
 ### Explore a change
 
-For a question, derive `quote: previewOf(update)` from the same action
-using `@agent-inside/core/tools`. Give the caller access only to quote.
+For a shared catalog, add `preview: { permissions: ['booking.view'] }`
+to the `update` registration to expose `preview_update` separately.
+For a custom name or a standalone read, derive `quote: previewOf(update)`
+from the same action using `@agent-inside/core/tools`.
+Give a viewer access only to the read.
 It is a normal read with input and output schemas and a text fallback.
 A client needs no custom mode or extension. The app must authorize access
 to all displayed fields. Never put private identifiers in the summary.

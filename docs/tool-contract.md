@@ -33,8 +33,13 @@ Each change has before, after or both, with JSON values. Reject lossy JSON,
 nonfinite numbers and oversized previews. The limit is 16 KiB of
 compact UTF-8 JSON per preview. Preview data never replaces execution input.
 
-Keep preview metadata out of the tool schema. When a model decision is
-requested, send only the relevant summary, changes and warnings. A model
+Keep approval evidence and the internal revision out of model inputs and
+external tool results. A catalog preview grant or an explicit `previewOf`
+read exposes a display schema and returns only summary, changes and
+warnings. The host must authorize disclosure of every nested field.
+A forecast never consumes approval or calls the action handler. The
+application must keep its preview callback free of side effects.
+When requesting a model decision, send only the relevant display fields. A model
 decision to continue cannot satisfy human approval.
 
 Bind approval to principal, tenant, tool name, contract version, normalized
@@ -59,6 +64,13 @@ means outcome_unknown. Reconcile with the business system before retrying.
 An unresolved operation stays unknown. A confirmed success remains successful
 even if output validation, projection or delivery fails. Never replay the
 write to repair its presentation.
+
+In TypeScript, after a standalone or MCP dispatch throws, a configured
+`reconcile` can check the original business key in the same request.
+A disconnect can prevent this check. For a later request, store the key
+and outcome durably and authorize any status lookup. Python versioned
+actions use the [host journal](python.md#versioned-writes).
+The two bindings do not exchange pending records.
 
 ## Conformance status
 

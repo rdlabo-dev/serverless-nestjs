@@ -71,35 +71,41 @@ The managed assistant keeps a compact index of the full conversation and a separ
 ## The turn loop
 
 A conversational run produces one **turn**. Each answer-model sample is a **step**.
-The runtime uses a decision function (Jev) to classify questions and review
-proposals. With one effective model and no extra routing questions, the
+For direct connections, the main connection handles classification.
+An independent `reviewer` checks proposals when configured. Otherwise the
+main connection also handles review. With one effective model, no explicit
+classifier and no extra routing questions, the
 [built-in direct connection](providers/chat-completions.md#choose-a-reviewer)
 can skip difficulty classification. It still reviews the proposed answer.
 Model-based checks consume tokens without using generation steps.
 
-The diagram follows a single local call. A reviewer checks whether the call
-fits the request. Your app enforces access and any required human approval.
+The [Rust driver](../runtime/turn/src/driver.rs) directs the turn. The
+[TypeScript binding](../packages/core/src/loop/turn.ts) calls the model,
+validators and tools. This diagram covers in-app chat with local tools.
+MCP clients control their own loop. Your app enforces access and human
+approval in both cases.
 
 ```mermaid
 flowchart TD
   A["Restore recent history and bounded evidence"] --> B["Classify if needed"]
-  B --> C["Sample the chosen model"]
+  B --> S["Select an eligible model"]
+  S --> C["Sample at the current tier"]
   C --> D{"Proposal"}
-  D -->|Tool calls| E{"One offered call with valid input?"}
+  D -->|Tool calls| E{"One valid offered call or an allowed batch of reads?"}
   E -->|No| X["Record rejection"]
-  E -->|Yes| F{"Does the call fit the request?"}
+  E -->|Yes| F{"Did review accept every call?"}
   F -->|No| X
   F -->|Yes| G["Check access and apply the confirmation policy"]
   G -->|Rejected| X
-  G -->|Read| H["Feed back result at the same tier"]
+  G -->|Reads including previews| H["Feed back results in proposal order"]
   G -->|Action or proposal| T["Return the host reply, status or confirmation request"]
-  D -->|Text| I{"Does the answer pass review?"}
+  D -->|Answer| I{"Does the answer pass review?"}
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
   X --> J{"What needs repair?"}
   J -->|Missing detail or limitation| Q["Ask or explain without executing"]
   J -->|Arguments or lookup| P["Repair within authorized scope at the same tier"]
-  J -->|Invalid output or faulty reasoning| M["Promote up to advanced"]
+  J -->|Invalid output or faulty reasoning| M["Promote if a higher tier is available"]
   J -->|Missing review or repeated rejected arguments| L
   H --> K{"Step remaining?"}
   Q --> K
@@ -111,14 +117,15 @@ flowchart TD
 ```
 
 - **Start cheap when justified.** When classifying, the routine tier requires
-  confidence of at least 0.8. An uncertain or missing verdict selects reasoning. An
-  explicit advanced decision wins. Jev receives recent text for follow-ups
+  confidence of at least 0.8 by default. An uncertain or missing verdict sets
+  a reasoning minimum. An explicit advanced decision wins. The classifier receives recent text for follow-ups
   (up to six messages and 512 UTF-16 code units per message). Wording alone never forces a
   tier. An optional `reasoningSignal(question, hasPriorContext)` can impose
   an application-specific minimum.
-- **Check before executing.** Two local proposals run zero tools.
-  The runtime checks availability and registered validators before asking
-  Jev to review the action. Only an explicit accept proceeds. The provider
+- **Check before executing.** The default is one local call. With
+  [parallel reads](execution.md#parallel-reads), the runtime validates the
+  entire batch and reviews each read separately before starting any.
+  Mixed read/write batches are rejected. The provider
   may already have run server-side tools. Their results are replayed.
 - **Keep progress.** A successful read, corrected argument, new lookup,
   clarification or explanation stays at the current tier. Invalid model
@@ -134,7 +141,7 @@ flowchart TD
   the turn. Returning `undefined` rejects the call, so do that before any
   side effects. The host must authorize operations and make writes idempotent.
 
-Jev receives the question, recent messages and prior-context flag for classification.
+The classifier receives the question, recent messages and prior-context flag.
 Review sends model-visible messages, including tool results, and the
 proposal. Only supply data authorized for both services. The tool's
 `retain` and `references` hooks affect later history. They do not redact

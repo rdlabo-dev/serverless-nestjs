@@ -8,7 +8,9 @@ show their library.
 
 Define your functions as tools once. Use them in an in-app assistant,
 share selected tools over MCP, or do both. Your app decides what each
-person can see and do.
+person can see and do. For a change, let people ask “What would happen?”
+and review the consequences before they commit. The app checks the
+current terms and records the write.
 
 **[Try it without an API key](#try-it-offline)** · [Build an in-app agent](#first-conversation) · [Connect MCP only](packages/mcp/README.md#connect-a-route) · [Python](#python)
 
@@ -31,7 +33,7 @@ Mia | Chat: Midnight Train | MCP: Midnight Train
 Leo | Chat: Paper Planes | MCP: Paper Planes
 ```
 
-Change Mia’s song and run it again. Only her answers change. The app picks
+Both paths use the same `lastSaved` tool. Change Mia’s song and run it again. Only her answers change. The app picks
 the library from the session. The tool takes no user ID.
 
 **Try it in your app.** Pick a question people already open your app to answer.
@@ -43,6 +45,11 @@ ask “Which words did I miss yesterday?” Start with the function behind that 
 ## First conversation
 
 ### JavaScript and TypeScript
+
+These examples target 0.2.0. Until it is published, use the
+[offline example](#try-it-offline) from the checkout. For an existing
+0.1.0 deployment, [upgrade clients and drain pending writes](docs/tool-migration.md)
+before switching servers.
 
 For a live model, try a two-turn conversation with sample inventory data.
 The first question needs a lookup. The second uses the answer in the same conversation.
@@ -162,8 +169,9 @@ const tools = createToolCatalog({
 A viewer can ask what would change through `preview_reserve`. Someone
 with both grants can request a reservation directly. The framework
 explains the available choices to the model. The app still checks
-access, shows the current terms and confirms the write. Omit the read
-grant if the preview is private.
+access, shows the current terms and collects approval. The booking service
+must check the approved version and deduplicate the write by its business
+key. Omit the catalog's `preview` property if the display must stay private.
 
 The scripted demo uses a standalone read for the question, then a
 separate approval flow. “Preview only. Reserved bottles: 0 → 1” leaves
@@ -191,10 +199,13 @@ See [what callers may see](docs/tools.md#ask-what-would-change) and
 - [Connect a provider](docs/providers/README.md) and [stream progress](docs/api.md#streaming).
 - [Keep conversation history](docs/context.md) and [restrict tools per user](docs/http.md#per-user-tool-permissions).
 - [Require approval for writes](docs/confirmation.md) and [set spending limits](docs/usage.md).
-- [Inspect the decision loop](docs/architecture.md) and [test recovery](docs/execution.md).
+- [Inspect the decision loop](docs/architecture.md#the-turn-loop) and [test recovery](docs/execution.md).
 
-Model review can miss mistakes. Enforce permissions and validate business
-rules in your own services, including when an approved write is committed.
+In chat, the model proposes a call, the runtime validates it and a reviewer
+checks it against the request. A read feeds the next step. A published preview
+is a read. An explicit change request can go straight to the action, which
+handles any required confirmation. MCP clients run their own loop. In both paths your
+service must check permissions and business rules at commit time.
 
 Core bundles the [shared Rust runtime](runtime/turn/) as WebAssembly.
 Swift and Kotlin exercise it in desktop replay tests. Mobile SDKs and a Capacitor
