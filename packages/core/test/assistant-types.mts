@@ -50,7 +50,8 @@ workersProvider(workers, 'gw');
 workersProvider(classifier, 'gw');
 
 import { ToolKind } from '@agent-inside/core';
-import { tool as operation, type ModelProvider } from '@agent-inside/core/ai-sdk';
+import type { ModelProvider } from '@agent-inside/core/ai-sdk';
+import { tool as operation } from '@agent-inside/core';
 import { tool as sdkTool } from 'ai';
 declare const connection: ModelProvider;
 const check = operation({
@@ -61,7 +62,9 @@ const check = operation({
 });
 const note = operation({ kind: ToolKind.Proposal, description: 'Note', inputSchema: base.inputSchema });
 const legacy = sdkTool({ inputSchema: base.inputSchema, execute: ({ sku }) => sku });
-const registry = { check, note, legacy };
+// @ts-expect-error Executable SDK tools cannot be registered through the SDK model adapter.
+connect({ provider: connection, tools: { legacy } });
+const registry = { check, note };
 connect({ provider: connection, tools: registry });
 connect({ provider: preset, tools: registry });
 connect({ provider: vercelGateway('test'), tools: registry, models: { routine: 'openai/gpt-4.1' } }).startThread();
@@ -356,11 +359,11 @@ const misplacedData = { provider: preset, ephemeral: { screen: 'home' } };
 connect(misplacedData);
 connect({ provider: preset }).run('check', { ephemeral: { selected: [1, 'id'] } });
 
-const mixedServices = connect({ provider: connection, tools: { scopedStock, legacy } });
-mixedServices.run(req, { ...scopeOptions, allowedTools: ['legacy', 'scopedStock'] });
+const mixedServices = connect({ provider: connection, tools: { scopedStock, check } });
+mixedServices.run(req, { ...scopeOptions, allowedTools: ['check', 'scopedStock'] });
 // @ts-expect-error Portable entries still require their context in a mixed catalog.
 mixedServices.run(req);
-// @ts-expect-error SDK entries do not widen the catalog to arbitrary names.
+// @ts-expect-error Read entries do not widen the catalog to arbitrary names.
 mixedServices.run(req, { ...scopeOptions, allowedTools: ['other'] });
 // @ts-expect-error Direct providers cannot run SDK tools.
 connect({ provider: direct, tools: { scopedStock, legacy } });
@@ -534,7 +537,7 @@ portableOperation({ ...pageConfig, kind: 'action', approve: () => true, execute:
 // @ts-expect-error A proposal cannot be paged.
 registerTools({ stock: { tool: portable({ ...pageConfig, kind: 'proposal' }), permissions: ['read'] } });
 
-import { tool as sdkDefinition } from '@agent-inside/core/ai-sdk';
+import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
 sdkDefinition({ ...pageConfig, execute: () => 1 });
 

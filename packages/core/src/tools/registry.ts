@@ -1,4 +1,4 @@
-import { checkedOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
+import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
@@ -176,11 +176,11 @@ export type PortableTools = Record<string, ToolOperation<never>>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
-type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = unknown, K extends ToolKind = ToolKind> =
-  Extract<Operation<S, Result, C>, { kind: K }> &
+type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
+  Extract<Operation<S, Result, C, FinalOutput<Result>>, { kind: K }> &
   Extract<
     | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
-    | ({ kind: 'action'; paginate?: never } & Projection<Result, Raw>)
+    | ({ kind: 'action'; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
     | { kind: 'proposal'; paginate?: never; outputSchema?: never },
     { kind: K }
   > & {
@@ -193,10 +193,10 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = Result, Raw = u
   };
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
   options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate?: false; permissions?: never },
 ): PortableRead<C extends object ? C : object, Output, false, S>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = Result, Raw = unknown>(
+export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
   options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate: boolean; permissions?: never },
 ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
@@ -209,12 +209,17 @@ export function tool(options: object): unknown {
   checkNoPermissions(options);
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   // Resolve getters once so the policy checked here is also the one dispatched.
-  const definition = { ...options };
+  const definition = { ...options } as Explicit<ToolInput, unknown>;
   for (const key of [bind, 'name', 'paginate', 'outputSchema', 'approve', 'needsApproval', 'constraints', 'reconcile']) {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
   }
-  return register(definition as Explicit<ToolInput, unknown>);
+  const { execute } = definition;
+  if (typeof execute === 'function') {
+    definition.execute = (input: object, request: ToolContext<unknown>) =>
+      finalOutput(execute(input, request), request.abortSignal);
+  }
+  return register(definition);
 }
 
 function register(options: Explicit<ToolInput, unknown>, needed?: readonly string[]): ToolOperation {
@@ -337,7 +342,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         const context = {
-          experimental_context: options.context,
+          context: options.context,
           [actionStart]: () => observe(() => options.onActionStart?.()),
           abortSignal: options.abortSignal,
           progress: options.progress,

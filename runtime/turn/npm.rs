@@ -76,9 +76,6 @@ binding! {
     fn scope() -> Scope;
     fn required() -> bool;
     fn select() -> bool;
-    fn propose_legacy(key: u32) -> bool;
-    fn dispatched() -> ();
-    fn seal() -> bool;
     fn redirect() -> ();
     fn generation() -> u32;
     fn outcome() -> Outcome;

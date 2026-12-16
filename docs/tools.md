@@ -3,7 +3,7 @@
 [Developer guide](README.md)
 
 For a normal conversation with the protected `stock` tool below, pass `auth` to
-`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads or existing SDK tools when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../packages/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
@@ -61,7 +61,7 @@ Evidence cannot be serialized as a tool result.
 
 Return current server permissions from `prepare` for protected portable reads.
 Every declared permission is required before routing. Omitting permissions selects
-only unmarked portable reads. An empty list hides all portable reads. SDK tools still require their own `policies.enabled` to restrict access.
+only unmarked portable reads. An empty list hides all portable reads.
 Portable actions and proposals cannot run on this read-only path.
 
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
@@ -148,16 +148,12 @@ Adapters must authenticate callers and select authorized tools themselves.
 For Streamable HTTP, pass the same map to [createMcpServer](../packages/mcp/README.md).
 The MCP adapter leaves model execution and accounting to the external client.
 
-For existing AI SDK tools and screen helpers use `@agent-inside/core/ai-sdk`.
-The adapter sends the model a schema and keeps the handler in the app.
-It validates the proposed arguments once before review. A plain SDK handler
-can have side effects. Register a lookup with
-`tool({ kind: ToolKind.Read, ... })` from `@agent-inside/core` to make it
-eligible for parallel reads.
+Use `tool` from `@agent-inside/core` to define every local operation. The
+AI SDK adapter handles model calls and schema conversion. Core validates
+the proposed arguments and keeps execution in the host. Choose an
+[action](conversations.md#actions-and-existing-tools) for writes.
 
-A local SDK tool that requires approval stays display-only. For a write, move
-the permission and consent checks into an [action](conversations.md#actions-and-existing-tools)
-with `approve` and `execute`. Provider-hosted tools such as web search can
+Provider-hosted tools such as web search can
 run remotely. Only send the provider capabilities the caller may use.
 Registration rejects provider tools with an SDK approval requirement
 because the app cannot enforce that check before remote execution.

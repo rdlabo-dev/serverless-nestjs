@@ -137,24 +137,22 @@ If the server detects a mismatch first, return the 404, clear that session's
 stale ID and let the user start a new chat with their next message. Never
 replay a possible write automatically. Keep the same billing account.
 
-## Pass private context to an AI SDK tool
+## Pass private context to a read
 
 ```ts
-import { tool } from '@agent-inside/core/ai-sdk';
-import { toolContext } from '@agent-inside/core/ai-sdk';
+import { tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Services = { inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
+  kind: 'read',
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
-  execute: ({ sku }, options) => toolContext<Services>(options).inventory.count(sku),
+  execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
 });
 ```
 
-On AI SDK connections you can substitute the above SDK tool in the same
-server example. The runtime passes `context` through `experimental_context`.
-Use a declared `ToolKind` for portable tools and typed context inference.
+The host supplies the same private context on every supported provider.
 
 ## Store a managed conversation
 

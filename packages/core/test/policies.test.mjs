@@ -1,9 +1,10 @@
 import { bindOperation } from '../dist/tools/define.js';
-import { fromAiSdkTool } from '@agent-inside/core/ai-sdk';
+import { tool as sdkTool } from 'ai';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { createModelAssistant, runTurn } from '@agent-inside/core/experimental/agent';
 import { createStructuredAgent } from '@agent-inside/core/structured';
 import { handleAssistant } from '@agent-inside/core/experimental/structured';
@@ -26,7 +27,7 @@ test('model sessions reject unbound action policies in every catalog shape', () 
     { tools: { reserve: { tool: raw } } },
     { sdkTools: { reserve: raw } },
     { tools: [{ ...raw, name: 'reserve', parameters: {} }] },
-    { tools: { reserve: tool(raw) } },
+    { tools: { reserve: { tool: tool(raw) } } },
     { tools: { reserve: { tool: { inputSchema: raw.inputSchema, execute: unexpected }, needsApproval: true } } },
   ])
     assert.throws(() => createModelAssistant({ infer: unexpected, ...options }), TypeError);
@@ -78,30 +79,29 @@ test('invalid grants fail before routing, valid denials preserve the response', 
   assert.equal(turn.finishReason, 'budget_exceeded');
 });
 
-test('named session tools run reads and enforce action approval', async () => {
-  let reads = 0,
-    approvals = 0,
-    writes = 0;
-  const tools = [
-    bindOperation({ kind: 'read', name: 'stock', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads }),
-    bindOperation({
+for (const mode of ['named', 'portable']) {
+  test(mode + ' session tools run reads and enforce action approval', async () => {
+    let reads = 0, approvals = 0, writes = 0;
+    const stock = { kind: 'read', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads };
+    const reserve = {
       ...raw,
-      name: 'reserve',
       approve: () => {
         approvals++;
         return false;
       },
       execute: () => ++writes,
-    }),
-  ];
-  const infer = async ({ step }) =>
-    step < 2
-      ? { status: 'calls', tokens: 1, calls: [{ name: tools[step].name, args: {} }] }
-      : { status: 'answer', tokens: 1, answer: 'done' };
-  await createModelAssistant({ tools, infer }).open().send('reserve');
-  assert.deepEqual({ reads, approvals, writes }, { reads: 1, approvals: 1, writes: 0 });
-  await assert.rejects(fromAiSdkTool('reserve', raw), /tool/i);
-});
+    };
+    const tools = mode === 'named'
+      ? [bindOperation({ ...stock, name: 'stock' }), bindOperation({ ...reserve, name: 'reserve' })]
+      : { stock: tool(stock), reserve: tool(reserve) };
+    const infer = async ({ step }) =>
+      step < 2
+        ? { status: 'calls', tokens: 1, calls: [{ name: ['stock', 'reserve'][step], args: {} }] }
+        : { status: 'answer', tokens: 1, answer: 'done' };
+    await createModelAssistant({ tools, infer }).open().send('reserve');
+    assert.deepEqual({ reads, approvals, writes }, { reads: 1, approvals: 1, writes: 0 });
+  });
+}
 
 test('only explicit admission allows an HTTP request to prepare a turn', async () => {
   for (const allowed of [false, 'false', undefined, true]) {
@@ -147,13 +147,11 @@ test('approval metadata cannot be discarded by a dynamic step or an SDK wrapper'
     /tool/i,
   );
   let writes = 0;
-  const sdk = tool({ inputSchema: raw.inputSchema, needsApproval: true, execute: () => ++writes });
-  const infer = async ({ step }) =>
-    step === 0
-      ? { status: 'calls', tokens: 1, calls: [{ name: 'reserve', args: {} }] }
-      : { status: 'answer', tokens: 1, answer: 'done' };
-  for (const reserve of [sdk, { tool: sdk }]) {
-    await createModelAssistant({ infer, tools: { reserve } }).open().send('reserve');
-    assert.equal(writes, 0);
+  for (const needsApproval of [true, false, undefined]) {
+    const sdk = sdkTool({ inputSchema: raw.inputSchema, needsApproval, execute: () => ++writes });
+    for (const reserve of [sdk, { tool: sdk }]) {
+      assert.throws(() => createModelAssistant({ infer: unexpected, tools: { reserve } }), TypeError);
+      assert.equal(writes, 0);
+    }
   }
 });

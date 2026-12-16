@@ -1,7 +1,9 @@
 import { threadSnapshot } from '../context/snapshot.js';
 import { threadKey } from '../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { createAgent, tool } from '../ai-sdk.js';
+import { createAgent } from '../ai-sdk.js';
+import { tool } from '../index.js';
+import { tool as sdkTool } from 'ai';
 
 import { MockLanguageModelV3 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
@@ -49,7 +51,7 @@ function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string
     });
   const models = { routine: model('small'), reasoning: model('medium'), advanced: model('large') };
   const read = vi.fn(async ({ sku }: { sku: string }) => ({ sku, count: 12 }));
-  const tools = { stock: tool({ inputSchema: z.strictObject({ sku: z.string() }), execute: read }) };
+  const tools = { stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.strictObject({ sku: z.string() }), execute: read }) };
   const decide: JevDecision = vi.fn(async ({ questions }) => {
     const key = questions.difficulty ? 'difficulty' : 'review';
     const choice = key === 'difficulty' ? 'routine' : (verdicts.shift() ?? 'accept');
@@ -83,7 +85,7 @@ it('blocks wrong arguments, promotes, and repairs an unsupported answer without 
   expect(h.seen).toEqual(['small', 'medium', 'medium', 'large']);
   expect(h.read).toHaveBeenCalledOnce();
   expect(h.read).toHaveBeenCalledWith({ sku: 'red' }, expect.anything());
-  expect(h.offered).toEqual([1, 1, 1, 0]);
+  expect(h.offered).toEqual([1, 1, 1, 1]);
   expect(result.usage.totalTokens).toBe(38);
   expect(result.usage.cost).toBeCloseTo(0.00504, 9);
 
@@ -525,7 +527,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
   expect((await reserve.mock.results[0]!.value).settle).toHaveBeenCalledWith(result.usage);
 });
 
-it('mixes SDK tools and catalog reads while restricting an evidence retry to authorized reads', async () => {
+it('mixes hosted tools and portable reads while restricting an evidence retry to authorized reads', async () => {
   const { tool: portable } = await import('../tools/registry.js');
   const h = setup(['guessed', [call('red')], 'verified'], ['lookup', 'accept', 'accept']);
   const other = vi.fn(async () => 1);
@@ -539,7 +541,7 @@ it('mixes SDK tools and catalog reads while restricting an evidence retry to aut
         inputSchema: z.strictObject({ sku: z.string() }),
         execute: h.read,
       }),
-      other: tool({ inputSchema: z.strictObject({}), execute: other }),
+      other: { type: 'provider', id: 'sample.other', args: {}, inputSchema: z.strictObject({}), execute: other },
     },
   });
   const result = await assistant.ask('stock?');
@@ -769,11 +771,12 @@ it.each(['direct', 'sdk'])('stops %s when a required lookup has no authorized re
   expect(h.decide).toHaveBeenCalledTimes(2);
 });
 
-it('does not treat a raw SDK tool as an authorized lookup', async () => {
-  const h = setup([[call('red')], 'guessed'], ['lookup', 'accept']);
-  const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('stock?');
-  expect(result.errorCode).toBe('exhausted');
-  expect(h.seen).toEqual(['small']);
+it('rejects a raw SDK tool before any classification or billing', () => {
+  const h = setup([]);
+  const stock = sdkTool({ inputSchema: z.strictObject({ sku: z.string() }), execute: h.read });
+  // @ts-expect-error Application tools must be defined by Core.
+  expect(() => createAgent({ models: h.models, jev: h.decide, tools: { stock } })).toThrow(/tool/i);
+  expect(h.decide).not.toHaveBeenCalled();
   expect(h.read).not.toHaveBeenCalled();
 });
 
@@ -808,13 +811,13 @@ it('keeps a blocked action unavailable while revising the refusal', async () => 
   expect(write).not.toHaveBeenCalled();
 });
 
-it('repairs one SDK call without promoting or replaying it after success', async () => {
+it('repairs one portable read without promoting or replaying it after success', async () => {
   const h = setup([[call('white')], [call('red', 'b')], '12'], ['arguments', 'accept', 'accept']);
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('red stock');
   expect(result.reply).toBe('12');
   expect(h.read).toHaveBeenCalledOnce();
   expect(h.read).toHaveBeenCalledWith({ sku: 'red' }, expect.anything());
-  expect(h.offered).toEqual([1, 1, 0]);
+  expect(h.offered).toEqual([1, 1, 1]);
   expect(h.seen).toEqual(['small', 'small', 'small']);
 });
 
@@ -850,39 +853,17 @@ it('settles missing reviews without saving fallback text across HTTP and threads
   expect(settle).toHaveBeenCalledWith(expect.objectContaining({ totalTokens: 7 }));
 });
 
-it.each(['catalog', 'wrapped', 'explicit read', 'tools'])(
+it.each(['wrapped', 'read'])(
   'reviews the advertised %s tool description only on calls',
   async (form) => {
-    const { tool: portable } = await import('../tools/registry.js');
     const h = setup([[call('red')], '12']);
     const description = 'Read available inventory';
-    const stock = { ...h.tools.stock, description };
-    const registry =
-      form === 'catalog'
-        ? {
-            tools: {
-              stock: portable({
-                kind: 'read',
-                description,
-                inputSchema: z.strictObject({ sku: z.string() }),
-                execute: h.read,
-              }),
-            },
-          }
-        : form === 'wrapped'
-          ? { tools: { stock: { tool: stock } } }
-          : form === 'explicit read'
-            ? {
-                tools: {
-                  stock: tool({
-                    kind: 'read',
-                    description,
-                    inputSchema: z.strictObject({ sku: z.string() }),
-                    execute: h.read,
-                  }),
-                },
-              }
-            : { tools: { stock } };
+    const stock = tool({
+      kind: 'read', description,
+      inputSchema: z.strictObject({ sku: z.string() }),
+      execute: h.read,
+    });
+    const registry = { tools: { stock: form === 'wrapped' ? { tool: stock } : stock } };
     const assistant = managedFixture({ models: h.models, jev: h.decide, ...registry });
     expect((await assistant.ask('red stock')).reply).toBe('12');
     const reviews = vi.mocked(h.decide).mock.calls.filter(([input]) => input.questions.review);
@@ -937,9 +918,9 @@ it('caps the managed classifier cues without truncating the verbatim tail', asyn
   expect(first.state.recent).toEqual([text, 'OK']);
 });
 
-it('rejects equivalent SDK calls before a second review', async () => {
+it('rejects equivalent portable calls before a second review', async () => {
   const h = setup([[call('white')], [call(' white ', 'b')]], ['arguments', 'accept']);
-  const stock = tool({ inputSchema: z.strictObject({ sku: z.string().trim() }), execute: h.read });
+  const stock = tool({ kind: 'read', description: 'Stock', inputSchema: z.strictObject({ sku: z.string().trim() }), execute: h.read });
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: { stock } }).ask('red stock');
   expect(result.errorCode).toBe('exhausted');
   expect(h.read).not.toHaveBeenCalled();
@@ -1006,8 +987,8 @@ it('recovers an SDK generation without repeating the completed read', async () =
 });
 
 it('checks the managed model message size before every generation', async () => {
-  const h = setup([[call('red')], 'unexpected']);
-  h.read.mockResolvedValue({ sku: '♥'.repeat(2000), count: 12 });
+  // Read results may be compacted. The original call arguments must still fit.
+  const h = setup([[call('♥'.repeat(2000))], 'unexpected']);
   const result = await managedFixture({
     models: h.models,
     jev: h.decide,
@@ -1163,20 +1144,16 @@ it('charges explicitly recalled observations only once against the history budge
   expect(JSON.stringify(h.prompts[0]).split(result)).toHaveLength(2);
 });
 
-it('retains prototype validators and their receiver when binding reads', async () => {
-  const h = setup([[call('red')]]);
-  const validate = vi.fn(() => false);
+it('rejects raw validators and handlers that bypass portable registration', () => {
+  const h = setup([]);
   class Stock {
     name = 'stock';
     description = 'Check inventory';
-    strict = true;
-    parameters = { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'], additionalProperties: false };
-    #validate = validate;
-    validate() { return this.#validate(); }
+    parameters = { type: 'object' };
+    validate() { return true; }
     async read() { return h.read({ sku: 'red' }); }
   }
-  const agent = createAgent({ models: h.models, jev: h.decide, tools: { stock: new Stock() }, limits: { maxSteps: 1 } });
-  await agent.run('Check stock', { scope: ['shop'] });
-  expect(h.read).not.toHaveBeenCalled();
-  expect(validate).toHaveBeenCalledOnce();
+  // @ts-expect-error A hand-written validation method is not a registered read.
+  expect(() => createAgent({ models: h.models, jev: h.decide, tools: { stock: new Stock() } })).toThrow(/tool/i);
+  expect(h.decide).not.toHaveBeenCalled();
 });

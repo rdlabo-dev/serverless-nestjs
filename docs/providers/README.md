@@ -37,7 +37,7 @@ Use [typed replies](../structured.md) for application-specific results.
 
 |                       | AI SDK models, OpenRouter, Vercel            | Direct Workers binding                                                                                                 |
 | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Existing AI SDK tools | Accepted with SDK semantics                  | Declare the operation with `ToolKind`                                                                  |
+| Application tools | Declare with Core `tool`                  | Declare the operation with `ToolKind`                                                                  |
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../examples/worker.mjs).

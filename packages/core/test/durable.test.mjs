@@ -40,8 +40,8 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
   assert.deepEqual(codec.decode(codec.encode(state)), state);
 });
 
-import { memoryBudgetStore, ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])
@@ -400,11 +400,13 @@ test('reject misplaced transcripts, misspelled settings and unrecoverable reserv
   assert.throws(() => createAgent({ ...options, budget }), /identifiable token allowance/);
 });
 
-import { tool as sdkTool } from 'ai';
 test('an omitted projection drops the whole exchange while retaining host references', async () => {
   const store = lockedStore();
   const reserve = {
-    tool: sdkTool({ inputSchema: z.object({ sku: z.string() }), execute: async () => 'private-result' }),
+    tool: tool({
+      kind: 'read', description: 'Read reservation',
+      inputSchema: z.object({ sku: z.string() }), execute: async () => 'private-result',
+    }),
     retain: () => undefined,
     references: () => 'host-only',
   };

@@ -90,9 +90,8 @@ and rollback have been exercised with pending and claimed operations.
 | Input | Owner and execution policy |
 | --- | --- |
 | Portable tool | Bind once to a host function. Present a schema to the model and keep the executable in the host. |
-| Existing SDK tool with unknown side effects | Preserve the compatibility adapter. Never infer read-only behavior, replay safety or permission to export it to another host. |
-| SDK tool with `needsApproval` | Keep it unexecuted locally. Only an explicitly registered action can use application approval. |
-| Provider-defined tool | The connection can offer it when permitted. Record provider execution separately from a local business operation. |
+| SDK application tool | Reject registration. Define the operation with Core and let the host enforce approval. |
+| Provider-defined tool | Reject approval requirements the host cannot enforce. Record remote execution separately from local operations. |
 | Model response | The connection translates messages, media, streaming and usage. The runtime owns retry decisions. Disable automatic SDK retries where the runtime retries. |
 
 Keep raw provider messages at the connection boundary. Review sees authorized,

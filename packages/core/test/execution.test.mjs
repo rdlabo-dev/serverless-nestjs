@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tool as sdkTool } from 'ai';
 import { z } from 'zod';
-import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { ToolKind, tool } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { localProvider } from '../../../examples/support/local-provider.mjs';
@@ -859,13 +859,14 @@ test('parallel calls sharing a frozen result keep their own IDs and one continua
   );
 });
 
-test('temporary model input never becomes SDK tool context or replaces the latest question', async () => {
+test('temporary model input never becomes portable tool context or replaces the latest question', async () => {
   let seen;
-  const stock = sdkTool({
+  const stock = tool({
+    kind: ToolKind.Read,
     inputSchema,
     description: 'Stock',
-    execute: async ({ sku }, { messages }) => {
-      seen = messages;
+    execute: async ({ sku }, request) => {
+      seen = request;
       return { sku, count: 12 };
     },
   });
@@ -873,6 +874,8 @@ test('temporary model input never becomes SDK tool context or replaces the lates
     ephemeral: { screen: 'temporary-tag' },
   });
   assert.equal(result.text, 'red: 12 bottles');
+  assert.ok(seen.toolCallId);
+  assert.ok(!('messages' in seen));
   assert.doesNotMatch(JSON.stringify(seen), /temporary-tag/);
 });
 

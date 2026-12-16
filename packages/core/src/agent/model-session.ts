@@ -5,10 +5,10 @@ import { currentPages, pageBudget } from '../context/page-evidence.js';
 import { lookup, isRead } from '../tools/reads.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import { type Observation as RunObservation } from '../conversation/observation.js';
-import type { SdkOptions, BoundOptions } from '../tools/contract.js';
+import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { inferOnce } from '../providers/ai-sdk/inference.js';
-import type { LanguageModel, ModelMessage, Tool, ToolSet } from 'ai';
+import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
 import { toModelMessages } from '../providers/ai-sdk/messages.js';
 import type { Entry, PackedTurns } from '../context/history.js';
 import { jsonBytes } from '../context/outputs.js';
@@ -19,20 +19,20 @@ import type { RoutingPolicy } from '../routing/route-model.js';
 import { packTurns, unpackTurns } from '../context/history.js';
 import { openSession } from '../conversation/session.js';
 import type { AssistantOptions, Session } from '../conversation/session.js';
-import { checkCatalog, normalizeTools, recordedTools } from '../providers/ai-sdk/catalog.js';
+import { registerTools, type AssistantTools } from '../providers/ai-sdk/registry.js';
+import { agentPermissions, delegated, type PortableRead } from '../tools/registry.js';
+import { needsOwner } from '../tools/collection.js';
+import { normalizeTools, recordedTools } from '../providers/ai-sdk/catalog.js';
 import type { Inference, Item, ToolCall, TurnTool } from '../loop/turn.js';
 
-// The context supplied to catalog tools: the exact messages sent for the
-// step plus the request's abort signal. Matches fromAiSdkTool's context.
+// Internal model state for a single inference step.
 export interface ModelContext {
-  experimental_context?: object;
+  context?: object;
   messages: ModelMessage[];
   abortSignal?: AbortSignal;
 }
 
-// A catalog tool for the high-level assistant — the shape defineTool
-// produces. Entries without `execute` are offered to the model but record
-// 'not_offered' when called.
+// Bound session operation. Entries without execution are offer-only.
 export interface AssistantTool extends BoundOptions {
   name: string;
   description: string;
@@ -47,9 +47,9 @@ export interface AssistantTool extends BoundOptions {
   references?(result: unknown): unknown;
 }
 
-// A ToolSet entry with retention projections attached.
+// Session history projections for a public read.
 export interface AssistantToolSpec extends BoundOptions {
-  tool: Tool & SdkOptions;
+  tool: PortableRead<object, unknown, false>;
   retain?(result: unknown): unknown;
   references?(result: unknown): unknown;
 }
@@ -77,13 +77,7 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
   routing?: RoutingPolicy<LanguageModel>;
   /** Bounds and retrieval policy for the packed context the model sees. */
   recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
-  // Either an AI SDK ToolSet (provider-defined tools pass through; tools
-  // with execute run locally) or a catalog of defineTool-style definitions.
-  // A map entry may also be {tool, retain, references} — retain projects
-  // the result into what later inference needs; references stay app-only.
-  tools?: Record<string, (Tool & SdkOptions) | AssistantToolSpec> | readonly AssistantTool[];
-  /** Additional AI SDK ToolSet merged with `tools`. */
-  sdkTools?: Record<string, (Tool & SdkOptions) | AssistantToolSpec>;
+  tools?: AssistantTools | readonly AssistantTool[];
   /** Private server data supplied only to tool execution. */
   context?: object;
   /** System guidance prepended to every step. */
@@ -142,14 +136,26 @@ export interface AssistantSession<T extends object> {
 // message content, so keep it model-legible.
 export function createModelAssistant<T extends object>(options: AiAssistantOptions<T>) {
   checkNoRequest(options);
-  checkCatalog(options.tools);
-  if (Array.isArray(options.sdkTools)) throw new TypeError('sdkTools must be an AI SDK tool map');
-  checkCatalog(options.sdkTools);
-  return modelAssistant(options);
+  if ('sdkTools' in options || 'hosted' in options) throw new TypeError('Register tools with tool()');
+  const { tools, ...settings } = options;
+  if (Array.isArray(tools)) {
+    for (const entry of tools) {
+      checkBoundTool(entry);
+      if (!entry.name || !entry.parameters || 'inputSchema' in entry || (isRead(entry) && entry.execute))
+        throw new TypeError('Expected a named tool definition');
+    }
+    return modelAssistant<T>({ ...settings, tools });
+  }
+  const entries = { ...tools } as AssistantTools;
+  if (needsOwner(entries)) throw new TypeError('Catalog tools require an owner');
+  agentPermissions(entries);
+  if (Object.values(entries).some(entry => delegated in entry)) throw new TypeError('Delegation requires a parent run');
+  const { catalog, hosted } = registerTools(entries);
+  return modelAssistant<T>({ ...settings, tools: catalog, hosted });
 }
 
 export function modelAssistant<T extends object>(
-  options: AiAssistantOptions<T>,
+  options: Omit<AiAssistantOptions<T>, 'tools'> & { tools: readonly AssistantTool[]; hosted?: ToolSet },
   progress?: ReturnType<typeof turnProgress>,
   observation?: RunObservation,
   dialogue?: {
@@ -160,33 +166,10 @@ export function modelAssistant<T extends object>(
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');
-  let normalized:
-    | Promise<{
-        sdkTools: ToolSet;
-        turnTools: TurnTool<ModelContext, string>[];
-        projections: Map<string, Pick<AssistantToolSpec, 'retain' | 'references'>>;
-      }>
-    | undefined;
-  const catalog = () =>
-    (normalized ??= (async () => {
-      const result = await normalizeTools(options.tools);
-      if (options.sdkTools) {
-        const extra = await normalizeTools(options.sdkTools);
-        for (const name of Object.keys(extra.sdkTools)) {
-          if (Object.hasOwn(result.sdkTools, name)) throw new TypeError('Duplicate tool: ' + name);
-        }
-        result.sdkTools = { ...result.sdkTools, ...extra.sdkTools };
-        result.turnTools.push(...extra.turnTools);
-        for (const [name, projection] of extra.projections) result.projections.set(name, projection);
-      }
-      return result;
-    })());
+  const { sdkTools, turnTools: rawTools, projections } = normalizeTools(options.tools, options.hosted);
   return {
     open(state?: PackedTurns<T> | readonly Entry<T>[]): AssistantSession<T> {
       let session: Session<T, string>;
-      // Resolved once at the first send; encode.reply runs after the turn,
-      // when projections are already populated.
-      let projections = new Map<string, Pick<AssistantToolSpec, 'retain' | 'references'>>();
       const assistant: AssistantOptions<T, string> = {
         encode: {
           user: options.encode?.user,
@@ -250,8 +233,6 @@ export function modelAssistant<T extends object>(
         state: () => session.state(),
         pack: (budget) => session.pack(budget),
         async send(text, sendOptions) {
-          const { sdkTools, turnTools: rawTools, projections: resolved } = await catalog();
-          projections = resolved;
           const signal = sendOptions?.signal ?? options.signal;
           const readNames = new Set(rawTools.filter((tool) => lookup in tool || isRead(tool)).map((tool) => tool.name));
           for (const fact of observation?.journal?.restored ?? []) readNames.add(fact.name);
@@ -339,7 +320,7 @@ export function modelAssistant<T extends object>(
                 messages: observation?.ephemeral
                   ? query.messages.filter((m) => m !== observation.ephemeral)
                   : query.messages,
-                ...(options.context !== undefined && { experimental_context: options.context }),
+                ...(options.context !== undefined && { context: options.context }),
                 ...(signal !== undefined && { abortSignal: signal }),
               }),
               infer: async (query, step) => {

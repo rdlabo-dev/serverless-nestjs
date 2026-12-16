@@ -61,7 +61,7 @@ review, plus three model tiers. Follow one guide for credentials and setup.
 | [Cloudflare Workers AI](providers/cloudflare.md) | `workersProvider(env.AI, env.GATEWAY_ID)`           |
 | [Your AI SDK models](providers/README.md#ai-sdk)  | `aiSdk(model)` or `{ models, jev }` |
 
-For portable tools, declare a `ToolKind`. To use an existing AI SDK tool or
+For portable tools, declare a `ToolKind`. To connect a model or
 omit the AI SDK dependency, see [provider capabilities](providers/README.md).
 
 ## One stock lookup, two ways to use it

@@ -33,8 +33,7 @@ test('public imports resolve to JavaScript and declarations and share common run
     const exports = Object.entries(await import(specifier));
     assert.ok(exports.length, specifier);
     for (const [name, value] of exports) {
-      // The SDK entry still accepts unmarked SDK tools until the adapter migration.
-      if (['createAgent', 'tool'].includes(name) && path === './ai-sdk') {
+      if (name === 'createAgent' && path === './ai-sdk') {
         assert.notEqual(value, (await import('@agent-inside/core'))[name]);
         continue;
       }
@@ -280,4 +279,10 @@ test('portable tools require a kind and have no public low-level builders', asyn
     assert.equal('defineTool' in entry, false);
     assert.equal('defineTerminalTool' in entry, false);
   }
+});
+
+test('the SDK adapter exposes only model and agent integration', async () => {
+  const sdk = await import('@agent-inside/core/ai-sdk');
+  for (const key of ['tool', 'fromAiSdkTool', 'toAiSdkTools', 'toolContext', 'toolProgress'])
+    assert.equal(key in sdk, false, key);
 });

@@ -28,13 +28,9 @@ export function turnProgress(restoredReads = false) {
   return {
     core,
     binding: { [binding]: instance } as Binding,
-    proposeLegacy(call?: ToolCall) {
-      return !!core.propose_legacy(call ? id(signature(call)) : 0);
-    },
     selectRead(name?: string) {
       if (name && name !== 'other' && core.select()) selected = name;
     },
-    seal: () => !!core.seal(),
     redirect: core.redirect,
     generation: core.generation,
     record(outcome: keyof typeof outcomes, call?: ToolCall, read = false) {

@@ -120,10 +120,8 @@ Return `false` from `approve` to skip execution and return
 return a summary and version and enable `execution.interrupts` with a locking store.
 Use [structured terminal tools](structured.md) for typed application replies.
 
-On AI SDK connections, register existing AI SDK tools by name in
-the same map. They stay outside the direct read shortlist. The runtime
-leaves SDK tools with `needsApproval` unexecuted. Do not combine an SDK
-approval policy with a Core action.
+Define application tools with `tool` from `@agent-inside/core`. The adapter
+rejects local SDK handlers and provider tools that require SDK approval.
 
 Return a separate value for each concurrent read. If an async handler reuses a mutable
 buffer, copy its contents before resolving. Another handler can overwrite the
@@ -134,7 +132,7 @@ with `return structuredClone(buffer)` before resolving.
 
 Return plain JSON from reads. Dates become UTC ISO strings in model feedback
 and saved history. Project objects with custom `toJSON` methods into public
-fields yourself. An AI SDK tool wrapper can return `undefined` from `retain`
+fields yourself. A public read wrapper on the AI SDK adapter can return `undefined` from `retain`
 to omit the call and its result from future history. This still exposes the
 result to the current model and keeps any separate host references.
 

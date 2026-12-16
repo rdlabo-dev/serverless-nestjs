@@ -70,7 +70,8 @@ test('model decisions keep usage for both valid and invalid choices', async () =
 });
 
 import { ToolKind } from '@agent-inside/core';
-import { createAgent, tool } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core/ai-sdk';
+import { tool } from '@agent-inside/core';
 import { pageToolResult } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
