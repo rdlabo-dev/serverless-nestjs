@@ -186,7 +186,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
       if (!(await definition.validate(call, invalid))) return false;
       // The parser cache keeps the native value for the handler. Detach the
       // reviewed record before the handler can change evidence or replay keys.
-      if (agentInput(call) !== undefined) call.args = structuredClone(call.args);
+      if (agentInput(call) !== undefined) call.args = JSON.parse(JSON.stringify(call.args));
       return true;
     },
     read: (call, ctx) => execute(call, executionContext(ctx)),

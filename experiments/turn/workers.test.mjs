@@ -322,3 +322,34 @@ test('a read receives the native instance produced by validation', async () => {
   });
   assert.equal(await stock.read({ name: 'stock', args: { sku: 'red' } }), 'red');
 });
+
+test('agent evidence preserves the public JSON projection of native arguments', async () => {
+  class SKU {
+    constructor(value) { this.value = value; this.privateField = 'hidden'; }
+    toJSON() { return this.value; }
+    get() { return this.value; }
+  }
+  for (const engine of ['core', 'rust']) {
+    const messages = [], reviews = [], reads = [];
+    const stock = defineTool({
+      name: 'stock', description: 'Count stock',
+      inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+      execute({ sku }) { reads.push(sku.get()); return 1; },
+    });
+    const provider = replay({
+      next({ input }) {
+        messages.push(input);
+        return reads.length ? { text: '1' } : { name: 'stock', args: { sku: 'red' } };
+      },
+      review(proposal) { reviews.push(proposal); return 'accept'; },
+    }, true);
+    const options = { provider, tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
+    const result = engine === 'core' ? await createAgent(options).run('Total?')
+      : await direct({ ...options, question: 'Total?', signal: new AbortController().signal });
+    assert.equal(result.text, '1');
+    assert.deepEqual(reads, ['red']);
+    assert.deepEqual(reviews[0].calls[0].args, { sku: 'red' });
+    assert.deepEqual(JSON.parse(messages[1].at(-1).content).evidence[0].args, { sku: 'red' });
+    assert.doesNotMatch(JSON.stringify([messages, reviews]), /privateField|hidden/);
+  }
+});
