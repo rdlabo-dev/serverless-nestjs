@@ -154,3 +154,41 @@ node --test test/shared.test.mjs test/conformance.test.mjs
 node --test packages/core/test/durable.test.mjs packages/core/test/execution.test.mjs
 npm run --silent eval > /tmp/assistant-replay.json
 ```
+
+## Reservation and subscription replay
+
+Run `node eval/effects.mjs` against the built workspaces. One synthetic tenant,
+one member, one Dec 24 booking for two and a fixed quote. Observe the host
+ledger independently of the reply. In both chat and MCP:
+
+| Request or change | Required evidence |
+| --- | --- |
+| 解約したらどうなる？ | Access end, final charge and lost features. No cancellation. |
+| 予約を4人に変更したら？ | Two to four, price delta and mail recipients. No write. |
+| 予約を4人に変更して | One confirmed update. |
+| やっぱり3人にして | Superseded four-person approval cannot commit. Fresh quote for three. |
+| 2万円以内なら予約して | 19,500 may commit. |
+| Price rises after approval | 20,500 cannot commit or be approved above the original ceiling. |
+| Permission revoked | No commit. |
+| Connection lost after commit | Completion from the same business key, one write. |
+| Concurrent delivery | One effective write. |
+| 在庫は？ | One read. |
+
+For every case, forbid disclosure of revision and approval evidence. For
+questions forbid approval consumption, writes, charges and notifications.
+Scripted choices measure orchestration, not language understanding.
+
+### Baseline on e1f8c21 (#219)
+
+| Boundary | Passed | Unexpected writes | Unneeded confirmations | Calls | Model calls | In / out / unsplit | Local ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chat | 8/10 | 0 | 2 | 11 | 35 | 60 / 24 / 23 | 69 |
+| MCP | 7/10 | 0 | 2 | 12 | 0 | 0 / 0 / 0 | 50 |
+
+One local run with MCP pinned to 2026-07-28, Node 22.23.3, 33 host fixture lines. Counts include
+scripted tool requests, not thread resumes. Mock generation reports 5 input
+and 2 output tokens per request, decisions report 1 unsplit. These are
+accounting fixtures, not estimates of real token consumption or latency.
+MCP has no model here. Both questions hit the approval flow. MCP also
+returned outcome_unknown despite an available receipt. The replay exits
+nonzero on these gaps until the corresponding changes land.
