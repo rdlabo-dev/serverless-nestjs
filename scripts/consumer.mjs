@@ -191,11 +191,21 @@ try {
       execFileSync(process.execPath, ['core-only.mjs'], { cwd });
       continue;
     }
+    if (name === 'mcp') {
+      const intro = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      const lookup = intro?.match(/const tools = \{[\s\S]*?^\};/m)?.[0];
+      assert.ok(lookup && readFileSync('docs/typescript/README.md', 'utf8').includes(lookup),
+        'Use the same lookup in the README and the runnable guide');
+      writeFileSync(join(cwd, 'intro.mts'), `
+        declare const model: import('@agent-inside/core').Provider;
+        declare const venue: { findTables(guests: number): string[] };
+        ${intro}
+      `);
+      compile(cwd, '--noEmit', 'intro.mts');
+    }
     if (name === 'agent') {
       const first = readFileSync('docs/typescript/README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(first, 'Document the first conversation in a JavaScript block');
-      const intro = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
-      assert.ok(intro && first.includes(intro), 'Keep the README conversation in the runnable guide');
       assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
       const action = readFileSync('docs/typescript/conversations.md', 'utf8').split('### Actions and existing tools')[1]
