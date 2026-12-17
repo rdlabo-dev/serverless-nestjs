@@ -1,3 +1,5 @@
+import { extendInput } from '../dist/tools/guard.js';
+import { toolSchema } from '../dist/tools/schema.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
@@ -60,6 +62,33 @@ test('an ambiguous union cannot strip the target through its first branch', asyn
   const call = { name: 'quote', args: { change: { guests: 3, booking: 'K8' } } };
   assert.equal(await quote.validate(call), false);
   assert.equal(await quote.validate({ name: 'quote', args: { change: { guests: 3 } } }), true);
+});
+
+test('a distinct discriminator or scalar type rules out unrelated closed branches', async () => {
+  for (const change of [
+    z.discriminatedUnion('kind', [
+      z.object({ kind: z.enum(['selected', 'current']) }),
+      z.object({ kind: z.literal('other'), booking: z.string() }),
+    ]),
+    z.union([z.object({ kind: z.int() }), z.object({ kind: z.string(), booking: z.string() })]),
+  ]) {
+    const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), input => input);
+    assert.equal(await quote.validate({ name: 'quote', args: { change: { kind: 'other', booking: 'K8' } } }), true);
+  }
+});
+
+test('adapter fields preserve closed model inputs and the original MCP view', async () => {
+  const schema = z.object({ change: z.object({ guests: z.int() }) }).transform(input => input);
+  const guarded = extendInput(schema, { scope: z.object({ shop: z.string() }) }, 'guard');
+  const extended = extendInput(guarded, { cursor: z.string().optional() }, 'paging');
+  const quote = defineTerminalTool('quote', 'Quote', extended, input => input);
+  const args = { change: { guests: 3 }, scope: { shop: 'A' } };
+  assert.equal(await quote.validate({ name: 'quote', args }), true);
+  for (const key of ['change', 'scope']) {
+    const extra = { ...args, [key]: { ...args[key], booking: 'K8' } };
+    assert.equal(await quote.validate({ name: 'quote', args: extra }), false);
+    assert.equal(toolSchema(extended, 'input').parameters.properties[key].additionalProperties, undefined);
+  }
 });
 
 test('catalog registration rejects policies that would be discarded when binding tools', () => {

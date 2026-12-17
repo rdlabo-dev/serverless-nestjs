@@ -76,24 +76,26 @@ function embedField(node: unknown, root: string) {
 
 // Adapter fields never enter an application's validator, even for strict schemas.
 function extendStandard(schema: ToolInput, fields: GuardFields): ToolInput {
-  const base = objectShape(schema);
   const entries = Object.entries(fields);
-  const required = [...(base.required ?? [])];
-  const properties = Object.fromEntries(entries.map(([key, field]) => {
-    const { $schema, ...property } = JSON.parse(inputShape(bindSchema(field)));
-    embedField(property, '#/properties/' + encodeURIComponent(key.replaceAll('~', '~0').replaceAll('/', '~1')));
-    // Do not probe missing values by running the application's validators at registration.
-    const optional = field['~standard'].vendor === 'zod'
-      ? Reflect.get(field, '_zod')?.optin
-      : 'optional' in field && field.optional === true;
-    if (!optional) required.push(key);
-    return [key, property];
-  }));
-  const shape = {
-    ...base,
-    properties: { ...base.properties, ...properties },
-    required,
-  };
+  // Do not probe missing values by running the application's validators at registration.
+  const required = entries.filter(([, field]) => field['~standard'].vendor === 'zod'
+    ? !Reflect.get(field, '_zod')?.optin
+    : !('optional' in field && field.optional === true)).map(([key]) => key);
+
+  // Forward the requested view through every wrapper, including transformed inputs.
+  function shape(options?: Record<string, unknown>) {
+    const base = objectShape(schema, options);
+    const properties = Object.fromEntries(entries.map(([key, field]) => {
+      const { $schema, ...property } = JSON.parse(inputShape(bindSchema(field), options));
+      embedField(property, '#/properties/' + encodeURIComponent(key.replaceAll('~', '~0').replaceAll('/', '~1')));
+      return [key, property];
+    }));
+    return {
+      ...base,
+      properties: { ...base.properties, ...properties },
+      required: [...(base.required ?? []), ...required],
+    };
+  }
 
   function bind(calendar?: CalendarOptions): ToolInput {
     return {
@@ -101,7 +103,7 @@ function extendStandard(schema: ToolInput, fields: GuardFields): ToolInput {
         vendor: 'agent-inside',
         version: 1,
         jsonSchema: {
-          input: () => shape,
+          input: options => shape(options.libraryOptions),
           output: () => { throw new TypeError('Adapter fields describe input only'); },
         },
         async validate(value) {

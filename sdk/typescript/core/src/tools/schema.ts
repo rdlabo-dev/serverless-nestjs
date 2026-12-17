@@ -1,26 +1,17 @@
 import { record } from '../json.js';
 import { objectShape, type ToolInput } from './input.js';
-import { bindSchema } from './calendar-schema.js';
 
 export type SchemaView = 'input' | 'model';
 
 // Both adapters describe inputs before server-side transforms.
 export function toolSchema(source: ToolInput, view: SchemaView, strict?: boolean) {
-  if (source?.['~standard']?.vendor !== 'zod') {
-    const parameters = objectShape(source);
-    return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
-  }
-  const parameters = bindSchema(source)['~standard'].jsonSchema.input({
-    target: 'draft-2020-12',
-    libraryOptions: {
-      override({ zodSchema, jsonSchema }: { zodSchema: { type: string }; jsonSchema: Record<string, unknown> }) {
-        // Ordinary z.object strips unknown keys. Keep explicit loose and catchall schemas.
-        if (view === 'model' && zodSchema.type === 'object' && jsonSchema.additionalProperties === undefined)
-          jsonSchema.additionalProperties = false;
-      },
+  const parameters = objectShape(source, view === 'model' ? {
+    override({ zodSchema, jsonSchema }: { zodSchema: { type: string }; jsonSchema: Record<string, unknown> }) {
+      // Ordinary z.object strips unknown keys. Keep explicit loose and catchall schemas.
+      if (zodSchema.type === 'object' && jsonSchema.additionalProperties === undefined)
+        jsonSchema.additionalProperties = false;
     },
-  });
-  if (parameters.type !== 'object') throw new TypeError('Expected a Zod object or equivalent Standard Schema for inputSchema');
+  } : undefined);
   return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
 }
 
@@ -95,6 +86,11 @@ function matchesContainer(branch: unknown, value: object) {
   return Object.entries(branch.properties).every(([key, field]) => {
     if (!record(field)) return true;
     if (!Object.hasOwn(value, key)) return !required.includes(key) || Object.hasOwn(field, 'default');
-    return !Object.hasOwn(field, 'const') || field.const === value[key];
+    const item = value[key];
+    if (Object.hasOwn(field, 'const')) return field.const === item;
+    if (Array.isArray(field.enum)) return field.enum.includes(item);
+    if (typeof field.type !== 'string') return true;
+    if (field.type === 'integer') return Number.isInteger(item);
+    return field.type === (item === null ? 'null' : Array.isArray(item) ? 'array' : typeof item);
   });
 }

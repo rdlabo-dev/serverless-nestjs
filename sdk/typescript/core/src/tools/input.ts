@@ -12,8 +12,8 @@ export function bindInput(schema: ToolInput, calendar?: CalendarOptions) {
 }
 export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
 
-export function objectShape(schema: ToolInput) {
-  const shape = JSON.parse(inputShape(bindInput(schema)));
+export function objectShape(schema: ToolInput, libraryOptions?: Record<string, unknown>) {
+  const shape = JSON.parse(inputShape(bindInput(schema), libraryOptions));
   if (shape.type !== 'object') throw new TypeError('Expected a Zod object or equivalent Standard Schema for inputSchema');
   return shape as { type: 'object'; properties?: Record<string, unknown>; required?: string[] };
 }
