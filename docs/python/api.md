@@ -1,8 +1,6 @@
 # Python Agent API
 
 Start with the [table lookup](README.md#ask-about-a-table) for a runnable example.
-The `Agent` constructor and `run` signatures apply to both [PyPI 0.2.0](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
-and the [source build](README.md#install-from-source).
 
 ## Agent
 
@@ -24,8 +22,6 @@ a journal without inference and raises `TypeError` if generation is needed.
   `expected_version`. Use [`approve(pending)` and a journal](confirmation.md) to check the exact preview.
 
 ## authorized_tools
-
-Available in the source build.
 
 `authorized_tools(requirements, *, current, scopes)` selects functions from a
 mapping of callables to nonempty permission lists. The caller must have every
@@ -68,16 +64,3 @@ Use `run_id` to correlate the result with progress events.
 
 Read `input_tokens`, `output_tokens`, `total_tokens` and `cost` from
 `result.usage`. A missing value (`None`) means the amount is unknown.
-
-## Upgrading
-
-The source build removes the old top-level usage fields. Switch to
-`result.usage` before upgrading from 0.2.0.
-
-If you used the private `agent-inside-turn-probe` wheel, use a clean environment.
-Both distributions provide the same `agent_inside` import.
-
-For a source checkout that used `Agent(provider=connection)`, use `Agent(model=connection)`.
-A positional model still works. Supply the model argument even when
-reopening a journal. `Agent(None)` can recover without inference but
-cannot generate a new model response.

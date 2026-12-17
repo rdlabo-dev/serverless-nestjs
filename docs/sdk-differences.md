@@ -5,7 +5,7 @@ a write. Choose the binding that fits your application and its storage.
 
 | Task | TypeScript | Python |
 | --- | --- | --- |
-| Share a lookup | Reuse a Core read | Reuse a typed read with the `mcp` extra (source build, unavailable in 0.2.0). |
+| Share a lookup | Reuse a Core read | Reuse a typed read with the `mcp` extra. |
 | Limit access | Use catalog permissions or host-selected tools and check the target | Use `authorized_tools` or select reads in the host. Bind services to the caller |
 | Write over MCP | Consume host approval for protected actions | Keep writes in the app. The MCP adapter serves reads only. |
 | Explore a change | Grant a catalog preview or register `previewOf(action)` | Expose an authorized, side-effect-free lookup explicitly. Journal previews support approval. |

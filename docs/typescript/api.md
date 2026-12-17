@@ -343,7 +343,7 @@ The [API reports](../../test/api/) list the status of every entry point.
 ## Choose your packages
 
 Start with `@agent-inside/core`. Install any extensions at the same exact
-version as Core. If upgrading from 0.1.0, follow the [upgrade order](tool-migration.md#upgrade-order-from-010).
+version as Core.
 
 | Integration | Add to Core | Additional dependencies |
 | --- | --- | --- |

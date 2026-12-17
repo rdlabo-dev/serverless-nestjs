@@ -8,12 +8,10 @@ in the app.
 
 ## Try it offline
 
-The 0.2.0 PyPI release predates Python MCP. Use standard CPython 3.14+
-on Linux or macOS with stable Rust and a system linker. From the repository
-root in a fresh virtual environment, run the following commands.
+Use CPython 3.14+ on Linux x86_64 or macOS arm64. From the repository root, run
 
 ```sh
-python -m pip install './sdk/python[mcp]'
+python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
 python -I examples/python/shared.py
 ```
 

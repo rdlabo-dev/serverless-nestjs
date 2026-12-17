@@ -6,7 +6,7 @@ Your app already has business logic and permissions. Adding AI shouldn't
 mean defining them twice.
 
 Build in-app chat with TypeScript or Python. Both SDKs can serve the same
-reads over MCP. Python 0.2.0 supports chat only.
+reads over MCP.
 
 ## From questions to actions
 
@@ -26,8 +26,8 @@ operation ID and save the receipt in the same transaction as the booking change.
 
 ## Try it offline
 
-Run one lookup through in-app chat and an MCP client. Both should report
-the same result. The examples use scripted responses and need no API key.
+Ask “A table for four tonight?” through in-app chat and an MCP client.
+Choose either SDK. The model is scripted and the lookup runs locally without an API key.
 
 ```sh
 git clone https://github.com/rdlabo-dev/agent-inside.git
@@ -38,28 +38,31 @@ cd agent-inside
 
 ```sh
 npm ci
-npm run example:shared
+node examples/typescript/tables.mjs
 ```
 
-Both print `red: 12 bottles`.
-
-**Python** · Standard CPython 3.14+, stable Rust and a system linker on Linux or macOS
-
-In a fresh virtual environment, build from this checkout. PyPI 0.2.0 lacks MCP.
+**Python** · CPython 3.14+ on Linux x86_64 or macOS arm64
 
 ```sh
-python -m pip install './sdk/python[chat,mcp]'
+python -m pip install --only-binary=agent-inside 'agent-inside[chat,mcp]==0.2.1'
 python -I examples/python/shared.py
 ```
 
-Both print `7 pm or 8 pm`.
+Chat and MCP each call the lookup once. Both SDKs print the same result.
+
+```text
+Chat: 7 pm or 8 pm
+MCP: 7 pm or 8 pm
+```
 
 ## Share your first tool
 
-Use the availability lookup behind your booking screen. Pass in your
-`model` and a `venue` the caller can access. Live model calls may incur charges.
+In your app, replace the scripted model with your `model` and the sample
+times with a `venue` the caller can access. Live model calls may incur charges.
 
 ### TypeScript
+
+[Complete TypeScript example](docs/typescript/README.md) with a model and sample venue.
 
 ```sh
 npm install @agent-inside/core 'zod@^4.5.4'
@@ -84,16 +87,14 @@ if (result.finishReason !== 'completed') throw new Error(result.finishReason);
 console.log(result.text);
 ```
 
-[Complete TypeScript example](docs/typescript/README.md)
-
 ### Python
 
-If you ran the offline example, keep that environment and skip installation.
-For chat alone, install the PyPI release in a fresh environment using
-CPython 3.12 on Linux x86_64 or macOS arm64.
+[Complete Python example](docs/python/README.md) with a model and sample venue.
+
+Skip installation if you’re using the environment from the offline example.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.1'
 ```
 
 ```python
@@ -113,8 +114,6 @@ if result.finish_reason != "completed":
 print(result.text)
 ```
 
-[Complete Python example](docs/python/README.md)
-
 ### Serve the same tool over MCP
 
 The external assistant supplies the model. Use the same lookup and authorize
@@ -132,7 +131,12 @@ import { createMcpServer } from '@agent-inside/mcp';
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 ```
 
-**Python** · Use the source build with the `mcp` extra on CPython 3.14+.
+**Python** · Skip this install if you ran the offline example.
+
+```sh
+python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
+```
+
 Use the `tables` function above for a single venue behind authentication middleware.
 
 ```python

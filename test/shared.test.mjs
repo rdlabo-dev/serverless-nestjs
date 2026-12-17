@@ -12,6 +12,13 @@ import { inventoryScreen, history } from '../examples/typescript/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 
+test('the first offline lookup gives chat and MCP the same availability', () => {
+  const output = execFileSync(process.execPath, ['examples/typescript/tables.mjs'], {
+    cwd: new URL('../', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(output.trim(), 'Chat: 7 pm or 8 pm\nMCP: 7 pm or 8 pm');
+});
+
 test('chat and MCP use the current listener’s library on each request', () => {
   const output = execFileSync(process.execPath, ['examples/typescript/music.mjs'], {
     cwd: new URL('../', import.meta.url),

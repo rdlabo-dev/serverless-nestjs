@@ -6,14 +6,12 @@ tells the model when to call it.
 
 ## Ask about a table
 
-Install the [PyPI release](https://pypi.org/project/agent-inside/0.2.0/)
-in a CPython 3.12 environment on Linux x86_64 or macOS arm64.
+Use CPython 3.14+ on Linux x86_64 or macOS arm64. If you ran the
+offline example, you already have the dependencies.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.1'
 ```
-
-For a checkout of this branch, [build from source](#install-from-source) with CPython 3.14+.
 
 Save this as `first.py`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
 on the server and choose a model that supports forced function selection
@@ -61,21 +59,6 @@ and run again. Both parties should now have the same choice.
 
 Replace the sample times with [a lookup scoped to the caller](tools.md).
 Keep [each guest’s conversation](conversations.md) private. To let an external
-assistant check the same times, [serve the lookup over MCP](mcp.md) from a source build.
+assistant check the same times, [serve the lookup over MCP](mcp.md).
 
 A lookup never holds a table. To change a booking, [ask for approval](confirmation.md).
-
-## Install from source
-
-Use standard CPython 3.14+ on Linux or macOS with stable Rust and a system
-linker. The stable ABI wheel supports 3.14 and 3.15. Free-threaded builds use
-a different ABI. In a fresh virtual environment, run these commands from
-the repository root.
-
-```sh
-python -m pip install './sdk/python[chat,mcp]'
-python -I examples/python/shared.py
-```
-
-Chat and MCP both print `7 pm or 8 pm` without a model call. For chat alone,
-install `./sdk/python[chat]`. See the [API reference](api.md) for upgrade notes.

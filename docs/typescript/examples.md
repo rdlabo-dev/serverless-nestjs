@@ -4,6 +4,7 @@ Run `npm ci` at the repository root. The examples in this table use local data a
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |
+| [Table availability](../../examples/typescript/tables.mjs) | `node examples/typescript/tables.mjs` | Chat and MCP both return 7 or 8 pm for four guests. |
 | [Booking change](../../examples/typescript/approval.mjs) | `node examples/typescript/approval.mjs` | Quote over MCP, confirm in the app and retry the same decision. Check that SQLite records one change. |
 | [Music library](../../examples/typescript/music.mjs) | `node examples/typescript/music.mjs` | Two listeners ask the same question. Chat and MCP each return the current listener’s last saved song. |
 | [Chat only](../../examples/typescript/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
