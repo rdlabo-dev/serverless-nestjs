@@ -2,11 +2,12 @@
 
 Start with [a table for four](README.md) to use your own model.
 For offline checks, install the Python package and run these commands from
-the repository root. Both examples use SQLite and scripted model responses.
+the repository root. The examples use scripted model responses. The shared example needs the [MCP extra](mcp.md).
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |
 | [Inventory](../../examples/python/inventory.py) | `python -I examples/python/inventory.py` | Two reads return 12 red bottles and 4 white. |
+| [Chat and MCP](../../examples/python/shared.py) | `python -I examples/python/shared.py` | Both return 7 or 8 pm for four guests. |
 | [Recovery](../../examples/python/recovery.py) | `python -I examples/python/recovery.py` | A lost response is recovered after restart. SQLite contains one reservation. |
 
 ## Inspect a lookup

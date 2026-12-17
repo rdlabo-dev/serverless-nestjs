@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Python can now serve typed reads over MCP Streamable HTTP with the optional
+  `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
+  Writes remain in the application approval flow.
+
 - All five npm packages require Node.js 22.19.0 or later and target ES2024.
 - Python requires standard CPython 3.14+. Create a new virtual environment.
   Linux x86_64 and macOS arm64 each use one stable ABI wheel across Python minors.

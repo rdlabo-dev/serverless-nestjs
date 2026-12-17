@@ -64,7 +64,7 @@ conversation. Both parties should now have the same choice.
 
 Replace the sample venue with [the caller’s authorized service](http.md#pass-private-context-to-a-read)
 and [keep the thread private](conversations.md). A lookup never holds a table.
-For an external assistant, [connect the same tools to MCP](../../sdk/typescript/mcp/README.md#connect-a-route).
+For an external assistant, [connect the same tools to MCP](mcp.md).
 See the [API reference](api.md) for individual options.
 
 | Guest request | Next step |

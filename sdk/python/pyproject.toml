@@ -24,6 +24,7 @@ Issues = "https://github.com/rdlabo-dev/agent-inside/issues"
 
 [project.optional-dependencies]
 chat = ["httpx>=0.27,<1"]
+mcp = ["mcp>=2.3,<3"]
 
 [tool.maturin]
 manifest-path = "../../runtime/Cargo.toml"

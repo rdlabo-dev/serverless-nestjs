@@ -4,6 +4,8 @@ Pass reads in `tools` and [writes that require approval](confirmation.md) in
 `actions`. Register only functions the caller can use. Names must be unique.
 The model supplies business arguments. Your app selects the account and database.
 
+For chat and MCP together, [select reads for each request](mcp.md) with the same permission rules.
+
 ## Read from a database
 
 Pass an authorized SQLite connection and a [model](providers/README.md) to

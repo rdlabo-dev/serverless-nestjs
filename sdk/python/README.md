@@ -36,3 +36,10 @@ See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs
 for model configuration and approval handling. Try the
 [offline SQLite example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/python/inventory.py)
 without model credentials.
+
+## Serve reads over MCP
+
+The [MCP guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/mcp.md)
+shows how to reuse the same typed functions and permissions over Streamable HTTP.
+Install the optional `mcp` extra from this checkout. The 0.2.0 PyPI release supports
+chat only. Keep writes in the app's approval flow.

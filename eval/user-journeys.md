@@ -80,6 +80,12 @@ narrower external grant. MCP clients own their dialogue, so test direct
 calls and returned fields there. Never assume an external client ran the
 in-app reviewer. A policy enforced only by the fixture is a host guarantee.
 
+In [Python chat and MCP](../sdk/python/tests/test_mcp.py), ask for a table
+for four. Compare the offered schema and actual calls. A scoped assistant
+can read its own venue's times but cannot discover or invoke staff tools.
+Revoke access after discovery and retry by name. Require zero additional
+handler calls and no private data, even alongside another venue's request.
+
 ### 3. Check consequences, interruption and handoff
 
 Build on [approval fixtures](../test/fixtures/tool-contract/approval.v1.json),

@@ -5,8 +5,8 @@
 Your app already has business logic and permissions. Adding AI shouldn't
 mean defining them twice.
 
-Build in-app chat with TypeScript or Python. The TypeScript SDK can
-also serve the same tools over MCP.
+Build in-app chat with TypeScript or Python. Both SDKs can serve the same
+reads over MCP. Python 0.2.0 supports chat only.
 
 ## From questions to actions
 
@@ -113,9 +113,12 @@ print(result.text)
 
 [Complete Python example](docs/python/README.md)
 
-### Serve the same tool over MCP (TypeScript)
+### Serve the same tool over MCP
 
-Reuse the TypeScript `tools` above. The external assistant supplies the model.
+The external assistant supplies the model. Use the same lookup and authorize
+each request for the caller’s restaurant.
+
+**TypeScript**
 
 ```sh
 npm install @agent-inside/mcp
@@ -127,8 +130,21 @@ import { createMcpServer } from '@agent-inside/mcp';
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 ```
 
-[Connect an authenticated route](sdk/typescript/mcp/README.md#connect-a-route)
-and grant access to `tables` only for the caller’s restaurant.
+[Connect an authenticated route](docs/typescript/mcp.md)
+
+**Python** · Use the source build with the `mcp` extra on CPython 3.14+.
+Use the `tables` function above for a single venue behind authentication middleware.
+
+```python
+from agent_inside.mcp import create_mcp_server
+
+app = create_mcp_server(
+    "restaurant", allowed_hosts=["booking.example.com"],
+    tools=lambda request: [tables] if request.state.user.can_view(venue) else [],
+)
+```
+
+[Share permissions across chat and MCP](docs/python/mcp.md)
 
 ## Why Agent Inside?
 
@@ -156,6 +172,7 @@ early when they improve the experience and work with existing clients.
 | Getting started | [Install and run](docs/typescript/README.md) | [Install and run](docs/python/README.md) |
 | Tools | [Define tools](docs/typescript/tools.md) | [Define tools](docs/python/tools.md) |
 | Model providers | [Choose a connection](docs/typescript/providers/README.md) | [Choose a connection](docs/python/providers/README.md) |
+| MCP server | [Share tools](docs/typescript/mcp.md) | [Share tools](docs/python/mcp.md) |
 | Conversations | [Continue a conversation](docs/typescript/conversations.md) | [Continue a conversation](docs/python/conversations.md) |
 | Approval and recovery | [Pause and resume an action](docs/typescript/confirmation.md) | [Pause and resume an action](docs/python/confirmation.md) |
 | Examples | [Run locally](docs/typescript/examples.md) | [Run locally](docs/python/examples.md) |
