@@ -19,6 +19,49 @@ test('closed model inputs reject extra keys before transforms and open inputs pr
   }
 });
 
+test('nested model inputs respect closed and open objects inside arrays', async () => {
+  const args = { changes: [{ guests: 2 }, { guests: 3, booking: 'K8' }] };
+  const shape = { guests: z.int() };
+  const schema = item => z.object({ changes: z.array(item.nullable()) });
+  const closed = defineTerminalTool('quote', 'Quote', schema(z.object(shape)).transform(assert.fail), assert.fail);
+  assert.equal(await closed.validate({ name: 'quote', args }), false);
+  for (const item of [z.looseObject(shape), z.object(shape).catchall(z.string())]) {
+    const open = defineTerminalTool('quote', 'Quote', schema(item), input => input);
+    const call = { name: 'quote', args: structuredClone(args) };
+    assert.equal(await open.validate(call), true);
+    assert.deepEqual(await open.execute(call, {}), args);
+  }
+});
+
+test('recursive and tagged model inputs reject extra keys on the selected branch', async () => {
+  const node = z.object({ guests: z.int(), get child() { return node.optional(); } });
+  const schema = z.object({
+    node,
+    change: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('selected') }),
+      z.object({ kind: z.literal('other'), booking: z.string() }),
+    ]),
+  });
+  const quote = defineTerminalTool('quote', 'Quote', schema, input => input);
+  const call = { name: 'quote', args: { node: { guests: 2, child: { guests: 3 } }, change: { kind: 'selected' } } };
+  assert.equal(await quote.validate(call), true);
+  call.args.change.booking = 'K8';
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.execute(call, {}), undefined);
+  call.args.change.kind = 'other';
+  assert.equal(await quote.validate(call), true);
+  call.args.node.child.booking = 'K8';
+  assert.equal(await quote.validate(call), false);
+});
+
+test('an ambiguous union cannot strip the target through its first branch', async () => {
+  const change = z.union([z.object({ guests: z.int() }), z.object({ guests: z.int(), booking: z.string() })]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: { guests: 3, booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.validate({ name: 'quote', args: { change: { guests: 3 } } }), true);
+});
+
 test('catalog registration rejects policies that would be discarded when binding tools', () => {
   const host = { visible: () => true, authorize: async () => {} };
   const read = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 1 });

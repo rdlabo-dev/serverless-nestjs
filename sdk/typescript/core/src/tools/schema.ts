@@ -1,3 +1,4 @@
+import { record } from '../json.js';
 import { objectShape, type ToolInput } from './input.js';
 import { bindSchema } from './calendar-schema.js';
 
@@ -49,4 +50,51 @@ export function modelSchema(input: object, strict?: boolean) {
   }
   visit(parameters);
   return { parameters, strict: strict ?? closed };
+}
+
+// Check field ownership before Standard Schema can strip a conflicting target.
+// Leave scalar validation, defaults and transforms to the application's validator.
+export function hasUndeclaredFields(root: object, input: unknown): boolean {
+  function check(schema: unknown, value: unknown, refs?: Set<string>): boolean {
+    if (!record(schema) || (!record(value) && !Array.isArray(value))) return false;
+    const ref = schema.$ref;
+    if (typeof ref === 'string' && (ref === '#' || ref.startsWith('#/')) && !refs?.has(ref)) {
+      let target: unknown = root;
+      for (const part of ref.split('/').slice(1)) {
+        const key = decodeURIComponent(part).replaceAll('~1', '/').replaceAll('~0', '~');
+        target = record(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+      }
+      if (check(target, value, new Set(refs).add(ref))) return true;
+    }
+    if (Array.isArray(schema.allOf) && schema.allOf.some(branch => check(branch, value, refs))) return true;
+    for (const variants of [schema.anyOf, schema.oneOf]) {
+      if (Array.isArray(variants) && variants.some(branch => matchesContainer(branch, value) && check(branch, value, refs)))
+        return true;
+    }
+    if (Array.isArray(value)) {
+      const prefix = Array.isArray(schema.prefixItems) ? schema.prefixItems : [];
+      return value.some((item, i) => check(prefix[i] ?? schema.items, item));
+    }
+    const fields = record(schema.properties) ? schema.properties : {};
+    return Object.entries(value).some(([key, item]) => {
+      if (Object.hasOwn(fields, key)) return check(fields[key], item);
+      if (schema.patternProperties) return false;
+      return schema.additionalProperties === false || check(schema.additionalProperties, item);
+    });
+  }
+  return check(root, input);
+}
+
+// A parser can choose the first matching branch and strip fields from another.
+// Require unambiguous keys across candidate branches, including nullable objects.
+function matchesContainer(branch: unknown, value: object) {
+  if (!record(branch)) return branch !== false;
+  if (typeof branch.type === 'string' && branch.type !== (Array.isArray(value) ? 'array' : 'object')) return false;
+  if (!record(value) || !record(branch.properties)) return true;
+  const required = Array.isArray(branch.required) ? branch.required : [];
+  return Object.entries(branch.properties).every(([key, field]) => {
+    if (!record(field)) return true;
+    if (!Object.hasOwn(value, key)) return !required.includes(key) || Object.hasOwn(field, 'default');
+    return !Object.hasOwn(field, 'const') || field.const === value[key];
+  });
 }
