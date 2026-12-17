@@ -6,7 +6,13 @@ A guest asks an external assistant, “What would four cost?” It can quote
 ¥19,500 but can't change the booking. In your app the guest asks for three,
 checks the new total of ¥15,500 and confirms. Both use the same booking service.
 
-[Start with a lookup](#first-conversation) · [Connect MCP only](sdk/typescript/mcp/README.md#connect-a-route) · [Try the booking offline](#try-it-offline) · [Python](#python)
+| What should guests be able to do? | A good starting point | What you define |
+| --- | --- | --- |
+| Ask about tables in your app | AI SDK | How your chat calls the availability lookup |
+| Check availability from an external assistant | Official MCP SDK | Which tools your server exposes to the client |
+| Get a quote in either place, then confirm a change in your app | **Agent Inside** | [One booking action](docs/architecture.md#sharing-a-booking-action) with separate permissions to preview and commit |
+
+[Try the booking offline](#try-it-offline) · [Connect MCP only](sdk/typescript/mcp/README.md#connect-a-route) · [Python](#python)
 
 ## First conversation
 
@@ -117,8 +123,7 @@ or macOS arm64. The MCP server is part of the TypeScript SDK.
 
 ## Build your integration
 
-Keep your login, UI and server. [Compare the integration work](docs/architecture.md#sharing-a-booking-action)
-and [check what your app must provide](docs/typescript/examples.md#take-the-booking-example-to-production).
+Keep your login, UI and server. [Check what your app must provide](docs/typescript/examples.md#take-the-booking-example-to-production).
 Upgrading from 0.1.0? [Upgrade clients and drain pending writes](docs/typescript/tool-migration.md)
 before switching servers.
 
