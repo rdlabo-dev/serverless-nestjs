@@ -390,3 +390,21 @@ requested vintage. Avoid repeating completed lookups. Keep every authorized
 starting point available for a new question, including a request to change
 groups. Private context must not affect suggestions. Preserve authorization
 and the full repair scope. Never select a store from a multi-store response.
+
+Live spot check at e6e008b with synthetic records, one run per cell via
+the AI SDK, low reasoning effort. The prompt explicitly requested a
+selection question for multiple stores, so this does not measure whether
+models recognize ambiguity on their own.
+
+> お店の「月丘」の年と値段を教えて。店舗が複数ならどの店か聞いて。
+
+| Model | One store | Two stores |
+| --- | --- | --- |
+| gpt-6-luna | Four reads, correct 2021 and ¥3,480 | Asked after two reads but claimed both stocked the wine without evidence |
+| gpt-5.4-mini | Review rejected the store lookup after the group read | Asked after two reads without an inventory claim |
+
+Only two of four responses met the full criteria. A separate trial
+clarifying prerequisite reads and unsupported claims in the review
+instructions passed three of four. The single-store refusal persisted.
+Keep this as experimental evidence. Neither run establishes a reliable
+success rate or justifies removing existing routing controls.
