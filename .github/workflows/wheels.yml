@@ -80,7 +80,7 @@ jobs:
               assert 'manylinux_2_17_x86_64' in wheel.name
           else:
               assert 'macosx_' in wheel.name and wheel.name.endswith('_arm64.whl')
-          assert 'chat' in dist.metadata.get_all('Provides-Extra', [])
+          assert {'chat', 'mcp'} <= set(dist.metadata.get_all('Provides-Extra', []))
           PY
           python -I examples/python/inventory.py
           python -I sdk/python/tests/test_agent.py
@@ -89,6 +89,10 @@ jobs:
           python -m pip check
           python -I -c 'import httpx'
           python -I sdk/python/tests/test_openai_compatible.py
+          python -m pip install "$1[mcp]"
+          python -m pip check
+          python -I sdk/python/tests/test_mcp.py
+          python -I examples/python/shared.py
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ runner.os == 'Linux' && 'linux' || 'macos' }}

@@ -154,9 +154,22 @@ impl Turn {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
+#[pyfunction]
+fn accepts_arguments(schema: &str, arguments: &str) -> bool {
+    let Ok(node) = serde_json::from_str(schema) else {
+        return false;
+    };
+    let Some(shape) = crate::schema::Schema::parse(&node) else {
+        return false;
+    };
+    serde_json::from_str(arguments).is_ok_and(|args| shape.accepts(&args))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(crate::access::visible_tools, module)?)?;
     module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
+    module.add_function(wrap_pyfunction!(accepts_arguments, module)?)?;
     module.add_class::<Turn>()
 }

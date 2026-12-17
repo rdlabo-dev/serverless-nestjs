@@ -7,7 +7,7 @@ import json
 import uuid
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
-from ._turn import Turn
+from ._turn import Turn, visible_tools as _visible_tools
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
 
@@ -131,6 +131,13 @@ def _portable(value):
 async def _invoke(fn, /, *args, **kwargs):
     result = fn(*args, **kwargs)
     return await result if inspect.isawaitable(result) else result
+
+
+def authorized_tools(requirements, *, current, scopes):
+    """Select functions requiring grants in both current membership and credential scopes."""
+    catalog = [{"name": fn.__name__, "permissions": permissions} for fn, permissions in requirements.items()]
+    visible = set(json.loads(_visible_tools(_wire(dict(catalog=catalog, current=current, scopes=scopes)))))
+    return [fn for fn in requirements if fn.__name__ in visible]
 
 
 def _visible(history, plan):

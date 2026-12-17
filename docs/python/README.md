@@ -65,6 +65,7 @@ Keep [conversation history](conversations.md) private. A lookup never holds a ta
 | Task | Next step |
 | --- | --- |
 | Connect your own model | [Choose a connection](providers/README.md) |
+| Share the lookup with an external assistant | [Serve reads over MCP](mcp.md) |
 | Change a reservation | [Pause for approval](confirmation.md) |
 | Check a lost response | [Run the offline examples](examples.md) |
 | Look up options and return values | [Agent API](api.md) |
@@ -94,11 +95,11 @@ python -I examples/python/inventory.py
 The last command prints `赤は12本、白は4本です。` (12 red bottles and 4 white).
 The [SQLite example](../../examples/python/inventory.py) scripts the provider
 and reads actual rows from an in-memory database. It makes no model calls.
-For the optional HTTP client, install the same wheel with its `chat` extra.
+For chat and MCP together, install the same wheel with both extras. Use `[chat]` or `[mcp]` for just one.
 
 ```sh
 set -- "$work"/wheels/*.whl
-python -m pip install "$1[chat]"
+python -m pip install "$1[chat,mcp]"
 ```
 
 ## Upgrading

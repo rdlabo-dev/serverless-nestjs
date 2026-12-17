@@ -1,7 +1,7 @@
 # Python Agent API
 
 Start with the [table lookup](README.md#ask-about-a-table) for a runnable example.
-The signatures below apply to both [PyPI 0.2.0](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
+The `Agent` constructor and `run` signatures apply to both [PyPI 0.2.0](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
 and the [source build](README.md#install-from-source).
 
 ## Agent
@@ -22,6 +22,15 @@ a journal without inference and raises `TypeError` if generation is needed.
 - `approve(name, args)` must return `True` for an unversioned write to run.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only
   `expected_version`. Use [`approve(pending)` and a journal](confirmation.md) to check the exact preview.
+
+## authorized_tools
+
+Available in the source build.
+
+`authorized_tools(requirements, *, current, scopes)` selects functions from a
+mapping of callables to nonempty permission lists. The caller must have every
+required permission in both current membership and credential scopes. Use
+the result for `Agent(..., tools=...)` or the [MCP server](mcp.md).
 
 ## Agent.run
 
