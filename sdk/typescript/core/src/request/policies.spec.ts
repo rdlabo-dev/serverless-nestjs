@@ -140,7 +140,7 @@ it('preserves structured replies and retry signals', async () => {
   const bind = prepareReads({ tools: { stock }, reply });
   for (const allowed of [true, false]) {
     const [op] = await bind({ ...context, allowed });
-    expect(await op!.execute(call, {})).toEqual(allowed ? reply('available') : undefined);
+    expect(await op!.execute({ name: 'stock', args: {} }, {})).toEqual(allowed ? reply('available') : undefined);
   }
 });
 
@@ -166,7 +166,7 @@ it('keeps application messages in the authorized context', async () => {
   const progress = vi.fn(async () => {});
   for (const allow of [false, true]) {
     const [op] = await bind({ messages: { allow } });
-    expect(await op!.execute(call, { progress })).toEqual(reply(allow ? 'ok' : 'denied'));
+    expect(await op!.execute({ name: 'stock', args: {} }, { progress })).toEqual(reply(allow ? 'ok' : 'denied'));
   }
   expect(execute).toHaveBeenCalledOnce();
   expect(progress).toHaveBeenCalledOnce();

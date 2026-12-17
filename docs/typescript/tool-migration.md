@@ -3,7 +3,24 @@
 If you have conversations or pending approvals from 0.1.0, start with
 the [upgrade order](#upgrade-order-from-010) before deploying new tools.
 
-## Breaking changes
+## Upgrade from 0.2.0
+
+Upgrade the Agent Inside packages together and use Node.js 22 or later.
+Update your [Core imports](#core-imports) and replace the [NestJS module](#nestjs)
+if you use it.
+
+Remove `handleAgent` and its callback. In your authenticated HTTP route, return
+`(await agent.run(request, options)).toResponse()` for JSON or
+`agent.runStreamed(request, options).toResponse()` for SSE. Keep permissions,
+context and thread ownership in server-supplied options. See [HTTP](http.md)
+for session updates and error handling.
+
+The default [model review](api.md#model-review) remains `all`. Choosing
+`writes` or `off` leaves required human approvals in place. Check nested
+tool inputs for extra keys that Zod previously discarded. Declare accepted
+fields explicitly and keep app-owned identifiers in context.
+
+## Breaking changes from 0.1.0
 
 Chat, structured plans and MCP now share one [tool contract](../tool-contract.md).
 Import `tool` from `@agent-inside/core`, declare the kind and choose an

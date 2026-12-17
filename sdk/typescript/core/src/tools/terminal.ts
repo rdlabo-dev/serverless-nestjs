@@ -7,7 +7,7 @@ import { completedAction, operationReceipt, unexecutedAction, unknownAction, ren
 import { delegatedProposals, approvalKey, reconcilers, writeBoundary, RenewApproval, encode, Pause, resumable } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
-import { toolSchema, type SchemaView } from './schema.js';
+import { hasUndeclaredFields, toolSchema, type SchemaView } from './schema.js';
 import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
 import type { ToolCall } from './arguments.js';
@@ -117,20 +117,15 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
   const declaration = { name, description, ...toolSchema(schema, io, strict) };
-  // Reject undeclared model fields before a validator can strip a conflicting target.
-  const { parameters } = declaration;
-  const closedFields =
-    io === 'model' && record(parameters) && parameters.additionalProperties === false &&
-    !parameters.patternProperties && record(parameters.properties) ? parameters.properties : undefined;
+  const parse = (call: ToolCall) =>
+    io === 'model' && hasUndeclaredFields(declaration.parameters, call.args)
+      ? { success: false as const, issues: [] }
+      : parseArguments(schema, call.args, callCalendar(call));
   return execute
     ? {
         ...declaration,
         async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
-          if (closedFields && record(call.args) && Object.keys(call.args).some(key => !Object.hasOwn(closedFields, key))) {
-            invalid?.([]);
-            return false;
-          }
-          const parsed = await parseArguments(schema, call.args, callCalendar(call));
+          const parsed = await parse(call);
           if (parsed.success) return acceptArguments(call, schema, snapshot ? snapshot(parsed.data) : parsed.data);
           // Never forward argument values, custom messages or client-supplied keys.
           if (invalid) {
@@ -143,9 +138,7 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
           return false;
         },
         execute: async (call: ToolCall, context: Context) => {
-          const parsed =
-            parsedArguments<ArgumentsOf<S>>(call, schema) ??
-            (await parseArguments(schema, call.args, callCalendar(call)));
+          const parsed = parsedArguments<ArgumentsOf<S>>(call, schema) ?? (await parse(call));
           return parsed.success ? execute(parsed.data, context) : undefined;
         },
       }

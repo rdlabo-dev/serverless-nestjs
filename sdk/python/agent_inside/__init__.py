@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import inspect
 import json
 import uuid
+from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
 from ._turn import Turn, visible_tools as _visible_tools
@@ -83,7 +84,7 @@ def _schema(hint, parents=()):
         return {"type": "array", "items": _schema(args[0], parents)}
     if origin is Literal and args and type(args[0]) in _TYPES and all(type(v) is type(args[0]) for v in args):
         return {"type": _TYPES[type(args[0])], "enum": list(args)}
-    if origin is Union and len(args) == 2 and type(None) in args:
+    if origin in (Union, UnionType) and len(args) == 2 and type(None) in args:
         inner = next(arg for arg in args if arg is not type(None))
         return {"anyOf": [_schema(inner, parents), {"type": "null"}]}
     if is_typeddict(hint) and hint not in parents:

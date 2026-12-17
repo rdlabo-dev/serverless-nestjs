@@ -16,10 +16,12 @@ writeFileSync(project, metadata.replace(field, `version = "${version}"`));
 const pythonGuides = ['README.md', 'docs/python/README.md', 'docs/python/mcp.md', 'sdk/python/README.md'];
 const minimum = metadata.match(/^requires-python = ">=([0-9.]+)"$/m)[1];
 for (const file of pythonGuides) {
-  const source = readFileSync(file, 'utf8');
-  const pin = /(agent-inside\[(?:chat|mcp|chat,mcp)\]==)\d+\.\d+\.\d+/g;
+  const source = readFileSync(file, 'utf8')
+    .replaceAll('# From the repository root with Rust installed\n', '')
+    .replaceAll("python -m pip install './sdk/python[", "python -m pip install --only-binary=agent-inside 'agent-inside[");
+  const pin = /(agent-inside\[(?:chat|mcp|chat,mcp)\])(?:==\d+\.\d+\.\d+)?(?=')/g;
   if (!source.match(pin)) throw new Error('Check the Python installation command in ' + file);
-  writeFileSync(file, source.replace(pin, (_, prefix) => prefix + version)
+  writeFileSync(file, source.replace(pin, (_, prefix) => prefix + '==' + version)
     .replace(/CPython \d+\.\d+\+ on Linux/g, 'CPython ' + minimum + '+ on Linux'));
 }
 

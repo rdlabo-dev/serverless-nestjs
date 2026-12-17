@@ -44,7 +44,8 @@ node examples/typescript/tables.mjs
 **Python** · CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat,mcp]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[chat,mcp]'
 python -I examples/python/shared.py
 ```
 
@@ -94,7 +95,8 @@ console.log(result.text);
 Skip installation if you’re using the environment from the offline example.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[chat]'
 ```
 
 ```python
@@ -134,7 +136,8 @@ const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 **Python** · Skip this install if you ran the offline example.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[mcp]'
 ```
 
 Use the `tables` function above for a single venue behind authentication middleware.

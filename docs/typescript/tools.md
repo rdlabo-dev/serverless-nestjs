@@ -189,9 +189,13 @@ context and limits `allowedTools` to keys of that map. Both paths describe the
 input before Zod transforms and validate it once per invocation. Strict model
 schemas can require explicit values where MCP clients may rely on defaults.
 
-For model calls, a plain `z.object()` rejects undeclared top-level fields
-before Zod can strip them. Use `z.looseObject()` or `.catchall()` if your
-tool accepts extra fields.
+For model calls, a plain `z.object()` rejects undeclared fields
+before Zod can strip them, including fields on nested objects and array
+items. Use `z.discriminatedUnion()` with a literal or enum tag for overlapping
+object variants. In a regular `z.union()`, a validator can coerce or replace
+even a literal value. A call is rejected if a candidate branch could discard
+a supplied field. Use
+`z.looseObject()` or `.catchall()` for intentionally open objects.
 
 Adapter authors
 can instead use `operations` to access each operation's name, `kind`, description,

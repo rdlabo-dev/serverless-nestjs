@@ -57,6 +57,28 @@ for (const channel of ['sdk', 'workers']) {
     assert.deepEqual(reads, [{ booking: 'H8', guests: 3, generation: 2 }]);
   });
 
+  test(channel + ' rejects a conflicting nested target before writing', async () => {
+    const writes = [];
+    let generation = 0;
+    const update = tool({
+      kind: 'action', approval: 'not_required', description: 'Update the selected booking',
+      inputSchema: z.object({ change: z.object({ guests: z.int() }) }),
+      execute({ change }, { context }) {
+        writes.push({ booking: context.booking, change });
+        return { ok: true };
+      },
+    });
+    const steps = [
+      { name: 'update', args: { change: { booking: 'K8', guests: 3 } } },
+      { text: 'No more changes.' },
+    ];
+    const agent = (channel === 'workers' ? directAgent : sdkAgent)({
+      ...connect(() => steps[generation++] ?? { text: 'Stop.' }), tools: { update },
+    });
+    await agent.run('予約K8を3人に変更して', { context: { booking: 'H8' } });
+    assert.deepEqual(writes, []);
+  });
+
   for (const registration of ['manual', 'catalog']) test(channel + ' descriptions ' + registration, async () => {
     let tools;
     const row = await run('ambiguous', channel, connect(input => {

@@ -1,3 +1,5 @@
+import { extendInput } from '../dist/tools/guard.js';
+import { toolSchema } from '../dist/tools/schema.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
@@ -16,6 +18,116 @@ test('closed model inputs reject extra keys before transforms and open inputs pr
     const proposed = structuredClone(call);
     assert.equal(await open.validate(proposed), true);
     assert.deepEqual(await open.execute(proposed, {}), call.args);
+  }
+});
+
+test('nested model inputs respect closed and open objects inside arrays', async () => {
+  const args = { changes: [{ guests: 2 }, { guests: 3, booking: 'K8' }] };
+  const shape = { guests: z.int() };
+  const schema = item => z.object({ changes: z.array(item.nullable()) });
+  const closed = defineTerminalTool('quote', 'Quote', schema(z.object(shape)).transform(assert.fail), assert.fail);
+  assert.equal(await closed.validate({ name: 'quote', args }), false);
+  for (const item of [z.looseObject(shape), z.object(shape).catchall(z.string())]) {
+    const open = defineTerminalTool('quote', 'Quote', schema(item), input => input);
+    const call = { name: 'quote', args: structuredClone(args) };
+    assert.equal(await open.validate(call), true);
+    assert.deepEqual(await open.execute(call, {}), args);
+  }
+});
+
+test('recursive and tagged model inputs reject extra keys on the selected branch', async () => {
+  const node = z.object({ guests: z.int(), get child() { return node.optional(); } });
+  const schema = z.object({
+    node,
+    change: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('selected') }),
+      z.object({ kind: z.literal('other'), booking: z.string() }),
+    ]),
+  });
+  const quote = defineTerminalTool('quote', 'Quote', schema, input => input);
+  const call = { name: 'quote', args: { node: { guests: 2, child: { guests: 3 } }, change: { kind: 'selected' } } };
+  assert.equal(await quote.validate(call), true);
+  call.args.change.booking = 'K8';
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.execute(call, {}), undefined);
+  call.args.change.kind = 'other';
+  assert.equal(await quote.validate(call), true);
+  call.args.node.child.booking = 'K8';
+  assert.equal(await quote.validate(call), false);
+});
+
+test('an ambiguous union cannot strip the target through its first branch', async () => {
+  const change = z.union([z.object({ guests: z.int() }), z.object({ guests: z.int(), booking: z.string() })]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: { guests: 3, booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.validate({ name: 'quote', args: { change: { guests: 3 } } }), true);
+});
+
+test('an enum discriminator rules out unrelated closed branches', async () => {
+  const change = z.discriminatedUnion('kind', [
+    z.object({ kind: z.enum(['selected', 'current']) }),
+    z.object({ kind: z.literal('other'), booking: z.string() }),
+  ]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), input => input);
+  assert.equal(await quote.validate({ name: 'quote', args: { change: { kind: 'other', booking: 'K8' } } }), true);
+});
+
+test('a coercing union branch cannot silently drop a target', async () => {
+  const change = z.union([z.object({ id: z.coerce.number() }), z.object({ id: z.string(), booking: z.string() })]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: { id: '1', booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.execute(call, {}), undefined);
+});
+
+test('a regular union may rewrite literal fields before choosing a branch', async () => {
+  for (const kind of [z.literal('one').catch('one'), z.preprocess(() => 'one', z.literal('one'))]) {
+    const change = z.union([
+      z.object({ kind, guests: z.int() }),
+      z.object({ kind: z.literal('two'), guests: z.int(), booking: z.string() }),
+    ]);
+    const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+    const call = { name: 'quote', args: { change: { kind: 'two', guests: 3, booking: 'K8' } } };
+    assert.equal(await quote.validate(call), false);
+    assert.equal(await quote.execute(call, {}), undefined);
+  }
+});
+
+test('only the declared discriminator selects a branch, even with fallback fields', async () => {
+  const change = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('one'), status: z.literal('selected').catch('selected') }),
+    z.object({ kind: z.literal('two'), booking: z.string() }),
+  ]);
+  const schema = z.object({ change });
+  const quote = defineTerminalTool('quote', 'Quote', schema, assert.fail);
+  assert.deepEqual(Object.keys(quote.parameters.properties.change), ['oneOf']);
+  const call = { name: 'quote', args: { change: { kind: 'one', status: 'other', booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.execute(call, {}), undefined);
+});
+
+test('a preprocessor may synthesize a missing required field in a regular union', async () => {
+  const change = z.union([
+    z.object({ kind: z.preprocess(() => 'one', z.literal('one')), guests: z.int() }),
+    z.object({ guests: z.int(), booking: z.string() }),
+  ]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: { guests: 3, booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+});
+
+test('adapter fields preserve closed model inputs and the original MCP view', async () => {
+  const schema = z.object({ change: z.object({ guests: z.int() }) }).transform(input => input);
+  const guarded = extendInput(schema, { scope: z.object({ shop: z.string() }) }, 'guard');
+  const extended = extendInput(guarded, { cursor: z.string().optional() }, 'paging');
+  const quote = defineTerminalTool('quote', 'Quote', extended, input => input);
+  const args = { change: { guests: 3 }, scope: { shop: 'A' } };
+  assert.equal(await quote.validate({ name: 'quote', args }), true);
+  for (const key of ['change', 'scope']) {
+    const extra = { ...args, [key]: { ...args[key], booking: 'K8' } };
+    assert.equal(await quote.validate({ name: 'quote', args: extra }), false);
+    assert.equal(toolSchema(extended, 'input').parameters.properties[key].additionalProperties, undefined);
   }
 });
 
