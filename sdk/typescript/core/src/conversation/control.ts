@@ -78,24 +78,13 @@ export function controlled(start: (emit: (event: StreamSignal) => void, control:
     },
   };
   function toResponse(options?: { serialize: (output: unknown) => unknown }) {
-    return streamResponse(async (signal, progress, delta) => {
+    return streamResponse(async (signal, progress) => {
       signal.addEventListener('abort', control.cancel, { once: true });
       for await (const event of events) {
         if (event.type === 'stage.started') await progress(event.stage);
         if (event.type === 'tool.started') await progress('tool');
       }
       const turn = await run.result;
-      if (
-        turn &&
-        typeof turn === 'object' &&
-        'finishReason' in turn &&
-        turn.finishReason === 'completed' &&
-        'text' in turn &&
-        typeof turn.text === 'string' &&
-        turn.text.length > 0
-      ) {
-        await delta(turn.text);
-      }
       const respond: (projection?: typeof options) => Response = turn.toResponse;
       return respond(options);
     });

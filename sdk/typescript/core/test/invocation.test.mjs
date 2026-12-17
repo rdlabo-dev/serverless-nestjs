@@ -203,10 +203,18 @@ for (const kind of ['sdk', 'workers']) {
     const sse = await stream.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
     const body = await sse.text();
     assert.match(body, /"available":true/);
-    assert.doesNotMatch(body, /remaining|invalid/);
+    assert.doesNotMatch(body, /remaining|invalid|count|event: delta/);
     const next = await thread.run('regular');
     assert.equal(next.text, 'Done');
     assert.ok(!('output' in next));
+  });
+  test(kind + ' validates output even with model review disabled', async () => {
+    const { provider, requests } = setup(kind, { answers: ['{"count":false}', '{"count":12}'] });
+    const result = await createAgent({ provider, review: 'off' }).run('quantity', {
+      output: z.object({ count: z.number() }), limits: { maxSteps: 3 },
+    });
+    assert.deepEqual(result.output, { count: 12 });
+    assert.equal(requests.length, 2);
   });
   test(kind + ' malformed output stops within limits and never saves a partial answer', async () => {
     const { provider, requests } = setup(kind);

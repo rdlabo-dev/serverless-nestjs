@@ -1,5 +1,4 @@
 import { sharedSettings } from './settings.js';
-import { checkReviewMode } from '../loop/decisions.js';
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot } from '../context/conversation.js';
 
@@ -43,7 +42,6 @@ export function isDirect(options: { provider?: unknown }): options is DirectAssi
 
 export function directAssistant(options: DirectAssistantOptions, reviewer?: StructuredPreset): Runtime {
   checkNoRequest(options);
-  checkReviewMode(options.review);
   if ('model' in options.provider) throw new TypeError('Choose one model provider or direct transport');
   const { tools, provider, models, ...plan } = options;
   for (const [key, value] of Object.entries(plan)) {

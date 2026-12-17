@@ -17,7 +17,6 @@ import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js'
 import { turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/page-evidence.js';
 import type { ThreadProgress } from '../conversation/events.js';
-import { isRead, lookup } from '../tools/reads.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
@@ -162,11 +161,13 @@ export function createStructuredAssistant<Reply, Context extends object = Record
 
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
 export function prepareStructured(settings: {
+  review?: ReviewMode;
   provider: StructuredProvider;
   models: Record<Tier, string>;
   modelInputBytes?: ModelInputBytes;
   maxToolOutputBytes?: number;
 }, reviewer?: StructuredPreset) {
+  checkReviewMode(settings.review);
   const limits = inputLimits(settings.modelInputBytes);
   const outputBytes = outputLimit(settings.maxToolOutputBytes);
   const { provider, models } = settings;
@@ -215,7 +216,6 @@ export function structuredRuntime<Reply, Context extends object>(
   } else {
     config = input;
   }
-  checkReviewMode(config.review);
   checkBudget(config.budget, 'response');
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   if (config.prepare && config.budget) throw new TypeError('Use tools and routes with budget instead of prepare');
@@ -232,11 +232,6 @@ export function structuredRuntime<Reply, Context extends object>(
       observation = new Observation(undefined, emit),
     ) {
       const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, config.maxTurnTokens, config.budget?.maxTurnTokens);
-      const readTools = new Set(
-        ('tools' in config && Array.isArray(config.tools) ? config.tools : [])
-          .filter((tool) => isRead(tool) || lookup in tool || ('kind' in tool && tool.kind === 'read'))
-          .map((tool) => tool.name),
-      );
       const {
         ledger,
         classify,
@@ -244,7 +239,7 @@ export function structuredRuntime<Reply, Context extends object>(
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(question, { ...config, readTools, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
+      } = decisions(question, { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);

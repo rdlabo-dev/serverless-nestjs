@@ -183,7 +183,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       {
         jev: options.jev.bind(options),
         review: options.review,
-        readTools: new Set(catalog.filter(isRead).map((tool) => tool.name)),
         hasAttachments: !!thread?.media,
         mediaReview: decide && thread?.media ? { decide, parts: thread.media.parts } : undefined,
         rates,

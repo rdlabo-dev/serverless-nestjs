@@ -5,7 +5,7 @@ import { MockLanguageModelV3 } from 'ai/test';
 import { createAgent, tool } from '@agent-inside/core';
 import { createAgent as createAiSdkAgent } from '@agent-inside/core/ai-sdk';
 import { defineProvider } from '@agent-inside/core/provider';
-import { createAgentClient, createReplyDecoder } from '@agent-inside/core/client';
+import { createAgentClient } from '@agent-inside/core/client';
 import { createStructuredAgent } from '@agent-inside/core/structured';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { decisions } from '../dist/loop/decisions.js';
@@ -43,32 +43,43 @@ test('invalid review mode throws TypeError on construction', () => {
   const model = makeDirectProvider({
     onGenerate: async () => ({ status: 'calls', calls: [], tokens: 1 }),
   });
-  assert.throws(
-    () => createAgent({ model, review: 'never' }),
-    /review must be 'all', 'writes', or 'off'/,
-  );
+  const sdk = new MockLanguageModelV3();
+  const invalid = /review must be 'all', 'writes', or 'off'/;
+  assert.throws(() => createAgent({ model, review: 'never' }), invalid);
+  assert.throws(() => createAiSdkAgent({
+    models: { routine: sdk, reasoning: sdk, advanced: sdk },
+    jev: async () => undefined,
+    review: null,
+  }), invalid);
+  assert.throws(() => createStructuredAgent({ provider: model, review: 'never' }), invalid);
+  const options = Object.create({ get review() { return false; } });
+  assert.throws(() => createStructuredAgent(Object.assign(options, { provider: model })), invalid);
 });
 
-test('review modes control proposal review without disabling classification or constraint routing', async () => {
+test('review modes select reads, answers and writes independently', async () => {
   const readStock = tool({
     kind: 'read',
     description: 'Read stock price',
     inputSchema: z.strictObject({ sku: z.string() }),
     execute: async ({ sku }) => ({ sku, price: 1500 }),
   });
+  let writes = 0;
   const book = tool({
     kind: 'action',
     description: 'Confirm booking',
     inputSchema: z.strictObject({ sku: z.string() }),
     approval: 'not_required',
-    execute: async ({ sku }) => ({ booked: sku }),
+    execute: async ({ sku }) => {
+      writes++;
+      return { booked: sku };
+    },
   });
 
-  async function runDirect(review, callTool) {
+  async function runDirect(review, callTool, reject = false) {
     const decisionStages = [];
     let called = false;
     const model = makeDirectProvider({
-      prefer: callTool,
+      prefer: reject ? 'retry' : callTool,
       onDecide: (input) => {
         if ('review' in input.questions) decisionStages.push('review');
         else decisionStages.push('classify');
@@ -91,11 +102,12 @@ test('review modes control proposal review without disabling classification or c
     });
     const agent = createAgent({ model, review, tools: { readStock, book } });
     const result = await agent.run('Check or book red');
-    assert.equal(result.finishReason, 'completed');
+    if (!reject) assert.equal(result.finishReason, 'completed');
     return decisionStages;
   }
 
   const allRead = await runDirect('all', 'readStock');
+  assert.deepEqual(await runDirect(undefined, 'readStock'), allRead);
   assert.ok(allRead.filter((s) => s === 'review').length >= 2, 'review: all reviews reads and answers');
 
   const writesRead = await runDirect('writes', 'readStock');
@@ -104,7 +116,12 @@ test('review modes control proposal review without disabling classification or c
   const writesAction = await runDirect('writes', 'book');
   assert.equal(writesAction.filter((s) => s === 'review').length, 1, 'review: writes reviews action proposals');
 
+  assert.equal(writes, 1);
+  const rejected = await runDirect('writes', 'book', true);
+  assert.ok(rejected.includes('review'));
+  assert.equal(writes, 1, 'a rejected action cannot run');
   const offAction = await runDirect('off', 'book');
+  assert.equal(writes, 2);
   assert.equal(offAction.filter((s) => s === 'review').length, 0, 'review: off skips all proposal reviews');
 });
 
@@ -209,42 +226,24 @@ test('AI SDK path respects review: writes (skips read/answer review, reviews wri
   assert.equal(reviewCalls, 1, 'only the write proposal is reviewed, not the final text answer');
 });
 
-test('SSE streaming emits delta only after confirmed completion, never on failure or pending approval', async () => {
-  // 1. Confirmed completion emits delta + reply
-  const okModel = makeDirectProvider({
-    onGenerate: async () => ({
-      status: 'calls',
-      calls: [{ name: 'answer_question', args: { message: 'Stock is 12.' }, id: 'c1' }],
-      tokens: 2,
-    }),
-  });
-  const okAgent = createAgent({ model: okModel, review: 'off' });
-  const okDeltas = [];
-  const okClient = createAgentClient({
-    endpoint: 'https://example.test/chat',
-    fetch: async () => okAgent.runStreamed('How many?').toResponse(),
-  });
-  const okReply = await okClient.send('How many?', { onDelta: (t) => okDeltas.push(t) });
-  assert.deepEqual(okDeltas, ['Stock is 12.']);
-  assert.equal(okReply.data.text, 'Stock is 12.');
+test('streaming publishes one reply after success and no draft on generation failure', async () => {
+  for (const review of ['all', 'writes', 'off']) {
+    for (const success of [true, false]) {
+      const model = makeDirectProvider({
+        onGenerate: async () => success
+          ? { status: 'calls', calls: [{ name: 'answer_question', args: { message: 'Stock is 12.' }, id: 'c1' }], tokens: 2 }
+          : { status: 'unavailable', tokens: 1 },
+      });
+      const response = await createAgent({ model, review }).runStreamed('How many?').toResponse();
+      const body = await response.text();
+      assert.equal(body.includes('event: delta'), false);
+      assert.equal(body.split('Stock is 12.').length - 1, success ? 1 : 0);
+      assert.ok(body.includes(success ? 'event: reply' : 'event: error'));
+    }
+  }
+});
 
-  // 2. Failed generation emits ZERO deltas (never leaks unconfirmed text)
-  const failModel = makeDirectProvider({
-    onGenerate: async () => ({ status: 'failed', failure: 'provider_error', tokens: 1 }),
-  });
-  const failAgent = createAgent({ model: failModel, review: 'off' });
-  const failDeltas = [];
-  const failClient = createAgentClient({
-    endpoint: 'https://example.test/chat',
-    fetch: async () => failAgent.runStreamed('Book it').toResponse(),
-  });
-  await assert.rejects(
-    () => failClient.send('Book it', { onDelta: (t) => failDeltas.push(t) }),
-    /Agent request failed|unavailable|error/i,
-  );
-  assert.deepEqual(failDeltas, []);
-
-  // 3. Approval pending (interrupted) emits ZERO deltas
+for (const review of ['writes', 'off']) test(review + ' still requires human approval', async () => {
   let writes = 0;
   const book = tool({
     kind: 'action',
@@ -266,23 +265,17 @@ test('SSE streaming emits delta only after confirmed completion, never on failur
   });
   const pendingAgent = createAgent({
     model: pendingModel,
-    review: 'writes',
+    review,
     storage: { conversations: lockedStore() },
     execution: { interrupts: true, version: '1', ttlMs: 60_000 },
     tools: { book },
   });
-  const pendingDeltas = [];
   const pendingClient = createAgentClient({
     endpoint: 'https://example.test/chat',
     fetch: async () => pendingAgent.runStreamed('Book for 4', { scope: ['tenant-1'] }).toResponse(),
   });
-  const pendingReply = await pendingClient.send('Book for 4', { onDelta: (t) => pendingDeltas.push(t) });
+  const pendingReply = await pendingClient.send('Book for 4');
   assert.equal(writes, 0);
-  assert.deepEqual(pendingDeltas, []);
   assert.equal(pendingReply.finishReason, 'interrupted');
   assert.ok(pendingReply.interrupt);
-
-  // 4. Malformed delta event is rejected with 502
-  const decoder = createReplyDecoder({ onDelta: () => {} });
-  assert.throws(() => decoder.feed('event: delta\ndata: {"wrong":1}\n\n'), (err) => err.status === 502);
 });

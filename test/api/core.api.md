@@ -1411,7 +1411,6 @@ import type { Transcript } from './context/transcript.js';
 export declare const agentAccept = "text/event-stream, application/json;q=0.9";
 export declare function isEventStream(contentType: string | null): boolean;
 type Progress = (stage: string, detail?: string) => void;
-type Delta = (text: string) => void;
 export declare class AgentClientError extends Error {
     readonly status: number;
     readonly code: string;
@@ -1425,12 +1424,10 @@ interface Decoder<R> {
 }
 export declare function createReplyDecoder(options?: {
     onProgress?: Progress;
-    onDelta?: Delta;
     replySchema?: never;
 }): Decoder<ClientResult>;
 export declare function createReplyDecoder<R>(options: {
     onProgress?: Progress;
-    onDelta?: Delta;
     replySchema: ReplySchema<R>;
 }): Decoder<ClientResult<R>>;
 interface ClientOptions {
@@ -1450,7 +1447,6 @@ interface ClientOptions {
 type SendOptions = {
     context?: object;
     onProgress?: Progress;
-    onDelta?: Delta;
     signal?: AbortSignal;
 };
 export interface AgentClient<R = ClientResult> {

@@ -37,6 +37,26 @@ For a [typed screen request](screen.md), import `createAgentHandler` from
 Ordinary text agents can return `turn.toResponse()` directly. A completed
 [structured result](invocation.md#get-a-typed-result) requires a serializer.
 
+### Model review
+
+Keep the default for full review. To reduce model calls on read-heavy
+workloads, set `review` when creating a direct, AI SDK or structured agent.
+
+```ts
+const agent = createAgent({ model, tools, review: 'writes' });
+```
+
+| Mode | What the reviewer checks |
+| --- | --- |
+| `all` (default) | Lookups, operations, replies and conversation summaries |
+| `writes` | Operations other than known lookups or built-in replies, plus conversation summaries |
+| `off` | Nothing, including conversation summaries |
+
+Skipping review can let inaccurate replies reach users. A completed reply
+alone cannot establish that a booking succeeded. Use the app's execution
+record for that. Classification, constraints, authorization, required human
+approval, schema validation and budget limits still apply in every mode.
+
 ## Create an agent
 
 Start with `createAgent({ model, tools })` for a [direct connection](providers/README.md).
@@ -199,7 +219,7 @@ return agent.runStreamed(request).toResponse();
 ```
 
 On the client, show progress while the agent works. The final reply arrives
-after review. The stream contains no draft text or token deltas.
+after the configured checks. The stream contains no draft text or token deltas.
 
 ```ts
 import { createAgentClient } from '@agent-inside/core/client';
