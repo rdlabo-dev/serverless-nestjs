@@ -32,16 +32,16 @@ export function catalog(calls, scenario, size, attempted) {
   tools.listSales = read('List store sales.', { storeId: id }, z.array(z.object({ salesId: id })));
   tools.getSalesDetail = read('Sales transaction details.', { salesId: id }, z.object({ amount: z.number() }));
   for (let i = 8; i < size; i++)
-    tools['report' + i] = read('Read department report ' + i + '.', { departmentId: id }, z.object({ name: id, total: z.number() }));
+    tools['report' + i] = read('Read department report ' + i + '.', { [scenario === 'shared' ? 'storeId' : 'departmentId']: id }, z.object({ name: id, total: z.number() }));
   tools.privateDirectory = read('Private directory', { storeId: id }, z.object({ confidential: id }), false);
   return tools;
 }
 
-export function summaries(tools, names) {
+export function summaries(tools, names, select = entries => entries) {
   const entries = bindTools(tools).filter(t => names.includes(t.name) && t.enabled({}) && t.permits());
   const fields = schema => Object.keys((schema.type === 'array' ? schema.items : schema).properties).join(', ');
   const D = [], E = [], F = [];
-  for (const { name, description, parameters, outputSchema } of entries) {
+  for (const { name, description, parameters, outputSchema } of select(entries)) {
     const signature = name + '(' + fields(parameters) + ') -> ' + fields(outputSchema);
     D.push(name + ': ' + description);
     E.push(signature);

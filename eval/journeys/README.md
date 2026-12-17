@@ -760,3 +760,29 @@ in place. The graph showed no delivery benefit in these six paired cases.
 This sample does not establish equivalence on other catalogs or a causal
 latency improvement. Approval, writes and private services were outside
 the synthetic catalog and the public execution policy was unchanged.
+
+### G: select E signatures using the existing graph
+
+Run `node eval/journeys/review-subset.mjs` after building Core. The probe
+walks ancestors and descendants separately from the proposed read, using
+the Rust parent relation on the visible fixture. It never descends into a
+sibling branch via a parent. A disconnected read or an answer with no
+focus falls back to E. No application-supplied priorities or paths.
+
+UTF-8 bytes of the standalone JSON object containing the tools array.
+The full path includes groups, stores, bottles, detail and answer reviews.
+Only signature payloads are counted. No model calls or retries.
+
+| Visible reads | Extra reports require | E per review | G at bottles | E full path | G full path | Reduction |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 8 | — | 329 | 179 | 1,645 | 1,345 | 18% |
+| 30 | departmentId | 1,207 | 179 | 6,035 | 2,223 | 63% |
+| 100 | departmentId | 4,007 | 179 | 20,035 | 5,023 | 75% |
+| 30 | storeId | 1,097 | 179 | 5,485 | 3,649 | 33% |
+| 100 | storeId | 3,547 | 179 | 17,735 | 10,999 | 38% |
+
+At stores, all store consumers remain plausible. At staff, the wine
+alternative disappears even if the user asked about a bottle. Relevance
+to the proposal can differ from relevance to the request. Test false
+acceptances against E before adopting this for review. Do not use this
+filter for generation, execution, authorization or bypassing reviews.

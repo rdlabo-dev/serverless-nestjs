@@ -15,7 +15,7 @@ function requiredId(input: object) {
   return keys.length === 1 ? keys[0] as string : undefined;
 }
 
-function load(core: Runtime, tools: readonly Read[]) {
+export function loadReadGraph(core: Runtime, tools: readonly Read[]) {
   const fields = new Map<string, number>();
   const id = (name: string, type: unknown) => {
     const key = JSON.stringify([name, type]);
@@ -46,7 +46,7 @@ function load(core: Runtime, tools: readonly Read[]) {
 export function linkedReads(tools: readonly Read[]) {
   if (!tools.some(t => publicOutput in t)) return false;
   const { core } = runtime();
-  load(core, tools);
+  loadReadGraph(core, tools);
   return tools.some((_, index) => core.read_parent(index) !== 0);
 }
 
@@ -55,7 +55,7 @@ export function linkedReads(tools: readonly Read[]) {
 export function readLinks(core: Runtime, tools: readonly Read[], name: string) {
   const start = tools.findIndex(t => t.name === name && publicOutput in t);
   if (start < 0) return;
-  load(core, tools);
+  loadReadGraph(core, tools);
   const children = new Map<number, number[]>();
   for (const index of tools.keys()) {
     const parent = core.read_parent(index) - 1;
