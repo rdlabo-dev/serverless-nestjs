@@ -126,6 +126,7 @@ const reserve = tool({
   kind: ToolKind.Action,
   description: 'Reserve bottles',
   inputSchema: z.strictObject({ sku: z.string(), quantity: z.number().int().positive() }),
+  outputSchema: z.object({ quantity: z.int().nonnegative() }),
   approval: 'required',
   async preview({ sku, quantity }) {
     const stock = await inventory.find(user, sku);
@@ -138,6 +139,7 @@ const reserve = tool({
   },
   execute: (args, { idempotencyKey, expectedVersion }) =>
     inventory.reserveOnce(user, args, { idempotencyKey, expectedVersion }),
+  toModelOutput: result => ({ quantity: result.quantity }),
   reply: result => `Reserved. ${result.quantity} bottles remain.`,
 });
 const agent = createAgent({ model, tools: { stock, reserve } });

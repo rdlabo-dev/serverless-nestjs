@@ -159,9 +159,6 @@ const updateStock = tool({
     z.object({ quantity: z.int().nonnegative() }),
     z.object({ status: z.literal('version_conflict') }),
   ]),
-  toModelOutput: result => 'quantity' in result
-    ? { quantity: result.quantity }
-    : { status: result.status },
   approval: 'required',
   async preview({ sku, quantity }, { context }: ToolContext<Services>) {
     const current = await context.inventory.get(sku);
@@ -175,6 +172,9 @@ const updateStock = tool({
     if (!expectedVersion || !idempotencyKey) throw new Error('Missing write preconditions');
     return context.inventory.updateOnce(sku, quantity, expectedVersion, idempotencyKey);
   },
+  toModelOutput: result => 'quantity' in result
+    ? { quantity: result.quantity }
+    : { status: result.status },
 });
 
 export const tools = createToolCatalog({
