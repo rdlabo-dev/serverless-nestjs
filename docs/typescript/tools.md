@@ -90,7 +90,6 @@ const updateBooking = tool({
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1) }),
   outputSchema: z.object({ guests: z.int(), totalJPY: z.int() }),
-  toModelOutput: ({ guests, totalJPY }) => ({ guests, totalJPY }),
   approval: 'required',
   async preview({ guests }, { context }: BookingContext) {
     const { revision, date, current, totalJPY } = await context.booking.quote(guests);
@@ -106,6 +105,7 @@ const updateBooking = tool({
     if (!expectedVersion || !idempotencyKey) throw new Error('Missing approval data');
     return context.booking.change(guests, { expectedVersion, idempotencyKey });
   },
+  toModelOutput: receipt => ({ guests: receipt.guests, totalJPY: receipt.totalJPY }),
 });
 
 const bookingTools = createToolCatalog({

@@ -224,7 +224,7 @@ try {
           quote(guests: number): Promise<{
             revision: string; date: string; current: { guests: number; totalJPY: number }; totalJPY: number;
           }>;
-          change(guests: number, options: { expectedVersion: string; idempotencyKey: string }): Promise<void>;
+          change(guests: number, options: { expectedVersion: string; idempotencyKey: string }): Promise<{ guests: number; totalJPY: number }>;
         }
         export { bookingTools };
       `);

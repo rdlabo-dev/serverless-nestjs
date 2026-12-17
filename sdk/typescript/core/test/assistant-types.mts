@@ -57,9 +57,8 @@ workersProvider(workers, 'gw');
 // @ts-expect-error A Jev-only binding cannot generate model responses.
 workersProvider(classifier, 'gw');
 
-import { ToolKind } from '@agent-inside/core';
 import type { ModelProvider } from '@agent-inside/core/ai-sdk';
-import { ToolKind, tool as operation } from '@agent-inside/core';
+import { tool as operation } from '@agent-inside/core';
 import { tool as sdkTool } from 'ai';
 declare const connection: ModelProvider;
 const check = operation({
@@ -223,7 +222,7 @@ const screenReply: ClientResult<{ message: string }> = await createAgentClient({
 createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
 const screenTokens: number | null | undefined = screenReply.meta.usage?.totalTokens;
 
-import { ToolKind, tool as portable } from '@agent-inside/core';
+import { tool as portable } from '@agent-inside/core';
 const publish = portable({
   kind: ToolKind.Action,
   description: 'Reserve stock',
@@ -556,7 +555,7 @@ storedAgent.startThread();
 storedAgent.runStreamed('red', {threadId:'other'});
 storedAgent.run('red', {scope:['tenant','staff']});
 
-import { ToolKind, tool as portableOperation } from '@agent-inside/core';
+import { tool as portableOperation } from '@agent-inside/core';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
 portableOperation({ ...pageConfig, kind: ToolKind.Read, execute: ({ sku }) => sku.toUpperCase() });
 // @ts-expect-error Only reads can paginate.
@@ -564,7 +563,7 @@ portableOperation({ ...pageConfig, kind: ToolKind.Action, approval: 'not_require
 // @ts-expect-error A proposal cannot be paged.
 registerTools({ stock: { tool: portable({ ...pageConfig, kind: ToolKind.Proposal }), permissions: ['read'] } });
 
-import { ToolKind, tool as sdkDefinition } from '@agent-inside/core';
+import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
 sdkDefinition({ ...pageConfig, execute: () => 1 });
 
