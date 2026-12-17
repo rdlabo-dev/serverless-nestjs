@@ -61,6 +61,12 @@ use model calls. [Compare the cost and results](eval/README.md#compare-with-ai-s
 
 ## Use the same tool over MCP
 
+Agent Inside follows the official MCP specifications for
+[tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+and [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+We also adopt ideas from [Specification Enhancement Proposals](https://modelcontextprotocol.io/community/sep-guidelines)
+before they’re final when they improve the user experience and work with existing clients.
+
 Install `@agent-inside/mcp` and pass the same `tools` to the server.
 The external client supplies its own model.
 
