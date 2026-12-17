@@ -76,7 +76,7 @@ export function bindAgent(
     storage?: AssistantStorage;
     budget?: unknown;
     auth?: AgentAuth<unknown, object>;
-    enabled?: (name: string, context: unknown) => boolean;
+    availableTools?: ReturnType<typeof import('../tools/registry.js').toolAvailability>;
     select: (permissions: readonly string[], context: object) => string[];
   },
 ) {
@@ -167,8 +167,7 @@ export function bindAgent(
         observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
         const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        const { enabled } = options;
-        if (enabled) session.allowedTools = (session.allowedTools ?? runtime.names).filter(name => enabled(name, session.context));
+        if (options.availableTools) session.allowedTools = options.availableTools(session.context, session.allowedTools);
         const { key, context, allowedTools } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });

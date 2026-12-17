@@ -2,7 +2,7 @@ import { publicUsage, type Usage } from './turn.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
-import { required, delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
+import { required, delegated, toolAvailability, toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
 import { defaultReadSteps } from '../loop/generation.js';
@@ -143,26 +143,31 @@ export function createStructuredAgent<Reply extends object>(
 function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextPlan) {
   checkNoRequest(plan);
   if (!isTextPlan(plan)) return bindPlan(plan);
-  const { settings, store } = textPlan(plan);
-  return bindPlan(settings, store);
+  const { catalog, availableTools } = structuredTools(plan.tools);
+  const { settings, store } = textPlan(plan, catalog);
+  return bindPlan(settings, store, availableTools);
 }
 
-function structuredTools(tools: TextPlan['tools']): readonly ReturnType<typeof bindOperation>[] {
-  if (tools === undefined) return [];
-  if (Array.isArray(tools)) return tools;
+function structuredTools(tools: TextPlan['tools']) {
+  if (tools === undefined || Array.isArray(tools))
+    return { catalog: (tools ?? []) as readonly ReadTool[], availableTools: undefined };
   const entries = { ...tools } as Record<string, ToolOperation<object, false>>;
   if (needsOwner(entries)) throw new TypeError('Catalog tools require an owner');
-  return toolEntries(entries).map(({ entry, operation }) => {
+  const catalog = toolEntries(entries).map(({ entry, operation }) => {
     if (entry[required] !== undefined) throw new TypeError('Tool permissions require auth');
     if (entry[delegated] || !operation) throw new TypeError('Expected a standalone portable tool');
     return operation;
   });
+  return { catalog, availableTools: toolAvailability(entries) };
 }
 
 export function textPlan(
   plan: TextPlan,
-  bound?: readonly ReturnType<typeof bindOperation>[],
-): { settings: ResponsePlan<TextReply> & { defaultSteps?: number }; store?: ConversationStore } {
+  catalog: readonly ReturnType<typeof bindOperation>[],
+): {
+  settings: ResponsePlan<TextReply> & { defaultSteps?: number };
+  store?: ConversationStore;
+} {
   if (
     plan.required !== undefined ||
     plan.routes !== undefined ||
@@ -172,7 +177,6 @@ export function textPlan(
   )
     throw new TypeError('Supply an explicit tool list when configuring routes');
   const { tools } = replyTools({ maxLength: plan.maxAnswerLength });
-  const catalog = bound ?? structuredTools(plan.tools);
   checkReads(catalog);
   const reads: ReadTool[] = [];
   const operations: ResponsePlan<TextReply>['tools'][number][] = [];
@@ -227,6 +231,7 @@ export function responseRunner<Reply extends object>(
   settings: ResponsePlan<Reply> & { defaultSteps?: number },
   store?: ConversationStore,
   reviewer?: StructuredPreset,
+  availableTools?: () => readonly string[],
 ) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
@@ -262,7 +267,7 @@ export function responseRunner<Reply extends object>(
         ? [base.instructions, request.output.instructions].filter(Boolean).join('\n')
         : base.instructions,
     };
-    const allowed = request.allowedTools;
+    const allowed = request.allowedTools ?? availableTools?.();
     const active = allowed
       ? {
           ...funded,
@@ -312,8 +317,9 @@ export function responseRunner<Reply extends object>(
 function bindPlan<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
+  availableTools?: () => readonly string[],
 ): StructuredAgent<Reply> {
-  const { plan, invoke: run, runWithState } = responseRunner(settings, store);
+  const { plan, invoke: run, runWithState } = responseRunner(settings, store, undefined, availableTools);
   const enqueue = conversationQueue(store);
   return {
     ...threadMethods<Reply>(

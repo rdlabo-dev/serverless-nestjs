@@ -53,7 +53,10 @@ Omit `enabled` for the usual behavior or use `false` to disable a tool.
 A synchronous predicate can run more than once. Keep it free of I/O and
 side effects. Disabled tools are hidden from the model and MCP list, and
 direct calls are blocked. Keep authorization and target checks in your service.
-Availability can only narrow access.
+Availability can only narrow access. For a [custom screen](screen.md), pass
+the same host context to `prepare`. The standalone `createStructuredAgent`
+has no per-request service context. Use a boolean or a context-free predicate
+there. Availability is checked on each turn before classification and generation.
 
 ## Ask what would change
 

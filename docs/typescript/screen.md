@@ -17,6 +17,26 @@ button separate from model-generated controls.
 Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse a permissioned MCP read.
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 
+If middleware already loaded the current shop, pass it as `{ context }` to
+`run(input, { context })`, `handle(request, { context })` or the server-side
+`plan(input, { context })`. The handler calls `prepare(input, context)`, or
+`prepare(input, question, context)` with a transcript. The last argument is
+`null` when omitted. A field in the request body cannot supply it.
+
+Return the authorized context for this turn to share the app's existing
+checks with `enabled`, the guard and the lookup. For example, a staff-only
+screen can use this callback.
+
+```ts
+prepare({ message }, context) {
+  if (!context || !canViewStock(context)) return new Response(null, { status: 403 });
+  return { message, context };
+}
+```
+
+You can still load services inside `prepare`. Only return public routing
+hints in `facts`. Never copy a private context into model-visible fields.
+
 For an answer that needs no model call, import `immediateReply` from
 `@agent-inside/core` and return `immediateReply(data)` from `prepare`.
 Supply the public reply fields your client expects. The handler sends JSON

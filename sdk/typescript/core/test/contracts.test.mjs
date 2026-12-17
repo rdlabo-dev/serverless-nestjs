@@ -1286,7 +1286,7 @@ test('run rejects misplaced authorization and limits before preparing a request'
     { allowedTools: [] },
     { permissions: [] },
     { limits: { maxTokens: 5 } },
-    { context: {} },
+    { context: [] },
     { budget: { limitTokens: 0 } },
   ]) {
     await assert.rejects(agent.run({}, bad), TypeError);

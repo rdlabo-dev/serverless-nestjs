@@ -59,7 +59,7 @@ export function createAgentHandler<
   Q extends ConversationInput = ConversationInput,
 >(
   options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
-): RequestAgent<I, R, Facts>;
+): RequestAgent<I, R, Facts, C>;
 export function createAgentHandler<
   I extends object,
   C extends object,
@@ -69,7 +69,7 @@ export function createAgentHandler<
   T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
   Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
->(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
+>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts, C>;
 export function createAgentHandler(options: object) {
   return bindRequestAgent(options as RequestAgentOptions<object, object, object>);
 }
@@ -121,8 +121,8 @@ function bindRequestAgent(options: RequestAgentOptions<object, object, object>) 
     ...connection,
     format: ({ message, ...details }) => reply(message, details),
     allow: typeof allow === 'function' ? allow.bind(options) : allow,
-    async tools(input) {
-      const prepared = await prepare(input);
+    async tools(input, host) {
+      const prepared = await prepare(input, host);
       if (prepared instanceof Response || immediate in prepared) return prepared;
       const admitted = await admitTurn(prepared, budget);
       if (admitted instanceof Response) return admitted;

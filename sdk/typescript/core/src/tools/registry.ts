@@ -154,7 +154,9 @@ export function toolAvailability(tools: Record<string, object>) {
     if (enabled !== undefined) checks.set(name, enabled);
   }
   if (!checks.size) return;
-  return (name: string, context: unknown) => available(checks.get(name), context);
+  const names = Object.keys(tools);
+  return (context?: unknown, allowed: readonly string[] = names) =>
+    allowed.filter(name => available(checks.get(name), context));
 }
 
 type PermissionSource = { isPermission?(value: string): boolean };

@@ -239,6 +239,6 @@ function registerAgent<Connection extends { budget?: unknown }>(
     execution: services,
     auth,
     select,
-    enabled: auth ? undefined : toolAvailability(config.tools ?? {}),
+    availableTools: auth ? undefined : toolAvailability(config.tools ?? {}),
   });
 }

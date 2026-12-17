@@ -471,3 +471,21 @@ test('one agent offers only enabled tools for each run and respects the manual l
     assert.equal(offered.some(t => t.name === 'hidden'), false);
   }
 });
+
+test('structured turns hide disabled reads and proposals before classification and generation', async () => {
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  let open = false;
+  const { provider, requests } = workers([['private_draft', { sku: 'red' }], answer, answer]);
+  const agent = createStructuredAgent({ provider, tools: {
+    private_stock: tool({ ...stock, kind: 'read', enabled: () => open, execute: assert.fail }),
+    private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
+  } });
+  const result = await agent.ask('hello');
+  assert.doesNotMatch(JSON.stringify(requests), /private_stock|private_draft|Check stock/);
+  assert.equal(result.reply.message, '12 bottles');
+  requests.length = 0;
+  open = true;
+  await agent.ask('again');
+  assert.match(JSON.stringify(requests), /private_stock/);
+  assert.doesNotMatch(JSON.stringify(requests), /private_draft/);
+});

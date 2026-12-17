@@ -473,6 +473,26 @@ const standardRequest = {
   tools: {},
   prepare: ({ message }: { message: string }) => ({ message, context: {} }),
 };
+const inventoryScreen = createAgentHandler({
+  ...standardRequest,
+  tools: { stock: operation({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: base.inputSchema,
+    execute: ({ sku }, { context }: ToolContext<InventoryContext>) => String(context.inventory.count(sku)),
+  }) },
+  prepare({ message }, context) {
+    context?.inventory.count('red');
+    return { message, context };
+  },
+});
+declare const inventoryHost: InventoryContext;
+inventoryScreen.run({ message: 'stock' }, { context: inventoryHost });
+// @ts-expect-error The host must supply the services expected by the read.
+inventoryScreen.plan({ message: 'stock' }, { context: {} });
+// @ts-expect-error A client input is not a host context.
+inventoryScreen.handle(new Request('https://example.test'), { context: { message: 'stock' } });
+
 const standardTurn = await createAgentHandler(standardRequest).run({ message: 'test' });
 if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'completed') {
   standardTurn.output.fields.map(field => field.id);

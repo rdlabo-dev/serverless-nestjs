@@ -2470,15 +2470,17 @@ export type RequestConnection<Input extends object, Reply extends object> = Host
 type Delivery = Omit<DeliveryOptions, 'signal'> & {
     onEvent?: never;
 };
-export interface RequestAgent<Input, Reply extends object, Context extends object = object> {
-    run(input: Input, options?: HostAuthorized & NoRunLimits & {
+type HostContext<C extends object> = {
+    context?: C | null;
+};
+export interface RequestAgent<Input, Reply extends object, Facts extends object = object, C extends object = object> {
+    run(input: Input, options?: HostAuthorized & NoRunLimits & HostContext<C> & {
         signal?: AbortSignal;
         budget?: never;
-        context?: never;
         onEvent?: never;
     }): Promise<RequestTurn<Reply> | Response>;
-    handle(request: Request, delivery?: Delivery): Promise<Response>;
-    plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response>;
+    handle(request: Request, delivery?: Delivery & HostContext<C>): Promise<Response>;
+    plan(input: Input & RequestInput, options?: HostAuthorized & HostContext<C>): Promise<PreparedRequest<Reply, Facts> | Response>;
 }
 
 // request/immediate.d.ts
@@ -2579,8 +2581,8 @@ export type RequestAgentOptions<I extends object, C extends object, R extends ob
 };
 export declare function createAgentHandler<I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, {
     transcript: object;
-}>): RequestAgent<I, R, Facts>;
-export declare function createAgentHandler<I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts>;
+}>): RequestAgent<I, R, Facts, C>;
+export declare function createAgentHandler<I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts, C>;
 
 // request/transcript.d.ts
 import type { DialogueMessage } from '../agent/structured-plan.js';
@@ -2590,9 +2592,11 @@ export type ConversationInput = {
     history: readonly DialogueMessage[];
 };
 type Awaitable<T> = T | Promise<T>;
-export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends object> = {
+export type RequestSource<I, Q extends ConversationInput, Turn extends {
+    context: object | null;
+}, Reply extends object> = {
     transcript?: never;
-    prepare: (input: I) => Awaitable<Response | ImmediateReply<Reply> | (Turn & {
+    prepare: (input: I, context: NoInfer<Turn['context']>) => Awaitable<Response | ImmediateReply<Reply> | (Turn & {
         message: string;
     })>;
 } | {
@@ -2600,7 +2604,7 @@ export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends ob
         shareEvents?: boolean;
         read: (input: NoInfer<I>) => Q;
     };
-    prepare: (input: I, question: Q) => Awaitable<Response | ImmediateReply<Reply> | (Turn & {
+    prepare: (input: I, question: Q, context: NoInfer<Turn['context']>) => Awaitable<Response | ImmediateReply<Reply> | (Turn & {
         message?: never;
         history?: never;
     })>;

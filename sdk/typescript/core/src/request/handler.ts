@@ -107,24 +107,28 @@ export type RequestHandlerOptions<
    * Build the authorized turn from validated input — never spread the request into it.
    * Return immediateReply(data) for success or an HTTP error Response.
    */
-  tools(input: Input): AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response
+  tools(input: Input, host: object | null): AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response
     | Promise<AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response>;
 };
 
 type Delivery = Omit<DeliveryOptions, 'signal'> & { onEvent?: never };
-export interface RequestAgent<Input, Reply extends object, Context extends object = object> {
+type HostContext<C extends object> = {
+  /** Trusted services for prepare. Never inferred from the request body or exposed as routing facts. */
+  context?: C | null;
+};
+export interface RequestAgent<Input, Reply extends object, Facts extends object = object, C extends object = object> {
   /** Validate and authorize a host request. Immediate HTTP replies skip inference. */
   run(
     input: Input,
-    options?: HostAuthorized & NoRunLimits & { signal?: AbortSignal; budget?: never; context?: never; onEvent?: never },
+    options?: HostAuthorized & NoRunLimits & HostContext<C> & { signal?: AbortSignal; budget?: never; onEvent?: never },
   ): Promise<RequestTurn<Reply> | Response>;
   /** Serve a `POST` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
-  handle(request: Request, delivery?: Delivery): Promise<Response>;
+  handle(request: Request, delivery?: Delivery & HostContext<C>): Promise<Response>;
   /**
    * Resolve the plan without inference — runs `tools(input)` including any database reads.
    * For server-side tests; keep the result private.
    */
-  plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response>;
+  plan(input: Input & RequestInput, options?: HostAuthorized & HostContext<C>): Promise<PreparedRequest<Reply, Facts> | Response>;
 }
 
 export function bindRequestHandler<
@@ -137,9 +141,11 @@ export function bindRequestHandler<
   const { provider, schema, rates } = options;
   const gate = options.allow;
   const allow = typeof gate === 'function' ? gate.bind(options) : gate;
-  async function resolve(input: Input & RequestInput) {
+  async function resolve(input: Input & RequestInput, { context: host = null }: HostContext<object>) {
     if (!provider) return agentError('unavailable');
-    const turn = await options.tools(input);
+    if (host !== null && (typeof host !== 'object' || Array.isArray(host)))
+      throw new TypeError('Expected a private request context or null');
+    const turn = await options.tools(input, host);
     if (turn instanceof Response) {
       if (turn.status < 400 || turn.status >= 600)
         throw new TypeError('Return immediateReply(data) for success or a 4xx/5xx Response from prepare');
@@ -192,8 +198,9 @@ export function bindRequestHandler<
     };
     return { settings, sources };
   }
-  async function plan(input: Input & RequestInput): Promise<PreparedRequest<Reply, Context> | Response> {
-    const resolved = await resolve(input);
+  async function plan(input: Input & RequestInput, host: HostContext<object> = {}): Promise<PreparedRequest<Reply, Context> | Response> {
+    checkDelivery(host);
+    const resolved = await resolve(input, host);
     if (resolved instanceof Response) return resolved;
     const { settings, sources } = resolved;
     return {
@@ -207,13 +214,13 @@ export function bindRequestHandler<
       },
     };
   }
-  async function prepare(body: unknown) {
+  async function prepare(body: unknown, host: HostContext<object>) {
     const request = await admitRequest<Input & RequestInput, Reply>(body, {
       schema,
       provider,
       allow,
       async configure(input) {
-        const resolved = await resolve(input);
+        const resolved = await resolve(input, host);
         return resolved instanceof Response ? resolved : resolved.settings;
       },
     });
@@ -228,7 +235,6 @@ export function bindRequestHandler<
     async run(input, options = {}) {
       checkDelivery(options);
       for (const key of [
-        'context',
         'calendar',
         'threadId',
         'onEvent',
@@ -243,7 +249,7 @@ export function bindRequestHandler<
       if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
         throw new TypeError('Expected an AbortSignal');
       if (signal?.aborted) return agentError('cancelled');
-      const execute = await prepare(input);
+      const execute = await prepare(input, options);
       if (execute instanceof Response) return execute;
       const result = await execute(signal);
       const { reply, runId } = result;
@@ -267,10 +273,10 @@ export function bindRequestHandler<
       return serve(request, delivery);
     },
   };
-  async function serve(request: Request, delivery: Delivery) {
+  async function serve(request: Request, { context, ...delivery }: Delivery & HostContext<object>) {
     const input = await requestBody(request);
     if (input instanceof Response) return input;
-    const execute = await prepare(input);
+    const execute = await prepare(input, { context });
     if (execute instanceof Response) return execute;
     return deliver(
       execute,
