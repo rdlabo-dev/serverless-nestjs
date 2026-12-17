@@ -57,10 +57,10 @@ for (const channel of ['sdk', 'workers']) {
     assert.deepEqual(reads, [{ booking: 'H8', guests: 3, generation: 2 }]);
   });
 
-  for (const [review, conflict] of [['all', true], ['off', true], ['all', false]]) {
+  for (const [review, conflict, batch] of [['all', true], ['off', true], ['all', false], ['all', true, true]]) {
     const scenario = conflict ? 'cannot retry a write by dropping an undeclared booking'
       : 'can correct the type of a declared write argument';
-    test(channel + ' ' + scenario + ' (review ' + review + ')', async () => {
+    test(channel + ' ' + scenario + (batch ? ' in a rejected batch' : '') + ' (review ' + review + ')', async () => {
       const writes = [];
       let generation = 0;
       const update = tool({
@@ -74,8 +74,10 @@ for (const channel of ['sdk', 'workers']) {
       const agent = (channel === 'workers' ? directAgent : sdkAgent)({
         ...connect(input => {
           generation++;
-          if (generation === 1)
-            return { name: 'update', args: { change: conflict ? { guests: 3, booking: 'K8' } : { guests: '3' } } };
+          if (generation === 1) {
+            const call = { name: 'update', args: { change: conflict ? { guests: 3, booking: 'K8' } : { guests: '3' } } };
+            return batch ? { calls: [{ name: 'update', args: { change: { guests: 3 } } }, call] } : call;
+          }
           if (generation === 2 && input.tools?.some(t => (t.function?.name ?? t.name) === 'update'))
             return { name: 'update', args: { change: { guests: 3 } } };
           if (conflict && channel === 'workers')

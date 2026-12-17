@@ -72,6 +72,23 @@ export type Inference = ModelUsage & (
     }
 );
 
+// Keep rejected calls available for field checks without adding them to history.
+export const discardedCalls = new WeakMap<Inference, readonly ToolCall[]>();
+
+export function rejectBatch(result: Inference, raw: readonly { name?: unknown; arguments?: unknown }[]) {
+  const calls: ToolCall[] = [];
+  for (const item of raw) {
+    if (typeof item.name !== 'string' || typeof item.arguments !== 'string') continue;
+    try {
+      calls.push({ name: item.name, args: JSON.parse(item.arguments) });
+    } catch {
+      // A malformed sibling must not hide the other proposals.
+    }
+  }
+  discardedCalls.set(result, calls);
+  return result;
+}
+
 export interface Declaration {
   name: string;
   description: string;

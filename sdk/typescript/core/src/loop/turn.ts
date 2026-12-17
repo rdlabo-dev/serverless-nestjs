@@ -1,8 +1,9 @@
 import { Command, Verdict, Reason } from './abi.js';
 import { binding, runtime } from './runtime.js';
-import type { Inference } from '../providers/contract.js';
+import { discardedCalls, type Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
-import { isOperation, undeclaredInputs } from '../tools/terminal.js';
+import { hasUndeclaredFields } from '../tools/schema.js';
+import { isOperation } from '../tools/terminal.js';
 import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
@@ -158,7 +159,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
   }
 
   async function validate() {
-    let undeclaredOperation = false;
     const ambiguous = invalidCallIds(calls.map(c => c.id));
     const reads = calls.length > 1 && calls.every(call => {
       const tool = offered(call);
@@ -172,14 +172,20 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         call.invalid === true, !!tool)) return;
       try {
         const valid = (await tool!.validate?.(call)) !== false;
-        if (!valid && undeclaredInputs.has(call) && isOperation(tool!)) undeclaredOperation = true;
         const key = valid && (host.parallel() || (host.evidence() && tool && (lookup in tool || isRead(tool)))) ? id(signature(call)) : 0;
         host.checked(i, valid, key);
       } catch (error) {
         if (!canceled()) throw error;
       }
     }));
-    return undeclaredOperation;
+    // Batch restrictions may skip validation. Inspect only the rejected inputs,
+    // without running application validators or transforms on discarded calls.
+    const discarded = discardedCalls.get(result);
+    return (discarded ?? calls).some((call, i) => {
+      if (call.providerExecuted || (!discarded && host.verdict(i) !== Verdict.Invalid)) return false;
+      const tool = offered(call);
+      return tool?.parameters && isOperation(tool) && hasUndeclaredFields(tool.parameters, call.args);
+    });
   }
 
   // Only Rust advances the cursor, chooses the review unit or starts another inference.

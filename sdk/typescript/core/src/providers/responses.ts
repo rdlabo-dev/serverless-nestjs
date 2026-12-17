@@ -1,3 +1,4 @@
+import { rejectBatch } from './contract.js';
 import { providerFailure, failureUsage } from './failure.js';
 import { reportedCost } from '../usage/cost.js';
 import type { StructuredTransport } from '../agent/structured.js';
@@ -95,17 +96,12 @@ function callResult(
   };
   if (failure) return { ...failure, ...sample };
   const results = output.safeParse(body).data?.output;
-  if (
-    !results ||
-    results.length > maximum ||
-    results.some((r) => requiredName !== undefined && r.name !== requiredName)
-  )
-    return {
-      status: 'calls',
-      ...sample,
-      calls: [],
-      ...(results && { rejection: results.length > maximum ? ('multiple_calls' as const) : ('unavailable' as const) }),
-    };
+  if (!results) return { status: 'calls', ...sample, calls: [] };
+  if (results.length > maximum || results.some(r => requiredName !== undefined && r.name !== requiredName))
+    return rejectBatch({
+      status: 'calls', ...sample, calls: [],
+      rejection: results.length > maximum ? 'multiple_calls' : 'unavailable',
+    }, results);
   try {
     return {
       status: 'calls',
@@ -117,7 +113,7 @@ function callResult(
       })),
     };
   } catch {
-    return { status: 'calls', ...sample, calls: [], rejection: 'invalid_arguments' };
+    return rejectBatch({ status: 'calls', ...sample, calls: [], rejection: 'invalid_arguments' }, results);
   }
 }
 
