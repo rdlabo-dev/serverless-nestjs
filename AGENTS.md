@@ -67,6 +67,7 @@ work. If neither workflow changes, a one-line reason suffices.
 - Reproduce an observable failure with a failing integration test first.
 - Compute reliable answers deterministically when possible.
 - Bound model-visible inputs, review unusually large items and preserve stable prompt prefixes where possible.
+- Ground proposals in the user's current intent and authorized app facts. Keep rejected proposals distinct from user input. A value found only in a rejected proposal cannot fill a missing field. Pair a case with an explicit target with one that needs clarification.
 - Let models propose actions. Keep execution facts authoritative across providers, even when both generation and review are wrong.
 - Treat reviewer acceptance as a judgment about the proposal. Check required human approval separately and verify factual claims against independent evidence.
 
