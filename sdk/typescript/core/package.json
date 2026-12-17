@@ -17,6 +17,7 @@
     "typescript"
   ],
   "type": "module",
+  "sideEffects": false,
   "imports": {
     "#turn-wasm": {
       "types": "./src/loop/wasm-module.d.ts",

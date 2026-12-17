@@ -7,6 +7,19 @@ import { Miniflare } from 'miniflare';
 // Bundle the installed package with the Workers condition. workerd requires
 // compiled Wasm modules and rejects dynamic compilation from embedded bytes.
 export async function checkWorker(cwd) {
+  // Auth only needs the shared permission runtime, even through the root entry point.
+  const { metafile } = await build({
+    stdin: { resolveDir: cwd, contents: "export { scopeGrant } from '@agent-inside/core';" },
+    bundle: true,
+    conditions: ['workerd'],
+    external: ['*.wasm'],
+    format: 'esm',
+    metafile: true,
+    write: false,
+  });
+  const inputs = Object.keys(Object.values(metafile.outputs)[0].inputs);
+  assert.ok(inputs.every(path => !path.includes('/dist/agent/')), 'scopeGrant bundled the agent runtime');
+
   const { outputFiles } = await build({
     stdin: {
       resolveDir: cwd,
