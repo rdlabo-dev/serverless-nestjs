@@ -547,7 +547,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                           Metered({"text": "done"}, 5, {"inputTokens": 3, "outputTokens": 2}),
                           verdict=Metered("accept", 3, {"cost": 0.03}))
         result = await Agent(provider).run("ready", budget=account, routing=classify)
-        self.assertEqual((result.text, result.total_tokens, result.cost), ("done", 11, 0.060007))
+        self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("done", 11, 0.060007))
         self.assertEqual([a["stage"] for a in account.attempts], ["classify", "advanced", "advanced", "review"])
         self.assertEqual(account.snapshot["tokens"], 11)
         self.assertEqual(account.snapshot["holds"], {})
@@ -950,12 +950,12 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             agent = Agent(provider, actions=[reserve], approve=lambda *_: self.fail("approval"))
             routing = Metered({"classification": {}}, 2) if cap else None
             result = await agent.run("reserve", max_tokens=cap, routing=routing)
-            self.assertEqual((result.finish_reason, result.total_tokens), ("budget_exceeded", total))
+            self.assertEqual((result.finish_reason, result.usage.total_tokens), ("budget_exceeded", total))
 
     async def test_final_answer_needs_no_further_budget(self):
         provider = Script(Metered({"text": "12"}, 9), verdict=Metered("accept", 2))
         result = await Agent(provider).run("count", max_tokens=11)
-        self.assertEqual((result.text, result.total_tokens), ("12", 11))
+        self.assertEqual((result.text, result.usage.total_tokens), ("12", 11))
 
     async def test_cost_uses_reports_then_cached_rates_and_never_a_partial_sum(self):
         rate = {"input": 3, "cachedInput": 1, "output": 5, "successRate": 0.25}
@@ -975,11 +975,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             provider = Script(Metered({"text": "12"}, 5, charge),
                               verdict=Metered("accept", 1, {"cost": 0.1}))
             result = await Agent(provider).run("count")
-            self.assertEqual(result.cost, expected)
+            self.assertEqual(result.usage.cost, expected)
 
     async def test_unknown_usage_never_looks_free(self):
         provider = Script({"text": "12"})
-        self.assertIsNone((await Agent(provider).run("count")).total_tokens)
+        self.assertIsNone((await Agent(provider).run("count")).usage.total_tokens)
         for tokens in [None, -1, True, 2**53]:
             provider = Script(Metered({"text": "12"}, tokens))
             with self.assertRaises(ValueError):
@@ -1033,7 +1033,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             verdict=Metered("accept", 1, {"cost": 0.01}),
         )
         result = await Agent(provider, tools=[stock]).run("red")
-        self.assertEqual((result.text, result.total_tokens, result.cost), ("12", 11, 0.06))
+        self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("12", 11, 0.06))
         self.assertEqual(reads, ["red"])
         self.assertEqual(attempts[1], attempts[2])
 

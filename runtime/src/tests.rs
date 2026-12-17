@@ -125,19 +125,22 @@ fn a_write_receipt_closes_the_turn_even_if_malformed() {
 
 #[test]
 fn reject_positional_calls_and_ambiguous_tools() {
-    assert!(start(
-        1,
-        r#"[
+    assert!(
+        start(
+            1,
+            r#"[
         {"name":"stock","kind":"read","fields":{}},
         {"name":"stock","kind":"action","fields":{}}
     ]"#
-    )
-    .is_err());
+        )
+        .is_err()
+    );
     let mut turn = inventory();
     turn.advance(Value::Null).unwrap();
-    assert!(turn
-        .advance(json!({"calls":[["stock", {"sku":"red"}]]}))
-        .is_err());
+    assert!(
+        turn.advance(json!({"calls":[["stock", {"sku":"red"}]]}))
+            .is_err()
+    );
 }
 
 #[test]
@@ -706,9 +709,11 @@ fn reservation_contract() {
     ] {
         let mut stale = consent.clone();
         stale[field] = value;
-        assert!(step(&mut resume(), json!({"value":stale}))
-            .get("stop")
-            .is_some());
+        assert!(
+            step(&mut resume(), json!({"value":stale}))
+                .get("stop")
+                .is_some()
+        );
     }
     let mut t = resume();
     let claim = step(&mut t, json!({"value":consent}))["claim"].clone();
@@ -764,11 +769,13 @@ fn accepted_proposal_completes_without_dispatch() {
             serde_json::from_str(&turn.step_json(&json!({"value":value}).to_string()).unwrap())
                 .unwrap();
         assert!(result.get("execute").is_none() && result.get("approve").is_none());
-        assert!(!result["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["type"] == "tool.started"));
+        assert!(
+            !result["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["type"] == "tool.started")
+        );
     }
     assert_eq!(result["stop"], "proposal");
     let end = result["events"].as_array().unwrap().last().unwrap();

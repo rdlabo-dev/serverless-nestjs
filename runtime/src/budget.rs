@@ -1,12 +1,12 @@
 // Pure account updates. The host owns the account key, atomic transaction
 // and hold identity. An absent price never silently releases the USD budget.
 use super::{
-    usage::{decimal, MAX},
     Turn,
+    usage::{MAX, decimal},
 };
 use bigdecimal::BigDecimal;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]

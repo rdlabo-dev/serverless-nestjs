@@ -29,7 +29,7 @@ use prompts::PROMPTS;
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 use pyo3::prelude::*;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
@@ -323,10 +323,10 @@ impl Turn {
     fn propose(&mut self, proposal: Proposal) -> Result<Value, &'static str> {
         let calls = match proposal {
             Proposal::Answer { .. } if matches!(self.flow.scope, Access::Lookup) => {
-                return Ok(self.regenerate())
+                return Ok(self.regenerate());
             }
             Proposal::Answer { text, .. } if !has_text(&text) => {
-                return Ok(self.reject("empty_generation"))
+                return Ok(self.reject("empty_generation"));
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
                 // A repeated rejected call forces a question even on a text-only transport.
@@ -348,7 +348,7 @@ impl Turn {
             }
             Proposal::Answer { .. } => return Err("expected corrected arguments"),
             Proposal::Calls { .. } if self.required_reply.is_some() => {
-                return Err("unavailable tool")
+                return Err("unavailable tool");
             }
             Proposal::Calls { calls } => calls,
         };

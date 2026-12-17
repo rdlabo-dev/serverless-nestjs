@@ -10,8 +10,8 @@ test('the Python distribution tracks the npm release version', () => {
   assert.equal(metadata.match(/^version = "([^"]+)"$/m)?.[1], version);
 });
 
-const linux = 'agent_inside-0.2.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl';
-const mac = 'agent_inside-0.2.0-cp312-cp312-macosx_11_0_arm64.whl';
+const linux = 'agent_inside-0.2.0-cp314-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl';
+const mac = 'agent_inside-0.2.0-cp314-abi3-macosx_11_0_arm64.whl';
 const local = new Map([[linux, 'first'], [mac, 'second']]);
 const uploaded = (filename, sha256) => ({ filename, digests: { sha256 } });
 

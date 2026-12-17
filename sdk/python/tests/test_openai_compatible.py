@@ -93,8 +93,8 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, "error")
         self.assertEqual(result.error_code, "rate_limit")
         self.assertEqual(result.retry_after_ms, 1000)
-        self.assertIsNone(result.total_tokens)
-        self.assertEqual(result.cost, 0.04)
+        self.assertIsNone(result.usage.total_tokens)
+        self.assertEqual(result.usage.cost, 0.04)
         self.assertIsNone(result.text)
 
     async def test_invalid_calls_and_verdicts(self):

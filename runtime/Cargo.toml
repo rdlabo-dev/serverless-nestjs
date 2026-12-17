@@ -1,7 +1,7 @@
 [package]
 name = "turn-probe"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
 publish = false
 
 [lib]
@@ -21,7 +21,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 wasm-bindgen = "=0.2.105"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-pyo3 = { optional = true, version = "0.25", features = ["extension-module"] }
+pyo3 = { optional = true, version = "0.29", features = ["extension-module", "abi3-py314"] }
 
 [profile.release]
 opt-level = "s"

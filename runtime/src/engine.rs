@@ -101,12 +101,12 @@ impl<T: PartialEq> Flow<T> {
     // Allow a fresh review after promotion. A second retry of the same
     // operation without new evidence can only lead to clarification.
     pub fn repeated_retry(&mut self, operation: Option<T>) -> bool {
-        if let Some(prior) = self.retrying.take() {
-            if operation.as_ref() == Some(&prior) {
-                self.retry_question = true;
-                self.rejected.push(prior);
-                return true;
-            }
+        if let Some(prior) = self.retrying.take()
+            && operation.as_ref() == Some(&prior)
+        {
+            self.retry_question = true;
+            self.rejected.push(prior);
+            return true;
         }
         self.retrying = operation;
         false

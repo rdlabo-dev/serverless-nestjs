@@ -1,6 +1,6 @@
 // Private C ABI for the Swift and JNI probes. See test/native/turn.h for ownership.
-use super::{start, Turn};
-use std::ffi::{c_char, CString};
+use super::{Turn, start};
+use std::ffi::{CString, c_char};
 use std::{ptr, slice, str};
 
 pub struct TurnHandle {
@@ -17,7 +17,7 @@ unsafe fn input<'a>(data: *const c_char, length: usize) -> &'a str {
     str::from_utf8(unsafe { slice::from_raw_parts(data.cast(), length) }).unwrap_or("")
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn turn_open(
     steps: u32,
     data: *const c_char,
@@ -32,7 +32,7 @@ pub unsafe extern "C" fn turn_open(
     }))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn turn_step(
     handle: *mut TurnHandle,
     data: *const c_char,
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn turn_step(
     handle.output.as_ptr()
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn turn_close(handle: *mut TurnHandle) {
     if !handle.is_null() {
         // The owner hands back exactly the allocation from turn_open.

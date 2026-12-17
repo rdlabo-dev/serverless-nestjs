@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "workspaces": [
     "sdk/typescript/core",
     "sdk/typescript/*"

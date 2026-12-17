@@ -6,18 +6,14 @@ tells the model when to call it.
 
 ## Choose an installation
 
-Use CPython 3.12 on Linux x86_64 (manylinux) or macOS arm64. The wheel
-includes the Rust runtime. Install the `chat` extra for the HTTP client
-used below.
+Use standard CPython 3.14 or later on Linux x86_64 (manylinux) or macOS arm64.
+One stable ABI wheel per platform serves both 3.14 and 3.15. Free-threaded
+builds use a different ABI.
 
-```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
-```
-
-If you supply your own [provider](#implement-the-provider), install
-`agent-inside==0.2.0` instead. To work on the runtime, [build from source](#install-from-source).
+For this branch, [build from source](#install-from-source). The
+[published 0.2.0 release](https://pypi.org/project/agent-inside/0.2.0/)
+requires CPython 3.12. When upgrading, create a fresh environment and
+move token counts and cost under `result.usage`.
 
 ## Ask about a table
 
@@ -107,8 +103,7 @@ Each review uses a separate request with the runtime rubric. Set
 See [Chat Completions](../typescript/providers/chat-completions.md) for limitations and costs.
 
 Use `result.usage.input_tokens`, `output_tokens`, `total_tokens` and `cost`.
-A missing count remains unknown. The original `result.total_tokens` and
-`result.cost` remain available. The per-invocation `result.run_id` is for
+A missing count remains unknown. The per-invocation `result.run_id` is for
 correlation only. Use the existing operation identity for write recovery.
 
 ## Progress and independent review
@@ -158,7 +153,7 @@ model and converts its response into Python values.
 
 For a token limit, wrap each generation and review in
 `Metered(value, tokens)` from `agent_inside`. Without complete counts,
-`result.total_tokens` is unknown. See the [binding reference](../../runtime/README.md#use-the-installed-python-wheel)
+`result.usage.total_tokens` is unknown. See the [binding reference](../../runtime/README.md#use-the-installed-python-wheel)
 for input types, verdicts, pricing, provider failures and prior turns.
 
 Only register reads the caller may use. For writes, register `actions`
@@ -245,7 +240,7 @@ an external service.
 
 ## Install from source
 
-On macOS or Linux, start with CPython 3.12, `venv`,
+On macOS or Linux, start with CPython 3.14, `venv`,
 stable Rust and a system linker. The [prompt catalog](../../runtime/src/prompts.json) ships with the Rust crate.
 Building the wheel requires no TypeScript checkout, Node.js or Wasm toolchain.
 
@@ -253,7 +248,7 @@ Building the wheel requires no TypeScript checkout, Node.js or Wasm toolchain.
 git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 work=$(mktemp -d)
-python3.12 -m venv "$work/env"
+python3.14 -m venv "$work/env"
 . "$work/env/bin/activate"
 python -m pip install maturin==1.16.0
 cd sdk/python
@@ -267,5 +262,9 @@ python -I examples/python/inventory.py
 The last command prints `赤は12本、白は4本です。` (12 red bottles and 4 white).
 The [SQLite example](../../examples/python/inventory.py) scripts the provider
 and reads actual rows from an in-memory database. It makes no model calls.
-For another environment, install the wheel with a matching Python version,
-operating system and architecture.
+For the optional HTTP client, install the same wheel with its `chat` extra.
+
+```sh
+set -- "$work"/wheels/*.whl
+python -m pip install "$1[chat]"
+```

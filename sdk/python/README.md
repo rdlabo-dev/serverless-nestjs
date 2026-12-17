@@ -5,7 +5,7 @@ available times. Your application supplies the model,
 authorizes each operation and controls access to data. A Rust extension
 handles shared turn decisions.
 
-Install the wheel for CPython 3.12 on Linux x86-64 or Apple silicon macOS.
+Install the wheel for CPython 3.14+ on Linux x86-64 or Apple silicon macOS.
 The wheel includes the native runtime. No Rust compiler or Node.js is
 required.
 

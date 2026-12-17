@@ -18,7 +18,7 @@ for (const name of packages) {
     entries.map(([, file]) => file),
     {
       module: ts.ModuleKind.NodeNext,
-      target: ts.ScriptTarget.ES2022,
+      target: ts.ScriptTarget.ES2024,
       types: [],
       strict: true,
     },

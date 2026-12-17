@@ -65,7 +65,7 @@ async def main(path):
         agent = Agent(None, actions=[request.reserve])
         assert (await agent.run("Reserve white", journal=request)).finish_reason == "thread_conflict"
         result = await agent.run("Reserve red", journal=request, max_tokens=0)
-        assert result.text == "Reserved red." and result.total_tokens == 0
+        assert result.text == "Reserved red." and result.usage.total_tokens == 0
         assert db.execute("SELECT count(*) FROM reservations").fetchone()[0] == 1
         print(result.text)
 

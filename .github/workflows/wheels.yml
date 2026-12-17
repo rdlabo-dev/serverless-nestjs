@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - name: Build a portable CPython wheel
         run: |
           rustup toolchain install 1.100.1 --profile minimal
@@ -49,6 +49,10 @@ jobs:
           cd sdk/python
           maturin build --release --locked \
             --interpreter python --out ../../wheels "$@"
+      # Exercise the same stable-ABI wheel on the next Python minor.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
       - name: Verify the installed wheel with and without the chat extra
         run: |
           python -m venv "$RUNNER_TEMP/consumer"
@@ -63,7 +67,7 @@ jobs:
           wheel, = Path('wheels').glob('*.whl')
           dist = distribution('agent-inside')
           assert dist.version == json.loads(Path('package.json').read_text())['version']
-          assert wheel.name.startswith(f'agent_inside-{dist.version}-cp312-cp312-')
+          assert wheel.name.startswith(f'agent_inside-{dist.version}-cp314-abi3-')
           if sys.platform == 'linux':
               assert 'manylinux_2_17_x86_64' in wheel.name
           else:

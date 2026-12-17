@@ -1,5 +1,5 @@
-use super::{has_text, Call, Journal, Kind, Phase, Turn};
-use serde_json::{json, Value};
+use super::{Call, Journal, Kind, Phase, Turn, has_text};
+use serde_json::{Value, json};
 
 pub(super) struct Operation {
     pub id: String,
