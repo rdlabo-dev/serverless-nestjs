@@ -1,5 +1,8 @@
 # OpenAI-compatible Chat Completions
 
+Keep `tools` from the [table lookup](../README.md#ask-about-a-table) in scope
+and replace the model connection with your endpoint.
+
 Connect a text model that supports function calling, forced function selection
 and parallel call controls. Supply a trusted API root including its version.
 The adapter appends `/chat/completions`. Use HTTPS for remote services.
@@ -14,14 +17,14 @@ const model = openAICompatible({
   apiKey: process.env.OPENROUTER_API_KEY!,
   model: process.env.OPENROUTER_MODEL!,
 });
-const agent = createAgent({ model });
-const result = await agent.run('Explain inventory turnover in one sentence.');
+const agent = createAgent({ model, tools });
+const result = await agent.run('A table for four tonight?');
 console.log(result.finishReason, result.text, result.usage.totalTokens);
 ```
 
 The TypeScript adapter uses fetch and the existing direct provider contract.
 It requires no AI SDK or OpenRouter client. For Python, follow the
-[wheel and HTTPX example](../python.md#connect-a-chat-completions-model).
+[wheel and HTTPX example](../../python/README.md#connect-a-chat-completions-model).
 
 - All generation tiers use the configured model. Reviews use separate requests
   to the same endpoint. The optional `reviewer` model also handles TypeScript

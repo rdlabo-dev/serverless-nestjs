@@ -192,13 +192,23 @@ try {
       continue;
     }
     if (name === 'agent') {
-      const first = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      const first = readFileSync('docs/typescript/README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(first, 'Document the first conversation in a JavaScript block');
+      const intro = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      assert.ok(intro && first.includes(intro), 'Keep the README conversation in the runnable guide');
       assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
-      const action = readFileSync('docs/conversations.md', 'utf8').split('### Actions and existing tools')[1]
+      const action = readFileSync('docs/typescript/conversations.md', 'utf8').split('### Actions and existing tools')[1]
         .match(/^```js\r?\n([\s\S]*?)^```/m)[1];
-      writeFileSync(join(cwd, 'actions.mts'), first.split('const agent =')[0] + `
+      writeFileSync(join(cwd, 'actions.mts'), `
+        import { createAgent, tool, ToolKind, type Provider } from '@agent-inside/core';
+        import { z } from 'zod';
+        declare const model: Provider;
+        const stock = tool({
+          kind: ToolKind.Read, description: 'Count bottles',
+          inputSchema: z.object({ sku: z.string() }),
+          execute: ({ sku }) => inventory.find(user, sku),
+        });
         declare const user: string;
         type Args = { sku: string; quantity: number };
         declare const inventory: {
@@ -208,17 +218,28 @@ try {
         ${action}
         export { stock, reserve };
       `);
-      const screen = readFileSync('docs/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
+      const toolsGuide = readFileSync('docs/typescript/tools.md', 'utf8');
+      const booking = toolsGuide.split('## Ask what would change')[1].split('```ts\n')[1].split('```')[0];
+      writeFileSync(join(cwd, 'booking.mts'), booking + `
+        interface BookingService {
+          quote(guests: number): Promise<{
+            revision: string; date: string; current: { guests: number; totalJPY: number }; totalJPY: number;
+          }>;
+          change(guests: number, options: { expectedVersion: string; idempotencyKey: string }): Promise<void>;
+        }
+        export { bookingTools };
+      `);
+      const screen = toolsGuide.match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
       copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(lookup, 'Include a standalone lookup in the installed Core README');
       writeFileSync(join(cwd, 'lookup.mts'), lookup);
-      writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
+      writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/typescript/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
       // Compile the invocation examples against the shipped API.
-      copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
-      const snippet = readFileSync('docs/providers/README.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
+      copyFileSync('docs/typescript/invocation.mts', join(cwd, 'invocation.mts'));
+      const snippet = readFileSync('docs/typescript/providers/README.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(snippet, 'Document the AI SDK provider in a TypeScript block');
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }
@@ -280,7 +301,7 @@ try {
     const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'lookup.mts', 'http.mts'] : [];
     for (const flags of modes)
       compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides,
-        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'screen.mts'] : []));
+        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'booking.mts', 'screen.mts'] : []));
     console.log(name + ' installed, executed and emitted declarations');
   }
   assert.equal(checked.size, packs.length);

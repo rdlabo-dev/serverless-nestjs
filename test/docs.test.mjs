@@ -21,7 +21,7 @@ function headings(file) {
 
 test('local links in the guides resolve to files and headings in this checkout', () => {
   const missing = [];
-  const guides = ['*.md', 'docs/**/*.md', 'sdk/typescript/*/README.md', 'examples/typescript/*/README.md', 'test/README.md', 'runtime/*.md', 'sdk/python/README.md', 'eval/turn/*.md'];
+  const guides = ['*.md', 'docs/**/*.md', 'sdk/typescript/*/README.md', 'sdk/typescript/core/src/*.md', 'examples/typescript/*/README.md', 'test/README.md', 'runtime/*.md', 'sdk/python/README.md', 'eval/turn/*.md'];
   for (const file of globSync(guides)) {
     for (const [, link] of prose(file).matchAll(/\]\(([^\s)]+)\)/g)) {
       const repo = 'https://github.com/rdlabo-dev/agent-inside/';
@@ -34,4 +34,22 @@ test('local links in the guides resolve to files and headings in this checkout',
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('the first conversation stops before the follow-up when authentication fails', async (t) => {
+  const example = file => readFileSync(file, 'utf8').split('```js\n')[1].split('```')[0];
+  const guide = example('docs/typescript/README.md');
+  assert.equal(example('sdk/typescript/core/README.md'), guide);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    requests.push(body);
+    return Response.json({ error: { message: 'Unauthorized' } }, { status: 401 });
+  });
+  const source = guide
+    .replace(/from '([^']+)'/g, (_, name) => `from '${import.meta.resolve(name)}'`)
+    .replace('process.env.OPENROUTER_API_KEY', "'test-key'")
+    .replace('process.env.OPENROUTER_MODEL', "'test-model'");
+  await assert.rejects(import('data:text/javascript,' + encodeURIComponent(source)), /error/);
+  assert.ok(requests.some(body => body.includes('A table for four tonight?')));
+  assert.ok(requests.every(body => !body.includes('For six?')));
 });

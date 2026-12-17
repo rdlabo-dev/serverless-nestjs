@@ -1,6 +1,7 @@
 # Agent API
 
-[Quick start](../README.md#try-it-offline) · [Server example](http.md#share-one-agent) · [Developer guide](README.md)
+Use the [first conversation](README.md#ask-about-a-table) for a runnable example.
+Here you can look up how to register tools, run a turn and read its result.
 
 ## Register once
 
@@ -64,7 +65,7 @@ A factory forwarding a broad `AgentOptions` may enable checkpoints. Its callers 
 
 ## Authenticated agents
 
-When a tool declares permissions, configure the agent with [auth](../sdk/typescript/auth/README.md).
+When a tool declares permissions, configure the agent with [auth](../../sdk/typescript/auth/README.md).
 When `createAuth` receives a permission catalog, both Agent and MCP reject unknown tool permissions at registration. Each user can still receive a subset of the catalog.
 Pass a trusted principal on each agent run or bind it once with
 `agent.startThread({ principal })`. The policy supplies the current services,
@@ -251,3 +252,72 @@ or null), `inputTokens` and `outputTokens`. Optional extra calls supply both
 counts. Pass null for an unknown count and undefined for a skipped call.
 An unknown count makes only that sum null. This report never modifies
 `turn.usage`, costs or budget settlement. Keep tool names server-side.
+
+## Choosing the boundary
+
+| Entry point               | Tool registration                                       | Admission                                                                         |
+| ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
+| `handleAgent` from `/http` | Run a registered agent with a validated message | Authenticate and limit request size before calling the handler |
+| `createAgentHandler` from `/ai-sdk` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
+| `createModelAssistant`    | Core operations or provider-hosted tools   | Host owns request admission and billing                                           |
+
+SDK adapters reject raw
+operation options because only the builder binds their approval checks.
+For HTTP admission on a structured plan, put `allow` on
+[`handleAssistant`](http.md). Only a literal `true` admits a request
+when a callback is provided. Plain conversation factories reject `allow`.
+
+## Lower-level APIs
+
+| When you need                                         | Entry point                                                |
+| ----------------------------------------------------- | ---------------------------------------------------------- |
+| One fixed model or your own review policy             | `createModelAssistant({ model, tools }).open().send(text)` |
+| Custom classification or inference                    | `createModelAssistant({ routing, tools, infer })`          |
+| Typed replies, terminal tools and custom step queries | `createSessionAssistant` or `runTurn`                      |
+| Zod tool definitions and AI SDK adapters              | `@agent-inside/core/tools` and `@agent-inside/core/ai-sdk` |
+
+Import `createModelAssistant`, `createSessionAssistant` and `runTurn` from `@agent-inside/core/experimental/agent`. The `open` API serializes sends on the same session. Its
+`state()` returns the full packed envelope. It runs Jev review only if
+the host wires a review policy. The low-level `dispatch: 'each'` runs
+the valid subset of a batch and can cause partial execution.
+
+## TypeScript setup
+
+The root entry runs direct providers with Core alone. Import `createAgent` from `@agent-inside/core/ai-sdk` for SDK models. Include the matching `@types/node` in development dependencies for Node HTTP and Buffer types. The first conversation is checked with TypeScript 5.9, `strict` and `NodeNext`.
+
+With `exactOptionalPropertyTypes` also enabled, AI SDK 6.0.220 reports generic tool type errors in its declaration file. If your project permits it, `skipLibCheck` skips declaration checks while retaining type checks on your application. The direct `/structured` entry avoids the AI SDK dependency and is tested with exact optional properties and full declaration checks.
+
+The [source map](../../sdk/typescript/core/src/README.md) links the public APIs to routing, execution, context and provider modules.
+
+To try the local build in a separate application, [pack the core workspace](../../CONTRIBUTING.md#try-the-package-in-another-project).
+
+## Public API boundary
+
+Use the root package for agents, threads and turns. Use `/tools` for shared
+operations, `/client` and `/errors` in the browser, `/context` for transcripts,
+`/structured` for typed replies and `/presentation` for read-only cards. Connection adapters
+live under `/cloudflare`, `/openrouter`, `/vercel` and `/ai-sdk`.
+
+## Compatibility before 1.0
+
+Public entry points preserve source compatibility within a minor series.
+The [context guide](context.md) lists the public transcript, reply and storage
+helpers. Other exports of `/context` and `/context/schema` are experimental,
+as are `/presentation` and paths under `/experimental/`. Experimental APIs
+may change in any release. Internal files are excluded from package exports.
+Detailed routing decisions in `turn.trace` and the monthly ledger layout
+are experimental. Use `onEvent` for lifecycle notifications. The versioned
+thread format has a separate [storage contract](execution.md).
+
+The [API reports](../../test/api/) list the status of every entry point.
+
+| Core import | Install alongside Core |
+| --- | --- |
+| Root, `/http`, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
+| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | Zod 4 |
+| `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
+| `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
+
+Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.

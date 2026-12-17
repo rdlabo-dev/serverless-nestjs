@@ -1,5 +1,8 @@
 # @agent-inside/auth
 
+A staff member who can check stock in your app should see the same count
+in an authorized MCP client. Granting that lookup needn’t grant a write.
+
 Use the same business permissions for an in-app agent, a personal token and an
 external OAuth client. The host authenticates the user, verifies the selected
 tenant and scope, and supplies a fresh set of services and permissions.
@@ -465,4 +468,4 @@ an OAuth challenge. Existing credentials retain their original selection.
 ## Upgrading tools
 
 Keep identity and tenant scope stable on resume. Refresh all grants before dispatch.
-See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md).

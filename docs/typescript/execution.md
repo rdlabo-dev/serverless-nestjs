@@ -1,5 +1,9 @@
 # Recover a task at a tool boundary
 
+The connection drops after the service accepts a reservation. Before trying
+again, check whether the write took effect. A checkpoint records where to
+resume. Your service must still recognize a repeated write.
+
 Use a normal `agent.run()` for short requests. For multi-step work, enable
 checkpoints on a trusted thread with a persistent, locking conversation store.
 
@@ -137,12 +141,12 @@ Unix milliseconds for deadlines. Treat generated UUIDs as opaque,
 case-sensitive strings. The summary boundary is a zero-based decimal
 assistant message index. Preserve ordering and each entire tool exchange.
 Use
-[the portable fixture](../sdk/typescript/core/test/snapshot.v1.json) for other runtimes.
+[the portable fixture](../../sdk/typescript/core/test/snapshot.v1.json) for other runtimes.
 Reject unknown versions. Migrate a copy under lock using an explicit reader
 for its original version before replacing the record. Never reset a claim.
 
-The [versioned schema](../test/fixtures/thread-snapshot.v1.schema.json) describes
-the wire shape. The [acceptance cases](../sdk/typescript/core/test/snapshot-cases.v1.json)
+The [versioned schema](../../test/fixtures/thread-snapshot.v1.schema.json) describes
+the wire shape. The [acceptance cases](../../sdk/typescript/core/test/snapshot-cases.v1.json)
 also exercise invariants across fields. A reader must reject incomplete
 exchanges, duplicate observation offsets, mismatched history suffixes and
 inconsistent write receipts. A pending command stores its original input

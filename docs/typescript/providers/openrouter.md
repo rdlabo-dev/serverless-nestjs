@@ -1,17 +1,17 @@
 # OpenRouter
 
-[Overview](../../README.md) · [Cloudflare AI](cloudflare.md) · [Stock tool](../../examples/typescript/support/inventory.mjs)
+For the [table lookup](../README.md#ask-about-a-table), the direct adapter
+can handle generation and review. Use the setup below to route decisions
+to a separate model.
 
 The [AI SDK provider](https://github.com/OpenRouterTeam/ai-sdk-provider)
 handles answer generation. The [Decisions client](https://openrouter.ai/typesafe/jev-1.14)
 uses Jev for routing and review. Configure both on the server.
 
-Follow the [single-file conversation](../../README.md#first-conversation)
-to install all dependencies and run a stock lookup. It uses
-`OPENROUTER_API_KEY` on the server and sends paid requests.
-Read `first.usage` and `next.usage` to inspect each turn.
+The direct example uses `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on the server and sends
+paid requests. Log `turn.usage` inside the loop to inspect each turn.
 
-The default tiers are `openai/gpt-4o-mini`, `openai/gpt-4o` and
+For the AI SDK preset, the default tiers are `openai/gpt-4o-mini`, `openai/gpt-4o` and
 `openai/gpt-5`. Jev considers the question and recent turns. Each call
 returns its own usage, including checks before execution and delivery.
 

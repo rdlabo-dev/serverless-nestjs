@@ -17,7 +17,7 @@ classifiers = [
 ]
 
 [project.urls]
-Documentation = "https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python.md"
+Documentation = "https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/README.md"
 Repository = "https://github.com/rdlabo-dev/agent-inside"
 Issues = "https://github.com/rdlabo-dev/agent-inside/issues"
 

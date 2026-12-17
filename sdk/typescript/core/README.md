@@ -1,8 +1,9 @@
 # @agent-inside/core
 
-Add an agent to an existing JavaScript or TypeScript app. Start with a
-function your server already uses, like finding a listener’s last saved song.
-[Try it in chat and over MCP](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#try-it-offline) without an API key.
+Your booking screen already knows which tables are available. Wrap its
+lookup in a tool and ask “A table for four tonight?” Then ask “For six?”
+Agent Inside keeps the conversation in a thread and calls your lookup
+with the party size the model supplies.
 
 ## First lookup with OpenRouter
 
@@ -20,7 +21,7 @@ Choose a model and endpoint that support forced function selection and
 the server. Save this file as `first.mjs` and run `node first.mjs`.
 
 ```js
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
 import { openAICompatible } from '@agent-inside/core/provider';
 import { z } from 'zod';
 
@@ -33,32 +34,43 @@ const model = openAICompatible({
   model: id,
 });
 
-const stock = tool({
-  kind: ToolKind.Read,
-  description: 'Look up the number of bottles in stock by color.',
-  inputSchema: z.strictObject({ color: z.enum(['red', 'white']) }),
-  execute: ({ color }) => ({ color, count: color === 'red' ? 12 : 4 }),
-});
+const venue = {
+  findTables(guests = 2) {
+    if (guests > 6) return [];
+    return guests <= 4 ? ['7 pm', '8 pm'] : ['8 pm'];
+  },
+};
 
-const agent = createAgent({ model, tools: { stock } });
-const turn = await agent.run('Use stock to check how many red bottles we have.');
-if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
-console.log(turn.text);
+const tools = {
+  tables: tool({
+    kind: 'read',
+    description: 'Find tables tonight',
+    inputSchema: z.object({ guests: z.int().min(1) }),
+    execute: ({ guests }) => venue.findTables(guests),
+  }),
+};
+
+const chat = createAgent({ model, tools }).startThread();
+for (const question of ['A table for four tonight?', 'For six?']) {
+  const turn = await chat.run(question);
+  if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
+  console.log(turn.text); // “7 or 8 pm” then “Only 8 pm”
+}
 ```
 
-Expect **12 red bottles**. Change the count in `execute` and run again to see
-the answer follow your data. Model wording can vary.
+Expect **7 or 8 pm** for four and **only 8 pm** for six. Change the times in
+`venue.findTables` and ask again. Model wording can vary.
 
 ## Next steps
 
-- [Scope a lookup to the current user](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/http.md#pass-private-context-to-a-read) before replacing the sample count with real data.
-- [Continue the conversation](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#first-conversation) with a follow-up question.
-- [Choose a provider](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/providers/README.md). Custom providers can use the root entry with Core alone.
+- [Scope a lookup to the current user](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/http.md#pass-private-context-to-a-read) before replacing the sample times with real data.
+- [Continue the conversation](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/conversations.md#continue-a-thread) across requests.
+- [Choose a provider](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/providers/README.md). Custom providers can use the root entry with Core alone.
 - [Share tools and permissions](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) across chat and MCP.
 
-[Public API](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/api.md) · [Peer dependencies](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/README.md#compatibility-before-10) · [Source map](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/core/src/README.md)
+[Public API](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/api.md) · [Peer dependencies](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/api.md#compatibility-before-10) · [Source map](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/core/src/README.md)
 
 ## Upgrading tools
 
 Define operations with Core and supply them to the model adapter. Actions declare an approval policy.
-See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md).

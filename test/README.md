@@ -1,5 +1,8 @@
 # Agent Inside conformance tests
 
+When a staff member checks stock, chat and MCP should agree on the count
+and enforce the same permissions. Run these checks when changing an adapter.
+
 Run `npm run conformance` from the repository root after `npm ci`.
 The suite uses the distributed JavaScript entry points, local tools, an in-process
 MCP transport and offline model responses. It makes no paid inference requests.

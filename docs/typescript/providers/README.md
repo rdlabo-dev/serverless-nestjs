@@ -1,6 +1,7 @@
 # Choose a connection
 
-[Developer guide](../README.md)
+Keep the [table lookup](../README.md#ask-about-a-table) when you switch
+models. Choose the connection your server already has.
 
 Start with the [direct Chat Completions adapter](chat-completions.md) if
 your endpoint supports forced function selection and `parallel_tool_calls`.
@@ -16,8 +17,7 @@ accept the same application tools.
 | [Vercel AI Gateway](vercel.md) | AI SDK Gateway                           | Gateway Decisions with `typesafe-ai/jev` |
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
 
-These connections can use the same [stock tool](../../examples/typescript/support/inventory.mjs). Replace the
-fixture with an authorized API call. The root entry accepts direct providers without AI SDK or Zod.
+The root entry accepts direct providers without AI SDK or Zod.
 Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models and the SDK-based OpenRouter and Vercel presets.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
@@ -49,7 +49,7 @@ Use [typed replies](../structured.md) for application-specific results.
 | Application tools | Declare with Core `tool`                  | Declare the operation with `ToolKind`                                                                  |
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
-For a project without AI SDK, use the [SDK-free Worker handler](../../examples/typescript/worker.mjs).
+For a project without AI SDK, use the [SDK-free Worker handler](../../../examples/typescript/worker.mjs).
 The direct entry uses Zod 4 and accepts named definitions in an array.
 Pass [allowedTools](../http.md#per-user-tool-permissions) per run to narrow the catalog.
 Use a [screen plan](../screen.md) for UI proposals and per-screen presentation.

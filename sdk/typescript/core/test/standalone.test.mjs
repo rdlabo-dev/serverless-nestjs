@@ -116,7 +116,7 @@ test('the documented offline demo exercises the real loop without network access
 test('the documented restart example restores an offline conversation', async () => {
   const { readFile } = await import('node:fs/promises');
   const { execFileSync } = await import('node:child_process');
-  const docs = await readFile(new URL('../../../../docs/conversations.md', import.meta.url), 'utf8');
+  const docs = await readFile(new URL('../../../../docs/typescript/conversations.md', import.meta.url), 'utf8');
   const source = Array.from(docs.matchAll(/^```js\r?\n([\s\S]*?)^```/gm), match => match[1])
     .find(block => block.includes('./examples/typescript/file-threads.mjs'));
   assert.ok(source, 'Document the restart example with file-backed conversations');

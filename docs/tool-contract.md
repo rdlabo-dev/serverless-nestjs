@@ -1,7 +1,11 @@
 # Portable tool contract
 
-For setup and the [breaking changes](tool-migration.md), see
-[tools](tools.md) and [confirmation](confirmation.md).
+“Which tables are free?” reads data. “Fill in four” prepares a form.
+“Change my booking” can lead to a write. Declare that difference once
+so each adapter knows how to handle the request.
+
+For implementation examples, see [TypeScript tools](typescript/tools.md)
+and [Python functions](python/README.md#connect-application-code).
 
 ## Dispatch
 
@@ -69,7 +73,7 @@ In TypeScript, after a standalone or MCP dispatch throws, a configured
 `reconcile` can check the original business key in the same request.
 A disconnect can prevent this check. For a later request, store the key
 and outcome durably and authorize any status lookup. Python versioned
-actions use the [host journal](python.md#versioned-writes).
+actions use the [host journal](python/README.md#versioned-writes).
 The two bindings do not exchange pending records.
 
 ## Conformance status

@@ -1,7 +1,5 @@
 # Why we built it
 
-[Developer guide](README.md)
-
 A restaurant manager asks, “Can we seat four tomorrow at seven?” The app
 already has an availability check. It knows which restaurant the manager
 works at, what counts as a business day and which tables are free.
@@ -14,14 +12,14 @@ availability and the manager's current permissions.
 “Book it” adds another decision. If a table was taken while the manager
 read the preview, the service must reject the stale write. The confirmation
 records what the user agreed to. It cannot hold the table on its own.
-See [how to confirm a versioned action](confirmation.md).
+See [how to confirm a versioned action](typescript/confirmation.md).
 
 [AI SDK's ToolLoopAgent](https://ai-sdk.dev/docs/reference/ai-sdk-core/tool-loop-agent)
 provides per-step controls. [Deep Agents](https://docs.langchain.com/oss/javascript/deepagents/overview)
 includes context summarization. The [Codex turn loop](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs/core/src/session/turn.rs)
 and [history manager](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs/core/src/context_manager/history.rs)
 informed our separation of a turn from its saved conversation. See the
-[feature decisions and source links](codex.md) for the comparison.
+[TypeScript design notes](../sdk/typescript/core/src/codex.md) for the comparison.
 
 The gap for us was having to connect these policies again in every app.
 We wanted a wine inventory assistant and a restaurant assistant to share
@@ -50,10 +48,10 @@ observation ID and accounts only for new work. Recovery rechecks ownership,
 execution version and billing scope. Reconcile uncertain writes before continuing.
 The lifetime includes persistence and lock release even after HTTP headers are sent.
 
-See [recovery](execution.md), [usage](usage.md) and [distribution tests](../test/README.md).
+See [recovery](typescript/execution.md), [usage](typescript/usage.md) and [distribution tests](../test/README.md).
 The runtime should depend on operation and provider contracts. SDK bindings,
 schema conversion and telemetry export belong at the edges. The current
-[peer matrix](README.md#compatibility-before-10) describes installed dependencies.
+[peer matrix](typescript/api.md#compatibility-before-10) describes installed dependencies.
 
 ## A booking across turns
 
@@ -75,7 +73,7 @@ For direct connections, the main connection handles classification.
 An independent `reviewer` checks proposals when configured. Otherwise the
 main connection also handles review. With one effective model, no explicit
 classifier and no extra routing questions, the
-[built-in direct connection](providers/chat-completions.md#choose-a-reviewer)
+[built-in direct connection](typescript/providers/chat-completions.md#choose-a-reviewer)
 can skip difficulty classification. It still reviews the proposed answer.
 Model-based checks consume tokens without using generation steps.
 
@@ -123,7 +121,7 @@ flowchart TD
   tier. An optional `reasoningSignal(question, hasPriorContext)` can impose
   an application-specific minimum.
 - **Check before executing.** The default is one local call. With
-  [parallel reads](execution.md#parallel-reads), the runtime validates the
+  [parallel reads](typescript/execution.md#parallel-reads), the runtime validates the
   entire batch and reviews each read separately before starting any.
   Mixed read/write batches are rejected. The provider
   may already have run server-side tools. Their results are replayed.
@@ -146,3 +144,5 @@ Review sends model-visible messages, including tool results, and the
 proposal. Only supply data authorized for both services. The tool's
 `retain` and `references` hooks affect later history. They do not redact
 the current tool result.
+
+[Developer guide](README.md)

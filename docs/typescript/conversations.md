@@ -1,6 +1,7 @@
 # Conversations
 
-[Developer guide](README.md)
+“For six?” makes sense after [the first availability check](README.md#ask-about-a-table).
+Keep those turns together even if they arrive in separate HTTP requests.
 
 ### Continue a thread
 
@@ -10,11 +11,11 @@ creates a new thread and returns its ID.
 
 ```js
 const thread = agent.startThread();
-const first = await thread.run('How many red bottles?');
+const first = await thread.run('A table for four tonight?');
 if (first.finishReason === 'completed') {
   const resumed = agent.resumeThread(first.threadId);
-  await resumed.run('What if we use six?');
-  await agent.run('And two more?', { threadId: first.threadId });
+  await resumed.run('For six?');
+  await agent.run('And for five?', { threadId: first.threadId });
 }
 ```
 
@@ -57,7 +58,7 @@ have written to another service. Without a shared lock, distinct workers
 can overwrite each other's updates. Enforce retention in the store.
 
 Try a restart locally. Save this as `resume.mjs` in the package directory
-and run `node resume.mjs` after the [offline setup](../README.md#try-it-offline).
+and run `node resume.mjs` after the [offline setup](../../README.md#try-it-offline).
 It creates a private temporary directory and removes it after the demo.
 
 ```js
@@ -83,7 +84,7 @@ try {
 }
 ```
 
-Expect `completed true`. The [Node file store](../examples/typescript/file-threads.mjs)
+Expect `completed true`. The [Node file store](../../examples/typescript/file-threads.mjs)
 uses atomic file replacement with one writer and a versioned snapshot string.
 It stores plaintext. For production, control retention, protect stored data
 and coordinate writers across processes. Persist [usage](usage.md) separately.
@@ -94,8 +95,10 @@ and coordinate writers across processes. Persist [usage](usage.md) separately.
 [durable conversation](confirmation.md) for human approval. An approval
 applies only to the displayed version of the operation.
 
-Keep the `stock` read from the [first conversation](../README.md#first-conversation)
-and add a second entry in the same map. The key supplies the tool name.
+Suppose the restaurant also lets staff reserve bottles. Start with your
+existing `model`, a `stock` read and the inventory service for the signed-in
+user. Import `createAgent`, `tool` and `ToolKind` from `@agent-inside/core`
+and `z` from `zod`. Add `reserve` beside `stock`. The key supplies the tool name.
 `ToolKind.Read`, `ToolKind.Proposal` and `ToolKind.Action` are the same
 values as `'read'`, `'proposal'` and `'action'`. Use `ToolKind.Proposal`
 without an execution handler to prepare a draft. Chat returns

@@ -1,6 +1,7 @@
 # Agent Inside for Python
 
-Use typed Python functions as tools. Your application supplies the model,
+“A table for four tonight?” Give the model a typed function that looks up
+available times. Your application supplies the model,
 authorizes each operation and controls access to data. A Rust extension
 handles shared turn decisions.
 
@@ -18,15 +19,19 @@ For the optional HTTPX Chat Completions adapter, install
 ```python
 from agent_inside import Agent
 
-def stock(sku: str) -> int:
-    """Count bottles in stock for a product."""
-    return {"red": 12, "white": 4}.get(sku, 0)
+def tables(guests: int) -> list[str]:
+    """Find tables for tonight."""
+    if guests < 1 or guests > 6:
+        return []
+    return ["7 pm", "8 pm"] if guests <= 4 else ["8 pm"]
 
-def inventory_agent(model):
-    return Agent(model=model, tools=[stock])
+async def ask(model):
+    agent = Agent(model=model, tools=[tables])
+    return await agent.run("A table for four tonight?")
 ```
 
-See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python.md)
+Expect 7 or 8 pm for four guests. Try six and only 8 pm is available.
+See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/README.md)
 for model configuration and approval handling. Try the
 [offline SQLite example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/python/inventory.py)
 without model credentials.

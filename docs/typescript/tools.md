@@ -1,6 +1,8 @@
 # Define tools that share a scope
 
-[Developer guide](README.md) · [Migrate existing tools](tool-migration.md)
+A server can check stock while a manager can also reserve bottles.
+Keep one catalog for chat and MCP and grant each person only the operations
+they can use. [Migrating existing tools?](tool-migration.md)
 
 Define the operation once with Core. For a protected catalog, register
 `{ tool: operation, permissions: ['inventory.read'] }` under its public
@@ -17,7 +19,7 @@ clients on the old route until the screen shows the full decision.
 See [upgrade order](tool-migration.md#upgrade-order-from-010).
 
 For a normal conversation with the protected `stock` tool below, pass `auth` to
-`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
@@ -133,7 +135,7 @@ export const tools = { inventory };
 export const operations = bindTools(tools);
 ```
 
-For [Agent Inside Auth](../sdk/typescript/auth/README.md), register every protected
+For [Agent Inside Auth](../../sdk/typescript/auth/README.md), register every protected
 tool with `createToolCatalog` as in the screen example above.
 All listed permissions are required. Multiple tools can share them.
 Plain `tool()` rejects permission declarations.
@@ -160,7 +162,7 @@ a handler returning `undefined`. The callback receives only declared top-level f
 names and can receive an empty array for an object-level error. Actions
 enforce approval and the [same output policy](conversations.md#actions-and-existing-tools).
 Adapters must authenticate callers and select authorized tools themselves.
-For Streamable HTTP, pass the same map to [createMcpServer](../sdk/typescript/mcp/README.md).
+For Streamable HTTP, pass the same map to [createMcpServer](../../sdk/typescript/mcp/README.md).
 The MCP adapter leaves model execution and accounting to the external client.
 
 Use `tool` from `@agent-inside/core` to define every local operation. The
@@ -208,7 +210,7 @@ in the request and verify the record, unit and business constraints in the tool.
 ## Share a catalog across requests
 
 If `inventory.read` grants the same access to every authorized stock lookup,
-use a permission map as in the [authentication example](../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp).
+use a permission map as in the [authentication example](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp).
 For access that depends on the target record, supply a second argument to
 `createToolCatalog`. This form binds the tools to the authenticated owner.
 Keep user data and services in the request context. The owner-scoped form
@@ -393,31 +395,64 @@ Proposals cannot have an output schema.
 
 ## Ask what would change
 
-When chat and MCP share a permission catalog, register each action once.
-Use a separate read grant only where the display is safe to share.
+A guest asks “What would four cost?” The booking service quotes ¥19,500
+for four, up ¥8,000 from ¥11,500 for two. On the server, supply your existing
+`BookingService` as `context.booking` for the guest’s selected reservation.
+Its `quote` method reads the current booking and calculates the new total
+without saving anything.
 
 ```ts
-const booking = {
-  permissions: ['booking.change'],
-  preview: { permissions: ['booking.view'] },
-} as const;
+import { tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { z } from 'zod';
 
-const tools = createToolCatalog({
-  update: { tool: update, ...booking },
-  cancel: { tool: cancel, ...booking },
+type BookingContext = ToolContext<{ booking: BookingService }>;
+
+const updateBooking = tool({
+  kind: 'action',
+  description: 'Change the party size of the selected booking',
+  inputSchema: z.strictObject({ guests: z.int().min(1) }),
+  approval: 'required',
+  async preview({ guests }, { context }: BookingContext) {
+    const { revision, date, current, totalJPY } = await context.booking.quote(guests);
+    return {
+      revision, summary: `Change the booking for ${date}?`,
+      changes: {
+        guests: { before: current.guests, after: guests },
+        totalJPY: { before: current.totalJPY, after: totalJPY },
+      },
+    };
+  },
+  execute({ guests }, { context, expectedVersion, idempotencyKey }) {
+    if (!expectedVersion || !idempotencyKey) throw new Error('Missing approval data');
+    return context.booking.change(guests, { expectedVersion, idempotencyKey });
+  },
+});
+
+const bookingTools = createToolCatalog({
+  update: {
+    tool: updateBooking,
+    permissions: ['booking.change'],
+    preview: { permissions: ['booking.view'] },
+  },
 });
 ```
+
+Pass `bookingTools` as `tools` with your [authentication policy](../../sdk/typescript/auth/README.md#in-app-conversations).
+For “Change it to four,” [pause for confirmation](confirmation.md#register-once-decide-per-request)
+and show the returned changes. Bind the revision to the booking and quoted
+price. On approval, `booking.change` must recheck access, verify that revision
+and apply the change once per idempotency key in the same transaction.
 
 For a reusable entry, use `satisfies ToolRegistration` from
 `@agent-inside/core` to check both grants while preserving the inferred
 preview name. Inline entries need no annotations.
 
 The callback on the action computes the effects. The catalog's `preview`
-policy publishes a read named `preview_update` or `preview_cancel`.
+policy publishes a read named `preview_update`.
 Omit the policy to keep an approval display private. Name collisions
 fail registration. In a scoped catalog, give the read its own scopes
 and check the target in the shared `authorize` callback for both names.
-See [project access](../examples/typescript/access.mjs).
+See [project access](../../examples/typescript/access.mjs).
 
 With both operations available, the framework explains that an explicit
 change can go straight to the action and that a prior preview is unnecessary.
@@ -428,7 +463,7 @@ Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
 
 For a custom name, a standalone forecast, or a read passed to
-`catalog.read`, derive `quote: previewOf(update)` before registering
+`catalog.read`, derive `quote: previewOf(updateBooking)` before registering
 permissions. Import `previewOf` from `@agent-inside/core/tools`.
 Explicit aliases have independent descriptions.
 
@@ -443,16 +478,15 @@ Use `summary` for the target. Put facts that affect a decision into
 `changes`. Each entry has a `before`, an `after`, or both. A nested value
 keeps a deadline together with its time zone and fee. Use `warnings` for
 uncertainty, such as delivery that cannot be guaranteed. Omit unknown
-values rather than estimating them as zero. For example:
+values instead of treating them as zero. Include any side effects the guest
+should know about before confirming.
 
 ```js
-const changes = {
-  guests: { before: 2, after: 4 },
-  totalJPY: { before: 3500, after: 19500 },
+const additionalChanges = {
   notification: { after: { channel: 'email', recipients: 3 } },
   cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
 }
 ```
 
-The extra charge is 16,000 JPY. Compare a spending limit with the total
-19,500 JPY in the host, even if the model reports a different number.
+Compare spending limits with the quoted total of ¥19,500 in the host,
+even if the model reports a different number.
