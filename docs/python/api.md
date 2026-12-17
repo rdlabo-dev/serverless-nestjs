@@ -2,7 +2,7 @@
 
 Start with the [table lookup](README.md#ask-about-a-table) for a runnable example.
 The signatures below apply to both [PyPI 0.2.0](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
-and the [source build](README.md#install-from-source). Usage fields differ by version.
+and the [source build](README.md#install-from-source).
 
 ## Agent
 
@@ -12,16 +12,16 @@ from agent_inside import Agent
 agent = Agent(model, reviewer=None, tools=(), actions=(), approve=None, contract_version=None)
 ```
 
-Only `model` can be positional. Pass a [Chat Completions model](README.md#connect-a-chat-completions-model)
-or a [custom provider](README.md#implement-the-provider). The model reviews proposals
+Only `model` can be positional. Pass a [Chat Completions model](providers/README.md)
+or a [custom provider](providers/README.md#implement-the-provider). The model reviews proposals
 by default. Pass `reviewer` to use a separate provider. `Agent(None)` can resume
 a journal without inference and raises `TypeError` if generation is needed.
 
-- `tools` registers [read functions](README.md#connect-application-code). Bind each to the caller’s authorized services.
+- `tools` registers [read functions](tools.md). Bind each to the caller’s authorized services.
 - `actions` registers writes. Function names must be unique across both collections.
 - `approve(name, args)` must return `True` for an unversioned write to run.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only
-  `expected_version`. Use [`approve(pending)` and a journal](README.md#versioned-writes) to check the exact preview.
+  `expected_version`. Use [`approve(pending)` and a journal](confirmation.md) to check the exact preview.
 
 ## Agent.run
 
@@ -48,7 +48,7 @@ Pass a question as text. All other arguments are keyword-only.
 Iterate with `async for event in agent.stream(question, **options)`. Use the same
 options as `run` except `on_event`. Only `run.completed` carries the final
 `event["result"]`. Closing the iterator cancels unfinished work.
-See the [progress example](README.md#progress-and-independent-review).
+See the [progress example](providers/README.md#progress-and-independent-review).
 
 ## Result
 
@@ -57,11 +57,5 @@ has status `interrupted` and `finish_reason` of `confirmation_required`.
 For failures, inspect `finish_reason`, `error_code` and `retry_after_ms`.
 Use `run_id` to correlate the result with progress events.
 
-| Usage | PyPI 0.2.0 | Source build |
-| --- | --- | --- |
-| Input tokens | `result.input_tokens` | `result.usage.input_tokens` |
-| Output tokens | `result.output_tokens` | `result.usage.output_tokens` |
-| Total tokens | `result.total_tokens` | `result.usage.total_tokens` |
-| Cost | `result.cost` | `result.usage.cost` |
-
-A missing value (`None`) means the amount is unknown.
+Read `input_tokens`, `output_tokens`, `total_tokens` and `cost` from
+`result.usage`. A missing value (`None`) means the amount is unknown.
