@@ -2,22 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
-
-function prose(file) {
-  return readFileSync(file, 'utf8').replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, '');
-}
-
-// GitHub-style fragments for the ATX headings used in these guides.
-function headings(file) {
-  const ids = new Set();
-  for (const [, title] of prose(file).matchAll(/^#{1,6} +(.+)$/gm)) {
-    const slug = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').replaceAll(' ', '-');
-    let id = slug;
-    for (let suffix = 1; ids.has(id); suffix++) id = slug + '-' + suffix;
-    ids.add(id);
-  }
-  return ids;
-}
+import { checkDocs, headings, pinDocs, prose } from '../scripts/package-docs.mjs';
 
 test('local links in the guides resolve to files and headings in this checkout', () => {
   const missing = [];
@@ -66,4 +51,16 @@ test('each shared documentation topic has its own page in both SDKs', () => {
     assert.deepEqual(links, ['docs/typescript/' + page, 'docs/python/' + page], row);
     pages.add(page);
   }
+});
+
+test('published package links follow the release tag and resolve in that checkout', () => {
+  const root = 'https://github.com/rdlabo-dev/agent-inside/';
+  const source = root + 'blob/main/README.md#documentation\n' + root + 'tree/main/docs/python/';
+  const pinned = pinDocs(source, '1.2.3');
+  assert.equal(pinned, source.replaceAll('/main/', '/v1.2.3/'));
+  checkDocs(pinned, '1.2.3');
+  assert.throws(() => checkDocs(source, '1.2.3'), /Unpinned/);
+  assert.throws(() => checkDocs(pinned, '1.2.4'), /Unpinned/);
+  assert.throws(() => checkDocs(pinned.replace('#documentation', '#first-conversation'), '1.2.3'), /Missing heading/);
+  assert.throws(() => checkDocs(pinned.replace('docs/python/', 'docs/python.md'), '1.2.3'), /Missing package link/);
 });
