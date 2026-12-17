@@ -5,12 +5,16 @@ import {
   AgentErrorCode, type ImmediateReply, type Usage,
 } from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
-import { bindTools } from '@agent-inside/core/tools';
 
-const groups = tool({ kind: ToolKind.Read, description: 'List accessible groups.', execute: () => ['east'] });
-const [list] = bindTools({ groups });
-const names = await list!.execute({}, { context: {} });
-if (!Array.isArray(names) || names[0] !== 'east') throw Error('Expected a schema-free lookup');
+let listed = false;
+const groups = tool({
+  kind: ToolKind.Read,
+  description: 'List accessible groups.',
+  execute() {
+    listed = true;
+    return ['east'];
+  },
+});
 
 const grant = scopeGrant({
   current: ['stock.read', 'stock.write'],
@@ -65,15 +69,16 @@ const provider = defineProvider({
       : { review: pick('accept') } };
   },
   async generate() {
-    const call = reads ? { name: 'answer_question', args: { message: '12 bottles' } }
+    const call = !listed ? { name: 'groups', args: {} }
+      : reads ? { name: 'answer_question', args: { message: '12 bottles' } }
       : { name: 'stock', args: { sku: 'red' } };
     return { tokens: 2, status: 'calls', calls: [call] };
   },
 });
 
-export const agent = createAgent({ model: provider, tools: { stock } });
-const result = await agent.run('How many red bottles?');
-if (reads !== 1 || result.text !== '12 bottles') throw new Error('Expected a reviewed stock answer');
+export const agent = createAgent({ model: provider, tools: { groups, stock } });
+const result = await agent.run('List groups and count red bottles.');
+if (!listed || reads !== 1 || result.text !== '12 bottles') throw new Error('Expected a reviewed stock answer');
 
 const thread = agent.startThread();
 const first = await thread.run('What was the count?');
