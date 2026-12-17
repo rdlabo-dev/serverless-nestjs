@@ -68,6 +68,7 @@ binding! {
     fn read_begin(count: usize) -> ();
     fn read_input(index: usize, field: usize) -> ();
     fn read_output(index: usize, field: usize, seen: bool) -> ();
+    fn read_parent(index: usize) -> u32;
     fn read_finish() -> ();
     fn read_omit(index: usize) -> bool;
     fn complete_tokens(known: f64, missing: bool) -> f64;

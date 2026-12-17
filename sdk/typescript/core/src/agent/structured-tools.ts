@@ -1,4 +1,4 @@
-import { omittedReads } from '../tools/read-candidates.js';
+import { omittedReads, readLinks } from '../tools/read-candidates.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -32,6 +32,7 @@ export function structuredTools<Context extends object, Reply>(options: {
   const catalog = registered?.some((t) => lookup in t) ? registered : undefined;
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
+  let reviewReads: StructuredPlan<Context, Reply>['tools'] = [];
   const successfulSteps = new Set<number>();
   // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
@@ -49,6 +50,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
+    reviewReads = tools.filter(t => lookup in t);
     if (catalog && !repair && required && required === metadata.read)
       progress.selectRead(required);
     const input = [...prepared.input];
@@ -58,7 +60,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);
       const visible = combined.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
       if (!required && !repair && progress.selection.all && !facts?.length && !options.observation.control?.instructions.length) {
-        const omit = omittedReads(progress.core, tools.filter(t => lookup in t), visible);
+        const omit = omittedReads(progress.core, reviewReads, visible);
         if (omit) tools = tools.filter(t => !omit.has(t.name));
       }
       function render(rows: typeof visible, start = 0): { role: string; content: string } {
@@ -164,7 +166,9 @@ export function structuredTools<Context extends object, Reply>(options: {
         : proposal;
     const tool = queryInput.tools.find((tool) => tool.name === call?.name);
     const accepted = await review(
-      checked, queryInput.input, tool?.reviewKind, tool?.description, tool && lookup in tool ? tool.parameters : undefined,
+      checked, queryInput.input, tool?.reviewKind, tool?.description,
+      tool && lookup in tool
+        ? { parameters: tool.parameters, links: readLinks(progress.core, reviewReads, tool.name) } : undefined,
       name => {
         if (!plan?.replyForRead(ReplyTool.Ask, name)) return false;
         plan.reconsiderRead(name);

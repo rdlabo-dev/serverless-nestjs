@@ -44,7 +44,7 @@ impl Reads {
         edge.source = Some((slot, seen));
     }
 
-    fn source(&self, slot: usize) -> Option<(usize, bool)> {
+    pub fn source(&self, slot: usize) -> Option<(usize, bool)> {
         let field = self.fields.get(self.inputs[slot]?)?;
         if field.ambiguous { None } else { field.source }
     }

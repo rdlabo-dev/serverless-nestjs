@@ -437,7 +437,7 @@ Use the input name `cursor` for automatic restart handling. Within a turn,
 a restart replaces earlier pages of the same tool and filters in model input
 and saved conversation evidence. The execution journal still records each read.
 The default managed loop can read three 8 KiB pages and answer in four steps.
-A read-only AI SDK catalog with a convertible output schema gets five steps
+A read-only AI SDK catalog with linked reads gets five steps
 by default, enough for four reads and an answer. Explicit limits still apply.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
@@ -585,5 +585,8 @@ lookups while the next read is available. No priority or route is required.
 The hint uses matching scalar names and types on simple reads with zero
 inputs or one required input. It never fills arguments, authorizes a call
 or chooses between rows. New turns start with the usual authorized catalog.
-Private context and previous conversations do not establish an identifier.
+When reads are linked, the classifier does not force a single first lookup.
+The reviewer can see possible field links between authorized reads. These
+links carry no field values. Private context and previous conversations do
+not establish an identifier for this optimization.
 Keep checking the requested record against current permissions in the app.

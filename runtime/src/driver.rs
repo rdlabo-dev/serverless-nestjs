@@ -39,6 +39,11 @@ impl State {
     pub fn read_output(&mut self, index: usize, field: usize, seen: bool) {
         self.reads.output(index, field, seen);
     }
+    pub fn read_parent(&self, index: usize) -> u32 {
+        self.reads
+            .source(index)
+            .map_or(0, |(slot, _)| slot as u32 + 1)
+    }
     pub fn read_finish(&mut self) {
         self.reads.finish();
     }

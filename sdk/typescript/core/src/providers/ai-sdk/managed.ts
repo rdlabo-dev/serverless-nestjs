@@ -15,7 +15,6 @@ import { repairs } from '../../loop/repair.js';
 import { accountStore, type AssistantStorage } from '../../conversation/store.js';
 export type { ConversationStore } from '../../conversation/store.js';
 import { languageInstructions } from '../../tools/replies.js';
-import { publicOutput } from '../../tools/registry.js';
 import { isRead, evidenceInstructions } from '../../tools/reads.js';
 import { lookupQuestion, routingConfidence } from '../../routing/questions.js';
 import { registerTools, type AssistantTools } from './registry.js';
@@ -136,7 +135,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   const hasHostedTools = Object.keys(hosted).length > 0;
   const hasTools = catalog.length > 0 || hasHostedTools;
   // Allow four linked reads and a final answer without overriding explicit limits.
-  const readSteps = !hasHostedTools && catalog.every(isRead) && catalog.some(t => publicOutput in t)
+  const readSteps = !hasHostedTools && catalog.length && catalog.every(isRead) && !defaultQuestion
     ? defaultReadSteps : undefined;
   const guidance = [languageInstructions, hasTools && evidenceInstructions, options.instructions]
     .filter(Boolean)

@@ -52,15 +52,25 @@ for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' follo
     { name: 'bottles', args: { storeId: 'S' } }, { name: 'detail', args: { bottleId: 'B' } }, { text: '2021' },
     { name: 'groups', args: {} }, { text: '青空' },
   ];
-  const provider = replay({ next({ tools }) {
-    offers.push(tools.map(t => t.name).filter(n => ['groups', 'stores', 'bottles', 'detail'].includes(n)).sort());
-    return steps.shift();
-  } }, workers);
-  const read = (description, input, output, value) => tool({
+  const reviews = [];
+  const provider = replay({
+    read: ({ questions }) => questions.read ? 'detail' : 'other',
+    review(_, { state }) {
+      reviews.push(state.links);
+      return 'accept';
+    },
+    next({ tools }) {
+      offers.push(tools.map(t => t.name).filter(n => ['groups', 'stores', 'bottles', 'detail'].includes(n)).sort());
+      return steps.shift();
+    },
+  }, workers);
+  const read = (description, input, output, value, enabled = true) => tool({
+    enabled,
     kind: 'read', description, inputSchema: z.strictObject(input),
     outputSchema: z.array(z.strictObject(output)), execute: () => [value],
   });
   const tools = {
+    privateDirectory: read('Restricted', { groupId: z.string() }, { secret: z.string() }, {}, false),
     groups: read('Groups', {}, { groupId: z.string() }, { groupId: 'G' }),
     stores: read('Stores', { groupId: z.string() }, { storeId: z.string() }, { storeId: 'S' }),
     bottles: read('Wines', { storeId: z.string() }, { bottleId: z.string() }, { bottleId: 'B' }),
@@ -69,7 +79,10 @@ for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' follo
   const thread = createAgent({ model: workers ? provider : aiSdk(provider), tools }).startThread();
   const context = { storeId: 'private' };
   assert.equal((await thread.run('List wines', { context })).text, '2021');
-  await thread.run('List groups instead', { context });
+  assert.equal((await thread.run('List groups instead', { context })).text, '青空');
+  assert.deepEqual(reviews[0], [
+    ['groups', 'groupId', 'stores'], ['stores', 'storeId', 'bottles'], ['bottles', 'bottleId', 'detail'],
+  ]);
   assert.deepEqual(offers[0], ['bottles', 'detail', 'groups', 'stores']);
   assert.deepEqual(offers[1], ['stores']);
   assert.deepEqual(offers[2], ['bottles']);
