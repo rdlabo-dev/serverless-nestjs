@@ -1,6 +1,6 @@
 {
   "name": "@agent-inside/auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "description": "Authorize MCP tools with personal access tokens or OAuth.",
   "license": "MIT",
@@ -43,7 +43,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@agent-inside/core": "0.1.0",
+    "@agent-inside/core": "0.2.0",
     "@cloudflare/workers-oauth-provider": "^1.4.2"
   },
   "devDependencies": {

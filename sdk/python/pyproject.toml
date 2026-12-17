@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "agent-inside"
-version = "0.1.0"
+version = "0.2.0"
 description = "Run typed Python tools with an application-controlled agent and a shared Rust runtime"
 readme = "README.md"
 license = "MIT"
