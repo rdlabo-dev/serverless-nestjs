@@ -186,7 +186,8 @@ it('types stream consumers against the last yield and validates it before format
 
 it('accepts only an empty argument object when a schema is omitted', async () => {
   const execute = vi.fn(() => ['group']);
-  const [read] = bindTools({ groups: tool({ kind: ToolKind.Read, description: 'List groups', execute }) });
+  const groups = tool({ kind: ToolKind.Read, description: 'List groups', execute });
+  const [read] = bindTools({ groups });
   expect(read!.parameters).toMatchObject({ type: 'object', properties: {}, additionalProperties: false });
   await expect(read!.execute({ groupId: 'other' }, { context })).resolves.toBeUndefined();
   expect(execute).not.toHaveBeenCalled();

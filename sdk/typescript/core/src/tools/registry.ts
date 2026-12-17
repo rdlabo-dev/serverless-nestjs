@@ -212,10 +212,11 @@ export type PortableTools = Tools<never>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
-type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
-  Extract<Operation<S, Result, C, FinalOutput<Result>>, { kind: K }> &
+type InputOf<S> = S extends ToolInput ? S : typeof emptyInput;
+type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
+  Extract<Operation<InputOf<S>, Result, C, FinalOutput<Result>>, { kind: K }> &
   Extract<
-    | ({ kind: ToolKind.Read; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
+    | ({ kind: ToolKind.Read; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<InputOf<S>>, ToolContext<C>]>)
     | ({ kind: ToolKind.Action; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
     | { kind: ToolKind.Proposal; paginate?: never; outputSchema?: never },
     { kind: K }
@@ -230,19 +231,19 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     readonly [bind]?: never;
     needsApproval?: never;
     constraints?: never;
-  } & ({ inputSchema: S } | (ToolInput extends S ? never : S extends typeof emptyInput ? { inputSchema?: never } : never));
+  } & ({ inputSchema: S } | ([S] extends [undefined] ? { inputSchema?: never } : never));
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
-export function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
   options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate?: false; permissions?: never },
-): PortableRead<C extends object ? C : object, Output, false, S>;
-export function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
+): PortableRead<C extends object ? C : object, Output, false, InputOf<S>>;
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
   options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate: boolean; permissions?: never },
-): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
-export function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(
+): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, InputOf<S>, Output>;
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(
   options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & { permissions?: never },
 ): PortableAction<C extends object ? C : object>;
-export function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(
   options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
@@ -254,7 +255,7 @@ export function tool(options: object): unknown {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
   }
-  if (!('inputSchema' in options)) definition.inputSchema = emptyInput;
+  if (definition.inputSchema === undefined) definition.inputSchema = emptyInput;
   if (definition.title !== undefined && (typeof definition.title !== 'string' || !definition.title.trim()))
     throw new TypeError('Expected a nonempty tool title');
   if ('approve' in options) throw new TypeError('Use approval and preview for actions');

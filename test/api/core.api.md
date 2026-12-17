@@ -3261,13 +3261,14 @@ export type AgentTools = Record<string, AgentOperation<never>>;
 export type Tools<C extends object> = Record<string, ToolOperation<C>>;
 export type PortableTools = Tools<never>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
-type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> = Extract<Operation<S, Result, C, FinalOutput<Result>>, {
+type InputOf<S> = S extends ToolInput ? S : typeof emptyInput;
+type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> = Extract<Operation<InputOf<S>, Result, C, FinalOutput<Result>>, {
     kind: K;
 }> & Extract<({
     kind: ToolKind.Read;
     paginate?: boolean;
 } & OutputPolicy<Output, Raw, [
-    ArgumentsOf<S>,
+    ArgumentsOf<InputOf<S>>,
     ToolContext<C>
 ]>) | ({
     kind: ToolKind.Action;
@@ -3289,21 +3290,25 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     constraints?: never;
 } & ({
     inputSchema: S;
-} | (ToolInput extends S ? never : S extends typeof emptyInput ? {
+} | ([
+    S
+] extends [
+    undefined
+] ? {
     inputSchema?: never;
 } : never));
-export declare function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     paginate?: false;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Output, false, S>;
-export declare function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
+}): PortableRead<C extends object ? C : object, Output, false, InputOf<S>>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     paginate: boolean;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
-export declare function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & {
+}): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, InputOf<S>, Output>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & {
     permissions?: never;
 }): PortableAction<C extends object ? C : object>;
-export declare function tool<S extends ToolInput = typeof emptyInput, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
 export declare function previewReadOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
