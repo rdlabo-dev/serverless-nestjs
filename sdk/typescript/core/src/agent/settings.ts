@@ -13,6 +13,7 @@ export const sharedSettings = [
   'maxTurnTokens',
   'modelInputBytes',
   'maxToolOutputBytes',
+  'review',
 ] as const;
 // Snapshot once before either transport destructures options. Include class
 // accessors for supported settings and preserve unknown own fields for validation.

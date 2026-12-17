@@ -58,6 +58,7 @@ export function snapshotPlan<T extends object>(options: T) {
     'message',
     'context',
     'classification',
+    'review',
     'visibleTurnIds',
     'maxAnswerLength',
     'modelHistory',

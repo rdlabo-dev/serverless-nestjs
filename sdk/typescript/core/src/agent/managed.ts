@@ -31,7 +31,7 @@ import { createJevClassifier, jevMessage } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import { optionalPrice } from '../usage/cost.js';
-import { decisions } from '../loop/decisions.js';
+import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { applyGrant, withSettlement } from '../usage/settlement.js';
 import type { Rates } from '../usage/accounting.js';
 
@@ -77,6 +77,8 @@ export interface ManagedOptions
   compaction?: CompactionOptions;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
+  /** Proposal review policy (`'all'` by default). Independent of classification and constraints. */
+  review?: ReviewMode;
   /** Raise the minimum tier to reasoning when this returns true. */
   reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
 }
@@ -134,6 +136,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   if (options.sdkTools !== undefined)
     throw new TypeError('Register all tools in the tools map with tool()');
   checkNoRequest(options);
+  checkReviewMode(options.review);
   checkBudget(options.budget, 'turn');
   const { catalog, hosted, names } = registerTools(options.tools);
   const defaultQuestion = lookupQuestion(catalog.filter(isRead));
@@ -179,6 +182,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       question,
       {
         jev: options.jev.bind(options),
+        review: options.review,
         hasAttachments: !!thread?.media,
         mediaReview: decide && thread?.media ? { decide, parts: thread.media.parts } : undefined,
         rates,

@@ -24,7 +24,7 @@ import { preparePlan } from './structured-plan.js';
 import type { StructuredPlan, AnswerStep, DialogueMessage } from './structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
-import { decisions } from '../loop/decisions.js';
+import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import { routeForTurn } from '../routing/route-model.js';
@@ -83,6 +83,8 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   maxSteps?: number;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
+  /** Proposal review policy (`'all'` by default). Independent of classification and constraints. */
+  review?: ReviewMode;
   /** Raise the minimum tier to reasoning when this returns true. */
   reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
   budget?: never;
@@ -159,11 +161,13 @@ export function createStructuredAssistant<Reply, Context extends object = Record
 
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
 export function prepareStructured(settings: {
+  review?: ReviewMode;
   provider: StructuredProvider;
   models: Record<Tier, string>;
   modelInputBytes?: ModelInputBytes;
   maxToolOutputBytes?: number;
 }, reviewer?: StructuredPreset) {
+  checkReviewMode(settings.review);
   const limits = inputLimits(settings.modelInputBytes);
   const outputBytes = outputLimit(settings.maxToolOutputBytes);
   const { provider, models } = settings;
