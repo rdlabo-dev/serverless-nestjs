@@ -2,13 +2,17 @@
 
 ## Unreleased
 
+- **Breaking change for NestJS apps.** Remove `@agent-inside/nestjs` when
+  upgrading Core. Register your existing agent and MCP server with NestJS
+  providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md#nestjs).
+
 - Python can now serve typed reads over MCP Streamable HTTP with the optional
   `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
   Writes remain in the application approval flow.
 
-- All five npm packages require Node.js 22.19.0 or later and target ES2024.
-- Python requires standard CPython 3.14+. Create a new virtual environment.
-  Linux x86_64 and macOS arm64 each use one stable ABI wheel across Python minors.
+- All four npm packages require Node.js 22.0.0 or later and target ES2024.
+- Python requires standard CPython 3.12+. Stable ABI wheels target Linux
+  x86_64 and arm64, macOS arm64, and Windows x86_64.
 - Read Python token counts and cost from `result.usage`. For example, replace
   `result.total_tokens` with `result.usage.total_tokens` and `result.cost` with
   `result.usage.cost`. When constructing a `Result`, pass one `Usage` object.

@@ -1,4 +1,3 @@
-import { AGENT_INSIDE } from '@agent-inside/nestjs';
 import {
   All,
   BadRequestException,
@@ -14,6 +13,8 @@ import {
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Services } from './inventory.module.js';
 
+export const INVENTORY_AGENT = Symbol('INVENTORY_AGENT');
+
 // Synthetic principals for this example only. Use your session and MCP token verifier in production.
 function authenticate(channel: 'CHAT' | 'MCP', bearer?: string) {
   for (const shop of ['east', 'west']) {
@@ -25,7 +26,7 @@ function authenticate(channel: 'CHAT' | 'MCP', bearer?: string) {
 
 @Controller()
 export class InventoryController {
-  constructor(@Inject(AGENT_INSIDE) private readonly inside: Services) {}
+  constructor(@Inject(INVENTORY_AGENT) private readonly inside: Services) {}
 
   @Post('chat')
   async chat(

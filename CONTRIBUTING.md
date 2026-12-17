@@ -38,19 +38,19 @@ or billing behavior explicitly.
 
 Run `npm run preview` after `npm ci`. It checks the packed exports, declaration
 files, source maps and examples in fresh projects. Only after they pass does
-it print a temporary directory containing the five tested tarballs. Follow
+it print a temporary directory containing the four tested tarballs. Follow
 the [installation table](docs/typescript/api.md#choose-your-packages) to select files
 for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release
 
-One tag covers five npm archives, four CPython 3.12+ stable ABI wheels and one
+One tag covers four npm archives, four CPython 3.12+ stable ABI wheels and one
 GitHub Release. Core embeds the shared Rust runtime as Wasm. Keep the
 Rust crate, native replay bundle and desktop examples internal.
 
 ### Before tagging
 
-- Confirm ownership of all five npm packages. Each must trust
+- Confirm ownership of all four npm packages. Each must trust
   `rdlabo-dev/agent-inside` and `release.yml` for npm trusted publishing.
 - Set up the GitHub `pypi` environment with release tag restrictions and
   reviewers. In PyPI, configure a pending trusted publisher for the first
@@ -71,7 +71,7 @@ Rust crate, native replay bundle and desktop examples internal.
 
 From clean, up-to-date main, run `npm run release -- minor` for a minor
 release. Choose `patch` or `major` for the other increments. The command
-checks the changelog and remote refs, runs `npm version` to align the five
+checks the changelog and remote refs, runs `npm version` to align the four
 manifests, Core peer pins, lockfile, Python project and install examples,
 then pushes main and the annotated `vX.Y.Z` tag atomically to origin.
 This command starts publication.
@@ -81,8 +81,8 @@ checkouts. Keep repository links on `main` in the source package READMEs.
 The release checks validate the packaged links against the tagged files and headings.
 
 Follow the [Release workflow](.github/workflows/release.yml) on the tag.
-Check the tested npm archives, both wheels and shared runtime checks before
-approving publication to PyPI. Confirm all five npm `latest` tags and
+Check the tested npm archives, all four wheels and shared runtime checks before
+approving publication to PyPI. Confirm all four npm `latest` tags and
 install the released packages in a fresh project. On Linux x86_64
 (manylinux) and macOS arm64, install the exact wheel version from PyPI in
 a clean CPython 3.14 environment and run `python -I examples/python/inventory.py`.

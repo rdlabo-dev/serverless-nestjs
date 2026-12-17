@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "noEmit": false,
-    "sourceMap": true,
-    "declarationMap": true
-  },
-  "exclude": ["src/**/*.spec.ts"]
-}
