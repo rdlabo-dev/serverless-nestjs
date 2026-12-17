@@ -8,8 +8,6 @@ mean defining them twice.
 Build in-app chat with [TypeScript](#typescript) or [Python](#python).
 The TypeScript SDK also serves your tools over MCP.
 
-[Why Agent Inside?](#why-agent-inside) · [Try it without an API key](#try-it-offline)
-
 ## Share your first tool
 
 Answer “A table for four tonight?” with the lookup behind your booking
