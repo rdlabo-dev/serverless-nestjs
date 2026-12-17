@@ -18,7 +18,7 @@ Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 
 For an answer that needs no model call, import `immediateReply` from
-`@agent-inside/core/http` and return `immediateReply(data)` from `prepare`.
+`@agent-inside/core` and return `immediateReply(data)` from `prepare`.
 Supply the public reply fields your client expects. The handler sends JSON
 with `meta.threadId` set to `null` and zero tokens, even when the client
 accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.

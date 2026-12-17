@@ -42,6 +42,7 @@ Public
 - ExecutionConfig
 - FinishReason
 - FormattedRead
+- ImmediateReply
 - InputPart
 - Interrupt
 - InterruptDecision
@@ -80,12 +81,15 @@ Public
 - createToolCatalog
 - definePermissions
 - draftReply
+- errorMessage
 - formatReply
 - formatToolError
+- immediateReply
 - memoryBudgetStore
 - memoryThreadStore
 - messageHistory
 - monthlyBudget
+- readAgentRequest
 - reservedTokens
 - summarizeRun
 - tool
@@ -110,14 +114,6 @@ Experimental
 - answerHistory
 - createReplyCatalog
 
-## @agent-inside/core/http
-
-Public
-
-- ImmediateReply
-- immediateReply
-- readAgentRequest
-
 ## @agent-inside/core/client
 
 Public
@@ -131,14 +127,6 @@ Public
 - createAgentClient
 - createReplyDecoder
 - isEventStream
-
-## @agent-inside/core/errors
-
-Public
-
-- AgentErrorCode
-- agentError
-- errorMessage
 
 ## @agent-inside/core/context/schema
 
@@ -2232,9 +2220,6 @@ export interface StructuredThread<Reply> {
     handle(request: Request): Promise<Response>;
 }
 
-// errors.d.ts
-export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
-
 // experimental-structured.d.ts
 export { createStructuredAssistant, estimateStructuredTokens } from './agent/structured.js';
 export type { StructuredQuery, StructuredStep, StructuredTransport } from './agent/structured.js';
@@ -2242,10 +2227,6 @@ export type { JevDecision } from './routing/jev.js';
 export type { AnswerStep, StructuredPlan, DialogueMessage } from './agent/structured-plan.js';
 export { handleAssistant, structuredResponse, type AssistantHandlerOptions } from './agent/response.js';
 export { groundedTools } from './tools/grounded.js';
-
-// http.d.ts
-export { readAgentRequest } from './transport/input.js';
-export { immediateReply, type ImmediateReply } from './request/immediate.js';
 
 // index.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
@@ -2274,7 +2255,9 @@ export { monthlyBudget, memoryBudgetStore, reservedTurnTokens as reservedTokens 
 export type { BudgetStore } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
-export { AgentErrorCode, agentError } from './transport/errors.js';
+export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
+export { readAgentRequest } from './transport/input.js';
+export { immediateReply, type ImmediateReply } from './request/immediate.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';

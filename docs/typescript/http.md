@@ -30,7 +30,7 @@ Send a JSON POST with `{ "message": "How many bottles?" }`. The handler also
 accepts multipart attachments sent by `createAgentClient`. Verify file contents
 and MIME types before passing binary input to the agent. Extra body fields
 are rejected. If the app needs its own fields, use `readAgentRequest(request)`
-from `@agent-inside/core/http` and validate its `context` before use. Keep permissions,
+from `@agent-inside/core` and validate its `context` before use. Keep permissions,
 scope, budget and thread ownership under server control.
 
 ## Share one agent
@@ -288,7 +288,7 @@ review is `unavailable`. A rejected proposal that exhausts its attempts
 is `exhausted`.
 
 Default errors provide a stable `code` and an English `message`. Import
-`AgentErrorCode` from `@agent-inside/core/errors` in the client to
+`AgentErrorCode` from `@agent-inside/core` in the client to
 translate them. For example, HTTP 429 can mean `BudgetBusy` (pending
 reservations), `BudgetExceeded` (no allowance), or `RateLimited` (request
 frequency). The application knows when its allowance resets.

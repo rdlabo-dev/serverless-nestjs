@@ -347,7 +347,7 @@ agent.startThread(misplacedAuth);
 agent.run(req, misplacedAuth);
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/ai-sdk';
-import { immediateReply } from '@agent-inside/core/http';
+import { immediateReply } from '@agent-inside/core';
 declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
 const custom = createAgentHandler(screenOptions);
 const requestResult = await custom.run({message:'test'});

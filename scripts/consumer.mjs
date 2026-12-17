@@ -78,7 +78,7 @@ function checkToolContract(cwd, sdk) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/access', '/http', '/client', '/errors', '/provider', '/testing', '/context', '/structured', '/experimental/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/access', '/client', '/provider', '/testing', '/context', '/structured', '/experimental/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context/schema', '/presentation', '/cloudflare',
   ] },

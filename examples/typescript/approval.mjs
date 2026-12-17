@@ -9,7 +9,7 @@ import { createToolCatalog, definePermissions, tool } from '@agent-inside/core/t
 import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
-import { immediateReply, readAgentRequest } from '@agent-inside/core/http';
+import { immediateReply, readAgentRequest } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { fileThreads } from './file-threads.mjs';
 import { connect, localAuth, principal } from './support/local-auth.mjs';

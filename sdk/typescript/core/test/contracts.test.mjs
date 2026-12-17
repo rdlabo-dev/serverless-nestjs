@@ -1,6 +1,6 @@
 import { bindOperation } from '../dist/tools/define.js';
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { immediateReply } from '@agent-inside/core/http';
+import { immediateReply } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -484,7 +484,7 @@ test('structured entry points never drop inherited limits or accept misplaced gr
 
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   test(name + ' forwards a reservation denial verbatim and never commits a turn', async () => {
-    const { agentError } = await import('@agent-inside/core/errors');
+    const { agentError } = await import('@agent-inside/core');
     const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
