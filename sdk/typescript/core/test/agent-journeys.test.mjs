@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { z } from 'zod';
+import { immediateReply, tool } from '@agent-inside/core';
+import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createStructuredAgent, ReplyTool } from '@agent-inside/core/structured';
+import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
+
+const post = (input, accept = 'application/json') => new Request('https://example.test/chat', {
+  method: 'POST', headers: { 'content-type': 'application/json', accept }, body: JSON.stringify(input),
+});
+const models = { routine: 'a', reasoning: 'b', advanced: 'c' };
+
+test('one authorized stock read per turn, including streamed and resumed turns', async () => {
+  const calls = [];
+  const stock = tool({
+    kind: 'read', description: 'Look up stock', inputSchema: z.object({ sku: z.string() }),
+    enabled: ctx => ctx.canRead,
+    execute({ sku }, { context }) {
+      calls.push([context.shop, sku]);
+      return { sku, count: 12 };
+    },
+  });
+  const agent = createAgent({ provider: localProvider, tools: { stock } });
+  const context = { canRead: true, shop: 'private-shop' };
+  const first = await agent.run('red', { context });
+  const second = await agent.resumeThread(first.threadId).runStreamed('blue', { context }).result;
+  for (const turn of [first, second]) {
+    assert.equal(turn.finishReason, 'completed');
+    assert.doesNotMatch(turn.text, /private-shop/);
+    assert.equal(turn.threadId, first.threadId);
+    assert.ok(turn.usage.totalTokens > 0);
+  }
+  assert.deepEqual(calls, [['private-shop', 'red'], ['private-shop', 'blue']]);
+});
+
+test('typed clarification keeps choices and review across direct and HTTP calls', async () => {
+  let generations = 0;
+  const provider = {
+    jev: localProvider.jev,
+    async transport() {
+      generations++;
+      return { status: 'calls', tokens: 2,
+        calls: [{ name: ReplyTool.Ask, args: { message: 'red or blue?', options: ['red', 'blue'] } }] };
+    },
+  };
+  const agent = createStructuredAgent({ provider, models });
+  const turn = await agent.ask('Stock?');
+  assert.deepEqual(turn.reply.replyOptions, ['red', 'blue']);
+  assert.deepEqual(turn.usage.calls.map(c => c.stage), ['classify', 'generate', 'review']);
+  const response = await agent.handle(post({ message: 'Stock?' }));
+  assert.deepEqual((await response.json()).data, turn.reply);
+  assert.equal((await agent.handle(post({ message: 'Stock?', context: {} }))).status, 400);
+  assert.equal(generations, 2);
+});
+
+test('validated screen input cannot supply authority or force a model call', async () => {
+  let preparations = 0;
+  const agent = createAgentHandler({
+    provider: { jev: assert.fail, transport: assert.fail }, models, tools: {},
+    schema: z.object({ shop: z.string() }),
+    prepare(input, context) {
+      preparations++;
+      return context?.shop === input.shop ? immediateReply({ message: 'Selected' }) : new Response(null, { status: 403 });
+    },
+  });
+  const context = { shop: 'a' };
+  const responses = await Promise.all([
+    agent.handle(post({ shop: 'a' }, 'text/event-stream'), { context }),
+    agent.handle(post({ shop: 'a', context })),
+    agent.handle(post({ shop: false }), { context }),
+  ]);
+  assert.deepEqual(responses.map(r => r.status), [200, 403, 400]);
+  assert.equal((await responses[0].json()).meta.usage.totalTokens, 0);
+  assert.equal(preparations, 2);
+});
