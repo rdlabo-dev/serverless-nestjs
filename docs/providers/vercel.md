@@ -1,19 +1,19 @@
 # Vercel AI Gateway
 
-[Overview](../../README.md) · [Stock tool](../../examples/typescript/support/inventory.mjs)
+Keep the `tools` from the [table lookup](../install.md#ask-about-a-table).
+Use the AI SDK entry point to send the conversation through your gateway.
 
 Install core with `ai@^6.0.191` and `zod@^4.5.4`. Set `AI_GATEWAY_API_KEY` on
 the server. This preset takes an explicit Gateway API key, including on
 Vercel. It makes paid requests. No OpenRouter or Workers credentials are
 needed.
 
-Save this module beside `inventory.mjs`. The provider can be shared across
+The provider can be shared across
 requests. Create the tools and thread for the authorized conversation.
 
 ```js
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { vercelGateway } from '@agent-inside/core/vercel';
-import { tools } from './inventory.mjs';
 
 const key = process.env.AI_GATEWAY_API_KEY;
 if (!key) throw new Error('Set AI_GATEWAY_API_KEY');
@@ -21,11 +21,11 @@ const provider = vercelGateway(key);
 
 const agent = createAgent({ provider, tools });
 const thread = agent.startThread();
-const turn = await thread.run('How many bottles of SKU red are in stock?');
+const turn = await thread.run('A table for four tonight?');
 console.log(turn.text, turn.usage.totalTokens, turn.usage.cost);
 ```
 
-For a server, replace the sample stock fixture with a user-scoped reader.
+For a server, replace the sample venue with a user-scoped reader.
 [Bind the thread store](../conversations.md#continue-a-thread) to the
 same user and tenant before resuming across requests.
 

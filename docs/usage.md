@@ -1,6 +1,8 @@
 # Usage and cost
 
-[Developer guide](README.md)
+How many tokens did one answer use? A single availability check can require
+several model calls. Set an allowance for the whole turn and account for
+review as well as generation.
 
 Both managed `createAgent` and structured `createStructuredAgent` accept
 `budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to

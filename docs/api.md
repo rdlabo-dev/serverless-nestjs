@@ -1,6 +1,7 @@
 # Agent API
 
-[Quick start](../README.md#try-it-offline) · [Server example](http.md#share-one-agent) · [Developer guide](README.md)
+Use the [first conversation](install.md#ask-about-a-table) for a runnable example.
+Here you can look up how to register tools, run a turn and read its result.
 
 ## Register once
 

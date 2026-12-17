@@ -1,7 +1,5 @@
 # History and recent messages
 
-[Developer guide](README.md)
-
 “Why did you say 12 yesterday when you now say 14?” requires both dated
 observations. A fresh lookup gives today's number. The most recent chat
 page may only mention delivery.
@@ -360,3 +358,5 @@ dialogue. Dated observations may outlive the surrounding prose.
 A gap or an inaccurate summary can hide a correction.
 Ask for clarification or check a current record before relying on a past
 value. See the [offline history example](../examples/typescript/history.mjs).
+
+[Developer guide](README.md)

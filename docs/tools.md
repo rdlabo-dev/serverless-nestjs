@@ -1,6 +1,8 @@
 # Define tools that share a scope
 
-[Developer guide](README.md) · [Migrate existing tools](tool-migration.md)
+A server can check stock while a manager can also reserve bottles.
+Keep one catalog for chat and MCP and grant each person only the operations
+they can use. [Migrating existing tools?](tool-migration.md)
 
 Define the operation once with Core. For a protected catalog, register
 `{ tool: operation, permissions: ['inventory.read'] }` under its public

@@ -1,5 +1,8 @@
 # NestJS on AWS Lambda
 
+To serve the same stock lookup in chat and MCP, start with the [inventory demo](#inventory-demo).
+To check the deployment first, run the basic route below.
+
 A minimal NestJS 12 app with one route, `GET /`. Use Node.js 26.
 The ESM and Nest CLI settings follow the [Nest TypeScript starter](https://github.com/nestjs/typescript-starter).
 

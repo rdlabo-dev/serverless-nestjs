@@ -1,5 +1,8 @@
 # OpenAI-compatible Chat Completions
 
+Keep `tools` from the [table lookup](../install.md#ask-about-a-table) in scope
+and replace the model connection with your endpoint.
+
 Connect a text model that supports function calling, forced function selection
 and parallel call controls. Supply a trusted API root including its version.
 The adapter appends `/chat/completions`. Use HTTPS for remote services.
@@ -14,8 +17,8 @@ const model = openAICompatible({
   apiKey: process.env.OPENROUTER_API_KEY!,
   model: process.env.OPENROUTER_MODEL!,
 });
-const agent = createAgent({ model });
-const result = await agent.run('Explain inventory turnover in one sentence.');
+const agent = createAgent({ model, tools });
+const result = await agent.run('A table for four tonight?');
 console.log(result.finishReason, result.text, result.usage.totalTokens);
 ```
 

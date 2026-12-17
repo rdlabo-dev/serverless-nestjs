@@ -1,15 +1,15 @@
 # Pause and resume an action
 
+A staff member sees “Reserve 6 bottles” with stock going from
+12 to 6. If another sale changes that stock, show the updated preview and
+ask again before committing. The inventory service must still check the
+current version and permissions in the transaction that reserves the bottles.
+
 Use this when an authenticated person must see the exact proposed change
 before a write. The runtime stops after review and validation, settles the
 run, and persists the command. Approval executes it and returns the
 [Action reply](conversations.md#actions-and-existing-tools) without another
 model call. See the [type-checked example](invocation.mts).
-
-For example, a staff member sees “Reserve 6 bottles” with stock going from
-12 to 6. If another sale changes that stock, show the updated preview and
-ask again before committing. The inventory service must still check the
-current version and permissions in the transaction that reserves the bottles.
 
 Use a [form proposal](screen.md) if the user only wants to fill in the
 quantity and will submit it through your existing checkout.

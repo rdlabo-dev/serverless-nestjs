@@ -1,6 +1,8 @@
 # Run options
 
-[API reference](api.md) · [Type-checked example](invocation.mts) · [Confirmation](confirmation.md)
+A lookup from a booking screen may need a shorter deadline than a background
+report. Set defaults on the agent and tighten them for that screen.
+See the [type-checked example](invocation.mts) for the full setup.
 
 ## Set ceilings once, narrow them for a request
 

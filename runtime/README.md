@@ -1,5 +1,8 @@
 # Shared Rust turn runtime
 
+When a guest confirms a change, the TypeScript and Python SDKs need to
+agree on which operation was approved. Shared decisions live here.
+
 The [Rust core](src/lib.rs) owns portable turn decisions. It selects the
 next step, checks proposed calls, projects evidence, handles approval and
 recovery, and accounts for usage. Bindings supply native types and I/O.

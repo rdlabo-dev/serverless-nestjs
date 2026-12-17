@@ -1,6 +1,8 @@
 # How the restaurant app connects an assistant
 
-[Developer guide](README.md) · [Custom requests](screen.md)
+A manager checks wine stock in chat, on a screen or through an MCP client.
+Each path should return the same count for the same restaurant. Share the
+lookup and let the [screen](screen.md) decide how to display it.
 
 ## Try the integration locally
 

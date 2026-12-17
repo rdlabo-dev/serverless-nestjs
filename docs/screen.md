@@ -1,6 +1,7 @@
 # Use a custom request and propose screen actions
 
-[Developer guide](README.md)
+“Put four on the form” should leave the guest on the booking screen with
+the party size filled in. They can still change it or leave without saving.
 
 Use this path when the app needs validated proposals for visible controls.
 Core proposes a control or fields. The app owns the page, visibility,

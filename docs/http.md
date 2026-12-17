@@ -1,6 +1,7 @@
 # HTTP
 
-[Developer guide](README.md)
+Let a signed-in guest ask about tables from your app. Keep the same tools
+on the server and bind each request to the restaurant the guest can access.
 
 ## Serve an existing agent
 

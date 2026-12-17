@@ -1,5 +1,8 @@
 # Runtime source map
 
+To follow a question from the app to a tool and back, start with the
+[table lookup](../../../../docs/install.md#ask-about-a-table) and trace one turn below.
+
 Start at [createAgent](agent/create.ts). The [conversation interface](agent/conversation.ts) binds run and runStreamed to shared thread storage for both text transports. AI SDK connections use the [managed assistant](agent/managed.ts). A [direct preset](agent/direct.ts) binds the same operations to the [response plan](agent/response.ts). [Request registration](request/register.ts) binds validated, host-authorized inputs to the same response runner. Only [control proposals](tools/controls.ts) depend on the available fields and buttons.
 
 [Request scope](agent/request.ts) takes the authenticated service context, snapshots the allowed tool names and binds the token account before loading a thread. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Progress delivery](conversation/events.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.

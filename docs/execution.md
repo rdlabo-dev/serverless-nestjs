@@ -1,5 +1,9 @@
 # Recover a task at a tool boundary
 
+The connection drops after the service accepts a reservation. Before trying
+again, check whether the write took effect. A checkpoint records where to
+resume. Your service must still recognize a repeated write.
+
 Use a normal `agent.run()` for short requests. For multi-step work, enable
 checkpoints on a trusted thread with a persistent, locking conversation store.
 

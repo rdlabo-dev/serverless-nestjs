@@ -1,5 +1,8 @@
 # Compare routing strategies
 
+Does changing the model route help people finish a task? Compare recorded
+turns here, then [follow a booking across turns](journeys/README.md).
+
 Run these commands from the repository root with Node.js 22. Install dependencies with `npm ci` the first time.
 
 ```sh

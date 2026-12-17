@@ -1,6 +1,7 @@
 # What we took from Codex
 
-We reviewed the [Codex source at cc02805](https://github.com/openai/codex/tree/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs)
+How can a guest resume a conversation without repeating the request or
+losing a correction? We reviewed the [Codex source at cc02805](https://github.com/openai/codex/tree/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs)
 for a specific workload. An app supplies tools and model tiers. A single question can
 trigger classification, several tool calls, a correction, an answer and a history
 update. The caller should be able to account for all of them with one return value.

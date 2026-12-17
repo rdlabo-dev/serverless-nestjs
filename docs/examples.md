@@ -1,5 +1,8 @@
 # Examples
 
+Start with [a table for four](install.md#ask-about-a-table) to use your own model.
+Use the examples below to check specific behavior before connecting real data.
+
 ## Python
 
 With [the Python package installed](python.md), run these offline examples from the repository root.
@@ -9,8 +12,7 @@ With [the Python package installed](python.md), run these offline examples from 
 
 ## TypeScript
 
-After [setting up the demo](../README.md#try-it-offline), run these examples
-from the repository root. They use local data and need no API key.
+Run `npm ci` at the repository root. The examples in this table use local data and scripted model responses.
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |

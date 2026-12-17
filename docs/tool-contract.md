@@ -1,5 +1,9 @@
 # Portable tool contract
 
+“Which tables are free?” reads data. “Fill in four” prepares a form.
+“Change my booking” can lead to a write. Declare that difference once
+so each adapter knows how to handle the request.
+
 For setup and the [breaking changes](tool-migration.md), see
 [tools](tools.md) and [confirmation](confirmation.md).
 

@@ -9,16 +9,33 @@ It runs without an AI SDK, agent, provider or conversation store.
 npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 ```
 
-## Share a read with a screen
-
-Return only fields the external client may see, for example `{ stock: 12 }`.
-Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tools.md) in
-the screen configuration to draft a reply from those fields. Returning
-`fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
-
 ## Connect a route
 
-Define tools once. The request supplies the inventory service for the authenticated tenant.
+Already have the [table lookup](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/install.md#ask-about-a-table)?
+Keep its `tools` in scope. For a single restaurant with public availability,
+expose only that lookup to authorized callers.
+
+```ts
+import { createMcpServer } from '@agent-inside/mcp';
+
+const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
+app.all('/mcp', requireMcpAuth, (c) => {
+  const principal = c.get('principal');
+  return mcp.handle(c.req.raw, {
+    context: {},
+    allowedTools: principal.canViewTables ? ['tables'] : [],
+  });
+});
+```
+
+Your middleware authenticates the request and supplies the principal.
+An empty list blocks both discovery and direct calls. The MCP client
+can ask about availability without a separate chat agent on your server.
+
+## Supply a service per request
+
+For private stock counts, the request supplies the inventory service for
+the authenticated tenant. Define the tool once for all tenants.
 
 ```ts
 import { tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
@@ -93,6 +110,13 @@ app.all('/mcp', requireMcpAuth, (c) => {
 
 Run [the offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/mcp.mjs) with `npm run example:mcp` from the repository root.
 The client is a development dependency used for examples and tests.
+
+## Share a read with a screen
+
+Return only fields the external client may see, for example `{ stock: 12 }`.
+Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tools.md) in
+the screen configuration to draft a reply from those fields. Returning
+`fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
 
 ## Display the server and its tools
 

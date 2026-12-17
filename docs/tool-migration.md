@@ -1,5 +1,8 @@
 # Migrate to the unified tool contract
 
+If you have conversations or pending approvals from 0.1.0, start with
+the [upgrade order](#upgrade-order-from-010) before deploying new tools.
+
 ## Breaking changes
 
 Chat, structured plans and MCP now share one [tool contract](tool-contract.md).

@@ -1,5 +1,8 @@
 # @agent-inside/otel
 
+When “For six?” takes longer than the first lookup, trace the follow-up
+to see how much time went into model calls and the tool itself.
+
 Configure your OpenTelemetry SDK in the host before creating the observer.
 
 ```sh

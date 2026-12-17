@@ -1,67 +1,55 @@
 # Developer guide
 
-Start with a screen people already use. In the [music example](../examples/typescript/music.mjs),
-the app supplies the current listener’s library through [private context](http.md#pass-private-context-to-a-read).
-The tool returns just the last saved title.
-
-| Start with | First run | Next step |
-| --- | --- | --- |
-| MCP only (Node.js) | [Run the shared example](../README.md#try-it-offline) | [Connect your own route](../sdk/typescript/mcp/README.md#connect-a-route) |
-| JavaScript / TypeScript | [Chat and MCP without an API key](../README.md#try-it-offline) | [Connect a live model](../README.md#first-conversation) |
-| Python | [Build a wheel and query SQLite](python.md) | [Connect a live model](python.md#connect-a-chat-completions-model) |
-| Rust | [Build the shared runtime](../runtime/README.md#reproduce) | [Explore the bindings](../runtime/BOUNDARIES.md) |
-
-Core ships WebAssembly built from the same Rust code as the Python wheel. Swift and Kotlin are desktop replay targets.
-The integration guides below cover the JavaScript and TypeScript packages.
-
-[Portable tool contract and conformance status](tool-contract.md)
+“A table for four tonight?” Your app already checks availability. Give
+the assistant that lookup as a tool. When the guest asks “For six?”,
+the thread carries the first question forward.
 
 ## JavaScript and TypeScript
 
-[Installation and dependencies](install.md) · [Runnable examples](examples.md) · [API reference](api.md)
+[Run the two questions](install.md#ask-about-a-table), then replace
+`venue.findTables` with your service. Keep the same tool when you
+[change models](providers/README.md) or [connect an MCP client](../sdk/typescript/mcp/README.md#connect-a-route).
+For MCP alone, the client supplies the model.
 
-For [delegated access](../sdk/typescript/mcp/README.md#explain-what-a-connection-can-do), run
-`node examples/typescript/access.mjs` after setup. The [offline example](../examples/typescript/access.mjs)
-covers personal notes, shared projects and a changing expense limit.
+Already using 0.1.0? [Upgrade clients and pending operations](tool-migration.md#upgrade-order-from-010)
+before enabling new approvals. Look up individual options in the [API reference](api.md).
 
-For the [inventory walkthrough](../README.md#javascript-and-typescript), register the lookup with `createAgent({ model, tools: { stock } })`.
-Create the agent once, then open a thread
-for each conversation. Each call to `thread.run()` returns a result with the
-answer, completion status and usage. [Learn about threads](conversations.md).
+## Python
+
+[Ask about a table in Python](python.md) with a typed function and a model.
+The [SDK comparison](python.md#moving-between-typescript-and-python) covers
+which parts of the conversation your Python application manages.
 
 ## From a lookup to a reservation
 
-| User request | What to expose | What your app controls |
-| --- | --- | --- |
-| “How many are left?” | [A read](http.md#pass-private-context-to-a-read) | The account, store and records the caller can see |
-| “Fill in six bottles for me.” | [A form proposal](screen.md) | Which fields appear and when the user submits |
-| “Reserve six bottles.” | [An action with required approval](confirmation.md) | The preview, confirmation UI and atomic inventory update |
+An available table is still unbooked. For a guest with an existing booking,
+choose the operation that matches their request.
 
-Each row is an independent choice. A read-only assistant needs just the first.
-See [how a restaurant app uses its existing services](restaurant.md).
+| What someone asks | What to give them | What your app controls |
+| --- | --- | --- |
+| “What time is my booking?” | [A lookup](http.md#pass-private-context-to-a-read) | Which booking the caller can see |
+| “What would four cost?” | [A read-only preview](tools.md#ask-what-would-change) | Who can see the quote |
+| “Put four on the form.” | [A form proposal](screen.md) | Which fields change and when the user submits |
+| “Change it to four.” | [An action with approval](confirmation.md) | The confirmation screen and the version checked when saving |
+
+See how the [restaurant example](restaurant.md) calls existing services.
+To test a declined action or a correction without model charges, use the
+[scripted examples](examples.md).
 
 ## Build your integration
 
-| I want to                  | Start here                                                                                                                                     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Try it without credentials | [Offline walkthrough](../README.md#try-it-offline)                                                                                                |
-| Connect my provider        | [OpenAI-compatible Chat Completions](providers/chat-completions.md), [OpenRouter](providers/openrouter.md), [Vercel](providers/vercel.md), [Workers AI](providers/cloudflare.md) or [AI SDK](providers/README.md#ai-sdk) |
-| Add chat and MCP to NestJS | [NestJS module](../sdk/typescript/nestjs/README.md) and [Lambda example](../examples/typescript/serverless-nestjs/) |
-| Return data to MCP and text to chat | [Share a read and format its reply](screen.md#register-a-catalog-once) |
-| Confirm a specific write | [Pause and resume a reviewed action](confirmation.md) |
-| Get typed data | [Validate the answer with Zod](invocation.md#get-a-typed-result) |
-| Bound one request | [Steps, retries, tokens and cancellation](invocation.md) |
-| Upgrade an existing integration | [Breaking changes and migration](tool-migration.md) and [portable contract](tool-contract.md) |
-| Add a lookup or a write    | [Declare tools and confirm actions](conversations.md#actions-and-existing-tools)                                                          |
-| Serve multiple users       | [Server example](../examples/typescript/server.mjs) and [thread ownership](conversations.md#continue-a-thread)                                          |
-| Remember corrections       | [History, recent messages and compaction](context.md)                                                                                     |
-| Limit spending             | [Reservations, usage and cost](usage.md)                                                                                                  |
-| Connect a browser          | [HTTP and translated errors](http.md)                                                                                                     |
-| Propose UI actions         | [Typed requests and cards](screen.md) and [shared tool checks](tools.md)                                                                     |
-| See a real integration     | [Restaurant booking and order tools](restaurant.md)                                                                                           |
-| Keep history on the device | [Client-owned history and gaps](context.md) |
-| Correct a running task | [Steering and recovery](execution.md#correct-a-running-task) |
-| Contribute                 | [Development and checks](../CONTRIBUTING.md)                                                                                                      |
+### Put it in an app
+
+- [Serve chat over HTTP](http.md) or [use NestJS](../sdk/typescript/nestjs/README.md). The [Lambda example](../examples/typescript/serverless-nestjs/) includes deployment steps.
+- [Keep a conversation per user](conversations.md#continue-a-thread), [stream progress](api.md#streaming) and [manage history](context.md).
+- [Send photos and files](client-input.md) or [return structured responses](structured.md).
+- [Return typed data](invocation.md#get-a-typed-result) or [format a shared read for chat and MCP](screen.md#register-a-catalog-once).
+
+### Control what can happen
+
+- [Limit tools by user](http.md#per-user-tool-permissions) and [show what a delegated connection can do](../sdk/typescript/mcp/README.md#explain-what-a-connection-can-do).
+- [Bound a single turn](invocation.md) and [share a spending limit across requests](usage.md).
+- [Correct a running task](execution.md#correct-a-running-task) and [recover a write after a lost response](execution.md).
 
 ## Production checklist
 
@@ -74,6 +62,10 @@ See [how a restaurant app uses its existing services](restaurant.md).
 ## Test a local preview
 
 Run `npm ci` and `npm run preview` at the repository root. The consumer tests install local archives and check exported files, types and matching versions. Install the resulting archives you need together in one npm command. Keep all Agent Inside packages on the same build.
+
+For changes to the SDKs, see [contributing](../CONTRIBUTING.md), the
+[shared runtime](../runtime/README.md#reproduce) and the
+[tool contract](tool-contract.md). Swift and Kotlin are internal replay targets.
 
 ## Advanced integrations
 
@@ -119,9 +111,9 @@ the valid subset of a batch and can cause partial execution.
 
 ## Local verification
 
-From a checkout of this directory, run `npm ci` and `npm run verify`. The suite runs the build, type checks, Node and Vitest tests, and the [offline comparison](../eval/README.md). No sibling project, model credentials or network calls to a model are required.
+From the repository root, run `npm ci` and `npm run verify`. The suite runs the build, type checks, Node and Vitest tests, and the [offline comparison](../eval/README.md). No sibling project, model credentials or network calls to a model are required.
 
-### TypeScript setup
+## TypeScript setup
 
 The root entry runs direct providers with Core alone. Import `createAgent` from `@agent-inside/core/ai-sdk` for SDK models. Include the matching `@types/node` in development dependencies for Node HTTP and Buffer types. The first conversation is checked with TypeScript 5.9, `strict` and `NodeNext`.
 

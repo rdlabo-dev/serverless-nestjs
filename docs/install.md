@@ -1,46 +1,104 @@
-# Install JavaScript and TypeScript packages
+# Use Agent Inside in your Node.js app
 
-These examples use the 0.2.0 API. If your registry still serves 0.1.0,
-[run the offline examples from the checkout](../README.md#try-it-offline).
-For an existing deployment, follow the [upgrade order](tool-migration.md#upgrade-order-from-010).
+Start with a function you already trust. Here a restaurant's booking screen
+asks for a party size and shows the available times. The assistant can use
+the same lookup, including when a guest changes the party size mid-conversation.
 
-Install only the packages you use. Auth, MCP, NestJS and OpenTelemetry
-require the same exact version of Core. For a direct Chat Completions
-connection or a custom provider, start with Core alone.
+## Ask about a table
 
 ```sh
-npm install @agent-inside/core
+npm install @agent-inside/core 'zod@^4.5.4'
 ```
+
+If you have a [model connection](providers/README.md), keep it and replace
+the sample `venue` with your own service. For an AI SDK model, use
+[the AI SDK adapter](providers/README.md#ai-sdk) when creating the agent.
+
+To try the whole conversation in one file, use Node.js 20+ and save the
+following as `first.mjs`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
+on the server. Pick a [Chat Completions model](providers/chat-completions.md)
+with forced function selection and `parallel_tool_calls` support.
+Run `node first.mjs`. **This makes paid requests**, including review calls.
+
+```js
+import { createAgent, tool } from '@agent-inside/core';
+import { openAICompatible } from '@agent-inside/core/provider';
+import { z } from 'zod';
+
+const key = process.env.OPENROUTER_API_KEY;
+const id = process.env.OPENROUTER_MODEL;
+if (!key || !id) throw new Error('Set OPENROUTER_API_KEY and OPENROUTER_MODEL');
+const model = openAICompatible({
+  baseURL: 'https://openrouter.ai/api/v1',
+  apiKey: key,
+  model: id,
+});
+
+const venue = {
+  findTables(guests = 2) {
+    if (guests > 6) return [];
+    return guests <= 4 ? ['7 pm', '8 pm'] : ['8 pm'];
+  },
+};
+
+const tools = {
+  tables: tool({
+    kind: 'read',
+    description:
+      'Find tables tonight',
+    inputSchema: z.object({
+      guests: z.int().min(1),
+    }),
+    execute: ({ guests }) =>
+      venue.findTables(guests),
+  }),
+};
+
+const chat = createAgent({
+  model, tools,
+}).startThread();
+
+const first = await chat.run(
+  'A table for four tonight?'
+);
+// first.text → "7 or 8 pm."
+
+const next =
+  await chat.run('For six?');
+// next.text → "Only 8 pm."
+
+for (const turn of [first, next]) {
+  if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
+  console.log(turn.text);
+}
+```
+
+The first answer should offer 7 and 8 pm. The second should offer only 8 pm.
+Wording can vary. Change `guests <= 4` to `guests <= 6` and repeat the
+conversation. Both parties should now have the same choice.
+
+For real availability, [supply the authorized service](http.md#pass-private-context-to-a-read)
+on each request. A lookup never holds a table. To let people book one,
+[add an action](conversations.md#actions-and-existing-tools).
+
+## Choose your packages
+
+Keep Auth, MCP, NestJS and OpenTelemetry on the same exact version as Core.
+Upgrading from 0.1.0? Follow the [upgrade order](tool-migration.md#upgrade-order-from-010)
+before switching servers. Core alone supports direct providers. Add a
+schema library when your own tools use one.
 
 | Entry point | Agent Inside packages | Additional dependencies |
 | --- | --- | --- |
 | [Chat Completions](providers/chat-completions.md) or a custom provider | [Core](../sdk/typescript/core/) | None |
 | Workers AI | Core | `zod@^4.5.4` |
 | Chat with AI SDK models | Core | `ai@^6.0.191 zod@^4.5.4` |
-| MCP only | Core, [MCP](../sdk/typescript/mcp/) | `zod@^4.5.4` |
+| MCP over HTTP | Core, [MCP](../sdk/typescript/mcp/) | `zod@^4.5.4` |
 | Chat and MCP | Core, MCP | `zod@^4.5.4`, plus `ai@^6.0.191` for SDK models |
 | Shared permissions with your own login | Core, MCP | `zod@^4.5.4` and [your existing login](#reuse-an-existing-login-and-permissions) |
 | Built-in personal tokens or OAuth integration | Add [Auth](../sdk/typescript/auth/) | See the [auth guide](../sdk/typescript/auth/) |
 | NestJS injection | Core, [NestJS](../sdk/typescript/nestjs/) | `@nestjs/common@^12.0.0`, plus peers for your provider |
 | OpenTelemetry | Core, [OTel](../sdk/typescript/otel/) | `@opentelemetry/api@^1.10.0` |
-
-For an offline chat in another project, install Core, the AI SDK and Zod. Copy `examples/typescript/example.mjs` and `examples/typescript/support/`
-from this checkout, preserving the paths. Run `node examples/typescript/example.mjs red`
-and expect `red: 12 bottles`. With the same dependencies, copy and run
-[`history.mjs`](../examples/typescript/history.mjs) or [`approval.mjs`](../examples/typescript/approval.mjs)
-under `examples/typescript/`. For approval and the [restart walkthrough](conversations.md#persist-a-conversation),
-also copy `examples/typescript/file-threads.mjs`.
-
-To run the authenticated example in another project, copy `examples/typescript/shared.mjs`
-and `examples/typescript/support/` into the same paths there. The MCP client is a demo dependency.
-
-```sh
-npm install @agent-inside/core @agent-inside/mcp @agent-inside/auth \
-  'ai@^6.0.191' 'zod@^4.5.4' @modelcontextprotocol/client@2.5.0
-node examples/typescript/shared.mjs shortage
-```
-
-Copy `examples/typescript/playground.mjs` as well for `node examples/typescript/playground.mjs --shared shortage`.
 
 Check [provider dependencies](providers/README.md)
 when selecting a model connection. See the [public API boundary](README.md#public-api-boundary)
@@ -90,3 +148,23 @@ create the server without `auth`, authenticate each request in your middleware
 and pass the same lookup result to `mcp.handle(request, { context, permissions })`.
 Keep document ownership checks in the service. The [MCP guide](../sdk/typescript/mcp/README.md#connect-a-route)
 also shows how to grant access by tool name.
+
+## Run the repository examples in another project
+
+For an offline chat in another project, install Core, the AI SDK and Zod. Copy `examples/typescript/example.mjs` and `examples/typescript/support/`
+from this checkout, preserving the paths. Run `node examples/typescript/example.mjs red`
+and expect `red: 12 bottles`. With the same dependencies, copy and run
+[`history.mjs`](../examples/typescript/history.mjs) or [`approval.mjs`](../examples/typescript/approval.mjs)
+under `examples/typescript/`. For approval and the [restart walkthrough](conversations.md#persist-a-conversation),
+also copy `examples/typescript/file-threads.mjs`.
+
+To run the authenticated example in another project, copy `examples/typescript/shared.mjs`
+and `examples/typescript/support/` into the same paths there. The MCP client is a demo dependency.
+
+```sh
+npm install @agent-inside/core @agent-inside/mcp @agent-inside/auth \
+  'ai@^6.0.191' 'zod@^4.5.4' @modelcontextprotocol/client@2.5.0
+node examples/typescript/shared.mjs shortage
+```
+
+Copy `examples/typescript/playground.mjs` as well for `node examples/typescript/playground.mjs --shared shortage`.

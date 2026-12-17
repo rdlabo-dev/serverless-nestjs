@@ -1,5 +1,8 @@
 # Send text and attachments
 
+A staff member can photograph a wine label and ask the assistant to read it.
+Send the photo and question together to [your endpoint](http.md).
+
 Use `createAgentClient` for a JSON reply or a progress stream. A string keeps
 the JSON request shape `{ message, ...context }`. Text-only parts become a
 single string joined with newlines. An image, audio clip or file switches the

@@ -1,6 +1,7 @@
 # Start a structured conversation
 
-[Developer guide](README.md)
+If your booking screen needs a list of times to render as buttons, give it
+a typed result. The interface can use each time directly without parsing prose.
 
 Import `createStructuredAgent` from `@agent-inside/core/structured` and define your operations with `tool` from `@agent-inside/core`.
 

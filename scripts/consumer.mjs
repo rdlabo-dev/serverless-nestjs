@@ -192,13 +192,23 @@ try {
       continue;
     }
     if (name === 'agent') {
-      const first = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      const first = readFileSync('docs/install.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(first, 'Document the first conversation in a JavaScript block');
+      const intro = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      assert.ok(intro && first.includes(intro), 'Keep the README conversation in the runnable guide');
       assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
       const action = readFileSync('docs/conversations.md', 'utf8').split('### Actions and existing tools')[1]
         .match(/^```js\r?\n([\s\S]*?)^```/m)[1];
-      writeFileSync(join(cwd, 'actions.mts'), first.split('const agent =')[0] + `
+      writeFileSync(join(cwd, 'actions.mts'), `
+        import { createAgent, tool, ToolKind, type Provider } from '@agent-inside/core';
+        import { z } from 'zod';
+        declare const model: Provider;
+        const stock = tool({
+          kind: ToolKind.Read, description: 'Count bottles',
+          inputSchema: z.object({ sku: z.string() }),
+          execute: ({ sku }) => inventory.find(user, sku),
+        });
         declare const user: string;
         type Args = { sku: string; quantity: number };
         declare const inventory: {

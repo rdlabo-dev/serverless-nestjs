@@ -1,33 +1,63 @@
 # Use Agent Inside from Python
 
-Give `Agent(model=model, tools=[stock])` the lookup your application already
-uses. Bind the database connection to the current user's store in your
-server code. The model supplies the SKU. Your lookup controls which records
-it can read and what the model sees in the result.
-
-The shared Rust core checks proposed calls, decides when to retry and
-selects evidence for the next step.
+Ask “A table for four tonight?” and let your model call a Python
+function to find out. Its type hints describe the input. Its docstring
+tells the model when to call it.
 
 ## Choose an installation
 
-Before the first PyPI release, use the [source build](#install-from-source).
-Once version 0.2.0 is available, use a fresh CPython 3.12 environment on
-Linux x86_64 (manylinux) or macOS arm64. The wheel includes the Rust
-extension. No compiler is required for a matching wheel.
+Use CPython 3.12 on Linux x86_64 (manylinux) or macOS arm64. The wheel
+includes the Rust runtime. Install the `chat` extra for the HTTP client
+used below.
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --only-binary=:all: 'agent-inside==0.2.0'
-python -I -c 'from agent_inside import Agent'
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
 ```
 
-For Chat Completions, install `agent-inside[chat]==0.2.0` to include HTTPX.
-If you used the private `agent-inside-turn-probe` wheel, start with a clean
-environment because both distributions provide the same `agent_inside`
-import. Pass `model=` when constructing `Agent`. Close streams explicitly
-when exiting early and handle errors raised during close. Only the final
-event contains a settled result.
+If you supply your own [provider](#implement-the-provider), install
+`agent-inside==0.2.0` instead. To work on the runtime, [build from source](#install-from-source).
+
+## Ask about a table
+
+Save this as `first.py`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
+on the server and choose a model that supports forced function selection.
+Running `python first.py` makes **paid requests** for generation and review.
+
+```python
+import asyncio
+import os
+from agent_inside import Agent
+from agent_inside.providers import openai_compatible
+
+def tables(guests: int) -> list[str]:
+    """Find tables for tonight."""
+    if guests < 1 or guests > 6:
+        return []
+    return ["7 pm", "8 pm"] if guests <= 4 else ["8 pm"]
+
+model = openai_compatible(
+    base_url="https://openrouter.ai/api/v1",
+    api_key=os.environ["OPENROUTER_API_KEY"],
+    model=os.environ["OPENROUTER_MODEL"],
+)
+agent = Agent(model=model, tools=[tables])
+result = asyncio.run(agent.run("A table for four tonight?"))
+if result.finish_reason != "completed":
+    raise RuntimeError(result.finish_reason)
+print(result.text)
+```
+
+Expect **7 or 8 pm**. Change four to six and run again for **8 pm**.
+Each run here starts a new conversation. Replace the sample times with
+`venue.find_tables(guests)` for the restaurant the caller can access.
+The model supplies only the party size. For a database-backed tool, see
+[how to connect application code](#connect-application-code).
+
+For a local check without a model key, run `python -I examples/python/inventory.py`
+from the repository root. The [SQLite example](../examples/python/inventory.py)
+uses scripted model responses and reads real rows.
 
 ## Tool contract coverage
 
@@ -38,6 +68,9 @@ as TypeScript. See [versioned writes](#versioned-writes) for conditional updates
 For the journal protocol see the [Rust runtime](../runtime/README.md).
 
 ### Moving between TypeScript and Python
+
+If you used the private `agent-inside-turn-probe` wheel, use a clean environment.
+Both distributions provide the same `agent_inside` import.
 
 The 0.1.0 npm release had no public Python package. For a source checkout
 that used `Agent(provider=connection)`, use `Agent(model=connection)`.
@@ -117,9 +150,7 @@ Return JSON-compatible values and copy mutable buffers before returning.
 
 ## Connect a Chat Completions model
 
-After installing the wheel, install the optional HTTP client with
-`python -m pip install 'httpx>=0.27,<1'`. Only the providers module needs it.
-For example, pass this model to `ask_stock` above.
+With the `chat` extra installed, pass this model to `ask_stock` above.
 
 ```python
 import os

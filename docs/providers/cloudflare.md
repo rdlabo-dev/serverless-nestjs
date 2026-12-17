@@ -1,6 +1,6 @@
 # Cloudflare AI
 
-[Overview](../../README.md) · [OpenRouter](openrouter.md) · [Stock tool](../../examples/typescript/support/inventory.mjs)
+Use your Worker’s AI binding with the `tools` from the [table lookup](../install.md#ask-about-a-table).
 
 ## Direct binding
 
@@ -12,18 +12,17 @@ on the gateway. The binding handles classification, generation and review.
 ```js
 import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { tools } from './inventory.mjs';
 
 // Inside the authenticated Worker handler, where env is available.
 const model = workersProvider(env.AI, env.GATEWAY_ID);
 const agent = createAgent({ model, tools });
 const thread = agent.startThread();
-const turn = await thread.run('How many red bottles?');
+const turn = await thread.run('A table for four tonight?');
 console.log(turn.text, turn.usage.totalTokens);
 ```
 
 Keep imports at module scope and run the example inside your handler.
-Replace the sample inventory with an authorized
+Replace the sample venue with an authorized
 service and [scope the store](../conversations.md#continue-a-thread)
 for follow-ups. Use `turn.text` for display. Configure an [Action reply](../conversations.md#actions-and-existing-tools)
 to format a successful write.
@@ -99,17 +98,16 @@ supports function calling.
 
 ## Application code
 
-Place this module beside `inventory.mjs`. Call `askStock` in an authenticated
-handler with durable storage and a trusted session. Keep the returned
+Call `ask` in an authenticated handler with your authorized tools, durable
+storage and a trusted session. Keep the returned
 `threadId` in that session after a successful turn.
 
 ```js
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { tools } from './inventory.mjs';
 
-export function askStock(env, question, storage, session) {
+export function ask(env, question, storage, session, tools) {
   const chat = createOpenAICompatible({
     name: 'workers-ai',
     baseURL: `https://api.cloudflare.com/client/v4/accounts/${env.ACCOUNT_ID}/ai/v1`,

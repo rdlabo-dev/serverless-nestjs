@@ -1,7 +1,5 @@
 # Why we built it
 
-[Developer guide](README.md)
-
 A restaurant manager asks, “Can we seat four tomorrow at seven?” The app
 already has an availability check. It knows which restaurant the manager
 works at, what counts as a business day and which tables are free.
@@ -146,3 +144,5 @@ Review sends model-visible messages, including tool results, and the
 proposal. Only supply data authorized for both services. The tool's
 `retain` and `references` hooks affect later history. They do not redact
 the current tool result.
+
+[Developer guide](README.md)

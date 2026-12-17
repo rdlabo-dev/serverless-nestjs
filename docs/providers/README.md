@@ -1,6 +1,7 @@
 # Choose a connection
 
-[Developer guide](../README.md)
+Keep the [table lookup](../install.md#ask-about-a-table) when you switch
+models. Choose the connection your server already has.
 
 Start with the [direct Chat Completions adapter](chat-completions.md) if
 your endpoint supports forced function selection and `parallel_tool_calls`.
@@ -16,8 +17,7 @@ accept the same application tools.
 | [Vercel AI Gateway](vercel.md) | AI SDK Gateway                           | Gateway Decisions with `typesafe-ai/jev` |
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
 
-These connections can use the same [stock tool](../../examples/typescript/support/inventory.mjs). Replace the
-fixture with an authorized API call. The root entry accepts direct providers without AI SDK or Zod.
+The root entry accepts direct providers without AI SDK or Zod.
 Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models and the SDK-based OpenRouter and Vercel presets.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
