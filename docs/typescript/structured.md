@@ -1,4 +1,11 @@
 # Start a structured conversation
+When using `createAgent({ model, replies: {}, tools })`, the host owns access.
+Changing `context` narrows the current tools but keeps earlier observations.
+Start a new `agent.thread({ scope: [tenant, user, accessVersion] })` when
+access changes. Never share fixed memory across these scopes.
+For injection, use `typeof agent` or `ReturnType<typeof buildAgent>` on your
+own factory. `AgentOptions` and `AgentOf` describe ordinary conversations.
+
 
 For a typed list of booking times, pass [`output` to `run`](invocation.md#get-a-typed-result).
 Use `replies` with a direct model when the app also controls how the agent asks

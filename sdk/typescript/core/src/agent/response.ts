@@ -10,7 +10,7 @@ import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from './conversation.js';
-import { checkNoRequest, checkHostAccess, snapshotPlan } from './admission.js';
+import { checkNoRequest, snapshotPlan } from './admission.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
@@ -323,7 +323,7 @@ function bindPlan<Reply extends object>(
   const { plan, invoke: run, runWithState } = responseRunner(settings, store, undefined, availableTools);
   const enqueue = conversationQueue(store);
   function submit(question: string, options: { signal?: AbortSignal; context?: object } = {}) {
-    checkHostAccess(options);
+    checkDelivery(options);
     const { signal, context } = options;
     if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
       throw new TypeError('Expected an AbortSignal');
