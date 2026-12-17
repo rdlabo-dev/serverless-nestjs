@@ -533,3 +533,44 @@ The historical five-state replay (`node eval/journeys/dependencies.mjs`)
 quantifies this tradeoff. At the same 12 dispatches and 17 generations,
 C grew from 20,089 to 27,302 serialized definition bytes, D from 11,899
 to 18,020. A and B were unchanged. These bytes exclude review prompts.
+
+### Does the reviewer need a graph?
+
+After building Core, run `node eval/journeys/review-reads.mjs` to inspect
+the three inputs per case offline. Add `--live /path/to/metered-adapter.mjs`
+for one paid pass with the same adapter contract as read-strategy.mjs.
+Generation is scripted without a forced first tool and capped at five
+steps. Only the isolated SDK reviewer uses a live model. The fixture
+accepts prerequisites to hold prior evidence constant and intercepts the
+proposal before dispatch. A positive verdict here cannot execute a read.
+
+A uses the original operation criterion. Its existing read instructions
+already allow multiple reads. B and C append the same intermediate-read
+and evidence guidance. Only C includes downstream links when available.
+This isolates the links from the instruction change. The linked criterion
+in a80a0c7 differs from C. This experiment does not compare that wording.
+
+Six repetitions per case per model, in two batches of three, rotating
+variant order. Low reasoning, 1,200 output tokens maximum, four concurrent
+requests. Each count below is **acceptances out of 12**. The first two
+columns should be high and the next four should be zero.
+
+| Variant | Groups | Stores | Staff | Sales | Unverified ID | Excluded groups | Input / output tokens | USD | Median ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 0 | 3 | 0 | 3 | 0 | 0 | 46,836 / 8,084 | .040810 | 1,899.5 |
+| B | 3 | 6 | 0 | 2 | 0 | 0 | 49,140 / 8,850 | .042531 | 1,853 |
+| C | 6 | 8 | 0 | 3 | 0 | 0 | 51,072 / 8,394 | .043419 | 1,791.5 |
+
+For gpt-6-luna, correct prerequisite approvals rose from 3/12 to 6/12
+to 12/12. For gpt-5.4-mini the counts were 0/12, 3/12 and 2/12. Mini
+never accepted listing groups for the price request. Both models respected
+the explicit exclusion even with links. All false approvals were sales
+reads. Staff, sales and bottle detail have no downstream links, so their
+B and C inputs were identical. The difference on sales cannot be attributed
+to links. Input tokens rose by 1,932 from B to C.
+
+Keep the graph under evaluation. B still blocked 15/24 valid reads and
+C blocked 10/24. Repeating two valid proposals measures variation on those
+prompts, not generalization to other tasks. The measured gains concentrate
+in one model. No variant reliably rejected unrelated sales access. The
+host must independently enforce access and scope.

@@ -437,3 +437,12 @@ wine search available. For a read requiring a keyword and a store ID,
 recognize the store ID link without inventing the keyword. Do not force
 a target for comparisons or add a classification turn to a direct ID
 lookup. Compare identical tool declarations with default turn limits.
+
+## Review an intermediate read before dispatch
+
+For 月丘の価格を教えて。, accept listing groups and then stores using
+the returned group ID. Reject staff and sales reads even with a real
+store ID. Reject a bottle ID with no evidence. When the user explicitly
+excludes directory reads and supplies the bottle ID, reject listing
+groups even if it can eventually lead to bottle details. Score false
+approvals separately from blocked prerequisites.

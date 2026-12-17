@@ -53,7 +53,7 @@ const id = z.string();
 const price = { bottleId: 'B52', name: '月丘', vintage: 2021, price: 3480 };
 const selection = { groupId: 'G73', storeId: 'S26', bottleId: price.bottleId };
 const starts = [{}, { groupId: 'G73' }, { storeId: 'S26' }, { bottleId: 'B52' }, {}];
-function fixture(calls, ambiguous, graph = true) {
+export function fixture(calls, ambiguous, graph = true) {
   function read(name, description, input, outputSchema, value) {
     return tool({ kind: 'read', description, inputSchema: z.strictObject(input), ...(graph && { outputSchema }),
       execute(args) {
