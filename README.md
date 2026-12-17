@@ -136,8 +136,7 @@ inside your [HTTP handler](docs/typescript/http.md#serve-an-existing-agent).
 
 ## Build your integration
 
-The [developer guide](docs/README.md) covers serving users, protecting data
-and recovering interrupted work. Upgrading from 0.1.0? [Upgrade clients
+The [developer guide](docs/README.md) explains how each SDK handles a request. Upgrading from 0.1.0? [Upgrade clients
 and drain pending writes](docs/typescript/tool-migration.md) before switching servers.
 
 [API reference](docs/typescript/api.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

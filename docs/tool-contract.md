@@ -4,8 +4,8 @@
 “Change my booking” can lead to a write. Declare that difference once
 so each adapter knows how to handle the request.
 
-For setup and the [breaking changes](typescript/tool-migration.md), see
-[tools](typescript/tools.md) and [confirmation](typescript/confirmation.md).
+For implementation examples, see [TypeScript tools](typescript/tools.md)
+and [Python functions](python/README.md#connect-application-code).
 
 ## Dispatch
 

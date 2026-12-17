@@ -19,7 +19,7 @@ provides per-step controls. [Deep Agents](https://docs.langchain.com/oss/javascr
 includes context summarization. The [Codex turn loop](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs/core/src/session/turn.rs)
 and [history manager](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aae14678d5785c55909f8/codex-rs/core/src/context_manager/history.rs)
 informed our separation of a turn from its saved conversation. See the
-[feature decisions and source links](codex.md) for the comparison.
+[TypeScript design notes](../sdk/typescript/core/src/codex.md) for the comparison.
 
 The gap for us was having to connect these policies again in every app.
 We wanted a wine inventory assistant and a restaurant assistant to share
