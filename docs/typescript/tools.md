@@ -53,7 +53,15 @@ Omit `enabled` for the usual behavior or use `false` to disable a tool.
 A synchronous predicate can run more than once. Keep it free of I/O and
 side effects. Disabled tools are hidden from the model and MCP list, and
 direct calls are blocked. Keep authorization and target checks in your service.
-Availability can only narrow access. For a [custom screen](screen.md), pass
+Availability can only narrow access.
+
+With [manual authorization](http.md#per-user-tool-permissions), changing
+`enabled` alone leaves earlier tool results in the conversation. When access
+changes, update `allowedTools`, hide the old transcript and start a new thread.
+If the same tools expose different records, change the permission version in
+`scope` too. Authenticated agents partition history by the effective tool list.
+
+For a [custom screen](screen.md), pass
 the same host context to `prepare`. The standalone `createStructuredAgent`
 has no per-request service context. Use a boolean or a context-free predicate
 there. Availability is checked on each turn before classification and generation.
