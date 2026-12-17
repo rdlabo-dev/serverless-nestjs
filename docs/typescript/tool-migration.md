@@ -32,7 +32,7 @@ deprecation period, compatibility adapter or intermediate package release.
    `previewVersion: 1` and the budget scope of pending operations and claims.
    Follow [the cutover](#cut-over-persisted-operations) before changing tools.
 3. Upgrade the npm packages together. Auth now needs the matching Core peer.
-   NestJS and OpenTelemetry keep their existing APIs. Check any custom
+   OpenTelemetry keeps its existing API. Check any custom
    auth store and delegation code. Preserve resource restrictions, validate
    them against current membership and reject grants you cannot enforce.
    See [Auth](../../sdk/typescript/auth/README.md) for consent and OAuth step-up.
