@@ -1,4 +1,5 @@
-import { checkHostAccess, snapshotOptions, snapshotPlan } from './admission.js';
+import { checkDelivery } from '../transport/delivery.js';
+import { checkNoRequest, snapshotOptions, snapshotPlan } from './admission.js';
 import { createAgent as conversation } from './create.js';
 import { createStructuredAgent, type StructuredAgent, type TextPlan, type ResponsePlan } from './response.js';
 import type { StructuredPreset, StructuredProvider } from './structured.js';
@@ -34,7 +35,8 @@ interface ReplyFactory {
 
 function register(input: object) {
   if ('replies' in input) {
-    checkHostAccess(input);
+    checkDelivery(input);
+    checkNoRequest(input as Parameters<typeof checkNoRequest>[0]);
     const { model, models, tools, instructions, replies, ...rest } = snapshotOptions(
       input as ReplyOptions<TextPlan> & { tools?: TextPlan['tools'] },
       ['model', 'models', 'tools', 'instructions', 'replies'],

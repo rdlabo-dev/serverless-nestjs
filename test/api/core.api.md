@@ -1728,8 +1728,8 @@ export declare function memorySchemas({ maxIdLength, maxTextLength }: {
     }, z.core.$strip>;
 };
 export declare const clarification: z.ZodEnum<{
-    yes_no: "yes_no";
     none: "none";
+    yes_no: "yes_no";
 }>;
 export declare const readTurn: z.ZodNumber;
 export declare function choiceSelections<const F extends z.ZodRawShape>(fields: F, limits: {
@@ -1752,8 +1752,8 @@ export declare function screenStep({ maxLength, maxFields, maxValueLength }?: {
     }, z.core.$strip>>;
     replyOptions: z.ZodOptional<z.ZodArray<z.ZodString>>;
     clarification: z.ZodOptional<z.ZodEnum<{
-        yes_no: "yes_no";
         none: "none";
+        yes_no: "yes_no";
     }>>;
     action: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strip>;
@@ -2699,7 +2699,7 @@ export declare function createJevClassifier(decide: JevDecision, options?: {
 }): (question: string, hasPriorContext: boolean) => Promise<{
     metadata: Record<string, string | undefined>;
     tokens: number;
-    choice?: "routine" | "reasoning" | "advanced" | undefined;
+    choice?: "advanced" | "routine" | "reasoning" | undefined;
     confidence?: number | undefined;
 } | undefined>;
 
@@ -3307,7 +3307,7 @@ export declare function bindTools<T extends PortableTools>(tools: T, options?: B
 export declare function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
 declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
     name: string;
-    kind: "proposal" | "read" | "action";
+    kind: "action" | "proposal" | "read";
     title: string | undefined;
     description: string;
     parameters: object;

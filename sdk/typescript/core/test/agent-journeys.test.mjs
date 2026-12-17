@@ -87,24 +87,36 @@ test('provider tiers resolve once with overrides before the first turn', async (
 
 test('reply tools see only the current turn context on direct, HTTP and thread calls', async () => {
   const offered = [];
+  const sent = [];
+  let lookup = false;
   const model = {
-    models, async jev(input) { const result = await localProvider.jev(input); delete result.answers.read; return result; },
-    async transport({ tools }) {
+    models, async jev(input) { sent.push(JSON.stringify(input)); const result = await localProvider.jev(input); delete result.answers.read; return result; },
+    async transport(input) {
+      sent.push(JSON.stringify(input));
+      const { tools } = input;
+      if (lookup) {
+        lookup = false;
+        return { status: 'calls', tokens: 2, calls: [{ name: 'stock', args: {} }] };
+      }
       offered.push(tools.some(t => t.name === 'stock'));
       return { status: 'calls', tokens: 2,
         calls: [{ name: ReplyTool.Ask, args: { message: 'red or blue?', options: ['red', 'blue'] } }] };
     },
   };
   const stock = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}),
-    enabled: context => context.canRead, execute: assert.fail });
+    enabled: context => context.canRead, execute: (_, { context }) => ({ count: context.count }) });
   const agent = createAgent({ model, tools: { stock }, replies: {} });
-  const staff = { context: { canRead: true } };
+  const staff = { context: { canRead: true, count: 123456 } };
   const guest = { context: { canRead: false } };
   await agent.run('Stock?', staff);
   await agent.handle(post({ message: 'Stock?' }), guest);
-  const thread = agent.startThread();
+  const thread = agent.thread({ scope: ['staff'] });
+  lookup = true;
   await thread.runStreamed('Stock?', staff).result;
-  await thread.run('Stock?', guest);
+  assert.match(sent.join(''), /123456/);
+  sent.length = 0;
+  await agent.thread({ scope: ['guest'] }).run('Stock?', guest);
+  assert.doesNotMatch(sent.join(''), /123456/);
   assert.deepEqual(offered, [true, false, true, false]);
 });
 
@@ -113,5 +125,9 @@ test('reply configuration keeps inherited budget and rejects misplaced grants', 
   const replies = Object.create({ budget: { limitTokens: 0 } });
   const agent = createAgent({ model, replies });
   assert.equal((await agent.run('hello')).reply.status, 429);
+  for (const invalid of [{ budget: { limitTokens: 0 } }, { limits: { maxTokens: 0 } }, { threadId: 'other' }]) {
+    await assert.rejects(async () => agent.run('hello', invalid), TypeError);
+    assert.throws(() => createAgent(Object.assign(Object.create(invalid), { model, replies: {} })), TypeError);
+  }
   assert.throws(() => createAgent({ model, replies: Object.create({ permissions: ['read'] }) }), TypeError);
 });
