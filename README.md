@@ -17,8 +17,6 @@ checks the new total of ¥15,500 and confirms. Both use the same booking service
 | [Share tool permissions across chat and MCP](docs/architecture.md#sharing-a-booking-action) | — | — | ✓ |
 | [Ask for approval again if the preview changes](docs/typescript/confirmation.md) | — | — | ✓ |
 
-✓ = provided by the SDK or its official packages. — = requires another package or app code.
-
 You can [keep your AI SDK model](docs/typescript/providers/README.md#ai-sdk).
 [Redefine local tools](docs/typescript/tool-migration.md#replace-the-old-apis) with Agent Inside’s `tool()`.
 
