@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { z } from 'zod';
+import { createAgent as directAgent, tool } from '@agent-inside/core';
+import { createAgent as sdkAgent } from '@agent-inside/core/ai-sdk';
 import { replay } from '../replay.mjs';
 import { confirmedOperation, run, scenarios } from './reservation.mjs';
 
@@ -29,6 +32,31 @@ for (const channel of ['sdk', 'workers']) {
     const provider = replay({ next }, channel === 'workers');
     return channel === 'workers' ? { model: provider } : { provider };
   };
+  test(channel + ' never drops a conflicting target before quoting the selected booking', async () => {
+    const reads = [];
+    let generation = 0;
+    const quote = tool({
+      kind: 'read', description: 'Quote the selected booking',
+      inputSchema: z.object({ guests: z.int() }),
+      execute({ guests }, { context }) {
+        reads.push({ booking: context.booking, guests, generation });
+        return 15500;
+      },
+    });
+    const steps = [
+      { name: 'quote', args: { booking: 'K8', guests: 3 } },
+      { name: 'quote', args: { guests: 3 } },
+      { text: '3名で15,500円です。' },
+    ];
+    // The reviewer accepts everything. Only the host can enforce this boundary.
+    const agent = (channel === 'workers' ? directAgent : sdkAgent)({
+      ...connect(() => steps[generation++]), tools: { quote },
+    });
+    const turn = await agent.run('予約H8を3人にしたら？', { context: { booking: 'H8' } });
+    assert.equal(turn.finishReason, 'completed');
+    assert.deepEqual(reads, [{ booking: 'H8', guests: 3, generation: 2 }]);
+  });
+
   for (const registration of ['manual', 'catalog']) test(channel + ' descriptions ' + registration, async () => {
     let tools;
     const row = await run('ambiguous', channel, connect(input => {

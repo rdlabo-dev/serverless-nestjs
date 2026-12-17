@@ -5,6 +5,19 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { guardReads, tool, approvedAction, createToolCatalog, bindTools } from '@agent-inside/core/tools';
 
+test('closed model inputs reject extra keys before transforms and open inputs preserve them', async () => {
+  const call = { name: 'quote', args: { guests: 3, booking: 'K8' } };
+  const shape = { guests: z.int() };
+  const closed = defineTerminalTool('quote', 'Quote', z.object(shape).transform(assert.fail), assert.fail);
+  assert.equal(await closed.validate(call), false);
+  for (const schema of [z.looseObject(shape), z.object(shape).catchall(z.string())]) {
+    const open = defineTerminalTool('quote', 'Quote', schema, input => input);
+    const proposed = structuredClone(call);
+    assert.equal(await open.validate(proposed), true);
+    assert.deepEqual(await open.execute(proposed, {}), call.args);
+  }
+});
+
 test('catalog registration rejects policies that would be discarded when binding tools', () => {
   const host = { visible: () => true, authorize: async () => {} };
   const read = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
