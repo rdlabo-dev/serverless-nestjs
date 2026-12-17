@@ -6,6 +6,8 @@ pub(super) const MAX: u64 = (1 << 53) - 1;
 #[derive(Clone, Default)]
 pub struct Usage {
     pub tokens: Option<u64>,
+    input: Option<u64>,
+    output: Option<u64>,
     pub known_tokens: u64,
     pub known_cost: BigDecimal,
     pub unpriced: bool,
@@ -19,6 +21,8 @@ impl Usage {
     pub fn new() -> Self {
         Self {
             tokens: Some(0),
+            input: Some(0),
+            output: Some(0),
             ..Default::default()
         }
     }
@@ -52,7 +56,12 @@ impl Usage {
         } else {
             self.tokens = None;
         }
-        let cost = price(charge, &self.rates[stage]);
+        let input = count(&charge["inputTokens"]);
+        let output = count(&charge["outputTokens"]);
+        // A missing breakdown never invalidates a separately reported total or price.
+        self.input = sum(self.input, input);
+        self.output = sum(self.output, output);
+        let cost = price(charge, &self.rates[stage], input, output);
         if let Some(n) = &cost {
             self.known_cost += n;
         } else {
@@ -84,7 +93,16 @@ impl Usage {
                 .is_some_and(|limit| self.unpriced || &self.known_cost >= limit)
     }
 
-    pub fn cost(&self) -> Option<f64> {
+    pub fn summary(&self) -> Value {
+        serde_json::json!({
+            "inputTokens": self.input,
+            "outputTokens": self.output,
+            "totalTokens": self.tokens,
+            "cost": self.cost(),
+        })
+    }
+
+    fn cost(&self) -> Option<f64> {
         if self.unpriced {
             return None;
         }
@@ -103,7 +121,25 @@ pub(super) fn decimal(value: &Value) -> Option<BigDecimal> {
     serde_json::to_string(&n).ok()?.parse().ok()
 }
 
-fn price(charge: &Value, fallback: &Value) -> Option<BigDecimal> {
+// Match Core's safe integers, including integral JSON numbers such as 4.0.
+fn count(value: &Value) -> Option<u64> {
+    value
+        .as_f64()
+        .filter(|n| (0.0..=MAX as f64).contains(n) && n.fract() == 0.0)
+        .map(|n| n as u64)
+}
+
+fn sum(total: Option<u64>, next: Option<u64>) -> Option<u64> {
+    let n = total? + next?;
+    (n <= MAX).then_some(n)
+}
+
+fn price(
+    charge: &Value,
+    fallback: &Value,
+    input: Option<u64>,
+    output: Option<u64>,
+) -> Option<BigDecimal> {
     let reported = &charge["cost"];
     let parsed = reported
         .as_str()
@@ -111,16 +147,8 @@ fn price(charge: &Value, fallback: &Value) -> Option<BigDecimal> {
     if let Some(cost) = decimal(parsed.as_ref().unwrap_or(reported)) {
         return Some(cost);
     }
-    // Core accepts integral JSON numbers regardless of decimal spelling.
-    let count = |key: &str| {
-        charge[key]
-            .as_f64()
-            .filter(|n| (0.0..=MAX as f64).contains(n) && n.fract() == 0.0)
-            .map(|n| n as u64)
-    };
-    let input = count("inputTokens")?;
-    let output = count("outputTokens")?;
-    let cached = count("cachedInputTokens")
+    let (input, output) = (input?, output?);
+    let cached = count(&charge["cachedInputTokens"])
         .filter(|n| *n <= input)
         .unwrap_or(0);
     let rate = charge.get("rate").unwrap_or(fallback);

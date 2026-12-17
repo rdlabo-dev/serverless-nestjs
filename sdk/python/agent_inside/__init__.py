@@ -61,7 +61,8 @@ def _wire(value):
 def _unpack(result):
     metadata = {}
     if isinstance(result, Metered):
-        metadata.update(tokens=result.tokens, charge=result.charge)
+        # An unmetered classification still ran, even if it chose no route.
+        metadata.update(tokens=result.tokens, charge=result.charge if result.charge is not None else {})
         result = result.value
     if isinstance(result, ProviderFailure):
         metadata["failure"] = {"reason": result.reason, "retryAfterMs": result.retry_after_ms,
@@ -249,7 +250,7 @@ class Agent:
             key = str(uuid.uuid4())
             reservation = await update(policy=budget.policy)
             if not reservation["granted"]:
-                return Result(None, "budget_exceeded", Usage(None, None, 0, 0), run_id=run_id, error_code="budget_exceeded")
+                return Result(None, "budget_exceeded", Usage(0, 0, 0, 0), run_id=run_id, error_code="budget_exceeded")
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
             return await self._drive(turn, publish, question, routing, journal, saved, prior,
@@ -275,18 +276,10 @@ class Agent:
                      grant, active, operation, steering, run_id, budget_scope):
         history = []
         request = {}
-        counts = {"inputTokens": 0, "outputTokens": 0}
-
-        def account(metadata):
-            charge = metadata.get("charge") or {}
-            for name, total in counts.items():
-                count = charge.get(name) if isinstance(charge, dict) else None
-                counts[name] = total + count if total is not None and type(count) is int and count >= 0 else None
 
         async def infer(fn, *args, **kwargs):
             active["pending"] = {}
             value, metadata = _unpack(await _invoke(fn, question, *args, **kwargs))
-            account(metadata)
             active["pending"] = metadata
             return value, metadata
 
@@ -295,7 +288,8 @@ class Agent:
             code = None if reason in ("completed", "confirmation_required") else reason
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
-            usage = Usage(counts["inputTokens"], counts["outputTokens"], request["totalTokens"], request["cost"])
+            summary = request["usage"]
+            usage = Usage(summary["inputTokens"], summary["outputTokens"], summary["totalTokens"], summary["cost"])
             return Result(request.get("complete"), reason, usage, run_id=run_id,
                           error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
 
@@ -304,8 +298,6 @@ class Agent:
             active["pending"] = {}
             routing = await _invoke(routing) if saved is None else None
         response, usage = _unpack(routing)
-        if usage or (isinstance(response, dict) and "classification" in response):
-            account(usage)
         if grant:
             if classify and not usage:
                 raise ValueError("A budgeted classifier must report usage")

@@ -134,7 +134,7 @@ export async function direct({ provider, tools: definitions, instructions, limit
     return next;
   };
   const receipt = ({ tokens, cost, inputTokens, outputTokens, cachedInputTokens, usageStatus } = {}) => ({
-    tokens: budget && usageStatus === 'unknown' ? undefined : tokens,
+    tokens: usageStatus === 'unknown' ? undefined : tokens,
     charge: { cost, inputTokens, outputTokens, cachedInputTokens },
   });
   const evidence = [];
@@ -142,7 +142,9 @@ export async function direct({ provider, tools: definitions, instructions, limit
   try {
     if (budget && !recovery) {
       const reservation = await update({ policy: budget.policy });
-      if (!reservation.granted) return { errorCode: 'budget_exceeded' };
+      if (!reservation.granted) {
+        return { errorCode: 'budget_exceeded', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0 } };
+      }
       grant = { tokens: reservation.tokens, cost: reservation.cost };
     }
     signal.throwIfAborted();
@@ -247,7 +249,7 @@ export async function direct({ provider, tools: definitions, instructions, limit
         const results = rows.map(row => row.result);
         request = step(results, { resultBytes: results.map(jsonBytes) });
       } else {
-        return { text: request.complete, errorCode: request.stop, usage: request, ...(request.pending && { pending: request.pending }) };
+        return { text: request.complete, errorCode: request.stop, usage: request.usage, ...(request.pending && { pending: request.pending }) };
       }
     }
   } catch (error) {

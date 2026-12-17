@@ -30,8 +30,7 @@ impl Turn {
         match result {
             Ok(mut request) => {
                 if matches!(self.phase, Phase::End) {
-                    request["totalTokens"] = json!(self.usage.tokens);
-                    request["cost"] = json!(self.usage.cost());
+                    request["usage"] = self.usage.summary();
                 }
                 if self.steerable() {
                     request["steerable"] = json!(true);

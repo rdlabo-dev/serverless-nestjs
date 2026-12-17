@@ -33,6 +33,12 @@ test('the paid path uses the specified gateway, preserves a rejection and charge
 });
 
 test('missing provider usage is not a free success', async () => {
+  const result = await direct({
+    provider: replay({ next: () => ({ text: 'yes' }) }, true),
+    tools: {}, limits: { maxSteps: 1 }, question: 'Ready?', signal: new AbortController().signal,
+    routing: async () => ({ value: null, tokens: 0, usageStatus: 'unknown' }),
+  });
+  assert.equal(result.usage.totalTokens, null);
   const rows = await compare({ async run() { return {}; } }, 'qa', 'test');
   for (const row of rows) {
     assert.equal(row.success, false);
@@ -734,7 +740,7 @@ test('Workers rejects corrupt claims and closes a revoked dispatch with its usag
   assert.deepEqual(events, []);
   const result = await direct({ ...options, journal });
   assert.equal(result.errorCode, 'forbidden');
-  assert.equal(result.usage.totalTokens, 69);
+  assert.deepEqual(result.usage, { totalTokens: 69, inputTokens: null, outputTokens: null, cost: null });
   assert.equal(calls, 0);
   assert.deepEqual(events.slice(-2).map(e => [e.type, e.status]),
     [['tool.completed', 'failed'], ['run.completed', 'failed']]);

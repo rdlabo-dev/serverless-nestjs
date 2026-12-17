@@ -231,7 +231,10 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   before an answer can be reviewed.
 - A provider may return `Metered(value, tokens)` for generation, review
   or a prior routing result. Counts come from the host, outside the proposal.
-  Without complete reports, `result.usage.total_tokens` is unknown. An optional
+  Rust reports input, output, total and cost separately under `usage`.
+  Missing input counts leave `result.usage.input_tokens` unknown even when
+  the provider reports a total. A reservation denied before inference has
+  zero usage. Without complete totals, `result.usage.total_tokens` is unknown. An optional
   `max_tokens` requires counts on all model calls. Rust charges the full
   response before admitting more work, including approval. Accepted final
   text needs no further work.
