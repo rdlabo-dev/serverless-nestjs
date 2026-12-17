@@ -9,28 +9,16 @@ Give that same function to your AI assistant.
 const tools = {
   tables: tool({
     kind: 'read',
-    description:
-      'Find tables tonight',
-    inputSchema: z.object({
-      guests: z.int().min(1),
-    }),
-    execute: ({ guests }) =>
-      venue.findTables(guests),
+    description: 'Find tables tonight',
+    inputSchema: z.object({ guests: z.int().min(1) }),
+    execute: ({ guests }) => venue.findTables(guests),
   }),
 };
 
-const chat = createAgent({
-  model, tools,
-}).startThread();
+const chat = createAgent({ model, tools }).startThread();
 
-const first = await chat.run(
-  'A table for four tonight?'
-);
-// first.text → "7 or 8 pm."
-
-const next =
-  await chat.run('For six?');
-// next.text → "Only 8 pm."
+const first = await chat.run('A table for four tonight?'); // 7 or 8 pm
+const next = await chat.run('For six?');                   // Only 8 pm
 ```
 
 You never wrote a rule for “For six?” The thread keeps the question in
