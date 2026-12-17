@@ -395,27 +395,60 @@ Proposals cannot have an output schema.
 
 ## Ask what would change
 
-When chat and MCP share a permission catalog, register each action once.
-Use a separate read grant only where the display is safe to share.
+A guest asks “What would four cost?” The booking service quotes ¥19,500
+for four, up ¥8,000 from ¥11,500 for two. On the server, supply your existing
+`BookingService` as `context.booking` for the guest’s selected reservation.
+Its `quote` method reads the current booking and calculates the new total
+without saving anything.
 
 ```ts
-const booking = {
-  permissions: ['booking.change'],
-  preview: { permissions: ['booking.view'] },
-} as const;
+import { tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { z } from 'zod';
 
-const tools = createToolCatalog({
-  update: { tool: update, ...booking },
-  cancel: { tool: cancel, ...booking },
+type BookingContext = ToolContext<{ booking: BookingService }>;
+
+const updateBooking = tool({
+  kind: 'action',
+  description: 'Change the party size of the selected booking',
+  inputSchema: z.strictObject({ guests: z.int().min(1) }),
+  approval: 'required',
+  async preview({ guests }, { context }: BookingContext) {
+    const { revision, date, current, totalJPY } = await context.booking.quote(guests);
+    return {
+      revision, summary: `Change the booking for ${date}?`,
+      changes: {
+        guests: { before: current.guests, after: guests },
+        totalJPY: { before: current.totalJPY, after: totalJPY },
+      },
+    };
+  },
+  execute({ guests }, { context, expectedVersion, idempotencyKey }) {
+    if (!expectedVersion || !idempotencyKey) throw new Error('Missing approval data');
+    return context.booking.change(guests, { expectedVersion, idempotencyKey });
+  },
+});
+
+const bookingTools = createToolCatalog({
+  update: {
+    tool: updateBooking,
+    permissions: ['booking.change'],
+    preview: { permissions: ['booking.view'] },
+  },
 });
 ```
+
+Pass `bookingTools` as `tools` with your [authentication policy](../../sdk/typescript/auth/README.md#in-app-conversations).
+For “Change it to four,” [pause for confirmation](confirmation.md#register-once-decide-per-request)
+and show the returned changes. Bind the revision to the booking and quoted
+price. On approval, `booking.change` must recheck access, verify that revision
+and apply the change once per idempotency key in the same transaction.
 
 For a reusable entry, use `satisfies ToolRegistration` from
 `@agent-inside/core` to check both grants while preserving the inferred
 preview name. Inline entries need no annotations.
 
 The callback on the action computes the effects. The catalog's `preview`
-policy publishes a read named `preview_update` or `preview_cancel`.
+policy publishes a read named `preview_update`.
 Omit the policy to keep an approval display private. Name collisions
 fail registration. In a scoped catalog, give the read its own scopes
 and check the target in the shared `authorize` callback for both names.
@@ -430,7 +463,7 @@ Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
 
 For a custom name, a standalone forecast, or a read passed to
-`catalog.read`, derive `quote: previewOf(update)` before registering
+`catalog.read`, derive `quote: previewOf(updateBooking)` before registering
 permissions. Import `previewOf` from `@agent-inside/core/tools`.
 Explicit aliases have independent descriptions.
 
@@ -445,16 +478,15 @@ Use `summary` for the target. Put facts that affect a decision into
 `changes`. Each entry has a `before`, an `after`, or both. A nested value
 keeps a deadline together with its time zone and fee. Use `warnings` for
 uncertainty, such as delivery that cannot be guaranteed. Omit unknown
-values rather than estimating them as zero. For example:
+values instead of treating them as zero. Include any side effects the guest
+should know about before confirming.
 
 ```js
-const changes = {
-  guests: { before: 2, after: 4 },
-  totalJPY: { before: 3500, after: 19500 },
+const additionalChanges = {
   notification: { after: { channel: 'email', recipients: 3 } },
   cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
 }
 ```
 
-The extra charge is 16,000 JPY. Compare a spending limit with the total
-19,500 JPY in the host, even if the model reports a different number.
+Compare spending limits with the quoted total of ¥19,500 in the host,
+even if the model reports a different number.

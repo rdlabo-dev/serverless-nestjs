@@ -49,13 +49,10 @@ const tools = {
 };
 
 const chat = createAgent({ model, tools }).startThread();
-
-const first = await chat.run('A table for four tonight?'); // 7 or 8 pm
-const next = await chat.run('For six?');                   // Only 8 pm
-
-for (const turn of [first, next]) {
+for (const question of ['A table for four tonight?', 'For six?']) {
+  const turn = await chat.run(question);
   if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
-  console.log(turn.text);
+  console.log(turn.text); // “7 or 8 pm” then “Only 8 pm”
 }
 ```
 

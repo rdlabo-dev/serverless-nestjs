@@ -16,14 +16,19 @@ const tools = {
 };
 
 const chat = createAgent({ model, tools }).startThread();
-
-const first = await chat.run('A table for four tonight?'); // 7 or 8 pm
-const next = await chat.run('For six?');                   // Only 8 pm
+for (const question of ['A table for four tonight?', 'For six?']) {
+  const turn = await chat.run(question);
+  if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
+  console.log(turn.text); // “7 or 8 pm” then “Only 8 pm”
+}
 ```
 
 You never wrote a rule for “For six?” The thread keeps the question in
 context. Agent Inside checks the proposed arguments, calls your function
 and gives the result back to the model. Your restaurant decides what's available.
+
+Using MCP alone? [Connect these tools to a route](sdk/typescript/mcp/README.md#connect-a-route).
+The client supplies the model.
 
 ## First conversation
 
@@ -55,14 +60,14 @@ const mcp = createMcpServer({
 });
 ```
 
-[Connect it to an authenticated route](sdk/typescript/mcp/README.md#connect-a-route).
-An MCP client runs its own conversation. You can use the server on its own
-without configuring a model.
+Authenticate each request and grant access to `tables` only when the caller
+can see the restaurant’s availability.
 
 ## What if I change my reservation?
 
 **“How much would four people cost?”** and **“Change my booking to four”**
-can use one action. Your service calculates the new price in `preview`
+use [one action, `updateBooking`](docs/typescript/tools.md#ask-what-would-change).
+Your service calculates the new price in `preview`
 and saves the change in `execute`. Give the preview its own read permission
 when people should be able to explore a change.
 
@@ -78,19 +83,17 @@ const bookingTools = createToolCatalog({
 });
 ```
 
-With [approval required](docs/typescript/confirmation.md), the same person can compare
-options before deciding.
+With [approval required](docs/typescript/confirmation.md#register-once-decide-per-request),
+a guest with both permissions can compare options for a ¥11,500 booking for two.
 
 | They ask | What happens |
 | --- | --- |
-| “What would four cost?” | `preview_update` returns ¥19,500. The booking stays at two. |
+| “What would four cost?” | `preview_update` quotes ¥19,500, up ¥8,000. The booking stays at two. |
 | “And three?” | The new quote is ¥15,500. Still no write. |
 | “Change it to three.” | Your app shows the change from two to three and ¥11,500 to ¥15,500. |
 | They tap **Confirm** | Your app resumes the saved request. The service checks the approved version and commits once. |
 
-[Expose a preview](docs/typescript/tools.md#ask-what-would-change) only when its contents
-are safe to share. Your app owns the confirmation screen, authorization and
-atomic write.
+Your app owns the confirmation screen, authorization and atomic write.
 
 ## Python
 

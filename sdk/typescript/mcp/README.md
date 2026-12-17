@@ -11,9 +11,10 @@ npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 
 ## Connect a route
 
-Already have the [table lookup](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/README.md#ask-about-a-table)?
-Keep its `tools` in scope. For a single restaurant with public availability,
-expose only that lookup to authorized callers.
+For MCP alone, install `@agent-inside/core`, `@agent-inside/mcp` and Zod as above.
+Reuse just the [table lookup](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md).
+Import `tool` from `@agent-inside/core` and `z` from `zod`, then define `tools`
+with your restaurant’s `venue`. Skip the model and chat setup.
 
 ```ts
 import { createMcpServer } from '@agent-inside/mcp';

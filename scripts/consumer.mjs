@@ -218,7 +218,18 @@ try {
         ${action}
         export { stock, reserve };
       `);
-      const screen = readFileSync('docs/typescript/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
+      const toolsGuide = readFileSync('docs/typescript/tools.md', 'utf8');
+      const booking = toolsGuide.split('## Ask what would change')[1].split('```ts\n')[1].split('```')[0];
+      writeFileSync(join(cwd, 'booking.mts'), booking + `
+        interface BookingService {
+          quote(guests: number): Promise<{
+            revision: string; date: string; current: { guests: number; totalJPY: number }; totalJPY: number;
+          }>;
+          change(guests: number, options: { expectedVersion: string; idempotencyKey: string }): Promise<void>;
+        }
+        export { bookingTools };
+      `);
+      const screen = toolsGuide.match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
       copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
@@ -290,7 +301,7 @@ try {
     const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'lookup.mts', 'http.mts'] : [];
     for (const flags of modes)
       compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides,
-        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'screen.mts'] : []));
+        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'booking.mts', 'screen.mts'] : []));
     console.log(name + ' installed, executed and emitted declarations');
   }
   assert.equal(checked.size, packs.length);
