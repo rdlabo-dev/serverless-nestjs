@@ -184,3 +184,102 @@ earned its place. The output format still asks for a choice even with
 `--answer`. These are first decisions on one device, not end-to-end results
 for the AI SDK, a screen, or a production provider. Repeat with native tool
 calling and free text before drawing conclusions about API requirements.
+
+### Live five-turn conversations with AI SDK tools
+
+After building Core, run `node eval/journeys/native-wine.mjs --live /path/to/metered-adapter.mjs derived`
+with a separately authorized metered SDK adapter providing `connection.provider.models.routine`.
+This sends synthetic data and incurs charges. The adapter must enforce the budget
+before dispatch, account for failed calls and configure stateless requests on
+the SDK model itself. Setting `store: false` only on the outgoing HTTP body can
+leave references to unsaved items in subsequent requests.
+
+Use the same three authorized reads and five questions as the offline journey.
+Each conversation starts empty and retains its own actual history. Stock falls
+from eight to seven just before question four. Inspect answers and recorded
+calls together. Require the three names in order, R42's grape and price, recall
+of the quoted 3,480 yen, a fresh R42 stock read showing seven, and the pairing
+from the guide. Count redundant reads separately. A valid JSON object alone
+does not establish that its cards match the records.
+
+The native controls use `generateText` with automatic tool choice and up to
+five steps per turn. No application prompt or routing configuration is supplied.
+
+- `native` passes the name, description and JSON input schema.
+- `schema` also explains when to omit the SKU.
+- `optional` sets strict mode off for all three declarations.
+- `derived` reuses Core's existing schema decision. Only stock permits
+  omission of SKU. Detail and guide retain strict mode.
+- `screen` adds just an output schema for a message and wine cards to `derived`.
+  This tests rendering data only. No interactive screen action is executed.
+
+For comparison, `single` runs the Agent Inside SDK thread using the generation
+model for decisions too. `agent` uses the adapter's separate decision provider.
+These comparisons change several things together, including history, prompts,
+parallelism, classification and review. They cannot isolate any single cause.
+
+#### Observations from the live probe
+
+Each row is one conversation. Calls include routing and review. Time is the
+sum of turn latencies in milliseconds. Cost is estimated in micro-USD from
+the adapter's usage ledger. Samples are too small to estimate success rates.
+
+| Model | Variant | Reads | Calls | Input | Output | ms | µUSD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| gpt-6-luna | native | 11 | 12 | 7159 | 571 | 19337 | 1008 |
+| gpt-6-luna | native | 10 | 11 | 5810 | 506 | 15766 | 839 |
+| gpt-6-luna | schema | 10 | 11 | 6677 | 593 | 19283 | 970 |
+| gpt-6-luna | optional | 4 | 9 | 3043 | 221 | 11512 | 418 |
+| gpt-6-luna | optional | 4 | 9 | 3060 | 204 | 10348 | 411 |
+| gpt-6-luna | derived | 4 | 9 | 3095 | 232 | 12531 | 429 |
+| gpt-6-luna | derived | 4 | 9 | 3061 | 214 | 12442 | 418 |
+| gpt-6-luna | screen | 4 | 9 | 3769 | 284 | 12608 | 524 |
+| gpt-6-luna | single | 1 | 24 | 10735 | 3681 | 58671 | 2925 |
+| gpt-6-luna | single | 5 | 25 | 15769 | 1229 | 32842 | 2202 |
+| gpt-6-luna + Jev | agent | 3 | 25 | 16251 | 1373 | 21173 | 1115 |
+| gpt-5.4-mini | native | 10 | 9 | 5631 | 828 | 18476 | 7953 |
+| gpt-5.4-mini | derived | 4 | 9 | 3441 | 368 | 15381 | 4240 |
+| gpt-5.4-mini | screen | 4 | 9 | 3954 | 451 | 17805 | 4999 |
+| gpt-5.4-mini | single | 4 | 23 | 14414 | 1954 | 37683 | 19613 |
+
+All three derived conversations and both screen conversations completed
+with four reads. Both screens showed the right cards in order, then R42.
+One continued to show a card on later turns while the other returned an
+empty array. A host requiring a stable layout should decide what to display.
+The native controls missed the names. The mini native run also reused eight
+bottles after the sale. Extra SKU guidance alone still produced six reads
+on the first question.
+
+The two Luna single-model threads diverged. One failed the opening turn
+and lost its referent. The other answered but re-read the price. The Jev
+thread failed the opening turn too. The mini single-model thread added
+an unsupported tax-inclusive claim to the price, accepted by review.
+The fixture supplies no tax treatment. Check evidence as well as formatting.
+
+The table excludes two interrupted gateway runs and one mini single-model
+run whose report was lost to a ledger read lock. The trace of that run
+showed a rejected read followed by a clarification and lost context.
+All three count toward the budget. The first batch recorded 65,067 µUSD
+plus 14,571 µUSD reserved for two requests without usage receipts.
+
+#### Does ordering the three declarations help?
+
+Keep schema-derived strictness, dialogue handling, step limit and available
+tools constant. Vary only the order presented to the model on every call.
+This simulates soft preferences, without a prompt, mandatory first call,
+filtering, dependency graph or public API. The original registration order
+already matched the proposed full ranking, so reuse the derived observations
+for that order. The reverse order puts the list tool last on purpose.
+
+| Order | Probe | First to last |
+| --- | --- | --- |
+| A. No hint | reverse | wineGuide, stockDetail, stock |
+| B. Promote one entry | primary | stock, wineGuide, stockDetail |
+| C. Rank all entries | derived | stock, stockDetail, wineGuide |
+
+A and B both chose stock first and used nine model calls on both models.
+Luna used four reads in either order (A 3,062 input tokens, B 3,181).
+Mini used seven in A and four in B (5,024 and 3,480 input tokens).
+All returned the fresh count. The extra reads in A were detail lookups,
+not a failure to locate the starting tool. This small sample establishes
+no need for a priority setting. Forced calls were never tested here.
