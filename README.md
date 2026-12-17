@@ -116,7 +116,7 @@ The guest requests and confirms changes in the app.
 | “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
 | Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the service saves the approved change once. |
 
-[TypeScript previews](docs/typescript/tools.md#ask-what-would-change) · [TypeScript forms](docs/typescript/screen.md) · [Python approvals](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md#versioned-writes)
+[TypeScript previews](docs/typescript/tools.md#ask-what-would-change) · [TypeScript forms](docs/typescript/screen.md) · [Python approvals](docs/python/README.md#versioned-writes)
 
 ## Try it offline
 
@@ -148,9 +148,17 @@ didn’t cause a second reservation. It prints `Reserved red.`
 
 ## Documentation
 
-- **TypeScript** · [Guide](docs/typescript/README.md) · [API](docs/typescript/api.md) · [MCP](sdk/typescript/mcp/README.md) · [AI SDK models](docs/typescript/providers/README.md#ai-sdk) · [Migration](docs/typescript/tool-migration.md)
-- **Python** · [Released SDK](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md) · [Source build for CPython 3.14+](docs/python/README.md#install-from-source) · [Language differences](docs/python/README.md#moving-between-typescript-and-python)
-- **Architecture** · [How a turn works](docs/architecture.md) · [Shared tool contract](docs/tool-contract.md)
-- **Production** · [TypeScript deployment checks](docs/typescript/examples.md#take-the-booking-example-to-production) · [Compare TypeScript model calls and costs](eval/README.md#compare-with-ai-sdk)
+| Topic | TypeScript | Python |
+| --- | --- | --- |
+| Getting started | [Install and run](docs/typescript/README.md) | [Install and run](docs/python/README.md) |
+| Tools | [Define tools](docs/typescript/tools.md) | [Register typed functions](docs/python/README.md#connect-application-code) |
+| Model providers | [Choose a connection](docs/typescript/providers/README.md) | [Connect a model](docs/python/README.md#connect-a-chat-completions-model) |
+| Approval and recovery | [Pause and resume an action](docs/typescript/confirmation.md) | [Approve and recover a write](docs/python/README.md#versioned-writes) |
+| Examples | [Run locally](docs/typescript/examples.md) | [Run locally](docs/python/README.md#try-the-examples-locally) |
+| API reference | [Agent API](docs/typescript/api.md) | [Agent API](docs/python/api.md) |
+
+[How a turn works](docs/architecture.md) · [Shared tool contract](docs/tool-contract.md) · [SDK differences](docs/python/README.md#moving-between-typescript-and-python)
+
+**TypeScript** · [MCP server](sdk/typescript/mcp/README.md) · [Deployment checklist](docs/typescript/examples.md#take-the-booking-example-to-production) · [Compare costs with AI SDK](eval/README.md#compare-with-ai-sdk) · [Migration](docs/typescript/tool-migration.md)
 
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

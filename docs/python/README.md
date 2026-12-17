@@ -14,7 +14,7 @@ python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
 ```
 
 See the [0.2.0 guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
-for the released API. For this branch, [build from source](#install-from-source)
+for the released API. To use the [API in this checkout](api.md), [build from source](#install-from-source)
 in a fresh environment with standard CPython 3.14 or later. The stable ABI
 wheel supports 3.14 and 3.15 on each platform. Free-threaded builds use a
 different ABI. When upgrading, read token counts and cost from `result.usage`.
@@ -58,10 +58,6 @@ The model supplies only the party size. For a database-backed tool, see
 [how to connect application code](#connect-application-code).
 
 ## Connect application code
-
-Use `Agent(model)` or `Agent(model=model)`. Replace the old `provider=` keyword with
-`model=`. Pass `None` explicitly for recovery without a model. If a turn needs
-generation, `Agent(None)` raises a `TypeError` at that point.
 
 Pass an authorized database connection and your model to a function
 like this one. The tool description and type hints become its schema.
@@ -108,9 +104,7 @@ Each review uses a separate request with the runtime rubric. Set
 `reviewer="another-model-id"` to review with a different model on the same endpoint.
 See [Chat Completions](../typescript/providers/chat-completions.md) for limitations and costs.
 
-Use `result.usage.input_tokens`, `output_tokens`, `total_tokens` and `cost`.
-A missing count remains unknown. The per-invocation `result.run_id` is for
-correlation only. Use the existing operation identity for write recovery.
+See [result fields and usage](api.md#result) for token counts and cost in each version.
 
 ## Progress and independent review
 
@@ -159,18 +153,18 @@ model and converts its response into Python values.
 
 For a token limit, wrap each generation and review in
 `Metered(value, tokens)` from `agent_inside`. Without complete counts,
-`result.usage.total_tokens` is unknown. See the [binding reference](../../runtime/README.md#use-the-installed-python-wheel)
+the total token count is unknown. See the [binding reference](../../runtime/README.md#use-the-installed-python-wheel)
 for input types, verdicts, pricing, provider failures and prior turns.
-
-Only register reads the caller may use. For writes, register `actions`
-and supply an authenticated `approve(name, args)` callback. Only literal
-`True` permits execution. Recheck permission at commit time. The application
-owns persistence and idempotency. See [write recovery](../../runtime/README.md#recover-a-lost-write-response).
 
 ## Versioned writes
 
+Register writes in `actions`. Your app owns persistence and idempotency.
+For [unversioned actions](api.md#agent), only a literal `True` from
+`approve(name, args)` permits execution.
+
 Set `contract_version` to bind every action on this agent to the preview
-the user approved. Each action accepts a keyword-only `expected_version`
+the user approved. In this mode, `approve(pending)` receives the full preview.
+Each action accepts a keyword-only `expected_version`
 from the runtime. The model supplies only the business arguments.
 
 ```python
