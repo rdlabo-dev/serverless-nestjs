@@ -63,7 +63,7 @@ export async function drive(
           (call: { name: keyof typeof tools; args: { sku: string } }) => tools[call.name](call.args),
         ));
       } else {
-        const { totalTokens, cost, ...outcome } = request;
+        const { usage: { totalTokens, cost }, ...outcome } = request;
         return { approvals, calls, reviewed, prompts, rubrics, offered, generations, evidence, totalTokens, cost, outcome,
           finishReason: outcome.stop ?? 'completed', text: outcome.complete ?? null };
       }

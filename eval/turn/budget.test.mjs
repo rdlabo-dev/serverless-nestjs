@@ -22,7 +22,9 @@ test('an unknown price settles reported tokens and blocks another reservation', 
   assert.equal(budget.snapshot.tokens, 67);
   assert.equal(budget.snapshot.unpriced, true);
   budget.policy.tokenLimit = 1000;
-  assert.equal((await run(budget)).errorCode, 'budget_exceeded');
+  const denied = await run(budget);
+  assert.equal(denied.errorCode, 'budget_exceeded');
+  assert.deepEqual(denied.usage, { inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0 });
   assert.deepEqual(budget.snapshot.holds, {});
 });
 

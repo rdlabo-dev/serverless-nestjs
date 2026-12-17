@@ -177,7 +177,7 @@ fn rejected_generation_obeys_budget_and_cannot_replace_approval() {
     assert!(serde_json::from_str::<Value>(&retry).unwrap()["generate"].is_object());
     let stop = serde_json::from_str::<Value>(&turn.step_json(receipt).unwrap()).unwrap();
     assert_eq!(stop["stop"], "budget_exceeded");
-    assert_eq!(stop["totalTokens"], 10);
+    assert_eq!(stop["usage"]["totalTokens"], 10);
 
     let mut turn = inventory();
     turn.advance(Value::Null).unwrap();
@@ -649,7 +649,10 @@ fn only_machine_signals_authorize_a_bounded_generation_retry() {
             next = serde_json::from_str(&turn.step_json(&receipt).unwrap()).unwrap();
         }
         assert_eq!(next["stop"], "unavailable", "{failure}");
-        assert_eq!(next["totalTokens"], if expected.is_some() { 2 } else { 1 });
+        assert_eq!(
+            next["usage"]["totalTokens"],
+            if expected.is_some() { 2 } else { 1 }
+        );
     }
 }
 

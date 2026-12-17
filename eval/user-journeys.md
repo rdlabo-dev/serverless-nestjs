@@ -136,6 +136,9 @@ changes which details can be shared. Do not count renamed cases as new coverage.
 - Count unnecessary prompts, model calls and elapsed time across all runs
   for one goal. Separate human wait from processing time. Count each charge
   once across retries and recovery. Keep unknown usage unknown.
+  When a reservation is refused after review, compare the final usage
+  against provider receipts. Include rejected attempts, keep missing input
+  or output counts unknown, and exclude approval data from usage.
 - Compare like-for-like runs with the same fixtures and settings. Scripted
   replay checks orchestration. Its synthetic costs and timings cannot
   establish live accuracy, savings or speed. Keep paid comparisons opt-in.

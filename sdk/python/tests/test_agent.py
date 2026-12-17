@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 from typing import Literal, NotRequired, TypedDict
 
-from agent_inside import Agent, Metered, ProviderFailure
+from agent_inside import Agent, Metered, ProviderFailure, Usage
 
 
 class Script:
@@ -554,6 +554,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(account.snapshot["usd"], "0.060007")
         denied = await Agent(None).run("again", budget=account, routing=lambda: self.fail("over budget"))
         self.assertEqual(denied.finish_reason, "budget_exceeded")
+        self.assertEqual(denied.usage, Usage(0, 0, 0, 0))
 
     async def test_close_reports_settlement_failure(self):
         class Store(Account):
@@ -978,6 +979,13 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.usage.cost, expected)
 
     async def test_unknown_usage_never_looks_free(self):
+        provider = Script(Metered({"text": "12"}, 5), verdict=Metered("accept", 2))
+        result = await Agent(provider).run("count", routing=lambda: Metered(None, None))
+        self.assertIsNone(result.usage.total_tokens)
+        provider = Script(Metered({"text": "12"}, 5, {"inputTokens": 4.0, "outputTokens": 1}),
+                          verdict=Metered("accept", 2, {"inputTokens": 1}))
+        usage = (await Agent(provider).run("count")).usage
+        self.assertEqual((usage.input_tokens, usage.output_tokens, usage.total_tokens), (5, None, 7))
         provider = Script({"text": "12"})
         self.assertIsNone((await Agent(provider).run("count")).usage.total_tokens)
         for tokens in [None, -1, True, 2**53]:
