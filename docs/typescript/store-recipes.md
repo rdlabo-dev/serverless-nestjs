@@ -120,7 +120,7 @@ pending decisions and recovery receipts can be needed. An expiring Redis
 key by itself cannot provide the lock contract.
 
 ```ts
-import type Redis from 'ioredis';
+import type { Redis } from 'ioredis';
 import type { ThreadStore } from '@agent-inside/core';
 
 export function redisThreadStore(redis: Redis, withLock: Required<ThreadStore>['withLock']): ThreadStore {
