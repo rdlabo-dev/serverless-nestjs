@@ -24,6 +24,13 @@ Prefer removing a step or concept to adding a setting. Count work moved
 into app code or prompts. Fewer exports alone do not make a task simpler.
 Never trade intent, access controls or informed choice for fewer steps.
 
+Apply **More capability, less to learn, less to do.** to the README and
+docs as well. Walk through the same task before and after the change in
+each supported language. Check what readers can accomplish, what they
+must understand or install first, and how they know it worked. Keep
+optional concepts out of the main path. Link where readers need to act
+or verify a claim, and remove duplicate instructions when moving them.
+
 ## Product principles
 
 Start with what a person wants to achieve in an existing app. The same
@@ -61,7 +68,6 @@ work. If neither workflow changes, a one-line reason suffices.
 - Implement portable decisions once in the [shared Rust turn core](runtime/BOUNDARIES.md). Keep native I/O in the bindings. During the next release migration, test each consumer against the published TypeScript behavior before switching it over.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
-- Keep each guide focused on one task. Link where readers need to act or verify a claim. When moving instructions, remove duplicate pointers.
 
 ### Agent behavior
 
