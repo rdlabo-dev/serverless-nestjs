@@ -1,15 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+### Serve the same agent over JSON and SSE
+
+- **Breaking HTTP change.** Remove `handleAgent`. Return
+  `(await agent.run(request, options)).toResponse()` for JSON or
+  `agent.runStreamed(request, options).toResponse()` for SSE. Keep authorization
+  and session updates in your route. [HTTP migration](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/http.md)
+- TypeScript agents now support `review: 'all'` (default), `'writes'` and
+  `'off'`. Skipping model review can reduce calls and let incorrect replies
+  through. Required human approval still applies.
+- Test custom thread and budget stores with `@agent-inside/core/testing`.
+  The examples cover approval and storage, with smoke checks for Bun and Deno.
+
+### Tool inputs and runtime fixes
+
+- Closed model inputs reject undeclared fields before parsing, including
+  nested objects and array elements. Explicitly open schemas still accept extra fields.
+- Python tools accept nullable annotations such as `str | None` on CPython 3.12 and 3.13.
+- The shared Rust runtime now handles billing, budget checks, provider failures
+  and evidence rules. Python and Workers replay report complete usage summaries.
+
+### Upgrade from 0.2.0
 
 - **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,
   `scopeGrant` and `Usage` from `@agent-inside/core`. Structured calls also report
   incomplete token totals as `null`. The experimental entry points and
-  `/presentation` are removed. See the [import guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md#core-imports).
+  `/presentation` are removed. See the [import guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#core-imports).
 
 - **Breaking change for NestJS apps.** Remove `@agent-inside/nestjs` when
   upgrading Core. Register your existing agent and MCP server with NestJS
-  providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md#nestjs).
+  providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#nestjs).
 
 - Python can now serve typed reads over MCP Streamable HTTP with the optional
   `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
@@ -23,6 +45,8 @@
   `result.usage.cost`. When constructing a `Result`, pass one `Usage` object.
 - Building the shared Rust runtime from source now requires Edition 2024.
   The packaged SDKs include the runtime.
+
+[Compare changes](https://github.com/rdlabo-dev/agent-inside/compare/v0.2.0...v0.3.0)
 
 ## 0.2.0
 

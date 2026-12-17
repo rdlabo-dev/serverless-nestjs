@@ -11,7 +11,8 @@ in the app.
 Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64. From the repository root, run
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[mcp]'
 python -I examples/python/shared.py
 ```
 

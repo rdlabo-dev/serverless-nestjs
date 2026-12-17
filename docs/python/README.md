@@ -10,7 +10,8 @@ Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64. If yo
 offline example, you already have the dependencies.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[chat]'
 ```
 
 Save this as `first.py`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`

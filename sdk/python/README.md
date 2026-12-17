@@ -9,7 +9,8 @@ Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64. The w
 the native runtime.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[chat]'
 ```
 
 The `chat` extra includes HTTPX. Omit it for a custom provider.
@@ -37,7 +38,8 @@ for model configuration and approval handling.
 ## Serve reads over MCP
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
+# From the repository root with Rust installed
+python -m pip install './sdk/python[mcp]'
 ```
 
 The [MCP guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/mcp.md)
