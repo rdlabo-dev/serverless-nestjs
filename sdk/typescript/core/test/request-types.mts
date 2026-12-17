@@ -58,7 +58,7 @@ if (!(stock instanceof Response)) {
 import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
 import { tool } from '@agent-inside/core';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
-import { handleAssistant } from '@agent-inside/core/experimental/structured';
+import { handleAssistant } from '../dist/experimental-structured.js';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
 const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), () => ({
   message: '7',
@@ -100,7 +100,7 @@ turn.reply.message.toUpperCase();
 turn.state;
 
 import type { RequestPlan, StructuredAgent, StructuredResult } from '@agent-inside/core/structured';
-import type { AssistantHandlerOptions } from '@agent-inside/core/experimental/structured';
+import type { AssistantHandlerOptions } from '../dist/experimental-structured.js';
 
 type ScreenReply = { message: string; fields: { id: number; value: string }[]; action: number | null };
 const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {

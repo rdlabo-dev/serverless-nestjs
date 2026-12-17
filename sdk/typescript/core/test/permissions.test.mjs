@@ -233,7 +233,7 @@ test('only createAgent accepts an auth policy, including inherited configuration
 test('delivery options cannot silently supply access to structured or screen requests', async () => {
   const { createStructuredAgent } = await import('@agent-inside/core/structured');
   const { bindRequestHandler } = await import('../dist/request/index.js');
-  const { structuredResponse } = await import('@agent-inside/core/experimental/structured');
+  const { structuredResponse } = await import('../dist/experimental-structured.js');
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
   const screen = bindRequestHandler({ schema: z.object({}), tools: () => assert.fail('unexpected preparation') });
   const models = { routine: 's', reasoning: 'm', advanced: 'l' };

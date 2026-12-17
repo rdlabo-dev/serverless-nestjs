@@ -98,9 +98,11 @@ Public
 
 Public
 
+- DecisionProvider
 - DirectProvider
 - ModelCapabilities
 - ProviderOptions
+- StructuredTransport
 - defineProvider
 - openAICompatible
 
@@ -194,24 +196,6 @@ Public
 - workersJev
 - workersProvider
 - workersResponsesRequest
-
-## @agent-inside/core/experimental/structured
-
-Experimental
-
-- AnswerStep
-- AssistantHandlerOptions
-- DialogueMessage
-- JevDecision
-- StructuredPlan
-- StructuredQuery
-- StructuredStep
-- StructuredTransport
-- createStructuredAssistant
-- estimateStructuredTokens
-- groundedTools
-- handleAssistant
-- structuredResponse
 
 ## @agent-inside/core/structured
 
@@ -320,36 +304,6 @@ Public
 - aiSdkUsage
 - createAgent
 - createAgentHandler
-
-## @agent-inside/core/experimental/agent
-
-Experimental
-
-- AiAssistantOptions
-- AssistantInfer
-- AssistantSession
-- AssistantTool
-- AssistantToolSpec
-- Inference
-- Item
-- ModelContext
-- MonthlyAccount
-- RoutingPolicy
-- Sample
-- Session
-- SessionOptions
-- Tier
-- ToolCall
-- Trace
-- TurnOptions
-- TurnTool
-- createJevClassifier
-- createModelAssistant
-- createSessionAssistant
-- openSession
-- readChoice
-- routeModel
-- runTurn
 
 ## @agent-inside/core/openrouter
 
@@ -773,20 +727,6 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
     reply?: never;
 };
 
-// agent/index.d.ts
-export { createModelAssistant } from './model-session.js';
-export type { AiAssistantOptions, AssistantInfer, AssistantSession, AssistantTool, AssistantToolSpec, ModelContext, } from './model-session.js';
-export { runTurn } from '../loop/turn.js';
-export type { Inference, Item, ToolCall, TurnOptions, TurnTool } from '../loop/turn.js';
-export { createAssistant as createSessionAssistant, openSession } from '../conversation/session.js';
-export type { AssistantOptions as SessionOptions, Session } from '../conversation/session.js';
-export { routeModel } from '../routing/route-model.js';
-export type { RoutingPolicy, Tier } from '../routing/route-model.js';
-export { createJevClassifier, readChoice } from '../routing/jev.js';
-export type { Trace } from './turn.js';
-export type { Sample } from '../usage/accounting.js';
-export type { MonthlyAccount } from '../usage/budget.js';
-
 // agent/input.d.ts
 export type InputPart = {
     readonly type: 'text';
@@ -945,19 +885,6 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
     aborted?(): string;
     answer?(value: unknown): string;
 }
-export interface AssistantSession<T extends object> {
-    readonly entries: readonly Entry<T>[];
-    readonly items: readonly Item[];
-    state(): PackedTurns<T>;
-    pack(budget: number): PackedTurns<T>;
-    send(text?: string, options?: {
-        signal?: AbortSignal;
-        maxSteps?: number;
-    }): Promise<string>;
-}
-export declare function createModelAssistant<T extends object>(options: AiAssistantOptions<T>): {
-    open(state?: PackedTurns<T> | readonly Entry<T>[] | undefined): AssistantSession<T>;
-};
 
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
@@ -1075,7 +1002,6 @@ type PresetPlan<P> = Omit<P, 'provider' | 'models'> & {
 };
 export declare function createStructuredAgent(plan: TextPlan | PresetPlan<TextPlan>): StructuredAgent<TextReply>;
 export declare function createStructuredAgent<Reply extends object>(plan: ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>): StructuredAgent<Reply>;
-export declare function structuredResponse<Reply extends object>(question: string, plan: ResponsePlan<Reply>, delivery?: Delivery): Promise<Response>;
 export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & {
     message: string;
 };
@@ -1100,7 +1026,6 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
     };
     configure(input: Input): Promise<Response | RequestPlan<Reply> | TextRequestPlan>;
 }
-export declare function handleAssistant<Input, Reply extends object = object>(request: Request, options: AssistantHandlerOptions<Input, Reply>): Promise<Response>;
 
 // agent/settings.d.ts
 import type { NoTopLevelLimits } from '../usage/invocation.js';
@@ -1205,7 +1130,6 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import { type HostAuthorized, type WithoutRequest } from './admission.js';
 import { type ModelInputBytes } from '../context/live-history.js';
-import type { ThreadProgress } from '../conversation/events.js';
 import { type ModelHistory } from '../routing/outcomes.js';
 import type { StructuredPlan, DialogueMessage } from './structured-plan.js';
 import type { Memory } from '../context/compaction.js';
@@ -1253,11 +1177,6 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
     aborted?(): Reply;
     settle?(usage: TurnUsage): Promise<void>;
 }
-export declare function estimateStructuredTokens(first: StructuredQuery, options: {
-    maxOutputTokens: number;
-    memory?: Memory;
-    maxSteps?: number;
-}): number;
 type PlanBase<Reply, Context extends object> = Omit<Options<Reply, Context>, 'prepare' | 'progress' | 'selected' | 'settle' | 'context' | 'budget' | 'jev' | 'transport'> & (Record<never, never> extends Context ? {
     context?: Context;
 } : {
@@ -1284,31 +1203,6 @@ export type ConnectedPlan<Reply, Context extends object> = PlanBase<Reply, Conte
     provider: StructuredProvider;
     jev?: never;
     transport?: never;
-};
-type Declarative<Reply, Context extends object> = PlanBase<Reply, Context> & Connection;
-export declare function createStructuredAssistant<Reply, Context extends object = Record<never, never>>(input: Options<Reply, Context> | Declarative<Reply, Context> | ConnectedPlan<Reply, Context>): {
-    ask: (message: string, signal?: AbortSignal, emit?: (event: ThreadProgress) => void) => Promise<{
-        denied: boolean;
-        reply: Reply;
-        checkpoint: import("../context/compaction.js").Checkpoint | undefined;
-        usage: TurnUsage;
-        trace: import("../usage/accounting.js").TraceEntry[];
-    } | {
-        maxStepsReached?: boolean | undefined;
-        reply: Reply;
-        checkpoint: import("../context/compaction.js").Checkpoint | undefined;
-        usage: TurnUsage;
-        trace: import("../usage/accounting.js").TraceEntry[];
-        denied?: undefined;
-    } | {
-        budget: import("../transport/wire.js").TokenBudget;
-        maxStepsReached?: boolean | undefined;
-        reply: Reply;
-        checkpoint: import("../context/compaction.js").Checkpoint | undefined;
-        usage: TurnUsage;
-        trace: import("../usage/accounting.js").TraceEntry[];
-        denied?: undefined;
-    }>;
 };
 
 // agent/turn.d.ts
@@ -2112,7 +2006,6 @@ export type StreamEvent<T> = Live | (EventMetadata & {
 
 // conversation/session.d.ts
 import type { Entry, PackedTurns } from '../context/history.js';
-import type { Item, TurnOptions, TurnTool } from '../loop/turn.js';
 export interface AssistantOptions<T extends object, Reply> {
     encode?: {
         user?(text: string): Entry<T> | undefined;
@@ -2125,19 +2018,6 @@ export interface AssistantOptions<T extends object, Reply> {
         measure?(text: string, entry: Entry<T>): number;
     };
 }
-export interface Session<T extends object, Reply> {
-    readonly entries: readonly Entry<T>[];
-    readonly items: readonly Item[];
-    state(): PackedTurns<T>;
-    pack(budget: number): PackedTurns<T>;
-    send<Context, Query extends {
-        tools: readonly TurnTool<Context, Reply>[];
-    }>(text: string | undefined, turn: Omit<TurnOptions<Context, Reply, Query>, 'items'>): Promise<Reply>;
-}
-export declare function openSession<T extends object, Reply>(assistant: AssistantOptions<T, Reply>, state?: PackedTurns<T> | readonly Entry<T>[]): Session<T, Reply>;
-export declare function createAssistant<T extends object, Reply>(options: AssistantOptions<T, Reply>): {
-    open(state?: PackedTurns<T> | readonly Entry<T>[]): Session<T, Reply>;
-};
 
 // conversation/store.d.ts
 import { type BudgetStore, type TokenAllowance } from '../usage/budget.js';
@@ -2220,14 +2100,6 @@ export interface StructuredThread<Reply> {
     handle(request: Request): Promise<Response>;
 }
 
-// experimental-structured.d.ts
-export { createStructuredAssistant, estimateStructuredTokens } from './agent/structured.js';
-export type { StructuredQuery, StructuredStep, StructuredTransport } from './agent/structured.js';
-export type { JevDecision } from './routing/jev.js';
-export type { AnswerStep, StructuredPlan, DialogueMessage } from './agent/structured-plan.js';
-export { handleAssistant, structuredResponse, type AssistantHandlerOptions } from './agent/response.js';
-export { groundedTools } from './tools/grounded.js';
-
 // index.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
@@ -2271,7 +2143,6 @@ export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, Scope
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
 // loop/turn.d.ts
-import type { Inference } from '../providers/contract.js';
 import { type BoundOptions } from '../tools/contract.js';
 import { type ToolCall } from '../tools/arguments.js';
 export type Item = ({
@@ -2299,39 +2170,6 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
     execute(call: ToolCall, context: Context): Promise<unknown>;
     finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
 }
-export interface TurnOptions<Context, Reply, Query extends {
-    tools: readonly TurnTool<Context, Reply>[];
-}> {
-    items?: Item[];
-    onRejected?: (reason: import('../conversation/event-types.js').Rejection) => void;
-    calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
-    maxParallelReads?: number;
-    control?: {
-        readonly stale: boolean;
-        apply(): Promise<void>;
-        seal(): void;
-    };
-    maxSteps: number;
-    query(step: number, items: readonly Item[]): Query;
-    context(query: Query, step: number): Context;
-    infer(query: Query, step: number): Promise<Inference>;
-    usage(tokens: number): void;
-    onTool?(name: string): void;
-    review?(proposal: {
-        calls: ToolCall[];
-    } | {
-        answer: unknown;
-    }, query: Query): Promise<boolean>;
-    unavailable(): Reply;
-    exhausted(): Reply;
-    answer(value: unknown): Reply | Promise<Reply>;
-    aborted?(): Reply;
-    signal?: AbortSignal;
-    dispatch?: 'single' | 'each';
-}
-export declare function runTurn<Context, Reply, Query extends {
-    tools: readonly TurnTool<Context, Reply>[];
-}>(options: TurnOptions<Context, Reply, Query>): Promise<Reply>;
 
 // presentation.d.ts
 import { type SourceDraft } from './presentation/draft.js';
@@ -2793,7 +2631,8 @@ export type SourceCatalog = Readonly<Record<string, {
 }>>;
 
 // provider.d.ts
-import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+import type { DecisionProvider, JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+export type { DecisionProvider, StructuredTransport };
 export interface ModelCapabilities {
     readonly tools: boolean;
     readonly maxOutputTokens: boolean;
@@ -2802,7 +2641,7 @@ export interface ProviderOptions<Id extends string> {
     readonly models: Id | Readonly<Record<Tier, Id>>;
     readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
     readonly generate: StructuredTransport;
-    readonly decide?: JevDecision;
+    readonly decide?: DecisionProvider;
 }
 export interface DirectProvider<Id extends string> {
     readonly models: Readonly<Record<Tier, Id>>;
@@ -2848,7 +2687,7 @@ export declare function aiSdk(model: LanguageModel): {
         reasoning: LanguageModel;
         advanced: LanguageModel;
     };
-    jev: JevDecision;
+    jev: import("../contract.js").DecisionProvider;
 };
 export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
 
@@ -2967,12 +2806,13 @@ export interface DecisionInput {
     state: Record<string, unknown>;
     questions: Record<string, ChoiceQuestion>;
 }
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
+export type DecisionProvider = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
     answers: unknown;
     failure?: FailureReason;
     retryAfterMs?: number;
     model?: string;
 }) | undefined>;
+export type JevDecision = DecisionProvider;
 export type Inference = ModelUsage & ({
     status: 'unavailable';
     reason?: FailureReason;
@@ -3026,7 +2866,7 @@ export declare function openRouterJev(decisions: {
 }, model?: string): JevDecision;
 export declare function openRouterProvider(model: (id: string) => import('ai').LanguageModel, decisions: Parameters<typeof openRouterJev>[0], jevModel?: string): {
     model: (id: string) => import("ai").LanguageModel;
-    jev: JevDecision;
+    jev: import("../contract.js").DecisionProvider;
     models: {
         routine: string;
         reasoning: string;
@@ -3253,12 +3093,6 @@ export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends ob
 
 // routing/jev.d.ts
 import type { ChoiceQuestion, JevDecision, Tier } from '../providers/contract.js';
-export declare function readChoice<K extends string>(answers: unknown, key: string, definition: {
-    criteria: Partial<Record<K, string>>;
-}): {
-    choice: K;
-    confidence: number | undefined;
-} | undefined;
 export declare function createJevClassifier(decide: JevDecision, options?: {
     context?: object;
     questions?: Record<string, ChoiceQuestion>;
@@ -3305,15 +3139,6 @@ export interface RoutingPolicy<Model, Metadata = unknown> {
         metadata?: Metadata;
     } | undefined>;
 }
-export declare function routeModel<Model, Metadata>(policy: RoutingPolicy<Model, Metadata>, question: string, context: {
-    hasPriorContext: boolean;
-    needsReasoning?: boolean;
-}): Promise<{
-    tier: Tier;
-    metadata: Metadata | undefined;
-    tokens: number;
-    modelForAttempt(attempt: number): Model;
-}>;
 
 // schema.d.ts
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
@@ -3648,49 +3473,6 @@ export declare class Evidence<R> {
     } | undefined>;
 }
 export declare function fromEvidence<R extends object>(facts: object, draft: Draft<R>): Evidence<R>;
-
-// tools/grounded.d.ts
-interface NamedTool {
-    name: string;
-    description: string;
-    presentation?: boolean;
-    confirmation?: unknown;
-}
-interface Lookup<T> {
-    key?: string;
-    tools: readonly T[];
-    related?: readonly T[];
-    fallbackReads?: readonly T[];
-    instructions?: string;
-    data?: object;
-}
-export interface GroundedCatalog<T> {
-    tools: readonly T[];
-    directReads: {
-        tools: readonly T[];
-        grouped?: readonly T[];
-        lookupKey?: string;
-        instructions?: (name: string) => string;
-        guidance?: string;
-    };
-    branches?: Record<string, {
-        instructions: string;
-        choices: Record<string, {
-            description: string;
-            tools: readonly T[];
-            instructions?: string;
-            data?: object;
-        }>;
-    }>;
-}
-export declare function groundedTools<T extends NamedTool>(options: {
-    tools: readonly T[];
-    reads: readonly NoInfer<T>[];
-    instructions?: (name: string) => string;
-    lookup?: Lookup<NoInfer<T>>;
-    lookups?: readonly Lookup<NoInfer<T>>[];
-    closing?: readonly NoInfer<T>[];
-}): GroundedCatalog<T>;
 
 // tools/guard.d.ts
 import type { StandardSchemaV1 } from '@standard-schema/spec';

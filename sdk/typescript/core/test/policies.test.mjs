@@ -5,9 +5,9 @@ import test from 'node:test';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
-import { createModelAssistant, runTurn } from '@agent-inside/core/experimental/agent';
+import { createModelAssistant, runTurn } from '../dist/agent/index.js';
 import { createStructuredAgent } from '@agent-inside/core/structured';
-import { handleAssistant } from '@agent-inside/core/experimental/structured';
+import { handleAssistant } from '../dist/experimental-structured.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const unexpected = async () => assert.fail('Unexpected model call');

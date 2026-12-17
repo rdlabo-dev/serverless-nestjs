@@ -530,7 +530,7 @@ test('screen isolation survives a class-based turn and reads the gate only once'
 });
 
 test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
-  const { handleAssistant } = await import('@agent-inside/core/experimental/structured');
+  const { handleAssistant } = await import('../dist/experimental-structured.js');
   const provider = workers();
   const plan = Object.create({ message: 'red', models: provider.models });
   Object.defineProperty(plan, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });

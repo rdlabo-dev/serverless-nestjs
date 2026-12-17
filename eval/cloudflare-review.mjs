@@ -1,4 +1,4 @@
-import { readChoice } from '@agent-inside/core/experimental/agent';
+import { readChoice } from '../sdk/typescript/core/dist/routing/jev.js';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';

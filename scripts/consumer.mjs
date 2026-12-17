@@ -78,11 +78,11 @@ function checkToolContract(cwd, sdk) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/access', '/client', '/provider', '/testing', '/context', '/structured', '/experimental/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/access', '/client', '/provider', '/testing', '/context', '/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context/schema', '/presentation', '/cloudflare',
   ] },
-  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel', '/experimental/agent'] },
+  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
   agent: { entries: ['/openrouter'], packages: ['core'], peers: ['valibot', '@valibot/to-json-schema', 'zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },

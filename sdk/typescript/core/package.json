@@ -53,10 +53,6 @@
       "types": "./dist/providers/cloudflare/binding.d.ts",
       "default": "./dist/providers/cloudflare/binding.js"
     },
-    "./experimental/structured": {
-      "types": "./dist/experimental-structured.d.ts",
-      "default": "./dist/experimental-structured.js"
-    },
     "./structured": {
       "types": "./dist/structured.d.ts",
       "default": "./dist/structured.js"
@@ -72,10 +68,6 @@
     "./ai-sdk": {
       "types": "./dist/ai-sdk.d.ts",
       "default": "./dist/ai-sdk.js"
-    },
-    "./experimental/agent": {
-      "types": "./dist/agent/index.d.ts",
-      "default": "./dist/agent/index.js"
     },
     "./openrouter": {
       "types": "./dist/providers/openrouter/preset.d.ts",

@@ -85,7 +85,7 @@ operation({ kind: ToolKind.Action, description: 'Reserve', inputSchema: base.inp
 // @ts-expect-error The SDK overload must not swallow an approval callback.
 operation({ description: 'Reserve', inputSchema: base.inputSchema, approve: () => false, execute: () => 0 });
 
-import { createModelAssistant } from '@agent-inside/core/experimental/agent';
+import { createModelAssistant } from '../dist/agent/index.js';
 import { createStructuredAgent } from '@agent-inside/core/structured';
 const gatedAction = { ...base, kind: 'action' as const, approve: () => false, execute: () => 1 };
 const sessionOptions = { model: 'example', tools: { reserve: gatedAction } };

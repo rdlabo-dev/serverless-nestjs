@@ -298,17 +298,9 @@ when a callback is provided. Plain conversation factories reject `allow`.
 
 ## Lower-level APIs
 
-| When you need                                         | Entry point                                                |
-| ----------------------------------------------------- | ---------------------------------------------------------- |
-| One fixed model or your own review policy             | `createModelAssistant({ model, tools }).open().send(text)` |
-| Custom classification or inference                    | `createModelAssistant({ routing, tools, infer })`          |
-| Typed replies, terminal tools and custom step queries | `createSessionAssistant` or `runTurn`                      |
-| Zod tool definitions and AI SDK adapters              | `@agent-inside/core/tools` and `@agent-inside/core/ai-sdk` |
-
-Import `createModelAssistant`, `createSessionAssistant` and `runTurn` from `@agent-inside/core/experimental/agent`. The `open` API serializes sends on the same session. Its
-`state()` returns the full packed envelope. It runs Jev review only if
-the host wires a review policy. The low-level `dispatch: 'each'` runs
-the valid subset of a batch and can cause partial execution.
+| When you need                            | Entry point                                               |
+| ---------------------------------------- | --------------------------------------------------------- |
+| Zod tool definitions and AI SDK adapters | `@agent-inside/core/tools` and `@agent-inside/core/ai-sdk` |
 
 ## TypeScript setup
 
@@ -357,9 +349,9 @@ Check the imports you use for additional dependencies.
 
 | Core import | Install alongside Core |
 | --- | --- |
-| Root, `/client`, `/provider`, `/testing`, `/context`, `/structured`, `/experimental/structured` | Nothing |
+| Root, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
 | `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | `zod@^4.5.4` |
-| `/ai-sdk`, `/vercel`, `/experimental/agent` | `ai@^6.0.191` and `zod@^4.5.4` |
+| `/ai-sdk`, `/vercel` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 
 Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.

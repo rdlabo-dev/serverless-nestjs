@@ -1,4 +1,4 @@
-import { readChoice } from '@agent-inside/core/experimental/agent';
+import { readChoice } from '../sdk/typescript/core/dist/routing/jev.js';
 import { modelHistory } from '@agent-inside/core/structured';
 import { aiSdkUsage, createAgent } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
