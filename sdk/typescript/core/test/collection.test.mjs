@@ -64,17 +64,21 @@ test('an ambiguous union cannot strip the target through its first branch', asyn
   assert.equal(await quote.validate({ name: 'quote', args: { change: { guests: 3 } } }), true);
 });
 
-test('a distinct discriminator or scalar type rules out unrelated closed branches', async () => {
-  for (const change of [
-    z.discriminatedUnion('kind', [
-      z.object({ kind: z.enum(['selected', 'current']) }),
-      z.object({ kind: z.literal('other'), booking: z.string() }),
-    ]),
-    z.union([z.object({ kind: z.int() }), z.object({ kind: z.string(), booking: z.string() })]),
-  ]) {
-    const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), input => input);
-    assert.equal(await quote.validate({ name: 'quote', args: { change: { kind: 'other', booking: 'K8' } } }), true);
-  }
+test('an enum discriminator rules out unrelated closed branches', async () => {
+  const change = z.discriminatedUnion('kind', [
+    z.object({ kind: z.enum(['selected', 'current']) }),
+    z.object({ kind: z.literal('other'), booking: z.string() }),
+  ]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), input => input);
+  assert.equal(await quote.validate({ name: 'quote', args: { change: { kind: 'other', booking: 'K8' } } }), true);
+});
+
+test('a coercing union branch cannot silently drop a target', async () => {
+  const change = z.union([z.object({ id: z.coerce.number() }), z.object({ id: z.string(), booking: z.string() })]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: { id: '1', booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.execute(call, {}), undefined);
 });
 
 test('adapter fields preserve closed model inputs and the original MCP view', async () => {

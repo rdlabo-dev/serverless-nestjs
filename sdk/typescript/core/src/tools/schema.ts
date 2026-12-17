@@ -89,8 +89,7 @@ function matchesContainer(branch: unknown, value: object) {
     const item = value[key];
     if (Object.hasOwn(field, 'const')) return field.const === item;
     if (Array.isArray(field.enum)) return field.enum.includes(item);
-    if (typeof field.type !== 'string') return true;
-    if (field.type === 'integer') return Number.isInteger(item);
-    return field.type === (item === null ? 'null' : Array.isArray(item) ? 'array' : typeof item);
+    // A coercing validator may accept a different scalar type.
+    return true;
   });
 }
