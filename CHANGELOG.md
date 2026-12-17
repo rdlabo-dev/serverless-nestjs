@@ -1,28 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
-- **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,
-  `scopeGrant` and `Usage` from `@agent-inside/core`. Structured calls also report
-  incomplete token totals as `null`. The experimental entry points and
-  `/presentation` are removed. See the [import guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md#core-imports).
+### Highlights
 
-- **Breaking change for NestJS apps.** Remove `@agent-inside/nestjs` when
-  upgrading Core. Register your existing agent and MCP server with NestJS
-  providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md#nestjs).
+- **Independent proposal review (`review: 'all' | 'writes' | 'off'`).** Keep full model review by default (`'all'`), or skip reviewer calls on read-only turns (`'writes'`) or all proposals (`'off'`) while preserving classification, constraint routing, validation, human approval, and the serialized response boundary ([#258](https://github.com/rdlabo-dev/agent-inside/pull/258)).
+- **Store conformance checks and copy-paste recipes.** Verify custom `ThreadStore` and `BudgetStore` implementations with `testThreadStore()` and `testBudgetStore()` from `@agent-inside/core/testing` ([#250](https://github.com/rdlabo-dev/agent-inside/pull/250)). Copy tested recipes for PostgreSQL, SQLite, Cloudflare D1, Redis, and a framework-neutral approval UI controller, backed by Bun and Deno CI smoke checks ([#260](https://github.com/rdlabo-dev/agent-inside/pull/260)).
+- **Direct JSON and SSE responses.** Serve HTTP JSON and SSE directly from agent runs without a separate transport wrapper ([#245](https://github.com/rdlabo-dev/agent-inside/pull/245)).
+- **Python MCP reads.** Python can now serve typed reads over MCP Streamable HTTP with the optional `mcp` extra. Use `authorized_tools` to share permission requirements with chat; writes remain in the application approval flow ([#243](https://github.com/rdlabo-dev/agent-inside/pull/243)).
 
-- Python can now serve typed reads over MCP Streamable HTTP with the optional
-  `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
-  Writes remain in the application approval flow.
+### Breaking changes
 
-- All four npm packages require Node.js 22.0.0 or later and target ES2024.
-- Python requires standard CPython 3.12+. Stable ABI wheels target Linux
-  x86_64 and arm64, macOS arm64, and Windows x86_64.
-- Read Python token counts and cost from `result.usage`. For example, replace
-  `result.total_tokens` with `result.usage.total_tokens` and `result.cost` with
-  `result.usage.cost`. When constructing a `Result`, pass one `Usage` object.
-- Building the shared Rust runtime from source now requires Edition 2024.
-  The packaged SDKs include the runtime.
+- **Consolidated TypeScript Core entry points.** Import shared tools, HTTP helpers, errors, `scopeGrant`, and `Usage` from `@agent-inside/core`. Structured calls report incomplete token totals as `null`. The `/http`, `/errors`, `/access`, `/presentation`, and experimental entry points are removed. See the [import guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#core-imports) ([#257](https://github.com/rdlabo-dev/agent-inside/pull/257), [#259](https://github.com/rdlabo-dev/agent-inside/pull/259)).
+- **Removed `@agent-inside/nestjs` package.** Remove `@agent-inside/nestjs` when upgrading Core and register your agent and MCP server with standard NestJS providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#nestjs) ([#256](https://github.com/rdlabo-dev/agent-inside/pull/256)).
+- **Unified Python `Usage`.** Read Python token counts and cost from `result.usage` (replace `result.total_tokens` with `result.usage.total_tokens` and `result.cost` with `result.usage.cost`). When constructing a `Result`, pass one `Usage` object ([#238](https://github.com/rdlabo-dev/agent-inside/pull/238)).
+- **Stricter tool input validation.** Undeclared model fields are rejected before parsing tool inputs ([#247](https://github.com/rdlabo-dev/agent-inside/pull/247)).
+
+### Installation and runtime
+
+- All four npm packages (`@agent-inside/core`, `@agent-inside/mcp`, `@agent-inside/auth`, `@agent-inside/otel`) require Node.js 22.0.0 or later and target ES2024, with CI smoke checks on Bun and Deno.
+- Python requires standard CPython 3.12+. Stable ABI (`abi3-py312`) wheels target Linux x86_64 and arm64, macOS arm64, and Windows x86_64.
+- Building the shared Rust runtime from source requires Edition 2024. The packaged SDKs include the prebuilt runtime.
+
+[Compare v0.2.0 and v0.3.0](https://github.com/rdlabo-dev/agent-inside/compare/v0.2.0...v0.3.0)
 
 ## 0.2.0
 
