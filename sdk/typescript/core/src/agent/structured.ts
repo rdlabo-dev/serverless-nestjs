@@ -24,7 +24,7 @@ import { preparePlan } from './structured-plan.js';
 import type { StructuredPlan, AnswerStep, DialogueMessage } from './structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
-import { decisions } from '../loop/decisions.js';
+import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import { routeForTurn } from '../routing/route-model.js';
@@ -83,6 +83,8 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   maxSteps?: number;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
+  /** Review policy: `'all'` (default) reviews reads, writes and answers; `'writes'` reviews write/action proposals only; `'off'` skips LLM review. */
+  review?: ReviewMode;
   /** Raise the minimum tier to reasoning when this returns true. */
   reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
   budget?: never;
@@ -213,6 +215,7 @@ export function structuredRuntime<Reply, Context extends object>(
     config = input;
   }
   checkBudget(config.budget, 'response');
+  const reviewMode = checkReviewMode(config.review);
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   if (config.prepare && config.budget) throw new TypeError('Use tools and routes with budget instead of prepare');
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
@@ -235,7 +238,7 @@ export function structuredRuntime<Reply, Context extends object>(
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(question, { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
+      } = decisions(question, { ...config, review: reviewMode, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);
@@ -276,6 +279,9 @@ export function structuredRuntime<Reply, Context extends object>(
         signal,
         invocation?.maxOutputTokens,
         observation.maxParallelReads,
+        reviewMode !== 'all' && !output && observation.canStreamDelta
+          ? (text) => observation.delta(text)
+          : undefined,
       );
       const unavailable = () => {
         observation.failure = 'unavailable';
@@ -299,10 +305,18 @@ export function structuredRuntime<Reply, Context extends object>(
         checkpoint = await advance(options.memory, signal, inference.summarize);
         if (signal?.aborted) return aborted();
         if (!ledger.canStart()) return exhausted();
-        // Skip only a built-in difficulty prediction with no observable routing choice.
+        // Skip only a built-in difficulty prediction with no observable routing choice,
+        // or when review mode opts out of classification.
         const singleModel = new Set(Object.values(options.models)).size === 1;
-        const skipClassification = prepared?.automatic && singleModel && !config.classification &&
-          !Object.keys(classification.options.questions).length;
+        const skipClassification =
+          reviewMode === 'off' ||
+          (reviewMode === 'writes' &&
+            singleModel &&
+            !config.classification &&
+            !('branches' in config && config.branches) &&
+            !constraint) ||
+          (prepared?.automatic && singleModel && !config.classification &&
+            !Object.keys(classification.options.questions).length);
         const route = await routeForTurn(
           progress.core,
           {

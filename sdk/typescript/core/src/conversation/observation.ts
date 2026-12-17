@@ -10,6 +10,7 @@ import type { Tier } from '../routing/route-model.js';
 import { toolOutcomes, type ToolCall } from '../tools/arguments.js';
 
 import type { EventBody, EventMetadata, Observer, ProgressEvent, StageStatus, Step, ToolStatus, TraceTiming } from './event-types.js';
+import type { ThreadProgress } from './events.js';
 function clock() {
   const start = performance.now();
   return () => Math.max(0, performance.now() - start);
@@ -72,10 +73,27 @@ export class Observation {
   maxStepsReached = false;
   constructor(
     private readonly observer?: Observer,
-    private readonly stream?: (event: ProgressEvent & EventMetadata) => void,
+    private readonly stream?: (event: ThreadProgress) => void,
     readonly owner?: Observation,
   ) {
     this.admitTool = owner?.admitTool;
+  }
+  get canStreamDelta() {
+    return this.stream !== undefined;
+  }
+  delta(text: string) {
+    if (!text || !this.stream) return;
+    this.stream(
+      Object.freeze({
+        type: 'text.delta' as const,
+        text,
+        runId: this.runId,
+        rootRunId: this.owner?.runId ?? this.runId,
+        ...(this.owner && { parentRunId: this.owner.runId }),
+        sequence: ++this.eventSequence,
+        timestamp: Date.now(),
+      }),
+    );
   }
   notify<T extends EventBody>(event: T): T & EventMetadata {
     const stamped = {

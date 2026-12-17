@@ -15,6 +15,14 @@ import type { JevDecision } from '../routing/jev.js';
 import { usageLedger } from '../usage/accounting.js';
 import type { Rates, Sample } from '../usage/accounting.js';
 
+export type ReviewMode = 'all' | 'writes' | 'off';
+
+export function checkReviewMode(mode: unknown): ReviewMode {
+  if (mode === undefined) return 'all';
+  if (mode === 'all' || mode === 'writes' || mode === 'off') return mode;
+  throw new TypeError('Invalid review mode: ' + String(mode));
+}
+
 export function decisions(
   question: string,
   options: {
@@ -22,6 +30,7 @@ export function decisions(
     mediaReview?: { decide: JevDecision; parts: readonly import('../agent/input.js').InputPart[] };
     jev: JevDecision;
     reviewDecision?: JevDecision;
+    review?: ReviewMode;
     rates?: Rates;
     maxTurnTokens?: number;
   },
@@ -29,6 +38,7 @@ export function decisions(
   turnSignal?: AbortSignal,
   output?: import('../agent/output.js').OutputContract,
 ) {
+  const reviewMode = checkReviewMode(options.review);
   const ledger = usageLedger(options.rates, options.maxTurnTokens, observation);
   function decision(stage: 'classify' | 'review', decide = options.jev): JevDecision {
     return async (input) => {
@@ -164,6 +174,11 @@ export function decisions(
               ? args.message
               : undefined;
         if (!(await output.validate(candidate))) return progress.record('retry', call);
+      }
+      if (reviewMode === 'off' || (reviewMode === 'writes' && (kind !== 'operation' || !!readSchema))) {
+        if (observation?.control?.stale) return false;
+        if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
+        return progress.record('accept', call, !!readSchema, kind === 'operation');
       }
       const review = reviewQuestion(kind, !!readSchema);
       if (options.mediaReview) {

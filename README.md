@@ -153,7 +153,7 @@ app = create_mcp_server(
 | Built-in TypeScript features | [AI SDK 6](https://vercel.com/blog/ai-sdk-6) | [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) | Agent Inside |
 | --- | :---: | :---: | :---: |
 | Agent execution loop | ✅ |  | ✅ |
-| Stream answer text as it’s generated | ✅ |  |  |
+| Stream answer text as it’s generated | ✅ |  | ✅ |
 | MCP client | ✅ | ✅ |  |
 | MCP server |  | ✅ | ✅ |
 | Human approval in chat | ✅ |  | ✅ |
@@ -163,7 +163,8 @@ app = create_mcp_server(
 | Fresh approval when a preview changes |  |  | ✅ |
 
 In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`
-streams progress over SSE. The answer arrives after review.
+streams progress over SSE, and streams `delta` text chunks as they are generated when
+`review` is `'writes'` or `'off'` (under the default `review: 'all'`, the answer arrives after review).
 
 Agent Inside follows the MCP specifications for [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 and [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).

@@ -1,6 +1,6 @@
 import { modelUsage } from '../contract.js';
 import { unsupported } from './media.js';
-import { generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import { generateText, streamText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { aiSdkUsage, fromAiSdkResult } from './messages.js';
 import { requestFailed } from '../failure.js';
 import type { usageLedger } from '../../usage/accounting.js';
@@ -16,6 +16,7 @@ export function sdkInference(options: {
   routine: LanguageModel;
   hasAttachments: boolean;
   maxOutputTokens?: number;
+  onDelta?: (text: string) => void;
   signal?: AbortSignal;
 }) {
   const { ledger, generation, live, limits, signal } = options;
@@ -28,7 +29,9 @@ export function sdkInference(options: {
   function record(
     stage: 'generate' | 'compact',
     model: LanguageModel,
-    result: Awaited<ReturnType<typeof generateText>>,
+    result: Pick<Awaited<ReturnType<typeof generateText>>, 'totalUsage' | 'providerMetadata'> & {
+      usage?: { raw?: unknown };
+    },
   ) {
     const usage = aiSdkUsage(model, result);
     ledger.add({ stage, ...usage }, signal?.aborted ? 'cancelled' : undefined);
@@ -50,6 +53,39 @@ export function sdkInference(options: {
       (model.provider === 'openai.responses' || model.provider === 'openai.chat') &&
       replaySafe && Object.keys(advertised).length > 0 && (ledger.observation.maxParallelReads ?? 1) === 1;
     return generation.run({ model: modelId, messages, system: instructions, replaySafe }, async () => {
+      if (options.onDelta && !required && (typeof model === 'string' || typeof model.doStream === 'function')) {
+        const streamed = streamText({
+          model,
+          system: instructions,
+          messages: messages.slice(),
+          tools: advertised,
+          ...(singleCall && { providerOptions: { openai: { parallelToolCalls: false } } }),
+          abortSignal: signal,
+          maxOutputTokens: options.maxOutputTokens,
+          maxRetries: 0,
+        });
+        try {
+          for await (const chunk of streamed.textStream) {
+            if (chunk) options.onDelta(chunk);
+          }
+          const [totalUsage, usage, providerMetadata, warnings] = await Promise.all([
+            streamed.totalUsage,
+            streamed.usage,
+            streamed.providerMetadata,
+            streamed.warnings,
+          ]);
+          const result = { totalUsage, usage, providerMetadata };
+          if (options.hasAttachments && warnings?.some(unsupported)) {
+            const u = aiSdkUsage(model, result);
+            ledger.add({ stage: 'generate', ...u }, signal?.aborted ? 'cancelled' : 'failed');
+            return { status: 'unavailable' as const, tokens: u.tokens };
+          }
+          const tokens = record('generate', model, result);
+          return { ...(await fromAiSdkResult(streamed)), tokens };
+        } catch (error) {
+          return failed('generate', modelId)(error);
+        }
+      }
       const result = await generateText({
         model,
         system: instructions,

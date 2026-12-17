@@ -78,11 +78,12 @@ export function controlled(start: (emit: (event: StreamSignal) => void, control:
     },
   };
   function toResponse(options?: { serialize: (output: unknown) => unknown }) {
-    return streamResponse(async (signal, progress) => {
+    return streamResponse(async (signal, progress, delta) => {
       signal.addEventListener('abort', control.cancel, { once: true });
       for await (const event of events) {
         if (event.type === 'stage.started') await progress(event.stage);
         if (event.type === 'tool.started') await progress('tool');
+        if (event.type === 'text.delta') await delta(event.text);
       }
       const turn = await run.result;
       const respond: (projection?: typeof options) => Response = turn.toResponse;

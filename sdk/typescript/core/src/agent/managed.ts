@@ -31,7 +31,7 @@ import { createJevClassifier, jevMessage } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import { optionalPrice } from '../usage/cost.js';
-import { decisions } from '../loop/decisions.js';
+import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { applyGrant, withSettlement } from '../usage/settlement.js';
 import type { Rates } from '../usage/accounting.js';
 
@@ -77,6 +77,8 @@ export interface ManagedOptions
   compaction?: CompactionOptions;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
+  /** Review policy: `'all'` (default) reviews reads, writes and answers; `'writes'` reviews write/action proposals only; `'off'` skips LLM review. */
+  review?: ReviewMode;
   /** Raise the minimum tier to reasoning when this returns true. */
   reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
 }
@@ -130,6 +132,11 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (typeof model === 'string' ? !model.trim() : typeof model?.doGenerate !== 'function')
       throw new TypeError('Missing or invalid model for ' + tier);
   }
+  const reviewMode = checkReviewMode(options.review);
+  const singleModel = new Set(
+    Object.values(models).map((m) => (typeof m === 'string' ? m : m.modelId)),
+  ).size === 1;
+  const skipClassification = reviewMode === 'off' || (reviewMode === 'writes' && singleModel);
   const history = options.modelHistory ?? options.storage?.modelHistory;
   if (options.sdkTools !== undefined)
     throw new TypeError('Register all tools in the tools map with tool()');
@@ -181,6 +188,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         jev: options.jev.bind(options),
         hasAttachments: !!thread?.media,
         mediaReview: decide && thread?.media ? { decide, parts: thread.media.parts } : undefined,
+        review: reviewMode,
         rates,
         maxTurnTokens,
       },
@@ -239,6 +247,10 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           limits,
           routine: models.routine,
           maxOutputTokens: invocation?.maxOutputTokens,
+          onDelta:
+            reviewMode !== 'all' && !thread?.output && ledger.observation.canStreamDelta
+              ? (text) => ledger.observation.delta(text)
+              : undefined,
           signal,
         });
 
@@ -263,13 +275,17 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               rates,
               onRoute: ledger.route,
               reasoningSignal: options.reasoningSignal,
-              async classify(question, prior) {
-                const result = await decide(question, prior);
-                const { control, journal } = ledger.observation;
-                if (!thread?.media && !journal?.restored.length && !control?.instructions.length)
-                  progress.selectRead(result?.metadata.read);
-                return result;
-              },
+              ...(skipClassification
+                ? {}
+                : {
+                    async classify(question, prior) {
+                      const result = await decide(question, prior);
+                      const { control, journal } = ledger.observation;
+                      if (!thread?.media && !journal?.restored.length && !control?.instructions.length)
+                        progress.selectRead(result?.metadata.read);
+                      return result;
+                    },
+                  }),
             },
             maxSteps,
             // The SDK sends system guidance separately from the message history.

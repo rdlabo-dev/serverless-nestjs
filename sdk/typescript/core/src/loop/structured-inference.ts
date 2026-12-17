@@ -16,13 +16,19 @@ export function structuredInference(
   signal?: AbortSignal,
   maxOutputTokens?: number,
   maxParallelReads = 1,
+  onDelta?: (text: string) => void,
 ) {
   async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
     let result: Awaited<ReturnType<StructuredTransport>>;
     try {
       const [query, selected] = args;
       result = await transport(
-        { ...query, ...(signal && { signal }), ...(maxOutputTokens !== undefined && { maxOutputTokens }) },
+        {
+          ...query,
+          ...(signal && { signal }),
+          ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+          ...(stage === 'generate' && onDelta && { onDelta }),
+        },
         selected,
       );
     } catch (error) {

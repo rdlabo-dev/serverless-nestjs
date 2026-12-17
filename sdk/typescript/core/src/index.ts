@@ -8,6 +8,7 @@ export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/event-types.js';
 export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
+export type { ReviewMode } from './loop/decisions.js';
 export type { AgentAuth } from './agent/authorization.js';
 export type {
   Agent,

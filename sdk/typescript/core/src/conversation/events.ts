@@ -1,7 +1,7 @@
 import type { AgentEvent, EventMetadata, ProgressEvent } from './event-types.js';
 
 /** Live progress within a turn. */
-export type ThreadProgress = ProgressEvent & EventMetadata;
+export type ThreadProgress = (ProgressEvent | Readonly<{ type: 'text.delta'; text: string }>) & EventMetadata;
 
 // Consumption is optional. Work starts immediately, in submission order.
 // Events carry no tool arguments, private observations or unreviewed drafts.

@@ -8,6 +8,7 @@ export const sharedSettings = [
   'rates',
   'compaction',
   'maxSteps',
+  'review',
   'modelHistory',
   'reasoningSignal',
   'maxTurnTokens',

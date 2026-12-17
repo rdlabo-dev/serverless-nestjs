@@ -13,6 +13,7 @@ export function isEventStream(contentType: string | null): boolean {
   return contentType?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream';
 }
 type Progress = (stage: string, detail?: string) => void;
+type Delta = (text: string) => void;
 
 export class AgentClientError extends Error {
   static fromResponse(status: number, body: unknown): AgentClientError {
@@ -59,17 +60,22 @@ interface Decoder<R> {
   finish(json?: string): Promise<R>;
 }
 
-type DecoderOptions = { onProgress?: Progress; replySchema?: StandardSchemaV1<unknown, unknown> };
-export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientResult>;
+type DecoderOptions = { onProgress?: Progress; onDelta?: Delta; replySchema?: StandardSchemaV1<unknown, unknown> };
+export function createReplyDecoder(options?: {
+  onProgress?: Progress;
+  onDelta?: Delta;
+  replySchema?: never;
+}): Decoder<ClientResult>;
 export function createReplyDecoder<R>(options: {
   onProgress?: Progress;
+  onDelta?: Delta;
   replySchema: ReplySchema<R>;
 }): Decoder<ClientResult<R>>;
 export function createReplyDecoder(options?: DecoderOptions) {
   return decoderFor(options);
 }
 
-function decoderFor({ onProgress: progress, replySchema }: DecoderOptions = {}) {
+function decoderFor({ onProgress: progress, onDelta: delta, replySchema }: DecoderOptions = {}) {
   let reply: object | undefined;
   function accept(value: unknown) {
     if (reply || !value || typeof value !== 'object' || Array.isArray(value)) throw failure(502, undefined);
@@ -85,6 +91,11 @@ function decoderFor({ onProgress: progress, replySchema }: DecoderOptions = {}) 
         const detail = 'detail' in value ? value.detail : undefined;
         if (detail !== undefined && typeof detail !== 'string') throw failure(502, undefined);
         progress?.(value.stage, detail);
+      } else if (event === 'delta') {
+        const value = parse(data);
+        if (!value || typeof value !== 'object' || !('text' in value) || typeof value.text !== 'string')
+          throw failure(502, undefined);
+        delta?.(value.text);
       } else if (event === 'reply') accept(parse(data));
       else if (event === 'error') {
         const error = parse(data);
@@ -149,7 +160,7 @@ interface ClientOptions {
     ): { body: object; transcript?: Transcript } | Promise<{ body: object; transcript?: Transcript }>;
   };
 }
-type SendOptions = { context?: object; onProgress?: Progress; signal?: AbortSignal };
+type SendOptions = { context?: object; onProgress?: Progress; onDelta?: Delta; signal?: AbortSignal };
 export interface AgentClient<R = ClientResult> {
   send(message: AgentInput, options?: SendOptions): Promise<R>;
 }
@@ -161,7 +172,7 @@ export function createAgentClient(options: ClientOptions & { replySchema?: Stand
   return {
     async send(
       input: AgentInput,
-      { context = {}, onProgress, signal }: SendOptions = {},
+      { context = {}, onProgress, onDelta, signal }: SendOptions = {},
     ): Promise<ClientResult<unknown>> {
       const headers = new Headers(options.headers);
       headers.set('Accept', agentAccept);
@@ -177,7 +188,7 @@ export function createAgentClient(options: ClientOptions & { replySchema?: Stand
         signal,
       });
       if (!response.ok) throw failure(response.status, await response.json().catch(() => undefined));
-      const decoder = decoderFor({ onProgress, replySchema: options.replySchema });
+      const decoder = decoderFor({ onProgress, onDelta, replySchema: options.replySchema });
       let json: string | undefined;
       if (isEventStream(response.headers.get('content-type'))) {
         if (!response.body) throw failure(502, undefined);

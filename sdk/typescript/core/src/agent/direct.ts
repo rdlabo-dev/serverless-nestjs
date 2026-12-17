@@ -1,4 +1,5 @@
 import { sharedSettings } from './settings.js';
+import { checkReviewMode } from '../loop/decisions.js';
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot } from '../context/conversation.js';
 
@@ -47,6 +48,7 @@ export function directAssistant(options: DirectAssistantOptions, reviewer?: Stru
   for (const [key, value] of Object.entries(plan)) {
     if (value !== undefined && !supported.has(key)) throw new TypeError('Unsupported direct assistant option: ' + key);
   }
+  checkReviewMode(plan.review);
   const catalog = toolEntries(tools === undefined ? {} : tools).map(({ entry, operation }) => {
     const definition = operation ?? entry;
     if (!('parameters' in definition) || 'inputSchema' in definition)

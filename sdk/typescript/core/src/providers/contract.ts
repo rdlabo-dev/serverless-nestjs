@@ -83,6 +83,12 @@ export interface StructuredQuery {
 }
 
 export type StructuredTransport = (
-  query: StructuredQuery & { model: string; signal?: AbortSignal; maxOutputTokens?: number; maxParallelReads?: number },
+  query: StructuredQuery & {
+    model: string;
+    signal?: AbortSignal;
+    maxOutputTokens?: number;
+    maxParallelReads?: number;
+    onDelta?: (text: string) => void;
+  },
   selected?: (name: string) => Promise<void>,
 ) => Promise<Inference>;
