@@ -191,10 +191,10 @@ schemas can require explicit values where MCP clients may rely on defaults.
 
 For model calls, a plain `z.object()` rejects undeclared fields
 before Zod can strip them, including fields on nested objects and array
-items. Use a discriminator when union branches accept overlapping inputs.
-A call is rejected if a candidate branch could discard a field. Different
-scalar types alone cannot disambiguate branches because validators may
-coerce values. Prefer literal or enum tags. Use
+items. Use `z.discriminatedUnion()` with a literal or enum tag for overlapping
+object variants. In a regular `z.union()`, a validator can coerce or replace
+even a literal value. A call is rejected if a candidate branch could discard
+a supplied field. Use
 `z.looseObject()` or `.catchall()` for intentionally open objects.
 
 Adapter authors

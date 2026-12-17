@@ -58,8 +58,9 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
       if (check(target, value, new Set(refs).add(ref))) return true;
     }
     if (Array.isArray(schema.allOf) && schema.allOf.some(branch => check(branch, value, refs))) return true;
-    for (const variants of [schema.anyOf, schema.oneOf]) {
-      if (Array.isArray(variants) && variants.some(branch => matchesContainer(branch, value) && check(branch, value, refs)))
+    for (const key of ['anyOf', 'oneOf']) {
+      const variants = schema[key];
+      if (Array.isArray(variants) && variants.some(branch => matchesContainer(branch, value, key === 'oneOf') && check(branch, value, refs)))
         return true;
     }
     if (Array.isArray(value)) {
@@ -78,7 +79,7 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
 
 // A parser can choose the first matching branch and strip fields from another.
 // Require unambiguous keys across candidate branches, including nullable objects.
-function matchesContainer(branch: unknown, value: object) {
+function matchesContainer(branch: unknown, value: object, exclusive: boolean) {
   if (!record(branch)) return branch !== false;
   if (typeof branch.type === 'string' && branch.type !== (Array.isArray(value) ? 'array' : 'object')) return false;
   if (!record(value) || !record(branch.properties)) return true;
@@ -86,10 +87,11 @@ function matchesContainer(branch: unknown, value: object) {
   return Object.entries(branch.properties).every(([key, field]) => {
     if (!record(field)) return true;
     if (!Object.hasOwn(value, key)) return !required.includes(key) || Object.hasOwn(field, 'default');
+    // Ordinary unions may coerce or replace a literal before selecting a branch.
+    if (!exclusive) return true;
     const item = value[key];
     if (Object.hasOwn(field, 'const')) return field.const === item;
     if (Array.isArray(field.enum)) return field.enum.includes(item);
-    // A coercing validator may accept a different scalar type.
     return true;
   });
 }

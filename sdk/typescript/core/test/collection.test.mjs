@@ -81,6 +81,19 @@ test('a coercing union branch cannot silently drop a target', async () => {
   assert.equal(await quote.execute(call, {}), undefined);
 });
 
+test('a regular union may rewrite literal fields before choosing a branch', async () => {
+  for (const kind of [z.literal('one').catch('one'), z.preprocess(() => 'one', z.literal('one'))]) {
+    const change = z.union([
+      z.object({ kind, guests: z.int() }),
+      z.object({ kind: z.literal('two'), guests: z.int(), booking: z.string() }),
+    ]);
+    const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+    const call = { name: 'quote', args: { change: { kind: 'two', guests: 3, booking: 'K8' } } };
+    assert.equal(await quote.validate(call), false);
+    assert.equal(await quote.execute(call, {}), undefined);
+  }
+});
+
 test('adapter fields preserve closed model inputs and the original MCP view', async () => {
   const schema = z.object({ change: z.object({ guests: z.int() }) }).transform(input => input);
   const guarded = extendInput(schema, { scope: z.object({ shop: z.string() }) }, 'guard');
