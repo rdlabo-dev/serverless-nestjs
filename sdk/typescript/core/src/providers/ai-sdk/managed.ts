@@ -131,16 +131,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   checkReviewMode(options.review);
   checkBudget(options.budget, 'turn');
   const { catalog, hosted, names } = registerTools(options.tools);
-  const defaultQuestion = lookupQuestion(catalog.filter(isRead));
-  const hasHostedTools = Object.keys(hosted).length > 0;
-  const hasTools = catalog.length > 0 || hasHostedTools;
-  // Allow four linked reads and a final answer without overriding explicit limits.
-  const readSteps = !hasHostedTools && catalog.length && catalog.every(isRead) && !defaultQuestion
-    ? defaultReadSteps : undefined;
-  const guidance = [languageInstructions, hasTools && evidenceInstructions, options.instructions]
-    .filter(Boolean)
-    .join(' ');
-
   const compaction = compactionThresholds(options.compaction);
   const limits = inputLimits(options.modelInputBytes);
   const outputBytes = options.maxToolOutputBytes === undefined ? undefined : outputLimit(options.maxToolOutputBytes);
@@ -163,6 +153,18 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
 
     const allowance = thread?.allowance ?? defaultAllowance;
     const invocation = thread?.limits;
+    const allowed = thread?.allowedTools;
+    const active = allowed ? catalog.filter(t => allowed.includes(t.name)) : catalog;
+    const activeHosted = allowed
+      ? Object.fromEntries(Object.entries(hosted).filter(([name]) => allowed.includes(name)))
+      : hosted;
+    const hasHosted = Object.keys(activeHosted).length > 0;
+    const reads = active.filter(isRead);
+    const readQuestion = lookupQuestion(reads, !hasHosted && reads.length === active.length);
+    const readSteps = reads.length && !readQuestion ? defaultReadSteps : undefined;
+    const guidance = [languageInstructions, (active.length || hasHosted) && evidenceInstructions, options.instructions]
+      .filter(Boolean)
+      .join(' ');
     const configured = options.maxSteps ?? (invocation?.maxSteps === undefined ? readSteps : undefined);
     const { steps: maxSteps, generations } = turnLimits('managed', configured, invocation?.maxSteps);
     const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, options.maxTurnTokens, allowance?.maxTurnTokens);
@@ -204,14 +206,6 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         }
         const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state, count, contextBytes, compaction);
         let checkpoint = memory.checkpoint;
-        const allowed = thread?.allowedTools;
-        const active = allowed ? catalog.filter((tool) => allowed.includes(tool.name)) : catalog;
-        const readQuestion = allowed ? lookupQuestion(active.filter(isRead)) : defaultQuestion;
-        let activeHosted = hosted;
-        if (allowed && hasHostedTools) {
-          activeHosted = Object.create(null);
-          for (const name of allowed) if (Object.hasOwn(hosted, name)) activeHosted[name] = hosted[name];
-        }
         const selection = managedTools(active, progress, review, ledger.observation.requireApproval, invocation?.maxParallelReads);
         const decide = createJevClassifier(classify, {
           ...(readQuestion && { questions: { read: readQuestion }, minimumConfidence: { read: routingConfidence.read } }),

@@ -168,6 +168,7 @@ export function modelAssistant<T extends object>(
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');
   const { sdkTools, turnTools: rawTools, projections } = normalizeTools(options.tools, options.hosted);
+  const reads = options.tools.every(isRead) && !Object.keys(options.hosted ?? {}).length ? options.tools : undefined;
   return {
     open(state?: PackedTurns<T> | readonly Entry<T>[]): AssistantSession<T> {
       let session: Session<T, string>;
@@ -307,9 +308,8 @@ export function modelAssistant<T extends object>(
                 }
                 if (control) messages.push(...control.instructions);
                 offered = sdkTools;
-                if (progress?.selection.all && !progress.repair &&
+                if (reads && progress?.selection.all && !progress.repair &&
                     !control?.instructions.length && !observation?.journal?.restored.length) {
-                  const reads = options.tools.filter(isRead);
                   if (!step) {
                     const entries = Object.entries(sdkTools);
                     const ordered = orderReads(progress.core, reads, observation?.visibleFields, entries, t => t[0]);

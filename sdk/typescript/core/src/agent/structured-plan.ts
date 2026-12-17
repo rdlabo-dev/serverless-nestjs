@@ -75,7 +75,8 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
   const names = new Set(candidates.map((t) => t.name));
   const authorized = new Set<object>([...candidates, ...(reads?.grouped ?? [])]);
   if (candidates.length && plan.required) throw new TypeError('Choose directReads or a required tool');
-  const readQuestion = lookupQuestion(candidates, reads?.guidance);
+  const readOnly = !plan.branches && !plan.routes && plan.tools.every(t => authorized.has(t) || replyKind(t));
+  const readQuestion = lookupQuestion(candidates, readOnly, reads?.guidance);
   const direct = candidates.map((tool) => ({
     when: { read: tool.name },
     tools: [tool],

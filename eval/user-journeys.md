@@ -423,3 +423,9 @@ Keep every authorized alternative available for corrections and explicit
 IDs in the question. A private context key, a mismatched type or a prior
 turn must not change the starting point. Do not infer a selected store
 from a list or dispatch a read because of its position.
+
+## Linked reads preserve execution boundaries
+
+Asking to list groups while explicitly refusing removal must keep a
+classified read isolated even if generation and review would accept a
+write. Adding a disabled producer must not extend a turn's step budget.

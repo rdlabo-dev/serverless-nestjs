@@ -585,7 +585,8 @@ lookups while the next read is available. No priority or route is required.
 The hint uses matching scalar names and types on simple reads with zero
 inputs or one required input. It never fills arguments, authorizes a call
 or chooses between rows. New turns start with the usual authorized catalog.
-When reads are linked, the classifier does not force a single first lookup.
+For a read-only set with links, the classifier leaves the first lookup
+open. Mixed sets keep the usual classification and offer rules.
 On the first generation, reads that can consume a matching top-level
 field in the existing public `ephemeral` data come first, followed by
 independent reads and then reads with missing prerequisites. For example,

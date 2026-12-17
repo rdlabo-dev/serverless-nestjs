@@ -57,6 +57,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     const facts = options.observation.journal?.restored;
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
     const unrestricted = !required && !repair && progress.selection.all && !facts?.length &&
+      tools.every(t => lookup in t || replyKind(t)) &&
       !options.observation.control?.instructions.length;
     if (!step && unrestricted)
       tools = orderReads(progress.core, reviewReads, options.observation.visibleFields, tools, t => t.name);

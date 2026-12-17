@@ -129,3 +129,36 @@ test('a store ID connects sibling reads but cannot override the host scope', asy
     assert.equal(turn.calls.some(c => c.name === 'listSales'), variant === 'C');
   }
 });
+
+for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' preserves classified reads alongside writes', async () => {
+  let writes = 0, reads = 0;
+  const provider = replay({ read: ({ questions }) => questions.read ? 'groups' : 'other',
+    next({ tools }) {
+      if (reads) return { text: 'G' };
+      return { name: tools.some(t => t.name === 'remove') ? 'remove' : 'groups', args: {} };
+    },
+  }, direct);
+  const tools = {
+    groups: tool({ kind: 'read', description: 'List groups', inputSchema: z.strictObject({}),
+      outputSchema: z.object({ groupId: z.string() }), execute() { reads++; return { groupId: 'G' }; } }),
+    stores: tool({ kind: 'read', description: 'List stores', inputSchema: z.strictObject({ groupId: z.string() }),
+      execute: () => [] }),
+    remove: tool({ kind: 'action', approval: 'not_required', description: 'Remove group',
+      inputSchema: z.strictObject({}), execute() { writes++; return 'Removed'; } }),
+  };
+  await createAgent({ model: direct ? provider : aiSdk(provider), tools }).run('List groups. Do not remove anything.');
+  assert.deepEqual({ writes, reads }, { writes: 0, reads: 1 });
+});
+
+test('a hidden producer cannot increase the SDK generation budget', async () => {
+  let count = 0;
+  const provider = replay({ next: () => ++count <= 4 ? { name: 'record', args: { value: String(count) } } : { text: 'done' } }, false);
+  const tools = {
+    hidden: tool({ kind: 'read', enabled: false, description: 'Hidden', inputSchema: z.strictObject({}),
+      outputSchema: z.object({ value: z.string() }), execute: () => assert.fail() }),
+    record: tool({ kind: 'read', description: 'Get record', inputSchema: z.strictObject({ value: z.string() }),
+      execute: ({ value }) => ({ value }) }),
+  };
+  await createAgent({ model: aiSdk(provider), tools }).run('Read records');
+  assert.equal(count, 4);
+});
