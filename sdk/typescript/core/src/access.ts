@@ -1,6 +1,9 @@
 import { runtime } from './wasm.js';
 
-/** Decide against one verified snapshot. Names and credential data stay in the host. */
+/**
+ * Decide against one verified snapshot. Names and credential data stay in the host.
+ * @deprecated Internal helper scheduled for removal in v1.0.
+ */
 export function scopeGrant(input: {
   current: readonly string[];
   scopes: readonly string[];

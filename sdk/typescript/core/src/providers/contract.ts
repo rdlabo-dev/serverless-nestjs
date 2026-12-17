@@ -42,7 +42,8 @@ export interface DecisionInput {
   questions: Record<string, ChoiceQuestion>;
 }
 
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<
+/** Classification and review decision callback for a provider. */
+export type DecisionProvider = (input: DecisionInput, signal?: AbortSignal) => Promise<
   | (ModelUsage & {
       answers: unknown;
       failure?: FailureReason;
@@ -51,6 +52,9 @@ export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promis
     })
   | undefined
 >;
+
+/** @deprecated Use `DecisionProvider`. */
+export type JevDecision = DecisionProvider;
 
 // One inference step. Tokens are charged for every status.
 // - 'calls': dispatch each offered call in order; an empty list just means

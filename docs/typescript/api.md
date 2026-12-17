@@ -353,13 +353,19 @@ version as Core.
 | OpenTelemetry | [`@agent-inside/otel`](../../sdk/typescript/otel/) | `@opentelemetry/api@^1.10.0` |
 
 For a direct Chat Completions connection, Core alone is enough.
-Check the imports you use for additional dependencies.
+Start with the four primary Core entry points (`@agent-inside/core`, `/provider`, `/client`, `/testing`);
+provider adapters add their respective peer dependencies.
 
-| Core import | Install alongside Core |
-| --- | --- |
-| Root, `/http`, `/client`, `/errors`, `/provider`, `/testing`, `/context`, `/structured`, `/experimental/structured` | Nothing |
-| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | `zod@^4.5.4` |
-| `/ai-sdk`, `/vercel`, `/experimental/agent` | `ai@^6.0.191` and `zod@^4.5.4` |
-| `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
+| Core import | Role | Install alongside Core |
+| --- | --- | --- |
+| `@agent-inside/core` | Primary API (`tool`, `createAgent`, `createToolCatalog`, `definePermissions`, `readAgentRequest`, stores, budgets, errors) | Nothing |
+| `@agent-inside/core/provider` | Custom / OpenAI-compatible providers (`defineProvider`, `openAICompatible`, `DecisionProvider`) | Nothing |
+| `@agent-inside/core/client` | Headless SSE/JSON client (`createAgentClient`, `createReplyDecoder`) | Nothing |
+| `@agent-inside/core/testing` | Custom `ThreadStore` / `BudgetStore` conformance tests (`testThreadStore`, `testBudgetStore`) | Nothing |
+| `@agent-inside/core/cloudflare` | Workers AI provider adapter | `zod@^4.5.4` |
+| `@agent-inside/core/ai-sdk`, `/vercel` | AI SDK 6 provider adapters | `ai@^6.0.191` and `zod@^4.5.4` |
+| `@agent-inside/core/openrouter` | OpenRouter provider adapter | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
+
+Legacy and internal subpaths (`/http`, `/errors`, `/access`, `/tools`, `/context`, `/structured`, `/presentation`, `/experimental/*`) remain available in 0.2.x for backward compatibility and are slated for consolidation or removal in v1.0.
 
 Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.

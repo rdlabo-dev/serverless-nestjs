@@ -86,6 +86,7 @@ Public
 - memoryThreadStore
 - messageHistory
 - monthlyBudget
+- readAgentRequest
 - reservedTokens
 - summarizeRun
 - tool
@@ -94,6 +95,7 @@ Public
 
 Public
 
+- DecisionProvider
 - DirectProvider
 - ModelCapabilities
 - ProviderOptions
@@ -2275,6 +2277,7 @@ export type { BudgetStore } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError } from './transport/errors.js';
+export { readAgentRequest } from './transport/input.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
@@ -2810,7 +2813,8 @@ export type SourceCatalog = Readonly<Record<string, {
 }>>;
 
 // provider.d.ts
-import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+import type { DecisionProvider, JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+export type { DecisionProvider };
 export interface ModelCapabilities {
     readonly tools: boolean;
     readonly maxOutputTokens: boolean;
@@ -2819,7 +2823,7 @@ export interface ProviderOptions<Id extends string> {
     readonly models: Id | Readonly<Record<Tier, Id>>;
     readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
     readonly generate: StructuredTransport;
-    readonly decide?: JevDecision;
+    readonly decide?: DecisionProvider;
 }
 export interface DirectProvider<Id extends string> {
     readonly models: Readonly<Record<Tier, Id>>;
@@ -2865,7 +2869,7 @@ export declare function aiSdk(model: LanguageModel): {
         reasoning: LanguageModel;
         advanced: LanguageModel;
     };
-    jev: JevDecision;
+    jev: import("../contract.js").DecisionProvider;
 };
 export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
 
@@ -2984,12 +2988,13 @@ export interface DecisionInput {
     state: Record<string, unknown>;
     questions: Record<string, ChoiceQuestion>;
 }
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
+export type DecisionProvider = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
     answers: unknown;
     failure?: FailureReason;
     retryAfterMs?: number;
     model?: string;
 }) | undefined>;
+export type JevDecision = DecisionProvider;
 export type Inference = ModelUsage & ({
     status: 'unavailable';
     reason?: FailureReason;
@@ -3043,7 +3048,7 @@ export declare function openRouterJev(decisions: {
 }, model?: string): JevDecision;
 export declare function openRouterProvider(model: (id: string) => import('ai').LanguageModel, decisions: Parameters<typeof openRouterJev>[0], jevModel?: string): {
     model: (id: string) => import("ai").LanguageModel;
-    jev: JevDecision;
+    jev: import("../contract.js").DecisionProvider;
     models: {
         routine: string;
         reasoning: string;
