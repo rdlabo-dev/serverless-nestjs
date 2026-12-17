@@ -15,12 +15,21 @@ Users request, review and confirm the change in your app.
 | --- | :---: | :---: | :---: |
 | Validate tool inputs | ✓ | ✓ | ✓ |
 | Run a model-driven tool loop | ✓ | — | ✓ |
+| Manage chat state with React hooks | ✓ | — | — |
+| Stream answer text as the model generates it | ✓ | — | — |
 | Serve tools over MCP | — | ✓ | ✓ |
 | Connect to an external MCP server | ✓ | ✓ | — |
+| Run multiple local writes in parallel in one model step | ✓ | — | — |
 | Require human approval in chat | ✓ | — | ✓ |
 | Have a model review tool calls before execution in chat | — | — | ✓ |
 | [Share tool permissions across chat and MCP](docs/architecture.md#sharing-a-booking-action) | — | — | ✓ |
 | [Ask for approval again if the preview changes](docs/typescript/confirmation.md) | — | — | ✓ |
+
+**Design choices**
+
+- Keep your [existing UI](docs/typescript/screen.md) and choose which tools to register. Bring your own MCP client to connect to other servers.
+- Show [live progress](docs/typescript/api.md#streaming) while the agent reviews the answer. A rejected draft stays out of the conversation.
+- Run [independent reads](docs/typescript/execution.md#parallel-reads) in parallel. The agent won’t batch writes in one step because they can affect the same record.
 
 ## First conversation
 
