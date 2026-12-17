@@ -8,12 +8,12 @@ import { actionInput } from './preview.js';
 
 export const previewRead = Symbol('preview read');
 
-export const ToolKind = Object.freeze({
-  Read: 'read',
-  Action: 'action',
-  Proposal: 'proposal',
-} as const);
-export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
+export enum ToolKind {
+  Read = 'read',
+  Action = 'action',
+  Proposal = 'proposal',
+}
+Object.freeze(ToolKind);
 
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown, Value = T> =

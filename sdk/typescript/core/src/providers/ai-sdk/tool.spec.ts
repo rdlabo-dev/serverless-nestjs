@@ -1,3 +1,4 @@
+import { ToolKind } from '../../tools/define.js';
 import { tool as sdkTool } from 'ai';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -41,8 +42,8 @@ it('offers strict defaulted fields in nested alternatives while retaining local 
     selection: z.strictObject({ active: z.boolean().prefault(false) }).nullable(),
   });
   const { catalog } = registerTools({
-    read: tool({ kind: 'read', description: 'Select', inputSchema, execute: ({ selection }) => String(selection?.active) }),
-    optional: tool({ kind: 'read', description: 'Search', inputSchema: schema, execute: () => '' }),
+    read: tool({ kind: ToolKind.Read, description: 'Select', inputSchema, execute: ({ selection }) => String(selection?.active) }),
+    optional: tool({ kind: ToolKind.Read, description: 'Search', inputSchema: schema, execute: () => '' }),
   });
   const { turnTools: [def, optional] } = normalizeTools(catalog);
   expect(def.strict).toBe(true);
@@ -56,7 +57,7 @@ it('offers strict defaulted fields in nested alternatives while retaining local 
 
 it('offers the bound input schema without handing the SDK a validator or an executor', () => {
   const inputSchema = z.strictObject({ q: z.string() }).transform(({ q }) => ({ label: q.toUpperCase() }));
-  const local = tool({ kind: 'read', description: 'Count', inputSchema, execute: async ({ label }) => label });
+  const local = tool({ kind: ToolKind.Read, description: 'Count', inputSchema, execute: async ({ label }) => label });
   const { sdkTools, turnTools } = normalizeTools(registerTools({ local }).catalog);
   expect(sdkTools.local).not.toHaveProperty('execute');
   expect(sdkTools.local.inputSchema).toMatchObject({ jsonSchema: turnTools[0].parameters, validate: undefined });

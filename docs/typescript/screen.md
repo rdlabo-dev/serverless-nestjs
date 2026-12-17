@@ -8,7 +8,7 @@ Core proposes a control or fields. The app owns the page, visibility,
 permissions, localization, confirmation and submission. Plain conversation
 and structured text replies require no screen configuration.
 
-Use `tool({ kind: 'proposal', description, inputSchema })` for a proposal
+Use `tool({ kind: ToolKind.Proposal, description, inputSchema })` for a proposal
 without a handler. A proposed form value grants no permission to write.
 For a [confirmed action](confirmation.md), show the interrupt summary,
 changes and warnings again whenever its ID changes. Keep the approval
@@ -204,13 +204,14 @@ Use [the structured example](../../examples/typescript/structured.ts) with Zod 4
 transport. The structured entry loads no AI SDK and needs no Workers binding.
 
 ```ts
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 
 const lookup = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Look up stock by SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
   execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
 });
 

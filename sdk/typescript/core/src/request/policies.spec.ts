@@ -1,3 +1,4 @@
+import { ToolKind } from '../tools/define.js';
 import { createToolCatalog } from '../tools/permissions.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -23,7 +24,7 @@ function fixture() {
   const query = vi.fn((shop: string, item: string) => shop + '/' + item);
   const instructions = vi.fn((ctx: Shop) => ctx.shop);
   const stock = portable({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Stock',
     inputSchema,
     execute({ item, ...rest }, { context }: ToolContext<Shop>) {
@@ -76,7 +77,7 @@ it.each([{ item: 'a' }, { shop: 'north', item: ' ' }, { shop: 'north', item: 'a'
 );
 
 it('rejects shadowed scope fields and misspelled policy keys on registration', () => {
-  const stock = portable({ kind: 'read', description: 'Stock', inputSchema: z.object({ shop: z.number() }), execute: () => '' });
+  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({ shop: z.number() }), execute: () => '' });
   expect(() => prepareReads({ tools: { stock }, reply, guard: { fields, check: () => undefined } })).toThrow(
     'Duplicate scoped input',
   );
@@ -90,7 +91,7 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
   const controller = new AbortController();
   const execute = vi.fn(() => 'unsafe');
   const stock = portable({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Stock',
     inputSchema: inputSchema.extend({
       item: inputSchema.shape.item.refine(async () => {
@@ -132,7 +133,7 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
 
 it('preserves structured replies and retry signals', async () => {
   const stock = portable({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Stock',
     inputSchema: z.object({}),
     execute: (_, { context }: ToolContext<Shop>) => (context.allowed ? reply('available') : null),
@@ -148,7 +149,7 @@ it('keeps application messages in the authorized context', async () => {
   type Account = { messages: { allow: boolean } };
   const execute = vi.fn();
   const stock = portable({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Stock',
     inputSchema: z.object({}),
     execute: (_, request: ToolContext<Account>) => {
@@ -174,7 +175,7 @@ it('keeps application messages in the authorized context', async () => {
 });
 
 it('rejects async availability predicates', async () => {
-  const stock = portable({ kind: 'read', description: 'Stock', inputSchema, execute: () => '' });
+  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => '' });
   // @ts-expect-error JavaScript callers can accidentally return a promise.
   const bind = prepareReads({ tools: { stock }, reply, policies: { stock: { enabled: async () => false } } });
   await expect(bind(context)).rejects.toThrow('synchronous boolean');
@@ -183,7 +184,7 @@ it('rejects async availability predicates', async () => {
 it('forwards the call ID and cancellation signal without provider fields', async () => {
   const signal = new AbortController().signal;
   const execute = vi.fn(async ({ item }: { item: string }) => item);
-  const stock = portable({ kind: 'read', description: 'Stock', inputSchema, execute });
+  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
   const [op] = await prepareReads({ tools: { stock }, reply })(context);
   expect(
     await op!.execute({ name: 'stock', id: 'call-7', args: { item: ' apple ' } }, { abortSignal: signal }),
@@ -217,7 +218,7 @@ it('never bypasses SDK approval when adding scope or progress', () => {
 it('applies defaults to new tools with explicit exceptions', async () => {
   const check = vi.fn(() => 'wrong shop');
   const execute = vi.fn(() => 'ok');
-  const stock = portable({ kind: 'read', description: 'Stock', inputSchema, execute });
+  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
   const bind = prepareReads({
     reply,
     tools: { stock, price: stock, help: stock },
@@ -248,7 +249,7 @@ it('preserves private fields and authorization getters even when service names o
     }
   }
   const stock = portable({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Stock',
     inputSchema,
     execute(_, { context }: ToolContext<ShopService>) {
@@ -270,7 +271,7 @@ it('preserves private fields and authorization getters even when service names o
   }
 });
 
-it.each([{ kind: 'action', approve: () => false }, { approve: () => false }, { constraints: [] }])(
+it.each([{ kind: ToolKind.Action, approve: () => false }, { approve: () => false }, { constraints: [] }])(
   'rejects uncompiled policies before exposing a tool %j',
   (policy) => {
     const stock = { inputSchema, execute: () => 'unsafe', ...policy };
@@ -285,7 +286,7 @@ it('filters portable reads before routing and retains the screen guard and input
     stock: {
       permissions: ['stock', 'shop'],
       tool: portable({
-        kind: 'read',
+        kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
         execute,
@@ -313,7 +314,7 @@ it('filters portable reads before routing and retains the screen guard and input
 
 it('rejects portable actions even when passed from JavaScript', () => {
   const stock = portable({
-    kind: 'action',
+    kind: ToolKind.Action,
     description: 'Stock',
     inputSchema,
     approval: 'not_required',
@@ -335,7 +336,7 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
 
 it('drafts only on screen and preserves the public read, guard and permissions', async () => {
   const execute = vi.fn(async () => ({ stock: 12 }));
-  const { stock } = createToolCatalog({ stock: { tool: portable({ kind: 'read', description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
+  const { stock } = createToolCatalog({ stock: { tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
   const bind = prepareReads({
     tools: { stock: draftReply(stock, { instructions: 'Explain stock', includeQuestion: false }) },
     reply: (text) => ({ text }),
@@ -357,14 +358,14 @@ it('drafts only on screen and preserves the public read, guard and permissions',
 });
 
 it('validates the original definition before adding shared fields', () => {
-  const invalid = { kind: 'read' as const, description: 'Bad', inputSchema, execute: () => 'bad', needsApproval: true };
+  const invalid = { kind: ToolKind.Read as const, description: 'Bad', inputSchema, execute: () => 'bad', needsApproval: true };
   // @ts-expect-error JS callers may pass unsupported approval settings.
   const stock = portable(invalid);
   expect(() => guardReads({ fields, check: () => undefined }, { stock })).toThrow();
 });
 it('checks grants and shared inputs before progress, formatting, drafting or a standalone read', async () => {
   const execute = vi.fn(async (args: { item: string }) => ({ stock: args.item.length }));
-  const { source } = createToolCatalog({ source: { tool: portable({ kind: 'read', description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
+  const { source } = createToolCatalog({ source: { tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
   const { stock } = guardReads(
     { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
     { stock: source },

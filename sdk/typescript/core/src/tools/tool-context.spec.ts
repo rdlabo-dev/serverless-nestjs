@@ -1,3 +1,4 @@
+import { ToolKind } from './define.js';
 import { expectTypeOf, test } from 'vitest';
 import { z } from 'zod';
 import { tool, type ActionContext, type ToolContext } from '../index.js';
@@ -6,7 +7,7 @@ test('only the action executor receives the write context', () => {
   const schema = { description: 'Stock', inputSchema: z.object({ sku: z.string() }) };
   tool({
     ...schema,
-    kind: 'read',
+    kind: ToolKind.Read,
     execute({ sku }, request) {
       expectTypeOf(request).toEqualTypeOf<ToolContext<undefined>>();
       expectTypeOf(request.toolCallId).toEqualTypeOf<string>();
@@ -17,7 +18,7 @@ test('only the action executor receives the write context', () => {
   });
   tool({
     ...schema,
-    kind: 'action',
+    kind: ToolKind.Action,
     approval(_, request) {
       expectTypeOf(request).toEqualTypeOf<ToolContext<undefined>>();
       // @ts-expect-error The version is only supplied at dispatch.

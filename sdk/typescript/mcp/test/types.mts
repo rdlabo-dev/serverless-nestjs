@@ -139,7 +139,7 @@ catalogMcp.handle(request, context, ['lookup']);
 type Staff = { member: { canRead: boolean }; shop: string };
 const shared = {
   wines: tool({
-    kind: 'read', description: 'Count bottles',
+    kind: ToolKind.Read, description: 'Count bottles',
     enabled: ({ member }) => member.canRead,
     inputSchema: z.object({ qty: z.string().transform(Number) }),
     execute: ({ qty }, { context }) => context.shop + qty.toFixed(),
@@ -162,4 +162,4 @@ createMcpServer({ name: 'shop', version: '1', tools: shared, annotations: { wine
 // @ts-expect-error A different host cannot supply this tool's required services.
 shared satisfies Tools<Services>;
 // @ts-expect-error Availability must be synchronous.
-tool({ kind: 'read', description: 'Invalid', inputSchema, enabled: async () => true, execute: () => 1 });
+tool({ kind: ToolKind.Read, description: 'Invalid', inputSchema, enabled: async () => true, execute: () => 1 });

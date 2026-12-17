@@ -445,7 +445,7 @@ createAgent({ model: tiered, models: { advanced: 'other' } });
 const stockChoices = createAgent({
   model: provider, replies: {},
   tools: { stock: tool({
-    kind: 'read', description: 'Read stock', inputSchema: z.object({}),
+    kind: ToolKind.Read, description: 'Read stock', inputSchema: z.object({}),
     execute: (_, { context }: ToolContext<{ shop: string }>) => context.shop,
   }) },
 });

@@ -49,7 +49,7 @@ function checkToolContract(cwd, sdk) {
       reserve: {
         permissions: ['write'],
         tool: tool({
-          kind: 'action', description: 'Reserve', inputSchema,
+          kind: ToolKind.Action, description: 'Reserve', inputSchema,
           approval: 'not_required',
           preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { sku: { after: sku } } }),
           execute({ sku }, { expectedVersion }) {
@@ -63,7 +63,7 @@ function checkToolContract(cwd, sdk) {
     if (writes !== 1) throw Error('Expected one write');
   `;
   writeFileSync(join(cwd, 'contract.mts'), checks + `
-    import { tool, createToolCatalog } from '@agent-inside/core';
+    import { ToolKind, tool, createToolCatalog } from '@agent-inside/core';
     import { bindTools } from '@agent-inside/core/tools';
     import { z } from 'zod';
     const inputSchema = z.object({ sku: z.string() });

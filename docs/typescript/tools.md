@@ -4,15 +4,19 @@
 
 Use the guest’s authorized venue for this request. The model supplies
 the party size. Your app decides which restaurant to query.
+Define the arguments with `inputSchema` and the public result with
+`outputSchema`. Here the caller supplies a positive guest count and
+receives a list of times.
 
 ```ts
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { z } from 'zod';
 
 const tables = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Find tables tonight',
   inputSchema: z.object({ guests: z.int().min(1) }),
+  outputSchema: z.array(z.string()),
   execute: ({ guests }) => venue.findTables(guests),
 });
 ```
@@ -28,16 +32,17 @@ and pass them in the host context. Both chat and MCP infer that context from
 the same map.
 
 ```ts
-import { tool, type Tools } from '@agent-inside/core';
+import { ToolKind, tool, type Tools } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Context = { canViewTables: boolean; venue: Venue };
 
 const tools = {
   tables: tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
+    outputSchema: z.array(z.string()),
     enabled: ({ canViewTables }) => canViewTables,
     execute: ({ guests }, { context }) => context.venue.findTables(guests),
   }),
@@ -75,15 +80,17 @@ Its `quote` method reads the current booking and calculates the new total
 without saving anything.
 
 ```ts
-import { tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { ToolKind, tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type BookingContext = ToolContext<{ booking: BookingService }>;
 
 const updateBooking = tool({
-  kind: 'action',
+  kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1) }),
+  outputSchema: z.object({ guests: z.int(), totalJPY: z.int() }),
+  toModelOutput: ({ guests, totalJPY }) => ({ guests, totalJPY }),
   approval: 'required',
   async preview({ guests }, { context }: BookingContext) {
     const { revision, date, current, totalJPY } = await context.booking.quote(guests);
@@ -115,6 +122,8 @@ For “Change it to three,” [pause for confirmation](confirmation.md)
 and show the returned changes. Bind the revision to the booking and quoted
 price. On approval, `booking.change` must recheck access, verify that revision
 and apply the change once per idempotency key in the same transaction.
+The service returns the confirmed guest count and total in yen. Only those
+two fields of the receipt are projected for output validation.
 
 For a reusable entry, use `satisfies ToolRegistration` from
 `@agent-inside/core` to check both grants while preserving the inferred
@@ -209,6 +218,7 @@ const inventory = tool({
   kind: ToolKind.Read,
   description: 'Look up current stock by SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.number().int(),
   execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
 });
 
@@ -312,7 +322,7 @@ accepts reads and actions. Register each read once to keep its direct
 invocation bound to one permission policy.
 
 ```ts
-import { createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
+import { ToolKind, createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Services = {
@@ -321,9 +331,10 @@ type Services = {
   count(sku: string): Promise<number>;
 };
 const stock = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Count stock by SKU',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.number().int(),
   execute: ({ sku }, { context }: ToolContext<Services>) => context.count(sku),
 });
 const entries = { stock: { tool: stock, permissions: ['inventory.read'] } } as const;
@@ -522,6 +533,7 @@ const countStock = tool({
   title: 'Check stock',
   description: 'Count an item at the selected shop.',
   inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
+  outputSchema: z.object({ stock: z.number().int() }),
   async execute({ item }, { context }: ToolContext<Shop>) {
     return { stock: await context.count(item) };
   },

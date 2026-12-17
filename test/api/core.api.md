@@ -2842,6 +2842,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
 import { type PreviewPair, type PortableRead, type ToolOperation } from './registry.js';
+import { ToolKind } from './define.js';
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
     readonly [requiresOwner]: true;
 }
@@ -2860,7 +2861,7 @@ export interface CatalogAccess<C> {
 }
 interface Rule {
     name: string;
-    kind: 'read' | 'action';
+    kind: ToolKind.Read | ToolKind.Action;
     permissions: readonly string[];
     scopes?: readonly string[];
     description: string;
@@ -2957,12 +2958,11 @@ import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import { type ActionContext, type ActionProjection, type ToolContext } from './terminal.js';
 export declare const previewRead: unique symbol;
-export declare const ToolKind: Readonly<{
-    readonly Read: "read";
-    readonly Action: "action";
-    readonly Proposal: "proposal";
-}>;
-export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
+export declare enum ToolKind {
+    Read = "read",
+    Action = "action",
+    Proposal = "proposal"
+}
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
     kind: typeof ToolKind.Read;
@@ -3262,16 +3262,16 @@ export type ToolServices<T extends AgentTools> = T[keyof T & string] extends Age
 type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> = Extract<Operation<S, Result, C, FinalOutput<Result>>, {
     kind: K;
 }> & Extract<({
-    kind: 'read';
+    kind: ToolKind.Read;
     paginate?: boolean;
 } & OutputPolicy<Output, Raw, [
     ArgumentsOf<S>,
     ToolContext<C>
 ]>) | ({
-    kind: 'action';
+    kind: ToolKind.Action;
     paginate?: never;
 } & Projection<FinalOutput<Result>, Raw>) | {
-    kind: 'proposal';
+    kind: ToolKind.Proposal;
     paginate?: never;
     outputSchema?: never;
 }, {
@@ -3287,18 +3287,18 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     needsApproval?: never;
     constraints?: never;
 };
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, 'read'> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     paginate?: false;
     permissions?: never;
 }): PortableRead<C extends object ? C : object, Output, false, S>;
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, 'read'> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     paginate: boolean;
     permissions?: never;
 }): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, 'action'> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & {
     permissions?: never;
 }): PortableAction<C extends object ? C : object>;
-export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & {
+export declare function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
 export declare function previewReadOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
@@ -3313,7 +3313,7 @@ export declare function bindTools<T extends PortableTools>(tools: T, options?: B
 export declare function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
 declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
     name: string;
-    kind: "action" | "proposal" | "read";
+    kind: ToolKind;
     title: string | undefined;
     description: string;
     parameters: object;

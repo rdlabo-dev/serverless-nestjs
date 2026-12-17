@@ -1,3 +1,4 @@
+import { ToolKind } from './define.js';
 import { createToolCatalog } from './permissions.js';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -12,7 +13,7 @@ const reply = (message: string) => ({ message });
 type Reply = ReturnType<typeof reply>;
 const context = { shop: 'east', allowed: true };
 const inputSchema = z.strictObject({});
-const base = { kind: 'read' as const, description: 'stock', inputSchema };
+const base = { kind: ToolKind.Read as const, description: 'stock', inputSchema };
 const stock = tool({ ...base, execute: () => ({ count: 12 }) });
 const privateRead = tool({ ...base, execute: () => 'ok' });
 const format = ({ count }: { count: number }) => reply(String(count));
@@ -169,7 +170,7 @@ it('types stream consumers against the last yield and validates it before format
   expect(await operation!.execute({}, { context })).toBe('12');
   tool({
     ...base,
-    kind: 'action',
+    kind: ToolKind.Action,
     approval: 'not_required',
     execute,
     reply(value) {

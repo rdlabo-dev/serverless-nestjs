@@ -1,6 +1,6 @@
 // Run with node examples/typescript/music.mjs. The two sessions and the model are local fixtures.
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -9,9 +9,10 @@ import { offlineProvider } from './support/local-provider.mjs';
 
 const tools = {
   lastSaved: tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Get the last song the current listener saved.',
     inputSchema: z.strictObject({}),
+    outputSchema: z.object({ title: z.string() }),
     execute: (_, { context }) => ({ title: context.library.lastSaved() }),
   }),
 };

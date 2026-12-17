@@ -215,9 +215,9 @@ export type ToolServices<T extends AgentTools> = T[keyof T & string] extends Age
 type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
   Extract<Operation<S, Result, C, FinalOutput<Result>>, { kind: K }> &
   Extract<
-    | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
-    | ({ kind: 'action'; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
-    | { kind: 'proposal'; paginate?: never; outputSchema?: never },
+    | ({ kind: ToolKind.Read; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
+    | ({ kind: ToolKind.Action; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
+    | { kind: ToolKind.Proposal; paginate?: never; outputSchema?: never },
     { kind: K }
   > & {
     [previewRead]?: boolean;
@@ -235,16 +235,16 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate?: false; permissions?: never },
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate?: false; permissions?: never },
 ): PortableRead<C extends object ? C : object, Output, false, S>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate: boolean; permissions?: never },
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate: boolean; permissions?: never },
 ): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw, 'action'> & { permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & { permissions?: never },
 ): PortableAction<C extends object ? C : object>;
 export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & { permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);

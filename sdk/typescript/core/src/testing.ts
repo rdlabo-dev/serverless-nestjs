@@ -1,3 +1,4 @@
+import { ToolKind } from './tools/define.js';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 import { createAgent } from './agent/create.js';
 import type { ThreadStore } from './conversation/thread-store.js';
@@ -152,7 +153,7 @@ export async function testThreadStore(
 
     const tools = {
       updateTarget: tool({
-        kind: 'action',
+        kind: ToolKind.Action,
         description: 'Update target for store conformance check',
         inputSchema: targetSchema,
         approval: 'required',

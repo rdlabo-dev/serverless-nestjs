@@ -1,3 +1,4 @@
+import { ToolKind } from '../tools/define.js';
 import { createToolCatalog } from '../tools/permissions.js';
 import { defineRead } from '../tools/terminal.js';
 import { tool } from '../tools/registry.js';
@@ -313,7 +314,7 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
     models,
     provider: { jev, transport },
     memory: { load: async () => saved, save },
-    tools: { stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
   });
   const first = assistant.handle(
     new Request('https://example.test', {
@@ -561,7 +562,7 @@ it('bounds live evidence for generation and review but saves the complete observ
     provider: { jev: classify, transport },
     models,
     memory: { load: async () => undefined, save },
-    tools: { stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
   });
   await assistant.ask('stock?');
   for (const input of [prompts[1]!, reviews[1]!]) {
@@ -576,11 +577,11 @@ it('uses only portable, host-authorized operations in a structured map', async (
   const { z } = await import('zod');
   const plan = { models, provider: { jev, transport: run } };
   const base = { description: 'Stock', inputSchema: z.object({}) };
-  const { read } = createToolCatalog({ read: { tool: tool({ ...base, kind: 'read', execute: () => 42 }), permissions: ['stock.read'] } });
+  const { read } = createToolCatalog({ read: { tool: tool({ ...base, kind: ToolKind.Read, execute: () => 42 }), permissions: ['stock.read'] } });
   // @ts-expect-error The structured host has no authenticated grants.
   expect(() => createStructuredAgent({ ...plan, tools: { read } })).toThrow(/permissions/);
   const execute = vi.fn(() => ({ private: 'hidden' }));
-  const action = tool({ ...base, kind: 'action', execute, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) });
+  const action = tool({ ...base, kind: ToolKind.Action, execute, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) });
   const agent = createStructuredAgent({ ...plan, tools: { read: action } });
   expect((await agent.ask('stock?')).reply).toEqual({ message: 'Confirmation required. No action taken.' });
   expect(execute).not.toHaveBeenCalled();

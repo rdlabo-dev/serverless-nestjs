@@ -1,3 +1,4 @@
+import { ToolKind } from '../../tools/define.js';
 import { createModelAssistant } from './model-session.js';
 import { APICallError } from 'ai';
 import { tool } from '../../index.js';
@@ -12,7 +13,7 @@ beforeEach(() => vi.clearAllMocks());
 
 const search = vi.fn(async ({ q }: { q: string }) => `found:${q}`);
 const tools = {
-  searchWines: tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: search }),
+  searchWines: tool({ kind: ToolKind.Read, description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: search }),
 };
 
 // The embedded-app flow: configure model + tools once, open a session, send
@@ -241,9 +242,9 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
     { id: 'w2', name: 'Chambolle-Musigny', internalSku: 'SKU-002' },
     { id: 'w3', name: 'Gevrey-Chambertin', internalSku: 'SKU-003' },
   ];
-  const searchWines = tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
+  const searchWines = tool({ kind: ToolKind.Read, description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
   const details = vi.fn(async ({ id }: { id: string }) => `details:${id}`);
-  const getWineDetails = tool({ kind: 'read', description: 'Wine lookup', inputSchema: z.strictObject({ id: z.string() }), execute: details });
+  const getWineDetails = tool({ kind: ToolKind.Read, description: 'Wine lookup', inputSchema: z.strictObject({ id: z.string() }), execute: details });
   const seen: ModelMessage[][] = [];
   // The mock model resolves "the second wine" only from what it can read — it cannot
   // reach the unshown third wine because it is never rendered.

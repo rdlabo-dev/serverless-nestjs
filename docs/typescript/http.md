@@ -61,6 +61,7 @@ const stock = tool({
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
   execute: async ({ sku }, { context }: ToolContext<Services>) => ({ sku, count: await context.inventory.count(sku) }),
 });
 
@@ -162,14 +163,15 @@ replay a possible write automatically. Keep the same billing account.
 ## Pass private context to a read
 
 ```ts
-import { tool, type ToolContext } from '@agent-inside/core';
+import { ToolKind, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Services = { inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.number().int(),
   execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
 });
 ```

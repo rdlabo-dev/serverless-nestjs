@@ -1,3 +1,4 @@
+import { ToolKind, tool } from '@agent-inside/core';
 import { packWithMemory, planCompaction, type CompactionOptions } from '@agent-inside/core/context';
 
 const compaction: CompactionOptions = { turns: 12, bytes: 8192 };
@@ -39,7 +40,7 @@ result?.text.toUpperCase();
 
 import { z } from 'zod';
 const lookup = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Read stock',
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: ({ sku }) => ({ sku, count: 12 }),
@@ -57,7 +58,6 @@ if (!(stock instanceof Response)) {
 }
 
 import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
-import { tool } from '@agent-inside/core';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { handleAssistant } from '../dist/agent/response.js';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
@@ -148,7 +148,7 @@ customBody.plan({ question: 'stock?' });
 customBody.plan({});
 
 const actionOptions = {
-  kind: 'action' as const,
+  kind: ToolKind.Action as const,
   description: 'Reserve',
   inputSchema: z.object({}),
   approval: 'required' as const, preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
@@ -198,3 +198,6 @@ dialogueTurn.request({ controls: ['a'] }, { maxBytes: 1024, trimTail: 'controls'
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'messages' });
 // @ts-expect-error Evidence indices belong to the dialogue.
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'observations' });
+
+// @ts-expect-error TypeScript callers must use ToolKind.Read.
+tool({ kind: 'read', description: 'Count', inputSchema: z.object({}), execute: () => 1 });
