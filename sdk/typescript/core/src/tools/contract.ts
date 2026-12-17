@@ -22,3 +22,16 @@ export function checkBoundTool(tool: object) {
 
   if ('needsApproval' in tool) throw new TypeError('Unexpected needsApproval outside an AI SDK tool');
 }
+
+export type Availability<C = unknown> = boolean | ((context: C) => boolean);
+
+export function available<C>(enabled: Availability<C> | undefined, context: C) {
+  if (typeof enabled !== 'function') return enabled !== false;
+  const result = enabled(context);
+  if (typeof result !== 'boolean') {
+    // A rejected async predicate from a JavaScript caller must not go unobserved.
+    void Promise.resolve(result).catch(() => {});
+    throw new TypeError('Expected a synchronous boolean for enabled');
+  }
+  return result;
+}

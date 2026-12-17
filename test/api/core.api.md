@@ -74,6 +74,7 @@ Public
 - ToolPreview
 - ToolRegistration
 - ToolServices
+- Tools
 - Usage
 - UsageRecord
 - UsageStatus
@@ -2088,7 +2089,7 @@ export { FinishReason, type RunResult, type Usage, type Budget } from './agent/t
 export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
-export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
+export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type PortableTools, type Tools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export { scopeGrant } from './access.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
@@ -2840,6 +2841,7 @@ export type BoundOptions = {
     preview?: never;
     constraints?: never;
 };
+export type Availability<C = unknown> = boolean | ((context: C) => boolean);
 
 // tools/controls.d.ts
 export type Step = {
@@ -3109,6 +3111,7 @@ import { type GuardFields, type ReadGuard } from './guard.js';
 import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
+import { type Availability } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 export type PreviewPair = {
     read: string;
@@ -3164,7 +3167,8 @@ export interface ToolOperation<C extends object = object, Protected extends bool
     readonly [publicOutput]?: () => Record<string, unknown> | undefined;
 }
 export type AgentTools = Record<string, AgentOperation<never>>;
-export type PortableTools = Record<string, ToolOperation<never>>;
+export type Tools<C extends object> = Record<string, ToolOperation<C>>;
+export type PortableTools = Tools<never>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> = Extract<Operation<S, Result, C, FinalOutput<Result>>, {
     kind: K;
@@ -3185,6 +3189,7 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     kind: K;
 }> & {
     [previewRead]?: boolean;
+    enabled?: Availability<C>;
     title?: string;
     description: string;
     inputSchema: S;
@@ -3225,6 +3230,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     parameters: object;
     describe: ((visible: ReadonlySet<string>, requireApproval?: boolean) => string) | undefined;
     permissions: readonly string[] | undefined;
+    enabled: (context: C) => boolean;
     outputSchema: Record<string, unknown> | undefined;
     permits: (granted?: readonly string[]) => boolean;
     execute(args: unknown, options: Omit<ToolContext<C>, "toolCallId"> & {
@@ -3380,7 +3386,7 @@ export declare function screenTools(controls: readonly {
 };
 
 // tools/terminal.d.ts
-import { type BoundOptions } from './contract.js';
+import { type Availability, type BoundOptions } from './contract.js';
 import type { ToolCall } from './arguments.js';
 export interface ToolDefinition<Context, Reply> extends BoundOptions {
     name: string;

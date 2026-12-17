@@ -76,7 +76,8 @@ export function bindAgent(
     storage?: AssistantStorage;
     budget?: unknown;
     auth?: AgentAuth<unknown, object>;
-    select: (permissions: readonly string[]) => string[];
+    enabled?: (name: string, context: unknown) => boolean;
+    select: (permissions: readonly string[], context: object) => string[];
   },
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
@@ -166,6 +167,8 @@ export function bindAgent(
         observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
         const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
+        const { enabled } = options;
+        if (enabled) session.allowedTools = (session.allowedTools ?? runtime.names).filter(name => enabled(name, session.context));
         const { key, context, allowedTools } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });

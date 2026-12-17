@@ -17,7 +17,7 @@ import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
 import { snapshotOptions, type HostAuthorized } from './admission.js';
-import { agentPermissions, type ToolServices, type AgentOperation } from '../tools/registry.js';
+import { agentPermissions, toolAvailability, type ToolServices, type AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import { bindAgent } from './conversation.js';
@@ -239,5 +239,6 @@ function registerAgent<Connection extends { budget?: unknown }>(
     execution: services,
     auth,
     select,
+    enabled: auth ? undefined : toolAvailability(config.tools ?? {}),
   });
 }

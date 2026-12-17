@@ -32,6 +32,7 @@ export {
   type PortableRead,
   type PortableAction,
   type PortableTools,
+  type Tools,
   type ToolServices,
   type ToolOperation,
 } from './tools/registry.js';

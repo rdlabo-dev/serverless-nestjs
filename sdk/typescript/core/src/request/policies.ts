@@ -60,7 +60,10 @@ export function prepareReads<
     const boundGuard = scope && bindGuard(name, schema, scope);
     const guarded = boundGuard?.schema ?? schema;
 
-    const policyFields = { name, enabled, instructions, topic, lookup, presentation, read };
+    const policyFields = {
+      name, instructions, topic, lookup, presentation, read,
+      enabled: (context: C) => readTool.enabled(context) && (enabled === undefined || enabled(context)),
+    };
     const run = async (input: object, request: ToolContext<C>) => {
       const args = input as Record<string, unknown>;
       const checked = boundGuard

@@ -21,6 +21,40 @@ Pass `tools: { tables }` to `createAgent` or [serve the same lookup over MCP](mc
 For a shared server, resolve the venue from the authenticated caller on every
 request. Return only the times the caller may see.
 
+## Offer a tool only when it is available
+
+Build the tools once. Load the current membership and venue once per request
+and pass them in the host context. Both chat and MCP infer that context from
+the same map.
+
+```ts
+import { tool, type Tools } from '@agent-inside/core';
+import { z } from 'zod';
+
+type Context = { canViewTables: boolean; venue: Venue };
+
+const tools = {
+  tables: tool({
+    kind: 'read',
+    description: 'Find tables tonight',
+    inputSchema: z.object({ guests: z.int().min(1) }),
+    enabled: ({ canViewTables }) => canViewTables,
+    execute: ({ guests }, { context }) => context.venue.findTables(guests),
+  }),
+} satisfies Tools<Context>;
+```
+
+Use your application's `Venue` type. Pass `tools` to both constructors.
+For manual access use `agent.run(message, { context })` and
+`mcp.handle(request, { context, allowedTools: ['tables'] })`. With authentication,
+supply context through the existing access policy.
+
+Omit `enabled` for the usual behavior or use `false` to disable a tool.
+A synchronous predicate can run more than once. Keep it free of I/O and
+side effects. Disabled tools are hidden from the model and MCP list, and
+direct calls are blocked. Keep authorization and target checks in your service.
+Availability can only narrow access.
+
 ## Ask what would change
 
 A guest asks “What would four cost?” The booking service quotes ¥19,500

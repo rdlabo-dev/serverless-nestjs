@@ -10,7 +10,7 @@ import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { dispatchCall, toolOutcomes } from './arguments.js';
 import { actionStart, consumeApproval, modelOutput, readGrants, type ToolContext } from './terminal.js';
-import { descriptionOf, pairedDescription, checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
+import { available, type Availability, descriptionOf, pairedDescription, checkBoundTool, checkNoPermissions, requiresOwner } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
@@ -82,6 +82,7 @@ export function guardReads(
         {
           kind: ToolKind.Read,
           title: entry.title,
+          enabled: availabilityOf(entry),
           description: source.description,
           inputSchema: bound.schema,
           [previewRead]: source[previewRead],
@@ -116,8 +117,14 @@ export function portableRead<C extends object, R>(name: string, entry: PortableR
   const read = entry as PortableRead<C, R>;
   return {
     ...read[readDefinition],
+    enabled: (context: C) => available(availabilityOf(entry), context),
     permits: (permissions?: readonly string[]) => permits(read[required], permissions),
   };
+}
+
+const availability = Symbol('tool availability');
+function availabilityOf(entry: object) {
+  return (entry as { [availability]?: Availability })[availability];
 }
 
 export const required = Symbol('required permissions');
@@ -136,6 +143,18 @@ function permits(needed: readonly string[] | undefined, granted?: readonly strin
   return needed === undefined
     ? granted === undefined
     : Array.isArray(granted) && needed.every((permission) => granted.includes(permission));
+}
+
+// Capture definitions once, never a caller or the result of a predicate.
+export function toolAvailability(tools: Record<string, object>) {
+  const checks = new Map<string, Availability>();
+  for (const [name, entry] of Object.entries(tools)) {
+    const source = !('kind' in entry) && 'tool' in entry && entry.tool && typeof entry.tool === 'object' ? entry.tool : entry;
+    const enabled = availabilityOf(source);
+    if (enabled !== undefined) checks.set(name, enabled);
+  }
+  if (!checks.size) return;
+  return (name: string, context: unknown) => available(checks.get(name), context);
 }
 
 type PermissionSource = { isPermission?(value: string): boolean };
@@ -160,9 +179,10 @@ export function agentPermissions(
   }
   const entries = Object.entries(tools).map(([name, entry]) => {
     const needed = declaredPermissions(name, (entry as ToolOperation)[required], auth);
-    return { name, needed };
+    return { name, needed, enabled: availabilityOf(entry) };
   });
-  return (granted: readonly string[]) => entries.filter((e) => permits(e.needed, granted)).map((e) => e.name);
+  return (granted: readonly string[], context?: object) =>
+    entries.filter(e => permits(e.needed, granted) && available(e.enabled, context)).map(e => e.name);
 }
 declare const requiresContext: unique symbol;
 export const delegated = Symbol('agent delegation');
@@ -184,7 +204,9 @@ export interface ToolOperation<C extends object = object, Protected extends bool
 // Handlers consume context contravariantly, so a catalog requires all
 // services used by any of its entries, while preserving its exact keys.
 export type AgentTools = Record<string, AgentOperation<never>>;
-export type PortableTools = Record<string, ToolOperation<never>>;
+/** A shared map of chat and MCP tools consuming one application context. */
+export type Tools<C extends object> = Record<string, ToolOperation<C>>;
+export type PortableTools = Tools<never>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
@@ -197,6 +219,8 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     { kind: K }
   > & {
     [previewRead]?: boolean;
+    /** A synchronous availability check on the current host context. */
+    enabled?: Availability<C>;
     /** Human-readable label for app and MCP displays. */
     title?: string;
     description: string;
@@ -225,7 +249,7 @@ export function tool(options: object): unknown {
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   // Resolve getters once so the policy checked here is also the one dispatched.
   const definition = { ...options } as Explicit<ToolInput, unknown>;
-  for (const key of [bind, 'name', 'paginate', 'outputSchema', 'approve', 'approval', 'preview', 'consume', 'needsApproval', 'constraints', 'reconcile']) {
+  for (const key of [bind, 'enabled', 'name', 'paginate', 'outputSchema', 'approve', 'approval', 'preview', 'consume', 'needsApproval', 'constraints', 'reconcile']) {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
   }
@@ -241,10 +265,15 @@ export function tool(options: object): unknown {
   } else if ('approval' in options || 'preview' in options || 'consume' in options) {
     throw new TypeError('Only actions accept approval and preview');
   }
-  const { execute } = definition;
+  const { enabled } = definition;
+  if (enabled !== undefined && typeof enabled !== 'boolean' && typeof enabled !== 'function')
+    throw new TypeError('Expected a boolean or synchronous enabled predicate');
+  const { execute, kind } = definition;
   if (typeof execute === 'function') {
-    definition.execute = (input: object, request: ToolContext<unknown>) =>
-      finalOutput(execute(input, request), request.abortSignal);
+    definition.execute = (input: object, request: ToolContext<unknown>) => {
+      if (kind === ToolKind.Read && !available(enabled, request.context)) throw new Error('Tool disabled');
+      return finalOutput(execute(input, request), request.abortSignal);
+    };
   }
   return register(definition);
 }
@@ -259,6 +288,7 @@ export function previewReadOf<C extends object>(
   return register({
     kind: ToolKind.Read,
     [previewRead]: true,
+    enabled: source.enabled,
     description: 'Preview only, without applying changes. ' + source.description,
     inputSchema: source.inputSchema,
     async execute(input: ArgumentsOf<ToolInput>, request: ToolContext<unknown>) {
@@ -305,6 +335,7 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
   return definitionOf({
     ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
     ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
+    [availability]: definition.enabled,
     [required]: needed,
     [publicOutput]: output,
     ...(definition.title && { title: definition.title }),
@@ -313,7 +344,7 @@ function register(options: Explicit<ToolInput, unknown>, needed?: readonly strin
       if (definition.title) Object.assign(operation, { title: definition.title });
       return operation;
     },
-  } satisfies ToolOperation, options);
+  } satisfies ToolOperation & { [availability]: Availability | undefined }, options);
 }
 
 export interface PermissionCatalog<P extends string> {
@@ -402,6 +433,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
     if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
     const { name, description, parameters } = operation;
     const needed = entry[required];
+    const enabled = (context: C) => available(availabilityOf(entry), context);
     if (auth) declaredPermissions(name, needed, auth);
     const kind =
       'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
@@ -413,6 +445,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       parameters,
       describe: descriptionOf(operation),
       permissions: needed,
+      enabled,
       outputSchema: entry[publicOutput]?.(),
       permits: (granted?: readonly string[]) => permits(needed, granted),
       async execute(
@@ -429,6 +462,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
         },
       ) {
         if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
+        if (!enabled(options.context)) throw new Error('Tool disabled');
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         let dispatchedKey: string | undefined;
         const context = {

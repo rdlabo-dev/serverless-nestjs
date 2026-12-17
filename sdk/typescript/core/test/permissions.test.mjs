@@ -510,3 +510,29 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   assert.match(calls[next].tools.find(t => t.name === 'release').description, /required confirmation/);
   assert.match(calls[next].tools.find(t => t.name === 'preview_release').description, /call release directly/);
 });
+
+test('authenticated chat uses fresh availability before executing a selected read', async () => {
+  let calls = 0;
+  let checks = 0;
+  const scoped = createToolCatalog({
+    stock: { permissions: ['inventory.read'], tool: tool({
+      kind: 'read', description: 'stock', inputSchema: z.object({ sku: z.string() }),
+      enabled: ({ open }) => open, execute: () => ++calls,
+    }) },
+  });
+  const auth = createAuth({ authorize: async () => ({ ...policy, context: { open: ++checks === 1 } }) });
+  const agent = createAgent({ provider, tools: scoped, auth });
+  assert.equal((await agent.run('red', { principal })).errorCode, 'forbidden');
+  assert.equal(calls, 0);
+});
+
+test('standalone tools reject disabled or asynchronous predicates before dispatch', async () => {
+  let calls = 0;
+  for (const enabled of [false, () => false, () => null, async () => true, () => { throw new Error('unavailable'); }]) {
+    const [op] = bindTools({ read: tool({
+      kind: 'read', description: 'stock', inputSchema: z.object({}), enabled, execute: () => ++calls,
+    }) });
+    await assert.rejects(op.execute({}, { context: {} }), /disabled|synchronous boolean|unavailable/);
+  }
+  assert.equal(calls, 0);
+});
