@@ -6,7 +6,8 @@ agree on which operation was approved. Shared decisions live here.
 The [Rust core](src/lib.rs) owns portable turn decisions. It selects the
 next step, checks proposed calls, projects evidence, handles approval and
 recovery, and accounts for usage. Bindings supply native types and I/O.
-See [who owns each decision](BOUNDARIES.md) before moving a rule.
+See [who owns each decision](BOUNDARIES.md) and the [migration checklist](MIGRATION.md)
+before moving a rule or removing a binding test.
 
 [Install the Python binding without Node.js](../docs/python/README.md) to use
 typed tools with your own provider.
