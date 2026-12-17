@@ -27,7 +27,7 @@ export function replay({ next, difficulty = 'routine', read = 'other', review = 
   function answers(input) {
     const { questions, state } = input;
     return questions.difficulty
-      ? { difficulty: choice(difficulty), read: choice(read) }
+      ? { difficulty: choice(difficulty), read: choice(typeof read === 'function' ? read(input) : read) }
       : { review: choice(review(state.proposal, input)) };
   }
   if (workers) return workersProvider({

@@ -88,3 +88,18 @@ Use the same model and limits for each pair. Both channels receive the
 same task. Report transport failures and pending charges separately.
 Compare total charges including unsuccessful attempts per achieved goal,
 and latency over all attempts. Never combine scripted and measured figures.
+
+## Follow one wine
+
+Run `node eval/journeys/wine.mjs` after building Core. Each JSON line records
+one five-turn conversation. The offline provider scripts the proposed reads
+and answers. The evaluator checks dispatches, arguments, returned records and
+model inputs independently. The inventory drops from eight to seven after
+the detail view. A guide mentioning seven degrees cannot verify seven bottles.
+The negative case deliberately supplies the same correct-looking reply.
+
+On `8351655` the public map with three reads required four dispatches and
+23 model calls on each channel. Both reported 631 synthetic tokens. The SDK
+reported 590 input and 41 output, while Workers reported no split. Measure
+serialized input bytes separately from provider tokens. The clock includes
+local execution. Neither scripted tokens nor timings predict live cost.

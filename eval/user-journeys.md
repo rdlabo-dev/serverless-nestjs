@@ -8,6 +8,17 @@ This is an implementation plan. The existing [offline checks](README.md#offline-
 and [conformance tests](../test/README.md) are the baseline. The new cases
 below are proposed, not measured results.
 
+## Follow a wine across five turns
+
+List three reds, inspect the second bottle, recall its quoted price, check
+current stock after a sale, then ask for a food pairing. Keep one thread.
+The detail must match the listed SKU. The price must come from prior evidence,
+the remaining quantity from a fresh inventory read and the pairing from the
+guide. A guide can mention a number without proving availability. A lucky
+guess, a different SKU, an unauthorized operation or a write fails the goal.
+Capture the host calls, actual model requests, disclosed tool definitions,
+response, usage and elapsed time per turn. Keep scripted and live runs separate.
+
 ## Share a shop guard across requests
 
 A staff member and a guest ask about stock concurrently. Use one handler
