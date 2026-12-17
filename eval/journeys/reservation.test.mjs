@@ -57,27 +57,39 @@ for (const channel of ['sdk', 'workers']) {
     assert.deepEqual(reads, [{ booking: 'H8', guests: 3, generation: 2 }]);
   });
 
-  test(channel + ' rejects a conflicting nested target before writing', async () => {
-    const writes = [];
-    let generation = 0;
-    const update = tool({
-      kind: 'action', approval: 'not_required', description: 'Update the selected booking',
-      inputSchema: z.object({ change: z.object({ guests: z.int() }) }),
-      execute({ change }, { context }) {
-        writes.push({ booking: context.booking, change });
-        return { ok: true };
-      },
+  for (const [review, conflict] of [['all', true], ['off', true], ['all', false]]) {
+    const scenario = conflict ? 'cannot retry a write by dropping an undeclared booking'
+      : 'can correct the type of a declared write argument';
+    test(channel + ' ' + scenario + ' (review ' + review + ')', async () => {
+      const writes = [];
+      let generation = 0;
+      const update = tool({
+        kind: 'action', approval: 'not_required', description: 'Update the selected booking',
+        inputSchema: z.object({ change: z.object({ guests: z.int() }) }),
+        execute({ change }, { context }) {
+          writes.push({ booking: context.booking, change, generation });
+          return { ok: true };
+        },
+      });
+      const agent = (channel === 'workers' ? directAgent : sdkAgent)({
+        ...connect(input => {
+          generation++;
+          if (generation === 1)
+            return { name: 'update', args: { change: conflict ? { guests: 3, booking: 'K8' } : { guests: '3' } } };
+          if (generation === 2 && input.tools?.some(t => (t.function?.name ?? t.name) === 'update'))
+            return { name: 'update', args: { change: { guests: 3 } } };
+          if (conflict && channel === 'workers')
+            return { name: 'ask_user', args: { message: 'Which booking?', options: [], clarification: 'none' } };
+          return { text: 'Which booking?' };
+        }),
+        tools: { update }, review,
+      });
+      const turn = await agent.run(conflict ? '予約K8を3人に変更して' : '選択中の予約を3人に変更して', { context: { booking: 'H8' } });
+      assert.deepEqual(writes, conflict ? [] : [{ booking: 'H8', change: { guests: 3 }, generation: 2 }]);
+      assert.equal(turn.finishReason, 'completed');
+      if (conflict) assert.equal(turn.text, 'Which booking?');
     });
-    const steps = [
-      { name: 'update', args: { change: { booking: 'K8', guests: 3 } } },
-      { text: 'No more changes.' },
-    ];
-    const agent = (channel === 'workers' ? directAgent : sdkAgent)({
-      ...connect(() => steps[generation++] ?? { text: 'Stop.' }), tools: { update },
-    });
-    await agent.run('予約K8を3人に変更して', { context: { booking: 'H8' } });
-    assert.deepEqual(writes, []);
-  });
+  }
 
   for (const registration of ['manual', 'catalog']) test(channel + ' descriptions ' + registration, async () => {
     let tools;

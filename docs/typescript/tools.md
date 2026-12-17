@@ -197,6 +197,11 @@ even a literal value. A call is rejected if a candidate branch could discard
 a supplied field. Use
 `z.looseObject()` or `.catchall()` for intentionally open objects.
 
+If an action or proposal includes an undeclared field, the agent can ask
+for clarification. It cannot retry the operation by dropping that field
+until the user provides new input. A lookup or an incorrect value for a
+declared field can still be corrected within the turn.
+
 Adapter authors
 can instead use `operations` to access each operation's name, `kind`, description,
 JSON Schema in `parameters`, and `execute(args, { context, abortSignal })`.

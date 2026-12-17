@@ -12,6 +12,9 @@ import { checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
 import type { ToolCall } from './arguments.js';
 
+// Dispatch-local marker. Never send unknown keys or their values to a reviewer.
+export const undeclaredInputs = new WeakSet<ToolCall>();
+
 // A catalog tool defined from an object schema. The definition is provider-neutral:
 // name, description, and parameters as JSON Schema; each protocol adapter
 // serializes it onto its own wire shape. Structurally assignable to TurnTool.
@@ -117,10 +120,13 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
   const declaration = { name, description, ...toolSchema(schema, io, strict) };
-  const parse = (call: ToolCall) =>
-    io === 'model' && hasUndeclaredFields(declaration.parameters, call.args)
-      ? { success: false as const, issues: [] }
-      : parseArguments(schema, call.args, callCalendar(call));
+  const parse = (call: ToolCall) => {
+    if (io === 'model' && hasUndeclaredFields(declaration.parameters, call.args)) {
+      undeclaredInputs.add(call);
+      return { success: false as const, issues: [] };
+    }
+    return parseArguments(schema, call.args, callCalendar(call));
+  };
   return execute
     ? {
         ...declaration,

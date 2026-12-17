@@ -22,6 +22,11 @@ and JSON body. After opening, the stream ends with one `reply` or `error`
 unless the client disconnects. Cancelling the response body signals the
 active run. Both methods also honor `request.signal` and any caller signal.
 
+Requests on the same thread wait in submission order, including while
+the first POST body is being read. Cancelling a queued POST returns HTTP
+499 without reading its body or advancing the queue. Set a body read
+timeout on your server to bound how long the first request can wait.
+
 Migrating from `handleAgent`? Remove its import and callback. Pass the
 request as the first argument and keep server-owned settings in the second.
 If the callback updated a session, keep that update after the turn completes.

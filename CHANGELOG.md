@@ -17,7 +17,11 @@
 ### Tool inputs and runtime fixes
 
 - Closed model inputs reject undeclared fields before parsing, including
-  nested objects and array elements. Explicitly open schemas still accept extra fields.
+  nested objects and array elements. An action or proposal rejected for extra
+  fields needs new user input before another attempt. Explicitly open schemas
+  still accept extra fields.
+- Cancelling a queued HTTP request returns 499 even while an earlier request
+  is still uploading. Later requests keep their place in the thread.
 - Python tools accept nullable annotations such as `str | None` on CPython 3.12 and 3.13.
 - The shared Rust runtime now handles billing, budget checks, provider failures
   and evidence rules. Python and Workers replay report complete usage summaries.

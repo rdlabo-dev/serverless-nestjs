@@ -106,7 +106,7 @@ export interface Runtime {
   parallel(): 0 | 1;
   restrict(answer: boolean, count: number, limit: number, offered: boolean): Restriction;
   checked(i: number, valid: boolean, key: number): void;
-  validated(aborted: boolean, stale: boolean, review: boolean): Command;
+  validated(aborted: boolean, stale: boolean, review: boolean, undeclared_operation: boolean): Command;
   reason(): Reason;
   reviewed(accepted: boolean, aborted: boolean, stale: boolean): Command;
   cursor(): number;

@@ -351,12 +351,25 @@ impl State {
             Verdict::Invalid
         };
     }
-    pub fn validated(&mut self, aborted: bool, stale: bool, review: bool) -> Command {
+    pub fn validated(
+        &mut self,
+        aborted: bool,
+        stale: bool,
+        review: bool,
+        undeclared_operation: bool,
+    ) -> Command {
         if aborted {
             return Command::SkipBatch;
         }
         if stale {
             return self.next(false);
+        }
+        // Dropping an unknown field can silently change the target of a write.
+        // Allow clarification, but no further operations until new user input.
+        if undeclared_operation {
+            self.reason = Reason::Invalid;
+            self.record(Outcome::Clarify as u32, 0, false, false, false);
+            return Command::SkipBatch;
         }
         let group = self.parallel && self.verdicts.iter().all(|v| *v == Verdict::Execute);
         let rejected = self
@@ -634,6 +647,23 @@ mod tests {
     }
 
     #[test]
+    fn undeclared_operation_requires_new_input_before_another_write() {
+        let mut turn = State::new();
+        turn.begin(1, 1, 1., false, false);
+        turn.checked(0, false, 0);
+        assert_eq!(
+            turn.validated(false, false, false, true),
+            Command::SkipBatch
+        );
+        assert_eq!(turn.reason(), Reason::Invalid);
+        assert_eq!(turn.outcome(), Outcome::Clarify);
+        assert!(turn.offers_replies());
+        assert!(!turn.offers_all() && !turn.offers_named() && !turn.offers_reads());
+        turn.redirect();
+        assert!(turn.offers_all());
+    }
+
+    #[test]
     fn partial_dispatch_reviews_only_executable_calls_as_one_group() {
         let mut turn = State::new();
         turn.start(1.);
@@ -642,7 +672,7 @@ mod tests {
         assert!(!turn.check(0, false, true, false, false));
         assert!(turn.check(1, false, false, false, true));
         assert!(!turn.check(2, false, false, false, false));
-        assert_eq!(turn.validated(false, false, true), Command::Review);
+        assert_eq!(turn.validated(false, false, true, false), Command::Review);
         assert_eq!(turn.reviewed(true, false, false), Command::Record);
         assert_eq!(turn.executed(false, false), Command::Execute);
         assert_eq!(turn.cursor(), 1);

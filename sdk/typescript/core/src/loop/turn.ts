@@ -2,6 +2,7 @@ import { Command, Verdict, Reason } from './abi.js';
 import { binding, runtime } from './runtime.js';
 import type { Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
+import { isOperation, undeclaredInputs } from '../tools/terminal.js';
 import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
@@ -157,6 +158,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
   }
 
   async function validate() {
+    let undeclaredOperation = false;
     const ambiguous = invalidCallIds(calls.map(c => c.id));
     const reads = calls.length > 1 && calls.every(call => {
       const tool = offered(call);
@@ -170,12 +172,14 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         call.invalid === true, !!tool)) return;
       try {
         const valid = (await tool!.validate?.(call)) !== false;
+        if (!valid && undeclaredInputs.has(call) && isOperation(tool!)) undeclaredOperation = true;
         const key = valid && (host.parallel() || (host.evidence() && tool && (lookup in tool || isRead(tool)))) ? id(signature(call)) : 0;
         host.checked(i, valid, key);
       } catch (error) {
         if (!canceled()) throw error;
       }
     }));
+    return undeclaredOperation;
   }
 
   // Only Rust advances the cursor, chooses the review unit or starts another inference.
@@ -230,8 +234,8 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         return canceled() ? aborted() : options.exhausted();
       case Command.Validate: {
         calls = calls.map(call => dispatchCall(call, 'agent', options.calendar));
-        await validate();
-        command = host.validated(canceled(), stale(), !!options.review);
+        const undeclaredOperation = await validate();
+        command = host.validated(canceled(), stale(), !!options.review, undeclaredOperation);
         if (!canceled() && !stale()) {
           const reasons = { [Reason.None]: undefined, [Reason.Multiple]: 'multiple_calls',
             [Reason.Unavailable]: 'unavailable', [Reason.Invalid]: 'invalid_arguments' } as const;

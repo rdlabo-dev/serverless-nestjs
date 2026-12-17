@@ -90,6 +90,40 @@ for (const source of ['request', 'options', 'control']) {
   });
 }
 
+for (const source of ['request', 'options', 'control']) {
+  test(source + ' cancels a queued POST without releasing the preceding turn', async () => {
+    const thread = inventoryAgent(localProvider).startThread();
+    const reads = [];
+    const { context } = options(sku => { reads.push(sku); return 12; });
+    const body = new TransformStream();
+    const first = thread.run(new Request(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, duplex: 'half', body: body.readable,
+    }), { context });
+    const controller = new AbortController();
+    const request = post(source === 'request' ? controller.signal : undefined);
+    const waiting = source === 'control' ? thread.runStreamed(request, { context }) : undefined;
+    const second = waiting?.result ?? thread.run(request, { context, signal: source === 'options' ? controller.signal : undefined });
+    await new Promise(resolve => setImmediate(resolve));
+    if (waiting) waiting.cancel();
+    else controller.abort();
+    const third = thread.run('blue', { context });
+    try {
+      const settled = await Promise.race([second, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(settled?.finishReason, 'cancelled');
+      assert.equal((await (waiting ? waiting.toResponse() : settled.toResponse())).status, 499);
+      assert.equal(request.bodyUsed, false);
+      assert.deepEqual(reads, []);
+    } finally {
+      const writer = body.writable.getWriter();
+      await writer.write(new TextEncoder().encode('{"message":"red"}'));
+      await writer.close();
+      await Promise.all([first, second, third]);
+    }
+    assert.equal(request.bodyUsed, false);
+    assert.deepEqual(reads, ['red', 'blue']);
+  });
+}
+
 test('an error after progress produces a single sanitized terminal event', async () => {
   const agent = inventoryAgent(localProvider, {
     conversations: {

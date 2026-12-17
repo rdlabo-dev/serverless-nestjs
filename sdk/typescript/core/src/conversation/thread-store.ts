@@ -1,3 +1,4 @@
+import { withSignal } from '../transport/abort.js';
 import writePolicy from '../tools/write-policy.js';
 import { threadSnapshot } from '../context/snapshot.js';
 import type { Conversation } from '../context/conversation.js';
@@ -96,12 +97,19 @@ export function withThreadLock<T>(store: StateStore, id: string, task: () => Pro
 }
 
 // Queue parsing too, so a later in-process submission cannot overtake a request body.
-export function enqueue<T>(store: StateStore, id: string, task: () => Promise<T>) {
+export function enqueue<T>(
+  store: StateStore, id: string, task: () => Promise<T>,
+  waiting?: { signal: AbortSignal; cancelled: () => T },
+) {
   let queue = queues.get(store);
   if (!queue) queues.set(store, (queue = new Map()));
-  const result = (queue.get(id) ?? Promise.resolve()).then(task);
-
-  const done = result.then(release, release);
+  const previous = queue.get(id) ?? Promise.resolve();
+  // Race only the wait. Once started, the turn owns cancellation and settlement.
+  const result = waiting
+    ? withSignal(() => previous, waiting.signal).then(task, waiting.cancelled)
+    : previous.then(task);
+  // A cancelled waiter can finish early, but cannot let the next turn overtake its predecessor.
+  const done = previous.then(() => result).then(release, release);
   function release() {
     if (queue?.get(id) === done) queue.delete(id);
   }
