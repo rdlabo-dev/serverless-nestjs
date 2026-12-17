@@ -12,7 +12,7 @@
     "sdk/typescript/*"
   ],
   "scripts": {
-    "release": "np --no-tests --no-publish --no-release-draft --message=\"chore(release): %s\"",
+    "release": "node scripts/release.mjs",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
@@ -34,9 +34,8 @@
     "version": "node scripts/version.mjs"
   },
   "devDependencies": {
-    "ai": "6.0.220",
-    "zod": "4.6.7",
     "@modelcontextprotocol/client": "2.5.0",
-    "np": "10.3.0"
+    "ai": "6.0.220",
+    "zod": "4.6.7"
   }
 }

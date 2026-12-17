@@ -69,11 +69,16 @@ Rust crate, native replay bundle and desktop examples internal.
 
 ### Publish once
 
-From clean, up-to-date main, run `npm run release -- minor` for 0.1.0 to
-0.2.0. Choose `patch`, `minor` or `major` for subsequent releases. The
-pinned `np` CLI takes an increment. It runs the version hook to align the
-five manifests, Core peer pins, lockfile and Python project version, then
-pushes the commit and its `vX.Y.Z` tag. This command starts publication.
+From clean, up-to-date main, run `npm run release -- minor` for a minor
+release. Choose `patch` or `major` for the other increments. The command
+checks the changelog and remote refs, runs `npm version` to align the five
+manifests, Core peer pins, lockfile, Python project and install examples,
+then pushes main and the annotated `vX.Y.Z` tag atomically to origin.
+This command starts publication.
+
+Release builds pin package documentation links to the tag in disposable
+checkouts. Keep repository links on `main` in the source package READMEs.
+The release checks validate the packaged links against the tagged files and headings.
 
 Follow the [Release workflow](.github/workflows/release.yml) on the tag.
 Check the tested npm archives, both wheels and shared runtime checks before

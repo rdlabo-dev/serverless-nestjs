@@ -11,8 +11,7 @@ explicit approval policy for each action.
 
 For direct registration, change `createAgent({ provider, tools })` to
 `createAgent({ model: provider, tools })`. The existing provider instance
-can be reused. See the [Python upgrade notes](../python/README.md#moving-between-typescript-and-python)
-if you also run the Python binding.
+can be reused.
 
 Upgrade the affected packages and application code together. There is no
 deprecation period, compatibility adapter or intermediate package release.

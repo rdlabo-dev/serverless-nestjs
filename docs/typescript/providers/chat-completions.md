@@ -23,15 +23,13 @@ console.log(result.finishReason, result.text, result.usage.totalTokens);
 ```
 
 The TypeScript adapter uses fetch and the existing direct provider contract.
-It requires no AI SDK or OpenRouter client. For Python, follow the
-[wheel and HTTPX example](../../python/README.md#connect-a-chat-completions-model).
+It requires no AI SDK or OpenRouter client.
 
 - All generation tiers use the configured model. Reviews use separate requests
   to the same endpoint. The optional `reviewer` model also handles TypeScript
   routing decisions. It receives the evidence needed for each decision.
-- TypeScript uses terminal functions for final replies. Python also accepts
-  completed assistant text. Both leave dispatch and authorization with the
-  existing agent runtime. A reviewer verdict cannot approve a write.
+- TypeScript uses terminal functions for final replies. The agent runtime
+  handles dispatch and authorization. A reviewer verdict cannot approve a write.
 - Requests are non-streaming. TypeScript forwards the abort signal and uses
   `max_completion_tokens` when an output limit is configured. The endpoint
   must support that field to enforce the limit.
