@@ -1,10 +1,14 @@
 # Agent Inside
 
-**Give in-app chat and MCP the same tools. Decide who can use each one.**
+**Define tools once for your in-app AI assistant and MCP server.**
 
-A guest asks an external assistant, “What would four cost?” It can quote
-¥19,500 but can't change the booking. In your app the guest asks for three,
-checks the new total of ¥15,500 and confirms. Both use the same booking service.
+Agent Inside is an SDK for turning existing app functions into AI tools.
+It runs the conversation in your app. Over MCP, the external assistant
+runs the conversation.
+
+You define the inputs and permissions once. Each caller gets only the
+access you grant, so an external assistant can preview a change while
+the user confirms it in your app.
 
 | TypeScript feature | [AI SDK 6](https://vercel.com/blog/ai-sdk-6) | [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) | Agent Inside |
 | --- | :---: | :---: | :---: |
@@ -24,8 +28,9 @@ You can [keep your AI SDK model](docs/typescript/providers/README.md#ai-sdk).
 
 ## First conversation
 
-Your booking screen already calls `venue.findTables(guests)`. Give that
-function to the agent with the venue the signed-in guest can access.
+Suppose your restaurant app already calls `venue.findTables(guests)` to
+show available tables. Use the same lookup in chat, with `venue` scoped
+to the signed-in guest.
 Import `createAgent` and `tool` from `@agent-inside/core` and `z` from `zod`.
 
 ```js
@@ -79,6 +84,9 @@ and grant access to `tables` only for the caller's restaurant.
 
 ## What if I change my reservation?
 
+A guest has a booking for two at ¥11,500. They want to compare prices
+before deciding whether to change the party size.
+
 Define [one action](docs/typescript/tools.md#ask-what-would-change) with
 `preview` to calculate the price and `execute` to save the change.
 Share the following catalog as `tools` in chat and MCP.
@@ -97,8 +105,8 @@ const bookingTools = createToolCatalog({
 
 | Guest request | What happens with approval required |
 | --- | --- |
-| “What would four cost?” | A token with only `booking.view` can call `preview_update`. The booking stays at two. |
-| “Change it to three.” | In the app, a guest with both grants sees two → three guests and ¥11,500 → ¥15,500. |
+| “What would four cost?” | With only `booking.view`, the external assistant calls `preview_update` and quotes ¥19,500. The booking stays at two. |
+| “Change my booking to three.” | In the app, a guest with both grants sees two → three guests and ¥11,500 → ¥15,500. |
 | Confirm | The agent rechecks the preview. A changed price needs fresh approval. Your service commits the approved version. |
 
 ## Try it offline
