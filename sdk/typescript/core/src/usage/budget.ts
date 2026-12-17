@@ -60,6 +60,10 @@ export interface TurnAccounting<U = TurnUsage> {
   budget?: TokenBudget;
 }
 
+export interface TurnBudget extends Omit<ReservedBudget, 'maxOutputTokens'> {
+  maxTurnTokens: number;
+}
+
 export interface ReservedBudget<Reply = Response> extends ReservationLimits {
   /** Output cap used to size the reservation. */
   maxOutputTokens: number;

@@ -1,3 +1,4 @@
+import writePolicy from './write-policy.js';
 import { encode } from '../json.js';
 export { encode } from '../json.js';
 import { canonicalJson } from './arguments.js';
@@ -67,7 +68,11 @@ export class Pause extends Error {
   }
 }
 
-type Resolution = 'completed' | 'not_executed' | 'unknown';
+type Resolution = keyof typeof writePolicy.reconcile;
+export function resolveWrite(status: Resolution) {
+  return typeof status === 'string' && Object.hasOwn(writePolicy.reconcile, status)
+    ? writePolicy.reconcile[status] : 'conflict';
+}
 export type Reconcile<C> = (request: {
   idempotencyKey: string;
   context: C;

@@ -8,6 +8,27 @@ This is an implementation plan. The existing [offline checks](README.md#offline-
 and [conformance tests](../test/README.md) are the baseline. The new cases
 below are proposed, not measured results.
 
+## Reuse one operation across connections
+
+| Journey | Work for the host and observable check |
+| --- | --- |
+| Call an existing lookup | Wrap the function once with a read, description and input schema. Check the [first conversation](../docs/typescript/README.md#ask-about-a-table). |
+| Offer it over MCP | Pass the same catalog and auth to the [MCP server](../examples/typescript/shared.mjs). Compare the permitted results in [both channels](../test/shared.test.mjs). |
+| Switch a model | Change the connection only. Compile the same [authenticated registration](../test/typescript/agent.mts) for both choices. |
+| Grant read access | Change the catalog or grants. Check [owner isolation](../sdk/typescript/core/test/permissions.test.mjs) without changing the lookup. |
+| Require confirmation | Provide a preview and durable host storage. [Old or repeated approvals](../sdk/typescript/core/test/durable.test.mjs) must have no effect. |
+| Ask about a change | Grant preview separately in the catalog. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
+| Reject a wrong proposal | Check [actual dispatches](../sdk/typescript/core/test/intent.test.mjs) when review catches an error. Keep host authorization and required approval even if review accepts. |
+| Resolve a lost response | Reconcile the claimed key against a host receipt. Check [chat](journeys/outcome.test.mjs) and [MCP](../sdk/typescript/mcp/test/server.test.mjs) for a single write. |
+
+### Switch the model on an approved action
+
+At `05e6283` switching from Workers to one AI SDK model also changes the
+factory import and the registration key. In the [approval replay](../sdk/typescript/core/test/approval-evidence.test.mjs),
+change only the model construction. Keep the same tool, permissions, storage
+and agent registration. Expect zero writes before approval or after refusal,
+one after approval, and no private preview evidence in later model requests.
+
 ## Before changing behavior
 
 1. Use synthetic users, a fixed clock and a small application fixture. Write

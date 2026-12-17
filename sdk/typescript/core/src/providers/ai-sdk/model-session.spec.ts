@@ -1,12 +1,12 @@
 import { createModelAssistant } from './model-session.js';
 import { APICallError } from 'ai';
-import { tool } from '../index.js';
+import { tool } from '../../index.js';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { AssistantInfer } from './model-session.js';
 import type { ModelMessage } from 'ai';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type { Inference } from '../loop/turn.js';
+import type { Inference } from '../../loop/turn.js';
 
 beforeEach(() => vi.clearAllMocks());
 

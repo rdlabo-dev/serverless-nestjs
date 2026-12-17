@@ -1,17 +1,17 @@
-import { threadSnapshot } from '../context/snapshot.js';
-import { threadKey } from '../conversation/thread-store.js';
+import { threadSnapshot } from '../../context/snapshot.js';
+import { threadKey } from '../../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { createAgent } from '../ai-sdk.js';
-import { tool } from '../index.js';
+import { createAgent } from '../../ai-sdk.js';
+import { tool } from '../../index.js';
 import { tool as sdkTool } from 'ai';
 
 import { MockLanguageModelV3 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { defineProvider } from '../provider.js';
-import { createAgent as createDirectAgent, memoryBudgetStore, reservedTokens } from '../index.js';
-import { openRouterJev, openRouterProvider } from '../providers/openrouter/decisions.js';
-import type { JevDecision } from '../providers/contract.js';
+import { defineProvider } from '../../provider.js';
+import { createAgent as createDirectAgent, memoryBudgetStore, reservedTokens } from '../../index.js';
+import { openRouterJev, openRouterProvider } from '../openrouter/decisions.js';
+import type { JevDecision } from '../contract.js';
 
 // The engine also accepts explicit snapshots for compaction and accounting tests.
 function managedFixture(options: AssistantOptions) {
@@ -479,7 +479,7 @@ it('queues a streamed turn before a subsequent run on the same thread', async ()
 });
 
 it('routes a catalog read, reconsiders only reads and repairs prose without repeating the lookup', async () => {
-  const { tool: portable } = await import('../tools/registry.js');
+  const { tool: portable } = await import('../../tools/registry.js');
   const h = setup(
     [[{ ...call('red'), toolName: 'wrong' }], [call('red', 'b')], '11', '12'],
     ['retry', 'accept', 'retry', 'accept'],
@@ -528,7 +528,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
 });
 
 it('mixes hosted tools and portable reads while restricting an evidence retry to authorized reads', async () => {
-  const { tool: portable } = await import('../tools/registry.js');
+  const { tool: portable } = await import('../../tools/registry.js');
   const h = setup(['guessed', [call('red')], 'verified'], ['lookup', 'accept', 'accept']);
   const other = vi.fn(async () => 1);
   const assistant = managedFixture({
@@ -963,7 +963,7 @@ it('recovers an SDK generation without repeating the completed read', async () =
       throw Object.assign(new Error('temporary'), { statusCode: 503, responseHeaders: { 'retry-after': '0' } });
     return original(opts);
   });
-  const events: import('../index.js').AgentEvent[] = [];
+  const events: import('../../index.js').AgentEvent[] = [];
   const result = await createAgent({
     models: h.models,
     jev: h.decide,

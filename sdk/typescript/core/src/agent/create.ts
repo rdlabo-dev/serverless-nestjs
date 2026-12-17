@@ -20,10 +20,10 @@ import { snapshotOptions, type HostAuthorized } from './admission.js';
 import { agentPermissions, type ToolServices, type AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
-import { bindAgent } from './conversation.js';
+import { bindAgent, type Runtime } from './conversation.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
-import type { TokenAllowance } from '../usage/budget.js';
+import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 
 import type { StructuredPreset as Provider } from './structured.js';
 export type { Provider };
@@ -77,7 +77,28 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         : { tools: Record<N, Entry> })
   : never;
 type DirectModel = Omit<DirectAssistantOptions, 'provider'> & { model: Provider; reviewer?: Provider };
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectModel, C, Name>;
+// The adapter carries its runtime so the root never loads optional peers.
+export const connectModel = Symbol('connectModel');
+export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
+  tools?: Record<string, AgentOperation<object, false>>;
+  budget?: TurnBudget | TokenAllowance;
+};
+export interface AdapterModel<R = unknown> {
+  [connectModel](settings: AdapterSettings): R;
+}
+type AdaptedModel<R = unknown> = AdapterSettings & {
+  model: AdapterModel<R>;
+  models?: never;
+  reviewer?: never;
+};
+// A model selected at runtime must use settings accepted by either transport.
+export type Preset = Omit<AdapterSettings, 'budget'> & {
+  models?: never;
+  budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
+};
+export type AgentOptions<C extends object = object, Name extends string = string> =
+  | Config<DirectModel, C, Name>
+  | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }), C, Name, AgentOperation<C, false>>;
 
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
@@ -153,17 +174,28 @@ export interface AgentFactory<Options, Scoped> {
 }
 
 export function agentFactory<Options, Scoped, Connection extends { budget?: unknown }>(
-  connect: (config: Connection) => import('./conversation.js').Runtime,
+  connect: (config: Connection) => Runtime,
 ): AgentFactory<Options, Scoped> {
   // Admission verifies the scope and durable capabilities that narrow the shared runtime.
   return ((input: object) => registerAgent(input, connect)) as AgentFactory<Options, Scoped>;
 }
 
-export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectModel) => {
+function adapted(config: DirectModel | AdaptedModel<Runtime>): config is AdaptedModel<Runtime> {
+  return !!config.model && typeof config.model === 'object' && connectModel in config.model
+    && typeof config.model[connectModel] === 'function';
+}
+
+export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectModel | AdaptedModel<Runtime>) => {
   if ('provider' in config) throw new TypeError('Use createAgent({ model }) instead of provider');
+  if (adapted(config)) {
+    const { model, models, reviewer, ...settings } = config;
+    if (models !== undefined || reviewer !== undefined)
+      throw new TypeError('Configure tiers and review on the AI SDK connection');
+    return model[connectModel](settings);
+  }
   const { model, reviewer, ...settings } = config;
   if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
-    throw new TypeError('Expected direct models from @agent-inside/core/provider');
+    throw new TypeError('Expected a direct model or aiSdk(model) and an optional direct reviewer');
   if (settings.models !== undefined) {
     if (!record(settings.models)) throw new TypeError('Expected a models object');
     for (const tier of Object.keys(settings.models))
@@ -174,7 +206,7 @@ export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agen
 
 function registerAgent<Connection extends { budget?: unknown }>(
   input: object,
-  connect: (config: Connection) => import('./conversation.js').Runtime,
+  connect: (config: Connection) => Runtime,
 ) {
   const options = input as
     | AgentOptions
