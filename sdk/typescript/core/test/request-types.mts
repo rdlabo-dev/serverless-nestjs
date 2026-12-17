@@ -68,7 +68,7 @@ const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), (
 }));
 const { tools, instructions, ...replies } = requestPlan({ reads: [count] });
 const metered = createAgent<ScreenReply>({
-  model: provider, models, tools, instructions,
+  model: provider, models, tools, ...(instructions && { instructions }),
   replies: { ...replies, budget: { limitTokens: 500_000, usedTokens: 120_000 } },
 });
 const meteredTurn = await metered.startThread().run('Stock?');
