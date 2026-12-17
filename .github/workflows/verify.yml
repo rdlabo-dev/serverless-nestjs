@@ -20,6 +20,25 @@ jobs:
       - run: npm ci
       - run: npm run verify:built
 
+  runtime-smoke:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - run: npm ci
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun scripts/runtime-smoke.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: '2.9.9'
+      - run: deno run --no-lock scripts/runtime-smoke.mjs
+
   nestjs:
     runs-on: ubuntu-latest
     steps:
