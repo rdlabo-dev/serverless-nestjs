@@ -18,7 +18,8 @@ accept the same application tools.
 | [Cloudflare AI](cloudflare.md) | Workers AI binding                       | `workersJev(env.AI, env.GATEWAY_ID)`     |
 
 The root entry accepts direct providers without AI SDK or Zod.
-Use `createAgent` from `@agent-inside/core/ai-sdk` for AI SDK models and the SDK-based OpenRouter and Vercel presets.
+For one AI SDK model, import `aiSdk` from `@agent-inside/core/ai-sdk`.
+Keep the root factory and the same application tools.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
 A single model can handle classification, generation and review. Even a
@@ -32,7 +33,7 @@ available, the run stops before another generation.
 
 ## What stays the same
 
-Use `createAgent({ model, tools })` at the root and `createAgent({ provider, tools })` in the AI SDK entry. Register tools with `tool({ kind: ToolKind.Read, ... })`,
+Use `createAgent({ model, tools })` at the root for direct connections and `aiSdk(...)`. Register tools with `tool({ kind: ToolKind.Read, ... })`,
 `ToolKind.Action` or `ToolKind.Proposal` on every preset. Use
 `thread.run(message)` and read `turn.text`, `turn.usage` and
 `turn.trace` across providers. Use [scoped threads](../conversations.md#continue-a-thread) for persistence.
@@ -50,7 +51,6 @@ Use [typed replies](../structured.md) for application-specific results.
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../../examples/typescript/worker.mjs).
-The direct entry uses Zod 4 and accepts named definitions in an array.
 Pass [allowedTools](../http.md#per-user-tool-permissions) per run to narrow the catalog.
 Use a [screen plan](../screen.md) for UI proposals and per-screen presentation.
 
@@ -61,17 +61,33 @@ Use the same instance for all three tiers and for routing and review.
 Each stage still makes its own billable call.
 
 ```ts
-import { createAgent, type AgentTools } from '@agent-inside/core/ai-sdk';
+import { createAgent, tool } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import type { LanguageModel } from 'ai';
+import { z } from 'zod';
 
-export function connect(model: LanguageModel, tools: AgentTools) {
-  return createAgent({ provider: aiSdk(model), tools });
+export function connect(languageModel: LanguageModel, count: (sku: string) => number) {
+  const model = aiSdk(languageModel);
+  const tools = {
+    stock: tool({
+      kind: 'read',
+      description: 'Check stock by SKU',
+      inputSchema: z.object({ sku: z.string() }),
+      execute: ({ sku }) => count(sku),
+    }),
+  };
+  return createAgent({ model, tools });
 }
 ```
 
-To specialize later, pass `{ models: { routine, reasoning, advanced }, jev: aiSdkDecisions(reviewer) }`
-as the provider. Keep the same `tools` and `instructions`.
+Switch to a direct connection by replacing the model construction and its import.
+Keep the same catalog, authorization and approval storage. Direct `reviewer`
+and `models` overrides apply only to direct connections.
+
+For hosted tools, custom tiers or the OpenRouter and Vercel presets, use
+`createAgent({ provider, tools })` from `@agent-inside/core/ai-sdk`.
+For example, the provider can supply
+`{ models: { routine, reasoning, advanced }, jev: aiSdkDecisions(reviewer) }`.
 Choose models by capability and your actual rates. Place the cheapest
 suitable model in `routine`. OpenRouter reads the model catalog by default. Pass `openRouter(key, { pricing: false })` to skip the catalog request.
 If the catalog is unavailable or takes longer than one second, the runtime uses any manual rates and otherwise keeps the configured order.

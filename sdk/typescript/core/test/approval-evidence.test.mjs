@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core';
-import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { lockedStore } from './action-fixture.mjs';
 import { replay } from '../../../../eval/replay.mjs';
 
@@ -11,7 +11,7 @@ for (const workers of [false, true]) for (const approved of [true, false]) {
     const store = lockedStore();
     let writes = 0, first = true;
     const generations = [], reviews = [];
-    const model = replay({
+    const connection = replay({
       next(input) {
         generations.push(JSON.stringify(input));
         if (first) {
@@ -22,6 +22,7 @@ for (const workers of [false, true]) for (const approved of [true, false]) {
       },
       review(_, input) { reviews.push(JSON.stringify(input)); return 'accept'; },
     }, workers);
+    const model = workers ? connection : { ...aiSdk(connection.model('routine')), jev: connection.jev };
     const controller = new AbortController();
     const update = tool({
       kind: 'action', approval: 'required', description: 'Update stock',
@@ -29,9 +30,9 @@ for (const workers of [false, true]) for (const approved of [true, false]) {
       preview() { return { summary: 'private-title', revision: 'private-version', changes: {} }; },
       execute() { writes++; controller.abort(); },
     });
-    const build = () => (workers ? createAgent : createSdkAgent)({
+    const build = () => createAgent({
       instructions: 'Use the current shop.', recentCount: 0,
-      [workers ? 'model' : 'provider']: model, tools: { update },
+      model, tools: { update },
       storage: { conversations: store }, execution: { interrupts: true, version: '1' },
     });
     const options = { scope: ['tenant', 'member'] };

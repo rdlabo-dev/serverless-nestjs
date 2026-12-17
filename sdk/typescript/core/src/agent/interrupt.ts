@@ -1,5 +1,4 @@
 import { reviewDisplay, validatePreview } from '../tools/preview.js';
-import writePolicy from '../tools/write-policy.js';
 import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint, matchesTokenScope } from '../conversation/checkpoint.js';
@@ -10,6 +9,7 @@ import type { Observation } from '../conversation/observation.js';
 import {
   delegatedActions,
   reconcilers,
+  resolveWrite,
   resumable,
   RenewApproval,
   encode,
@@ -155,8 +155,7 @@ export function executionFor(
       if (!reconcile) return conflict();
       signal?.throwIfAborted();
       const outcome = await reconcile({ idempotencyKey, context, abortSignal: signal });
-      if (typeof outcome !== 'string' || !Object.hasOwn(writePolicy.reconcile, outcome)) return conflict();
-      const resolution = writePolicy.reconcile[outcome];
+      const resolution = resolveWrite(outcome);
       if (resolution === 'conflict') return conflict();
       const text =
         resolution === 'completed' ? completedAction : 'Action was not executed. Submit a new request to proceed.';

@@ -1,47 +1,39 @@
-import { mediaRouter, type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
-import type { ReservationLimits } from '../usage/invocation.js';
-import type { ThreadExecution, Runtime } from './conversation.js';
+import { mediaRouter, type MediaReviewer, type MediaSupport } from './media.js';
+import type { TurnBudget } from '../../usage/budget.js';
+import type { ThreadExecution, Runtime } from '../../agent/conversation.js';
 
-import { checkNoRequest, type WithoutRequest } from './admission.js';
-import { inputLimits, type ModelInputBytes } from '../context/live-history.js';
+import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
+import { inputLimits, type ModelInputBytes } from '../../context/live-history.js';
 import { managedTools } from './managed-tools.js';
-import { sdkInference } from '../providers/ai-sdk/inference.js';
-import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
-import { turnLimits } from '../loop/generation.js';
-import { outputLimit } from '../context/page-evidence.js';
-import { tokenAllowance, type TokenAllowance, type TokenGrant } from '../usage/budget.js';
-import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
-import { repairs } from '../loop/repair.js';
-import { accountStore, type AssistantStorage } from '../conversation/store.js';
-export type { ConversationStore } from '../conversation/store.js';
-import { languageInstructions } from '../tools/replies.js';
-import { isRead, evidenceInstructions } from '../tools/reads.js';
-import { lookupQuestion, routingConfidence } from '../routing/questions.js';
-import { registerTools, type AssistantTools } from '../providers/ai-sdk/registry.js';
-import { BudgetDenied } from '../transport/http.js';
-import type { ConversationResult } from '../transport/http.js';
-import { prepareConversation, snapshot, recentWindow } from '../context/conversation.js';
-import type { Conversation, Observation } from '../context/conversation.js';
-export type { Conversation } from '../context/conversation.js';
+import { sdkInference } from './inference.js';
+import { checkAdmission, checkBudget, turnTokenLimit } from '../../usage/limits.js';
+import { turnLimits } from '../../loop/generation.js';
+import { outputLimit } from '../../context/page-evidence.js';
+import { tokenAllowance, type TokenAllowance } from '../../usage/budget.js';
+import { recordModelUsage, type ModelHistory } from '../../routing/outcomes.js';
+import { repairs } from '../../loop/repair.js';
+import { accountStore, type AssistantStorage } from '../../conversation/store.js';
+export type { ConversationStore } from '../../conversation/store.js';
+import { languageInstructions } from '../../tools/replies.js';
+import { isRead, evidenceInstructions } from '../../tools/reads.js';
+import { lookupQuestion, routingConfidence } from '../../routing/questions.js';
+import { registerTools, type AssistantTools } from './registry.js';
+import { BudgetDenied } from '../../transport/http.js';
+import type { ConversationResult } from '../../transport/http.js';
+import { prepareConversation, snapshot, recentWindow } from '../../context/conversation.js';
+import type { Conversation, Observation } from '../../context/conversation.js';
+export type { Conversation } from '../../context/conversation.js';
 import type { LanguageModel } from 'ai';
 import { modelAssistant } from './model-session.js';
 import type { AiAssistantOptions } from './model-session.js';
-import { compactionThresholds, type CompactionOptions } from '../context/compaction.js';
-import { createJevClassifier, jevMessage } from '../routing/jev.js';
-import type { JevDecision } from '../routing/jev.js';
-import type { Tier, RoutingPolicy } from '../routing/route-model.js';
-import { optionalPrice } from '../usage/cost.js';
-import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
-import { applyGrant, withSettlement } from '../usage/settlement.js';
-import type { Rates } from '../usage/accounting.js';
-
-/** A per-turn token admission check backed by a shared or reserved balance. */
-export interface TurnBudget extends ReservationLimits {
-  /** Reservation size and stop threshold between calls. An in-flight call can exceed it. */
-  maxTurnTokens: number;
-  /** Atomically reserve tokens; resolve `reply` to reject the turn before inference. */
-  reserve(tokens: number): Promise<{ reply: Response } | TokenGrant>;
-}
+import { compactionThresholds, type CompactionOptions } from '../../context/compaction.js';
+import { createJevClassifier, jevMessage } from '../../routing/jev.js';
+import type { JevDecision } from '../../routing/jev.js';
+import type { Tier, RoutingPolicy } from '../../routing/route-model.js';
+import { optionalPrice } from '../../usage/cost.js';
+import { checkReviewMode, decisions, type ReviewMode } from '../../loop/decisions.js';
+import { applyGrant, withSettlement } from '../../usage/settlement.js';
+import type { Rates } from '../../usage/accounting.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
 export interface ManagedOptions

@@ -6,11 +6,6 @@ import type { JevDecision } from '../../routing/jev.js';
 import { FailedDecision } from '../failure.js';
 import { aiSdkUsage } from './messages.js';
 
-/** Use one tool-calling, structured-output model for every stage. */
-export function aiSdk(model: LanguageModel) {
-  return { models: { routine: model, reasoning: model, advanced: model }, jev: aiSdkDecisions(model) };
-}
-
 /** Use an existing structured-output model for routing and review without a separate Decisions API. */
 export function aiSdkDecisions(model: LanguageModel): JevDecision {
   return async ({ state, questions, media }, signal) => {

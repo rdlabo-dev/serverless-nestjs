@@ -244,7 +244,17 @@ const adapter = {
     return { reply: new Response() };
   },
 };
-import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+import { aiSdk, createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+export const sdkModel = aiSdk('example/model');
+declare const useSdk: boolean;
+const scopedSdk = createAgent({ ...options, model: useSdk ? sdkModel : provider });
+await scopedSdk.run('stock?', { principal });
+// @ts-expect-error Switching models must preserve the authenticated principal.
+scopedSdk.run('stock?');
+// @ts-expect-error A single SDK model supplies its own tiers.
+createAgent({ model: sdkModel, models: { routine: 'another' } });
+// @ts-expect-error A direct reviewer cannot be silently discarded.
+createAgent({ model: sdkModel, reviewer: provider });
 createSdkAgent({ provider: (await import('@agent-inside/core/vercel')).vercelGateway('test'), budget: adapter });
 const reserved = { ...adapter, maxTokens: 0 };
 const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test');

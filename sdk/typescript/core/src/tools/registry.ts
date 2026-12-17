@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
-import { reconcilers } from './confirmation.js';
+import { reconcilers, resolveWrite } from './confirmation.js';
 import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
@@ -497,9 +497,9 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
           await options.reauthorize?.();
           abortSignal?.throwIfAborted();
           const status = await reconcile({ idempotencyKey: dispatchedKey, context: options.context, abortSignal });
-          if (status === 'completed') return { status, outputOmitted: true };
-          if (status === 'not_executed') return { status };
-          throw error;
+          const resolution = resolveWrite(status);
+          if (resolution === 'conflict') throw error;
+          return resolution === 'completed' ? { status, outputOmitted: true } : { status };
         }
       },
     };

@@ -1,10 +1,10 @@
-import { descriptionOf } from '../tools/contract.js';
+import { descriptionOf } from '../../tools/contract.js';
 import type { ToolSet } from 'ai';
 import type { AssistantTool, AiAssistantOptions } from './model-session.js';
-import type { Inference } from '../loop/turn.js';
-import { restrictInference } from '../loop/generation.js';
-import type { decisions } from '../loop/decisions.js';
-import { isRead } from '../tools/reads.js';
+import type { Inference } from '../../loop/turn.js';
+import { restrictInference } from '../../loop/generation.js';
+import type { decisions } from '../../loop/decisions.js';
+import { isRead } from '../../tools/reads.js';
 
 // Each turn owns its own selection. Review may narrow the offered catalog,
 // but an action that has run can never be offered again through a repair.
