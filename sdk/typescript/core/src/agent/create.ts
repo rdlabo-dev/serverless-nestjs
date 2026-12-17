@@ -96,7 +96,9 @@ export type Preset = Omit<AdapterSettings, 'budget'> & {
   models?: never;
   budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
+export interface ModelOptions<C extends object, N extends string> {}
 export type AgentOptions<C extends object = object, Name extends string = string> =
+  | ModelOptions<C, Name>[keyof ModelOptions<C, Name>]
   | Config<DirectModel, C, Name>
   | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }), C, Name, AgentOperation<C, false>>;
 

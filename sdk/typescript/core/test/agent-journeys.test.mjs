@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { immediateReply, tool } from '@agent-inside/core';
-import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgent, immediateReply, tool } from '@agent-inside/core';
+import { aiSdk, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { createStructuredAgent, ReplyTool } from '@agent-inside/core/structured';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
@@ -21,7 +21,7 @@ test('one authorized stock read per turn, including streamed and resumed turns',
       return { sku, count: 12 };
     },
   });
-  const agent = createAgent({ provider: localProvider, tools: { stock } });
+  const agent = createAgent({ model: aiSdk(localProvider), tools: { stock } });
   const context = { canRead: true, shop: 'private-shop' };
   const first = await agent.run('red', { context });
   const second = await agent.resumeThread(first.threadId).runStreamed('blue', { context }).result;
@@ -73,4 +73,14 @@ test('validated screen input cannot supply authority or force a model call', asy
   assert.deepEqual(responses.map(r => r.status), [200, 403, 400]);
   assert.equal((await responses[0].json()).meta.usage.totalTokens, 0);
   assert.equal(preparations, 2);
+});
+
+test('provider tiers resolve once with overrides before the first turn', async () => {
+  const ids = [];
+  const model = aiSdk({
+    jev: localProvider.jev, models,
+    model(id) { ids.push(id); return localProvider.models.routine; },
+  }, { advanced: 'override' });
+  createAgent({ model });
+  assert.deepEqual(ids, ['a', 'b', 'override']);
 });
