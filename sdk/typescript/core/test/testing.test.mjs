@@ -81,3 +81,27 @@ test('testBudgetStore passes for memoryBudgetStore and catches lost concurrent u
   };
   await assert.rejects(() => testBudgetStore(racy), /lost increments/);
 });
+
+test('testThreadStore rejects stores that key by thread ID alone', async () => {
+  const base = memoryThreadStore();
+  await assert.rejects(testThreadStore({
+    load: key => base.load(JSON.parse(key).at(-1)),
+    save: (key, snapshot) => base.save(JSON.parse(key).at(-1), snapshot),
+  }), /saving key B/);
+});
+
+test('testThreadStore rejects locks that drop a waiting caller', async () => {
+  let busy = false;
+  await assert.rejects(testThreadStore({
+    ...memoryThreadStore(),
+    async withLock(_key, work) {
+      if (busy) return;
+      busy = true;
+      try {
+        return await work();
+      } finally {
+        busy = false;
+      }
+    },
+  }), /exactly once/);
+});

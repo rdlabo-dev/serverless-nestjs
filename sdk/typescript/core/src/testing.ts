@@ -67,8 +67,9 @@ export async function testThreadStore(
   check((await store.load(missingKey)) === undefined, 'load() must return undefined for a missing key');
 
   // 1. Opaque key & snapshot round-trip (JSON-encoded scoped key, unicode, >16 KiB).
-  const keyA = `["tenant:a/1","user:α","550e8400-e29b-41d4-a716-446655440000-${suffix}"]`;
-  const keyB = `["tenant:b/2","user:β","550e8400-e29b-41d4-a716-446655440001-${suffix}"]`;
+  const thread = `550e8400-e29b-41d4-a716-446655440000-${suffix}`;
+  const keyA = JSON.stringify(['tenant:a/1', 'user:α', thread]);
+  const keyB = JSON.stringify(['tenant:b/2', 'user:α', thread]);
   const largePayload = JSON.stringify({ v: 1, note: '日本語\n"quoted"\\slash', padding: 'x'.repeat(20_000) });
   await store.save(keyA, largePayload);
   check((await store.load(keyA)) === largePayload, 'save() + load() must preserve opaque keys and large UTF-8 snapshots verbatim');
@@ -91,32 +92,18 @@ export async function testThreadStore(
     const lockResult = await store.withLock(lockKey, async () => 'locked-value');
     check(lockResult === 'locked-value', 'withLock() must resolve to the callback return value');
 
-    let active = 0;
-    let maxActive = 0;
-    const order: string[] = [];
-    await Promise.all([
+    const calls = [0, 0];
+    let active = false;
+    await Promise.all(calls.map((_, index) =>
       store.withLock(lockKey, async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        order.push('start-1');
+        check(!active, 'withLock() must serialize concurrent callers on the same key without overlap');
+        active = true;
+        calls[index]! += 1;
         await delay(25);
-        order.push('end-1');
-        active -= 1;
+        active = false;
       }),
-      store.withLock(lockKey, async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        order.push('start-2');
-        await delay(5);
-        order.push('end-2');
-        active -= 1;
-      }),
-    ]);
-    check(maxActive === 1, 'withLock() must serialize concurrent callers on the same key without overlap');
-    check(
-      (order[0] === 'start-1' && order[1] === 'end-1') || (order[0] === 'start-2' && order[1] === 'end-2'),
-      'withLock() must finish the first critical section before starting the second',
-    );
+    ));
+    check(calls.every(count => count === 1), 'withLock() must run each waiting callback exactly once');
 
     const sentinel = new Error('conformance-lock-error');
     let attempts = 0;

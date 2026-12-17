@@ -65,7 +65,7 @@ times with a `venue` the caller can access. Live model calls may incur charges.
 [Complete TypeScript example](docs/typescript/README.md) with a model and sample venue.
 
 ```sh
-npm install @agent-inside/core 'zod@^4.0.0'
+npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
 ```js

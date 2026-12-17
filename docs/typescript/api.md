@@ -347,7 +347,7 @@ version as Core.
 
 | Integration | Add to Core | Additional dependencies |
 | --- | --- | --- |
-| MCP over HTTP | [`@agent-inside/mcp`](mcp.md) | `zod@^4.0.0` |
+| MCP over HTTP | [`@agent-inside/mcp`](mcp.md) | `zod@^4.5.4` |
 | Personal tokens or OAuth | [`@agent-inside/auth`](../../sdk/typescript/auth/) | `@cloudflare/workers-oauth-provider@^1.4.2` for Workers OAuth |
 | NestJS injection | [`@agent-inside/nestjs`](../../sdk/typescript/nestjs/) | `@nestjs/common@^12.0.0` and provider peers |
 | OpenTelemetry | [`@agent-inside/otel`](../../sdk/typescript/otel/) | `@opentelemetry/api@^1.10.0` |
@@ -358,8 +358,8 @@ Check the imports you use for additional dependencies.
 | Core import | Install alongside Core |
 | --- | --- |
 | Root, `/http`, `/client`, `/errors`, `/provider`, `/testing`, `/context`, `/structured`, `/experimental/structured` | Nothing |
-| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | `zod@^4.0.0` |
-| `/ai-sdk`, `/vercel`, `/experimental/agent` | `ai@^6.0.191` and `zod@^4.0.0` |
+| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | `zod@^4.5.4` |
+| `/ai-sdk`, `/vercel`, `/experimental/agent` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 
 Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.
