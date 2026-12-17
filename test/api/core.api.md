@@ -555,7 +555,9 @@ export type Preset = Omit<AdapterSettings, 'budget'> & {
     models?: never;
     budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectModel, C, Name> | Config<AdaptedModel | (Preset & {
+export interface ModelOptions<C extends object, N extends string> {
+}
+export type AgentOptions<C extends object = object, Name extends string = string> = ModelOptions<C, Name>[keyof ModelOptions<C, Name>] | Config<DirectModel, C, Name> | Config<AdaptedModel | (Preset & {
     model: Provider | AdapterModel;
     reviewer?: never;
 }), C, Name, AgentOperation<C, false>>;
@@ -2052,8 +2054,8 @@ export declare function openAICompatible<const Id extends string>(options: {
 
 // providers/ai-sdk/agent.d.ts
 import type { LanguageModel } from 'ai';
-import { type AdapterModel, type Preset, type Config, type ProtectedOptions } from '../../agent/create.js';
-import { type AssistantOptions, type ModelProvider } from './managed.js';
+import { connectModel, type AdapterModel, type Preset, type Config, type ProtectedOptions } from '../../agent/create.js';
+import { type AssistantOptions, type ModelProvider, type AssistantProvider, type PresetProvider, type ManagedOptions } from './managed.js';
 import { type DirectAssistantOptions } from '../../agent/direct.js';
 import type { AgentOperation } from '../../tools/registry.js';
 import type { ManagedEntry } from './registry.js';
@@ -2065,9 +2067,28 @@ export type AgentOptions<C extends object = object, N extends string = string> =
 }), C, N>;
 export type AuthenticatedAgentOptions<T extends Record<string, AgentOperation<never, true>>, P> = ProtectedOptions<AgentOptions<never>, T, P>;
 export declare const createAgent: import("../../agent/create.js").AgentFactory<AgentOptions<object, string>, AgentOptions<never, string>>;
+type Tiers = PresetProvider['models'];
+type ConnectionSettings = Pick<ManagedOptions, 'contextBytes' | 'recall'>;
 export interface AiSdkModel extends ModelProvider, AdapterModel {
 }
+export interface AiSdkConnection extends AdapterModel {
+    readonly [connectModel]: (settings: import('../../agent/create.js').AdapterSettings) => unknown;
+}
+declare module '../../agent/create.js' {
+    interface ModelOptions<C extends object, N extends string> {
+        sdk: Config<ConnectionSettings & {
+            model: AiSdkConnection;
+            tools?: Record<string, ManagedEntry<object>>;
+            budget?: ManagedOptions['budget'];
+            models?: never;
+            reviewer?: never;
+        } & Omit<import('../../agent/create.js').AdapterSettings, 'tools' | 'budget'>, C, N, ManagedEntry<C>>;
+    }
+}
 export declare function aiSdk(model: LanguageModel): AiSdkModel;
+export declare function aiSdk(provider: ModelProvider): AiSdkConnection;
+export declare function aiSdk(provider: PresetProvider, models?: Partial<Tiers>): AiSdkConnection;
+export declare function aiSdk(provider: AssistantProvider, models: Tiers): AiSdkConnection;
 
 // providers/ai-sdk/decisions.d.ts
 import { type LanguageModel } from 'ai';

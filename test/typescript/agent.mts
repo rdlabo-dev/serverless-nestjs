@@ -432,3 +432,12 @@ createAgent({ model: provider, tools: { reserve }, storage, execution: { interru
 asTool(createAgent({ model: provider, tools: { reserve: tool(action), other: tool(action) } }), { action: 'reserve', description: 'Reserve' });
 // @ts-expect-error A parent cannot rename the persisted child command.
 createAgent({ model: provider, tools: { other: reserve }, storage, execution: { interrupts: true, version: 'v1' } });
+
+const tiered = aiSdk(preset, { routine: 'example/small' });
+createAgent({ model: tiered, budget: adapter, contextBytes: 8192 });
+const tieredProtected = createAgent({ ...options, model: tiered });
+await tieredProtected.run('stock?', { principal });
+// @ts-expect-error Adapter selection must not make the principal optional.
+tieredProtected.run('stock?');
+// @ts-expect-error A connected model already owns its tiers.
+createAgent({ model: tiered, models: { advanced: 'other' } });
