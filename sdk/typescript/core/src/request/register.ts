@@ -5,7 +5,8 @@ import { calendarAnchor } from '../tools/calendar.js';
 import type { HostTurn } from './options.js';
 import { checkBudget } from '../usage/limits.js';
 import { checkPlanLimits } from '../usage/invocation.js';
-import { checkHostAccess, snapshotOptions } from '../agent/admission.js';
+import { checkDelivery } from '../transport/delivery.js';
+import { checkHostAccess, checkNoRequest, snapshotOptions } from '../agent/admission.js';
 import type { GuardFields } from '../tools/guard.js';
 import { bindRequestHandler, type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import type { ChatRead } from '../tools/rendering.js';
@@ -82,7 +83,10 @@ export function createAgentHandler(options: object) {
   return bindRequestAgent(options as RequestAgentOptions<object, object, object>);
 }
 
-function bindRequestAgent(options: RequestAgentOptions<object, object, object>) {
+function bindRequestAgent(
+  options: RequestAgentOptions<object, object, object>,
+  registration?: Pick<RequestAgentOptions<object, object, object>, 'tools' | 'provider' | 'models'>,
+) {
   checkHostAccess(options);
   checkPlanLimits(options);
   for (const key of [
@@ -115,11 +119,13 @@ function bindRequestAgent(options: RequestAgentOptions<object, object, object>) 
     'readInstructions',
     'budget',
   ]);
+  if (registration) Object.assign(plan, registration);
   const { presentation, timeZone } = options;
   const { allow, instructions, readInstructions, budget, stepSchema, ...connection } = plan;
   const maxLength = stepSchema?.shape.message.maxLength ?? undefined;
   checkBudget(budget);
-  const { reply: customReply, tools, policies, guard, onToolError } = options;
+  const { reply: customReply, policies, guard, onToolError } = options;
+  const { tools } = registration ?? options;
   const reply = customReply === undefined ? screenReply : customReply.bind(options);
   if (typeof reply !== 'function' || !options.schema?.safeParse || typeof options.prepare !== 'function')
     throw new TypeError('Supply schema, prepare and an optional reply function for a custom request');
@@ -208,18 +214,17 @@ export interface RequestFactory {
 }
 
 export function registerRequest(input: object) {
-  checkHostAccess(input);
+  checkDelivery(input);
+  checkNoRequest(input as Parameters<typeof checkNoRequest>[0]);
   const { model, models, tools, request, ...rest } = snapshotOptions(
     input as { model: object; models?: object; tools: object; request: object }, ['model', 'models', 'tools', 'request'],
   );
   if (Object.keys(rest).length) throw new TypeError('Unsupported request agent setting: ' + Object.keys(rest)[0]);
-  checkHostAccess(request);
-  for (const key of ['provider', 'tools', 'model', 'models', 'storage', 'execution', 'threads', 'memory', 'context', 'output'])
+  for (const key of ['provider', 'tools', 'model', 'models'])
     if (key in request) throw new TypeError('Unsupported request setting: ' + key);
-  const settings = snapshotOptions(request, [
-    'schema', 'prepare', 'transcript', 'allow', 'policies', 'guard', 'onToolError', 'reply', 'presentation',
-    'timeZone', 'stepSchema', 'instructions', 'readInstructions', 'budget', 'onEvent', 'rates',
-    'modelInputBytes', 'maxToolOutputBytes',
-  ]);
-  return createAgentHandler({ ...settings, provider: model, models, tools } as RequestAgentOptions<object, object, object>);
+  // Preserve the host instance as the receiver of admission and screen callbacks.
+  return bindRequestAgent(
+    request as RequestAgentOptions<object, object, object>,
+    { provider: model, models, tools } as Parameters<typeof bindRequestAgent>[1],
+  );
 }

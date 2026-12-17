@@ -9,6 +9,7 @@ export type Progress = (stage: string, detail?: string) => Promise<void>;
 export function checkDelivery(options: object) {
   checkHostAccess(options);
   checkPlanLimits(options);
+  if ('threadId' in options || 'id' in options) throw new TypeError('Use a thread to resume a conversation');
   if ('budget' in options) throw new TypeError('Supply budget on the plan');
 }
 export interface Delivery extends HostAuthorized, NoRunLimits {
