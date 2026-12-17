@@ -4,7 +4,7 @@
   "private": false,
   "type": "module",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.0.0"
   },
   "license": "MIT",
   "description": "Inject Agent Inside agents and MCP servers into NestJS applications.",

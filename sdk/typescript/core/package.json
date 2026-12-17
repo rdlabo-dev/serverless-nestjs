@@ -92,6 +92,10 @@
     "./vercel": {
       "types": "./dist/providers/vercel/preset.d.ts",
       "default": "./dist/providers/vercel/preset.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "types": "./dist/index.d.ts",
@@ -105,7 +109,7 @@
     "!src/**/*.spec.ts"
   ],
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.0.0"
   },
   "dependencies": {
     "@standard-schema/spec": "^1.1.0",

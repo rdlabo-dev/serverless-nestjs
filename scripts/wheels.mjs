@@ -4,13 +4,15 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 
 export function pendingWheels(version, local, urls) {
-  const prefix = 'agent_inside-' + version + '-cp314-abi3-';
+  const prefix = 'agent_inside-' + version + '-cp312-abi3-';
   const names = [...local.keys()];
   const platforms = names.map(name => name.startsWith(prefix) ? name.slice(prefix.length) : '');
-  if (names.length !== 2 ||
+  if (names.length !== 4 ||
       !platforms.some(tag => /^(manylinux2014_x86_64\.)?manylinux_2_17_x86_64(\.manylinux2014_x86_64)?\.whl$/.test(tag)) ||
-      !platforms.some(tag => /^macosx_\d+_\d+_arm64\.whl$/.test(tag))) {
-    throw new Error('Expected the tested Linux and macOS wheels for ' + version);
+      !platforms.some(tag => /^(manylinux2014_aarch64\.)?manylinux_2_17_aarch64(\.manylinux2014_aarch64)?\.whl$/.test(tag)) ||
+      !platforms.some(tag => /^macosx_\d+_\d+_arm64\.whl$/.test(tag)) ||
+      !platforms.some(tag => /^win_amd64\.whl$/.test(tag))) {
+    throw new Error('Expected the tested Linux (x86_64, aarch64), macOS and Windows wheels for ' + version);
   }
   const missing = new Set(names);
   for (const { filename, digests, yanked } of urls) {

@@ -50,6 +50,18 @@ const conversations: ThreadStore = {
 };
 ```
 
+Verify a custom `ThreadStore` or `BudgetStore` with the conformance helpers from `@agent-inside/core/testing`:
+
+```ts
+import { testThreadStore, testBudgetStore } from '@agent-inside/core/testing';
+
+await testThreadStore(() => createMyThreadStore(), { requireLock: true });
+await testBudgetStore(() => createMyBudgetStore());
+```
+
+Use an isolated test store. These checks write synthetic records and exercise
+one store instance. Test coordination across workers separately.
+
 The optional lock covers loading, inference, tool calls and saving. Use the
 entire opaque key. Hold exclusivity until the callback settles, return its
 result and release even on failure. Renew leases through long turns.

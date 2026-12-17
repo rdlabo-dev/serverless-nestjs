@@ -8,7 +8,7 @@ in the app.
 
 ## Try it offline
 
-Use CPython 3.14+ on Linux x86_64 or macOS arm64. From the repository root, run
+Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64. From the repository root, run
 
 ```sh
 python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'

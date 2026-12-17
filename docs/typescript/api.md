@@ -357,7 +357,7 @@ Check the imports you use for additional dependencies.
 
 | Core import | Install alongside Core |
 | --- | --- |
-| Root, `/http`, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
+| Root, `/http`, `/client`, `/errors`, `/provider`, `/testing`, `/context`, `/structured`, `/experimental/structured` | Nothing |
 | `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | `zod@^4.5.4` |
 | `/ai-sdk`, `/vercel`, `/experimental/agent` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |

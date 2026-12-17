@@ -6,7 +6,7 @@ tells the model when to call it.
 
 ## Ask about a table
 
-Use CPython 3.14+ on Linux x86_64 or macOS arm64. If you ran the
+Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64. If you ran the
 offline example, you already have the dependencies.
 
 ```sh
