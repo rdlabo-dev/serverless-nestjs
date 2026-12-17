@@ -536,7 +536,7 @@ to 18,020. A and B were unchanged. These bytes exclude review prompts.
 
 ### Does the reviewer need a graph?
 
-After building Core, run `node eval/journeys/review-reads.mjs` to inspect
+For the historical graph comparison, build 993058c and run `node eval/journeys/review-reads.mjs` to inspect
 the three inputs per case offline. Add `--live /path/to/metered-adapter.mjs`
 for one paid pass with the same adapter contract as read-strategy.mjs.
 Generation is scripted without a forced first tool and capped at five
@@ -577,7 +577,7 @@ host must independently enforce access and scope.
 
 ### Does the reviewer need the catalog, the links, or both?
 
-Run `node eval/journeys/review-reads.mjs --context 8` after building Core.
+Run `node eval/journeys/review-reads.mjs --context 8` after building 993058c to include the retired graph variant.
 This prints the exact synthetic reviewer inputs. Append `--live <adapter>`
 for one paid pass. Use 30 or 100 in place of 8 for offline sizing.
 Without `--context` the previous six-case A/B/C comparison is unchanged.

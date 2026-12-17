@@ -209,6 +209,8 @@ writeFileSync(report, JSON.stringify({
 }, null, 2) + '\n');
 
 // Fail on regressions even when a diagnostic report was written.
+// One-time exception for #270. Do not extend this list. Future wording
+// changes need a separately reviewed reference revision and digest.
 // Only the repair wording changed. Reverse these exact edits for the
 // frozen digest. Compare the actual candidate prompts across bindings below.
 const originalRepairText = text => text

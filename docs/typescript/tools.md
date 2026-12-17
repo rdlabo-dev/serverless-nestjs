@@ -587,9 +587,15 @@ listStores(groupId) -> storeId, name
 
 Direct and AI SDK agents derive this context when multiple reads are
 available and at least one declares a public output schema. The summary
-includes top-level field names, omits record values and skips oversized
-catalogs. A read-only catalog meeting these conditions leaves the first
-choice to generation. Mixed catalogs keep their usual classification.
+includes top-level field names and omits record values. A read-only catalog
+meeting these conditions leaves the first choice to generation, so the
+model can start with a prerequisite. Mixed catalogs keep their usual
+classification.
+
+The reviewer receives the summary only when it fits within 4,096 UTF-16
+code units, counting each JSON-encoded signature plus one separator.
+Omitting a large summary changes neither the first choice nor the step
+limit.
 
 Matching field names confer no permissions. Validate the requested record
 in the application. If no authorized source can establish a fact, the
