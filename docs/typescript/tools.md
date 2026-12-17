@@ -437,6 +437,8 @@ Use the input name `cursor` for automatic restart handling. Within a turn,
 a restart replaces earlier pages of the same tool and filters in model input
 and saved conversation evidence. The execution journal still records each read.
 The default managed loop can read three 8 KiB pages and answer in four steps.
+A read-only AI SDK catalog with a convertible output schema gets five steps
+by default, enough for four reads and an answer. Explicit limits still apply.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
 
@@ -571,3 +573,17 @@ Portable actions and proposals cannot run on this read-only path.
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
 
 Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
+
+### Following related reads
+
+In a TypeScript agent, a group list can return a single `groupId` that a
+store lookup requires. A store can in turn supply the `storeId` for a wine
+lookup. Declare these fields in the existing input and output schemas.
+Direct and AI SDK turns can then omit completed reads and defer later
+lookups while the next read is available. No priority or route is required.
+
+The hint uses matching scalar names and types on simple reads with zero
+inputs or one required input. It never fills arguments, authorizes a call
+or chooses between rows. New turns start with the usual authorized catalog.
+Private context and previous conversations do not establish an identifier.
+Keep checking the requested record against current permissions in the app.

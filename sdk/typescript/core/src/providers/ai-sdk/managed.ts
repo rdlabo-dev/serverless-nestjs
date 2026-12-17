@@ -7,7 +7,7 @@ import { inputLimits, type ModelInputBytes } from '../../context/live-history.js
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from './inference.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../../usage/limits.js';
-import { turnLimits } from '../../loop/generation.js';
+import { defaultReadSteps, turnLimits } from '../../loop/generation.js';
 import { outputLimit } from '../../context/page-evidence.js';
 import { tokenAllowance, type TokenAllowance } from '../../usage/budget.js';
 import { recordModelUsage, type ModelHistory } from '../../routing/outcomes.js';
@@ -15,6 +15,7 @@ import { repairs } from '../../loop/repair.js';
 import { accountStore, type AssistantStorage } from '../../conversation/store.js';
 export type { ConversationStore } from '../../conversation/store.js';
 import { languageInstructions } from '../../tools/replies.js';
+import { publicOutput } from '../../tools/registry.js';
 import { isRead, evidenceInstructions } from '../../tools/reads.js';
 import { lookupQuestion, routingConfidence } from '../../routing/questions.js';
 import { registerTools, type AssistantTools } from './registry.js';
@@ -134,6 +135,9 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
   const defaultQuestion = lookupQuestion(catalog.filter(isRead));
   const hasHostedTools = Object.keys(hosted).length > 0;
   const hasTools = catalog.length > 0 || hasHostedTools;
+  // Allow four linked reads and a final answer without overriding explicit limits.
+  const readSteps = !hasHostedTools && catalog.every(isRead) && catalog.some(t => publicOutput in t)
+    ? defaultReadSteps : undefined;
   const guidance = [languageInstructions, hasTools && evidenceInstructions, options.instructions]
     .filter(Boolean)
     .join(' ');
@@ -160,7 +164,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
 
     const allowance = thread?.allowance ?? defaultAllowance;
     const invocation = thread?.limits;
-    const { steps: maxSteps, generations } = turnLimits('managed', options.maxSteps, invocation?.maxSteps);
+    const configured = options.maxSteps ?? (invocation?.maxSteps === undefined ? readSteps : undefined);
+    const { steps: maxSteps, generations } = turnLimits('managed', configured, invocation?.maxSteps);
     const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, options.maxTurnTokens, allowance?.maxTurnTokens);
     const rates = prices ? Object.assign(Object.create(null) as Rates, options.rates) : options.rates;
     const {

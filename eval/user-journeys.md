@@ -382,3 +382,11 @@ called the forecast once. Withdrawals called neither. No unexpected
 confirmations or writes occurred. No provider price was returned.
 The final run used 201 more tokens than the manual baseline. One pass
 per setup cannot establish a change in error rate or latency.
+
+## Follow a read across linked records
+
+After a single group is returned, find its stores, then bottles and the
+requested vintage. Avoid repeating completed lookups. Keep every authorized
+starting point available for a new question, including a request to change
+groups. Private context must not affect suggestions. Preserve authorization
+and the full repair scope. Never select a store from a multi-store response.

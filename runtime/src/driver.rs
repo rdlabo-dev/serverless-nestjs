@@ -7,6 +7,7 @@ use crate::{Command, Draft, Outcome, Reason, Reservation, Restriction, Verdict};
 
 pub struct State {
     replaced: Vec<u32>,
+    reads: crate::reads::Reads,
     grant: crate::grant::Grant<u32>,
     active: Vec<u32>,
     requested: Vec<u32>,
@@ -29,6 +30,21 @@ pub struct State {
 }
 
 impl State {
+    pub fn read_begin(&mut self, count: usize) {
+        self.reads = crate::reads::Reads::new(count);
+    }
+    pub fn read_input(&mut self, index: usize, field: usize) {
+        self.reads.input(index, field);
+    }
+    pub fn read_output(&mut self, index: usize, field: usize, seen: bool) {
+        self.reads.output(index, field, seen);
+    }
+    pub fn read_finish(&mut self) {
+        self.reads.finish();
+    }
+    pub fn read_omit(&self, index: usize) -> bool {
+        self.reads.omit(index)
+    }
     pub fn complete_tokens(&self, known: f64, missing: bool) -> f64 {
         count(known)
             .and_then(|n| limits::complete(n, missing))
@@ -130,6 +146,7 @@ impl State {
     pub fn new() -> Self {
         Self {
             replaced: vec![],
+            reads: Default::default(),
             grant: crate::grant::Grant {
                 scopes: vec![],
                 current: vec![],

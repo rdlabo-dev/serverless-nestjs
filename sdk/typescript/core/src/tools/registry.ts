@@ -366,7 +366,13 @@ function bindTool(name: string, entry: object, io: SchemaView) {
   checkBoundTool(entry);
   if ('execute' in entry || typeof entry[bind] !== 'function')
     throw new TypeError('Cannot override a registered operation');
-  return (entry as ToolOperation)[bind](name, io);
+  const operation = (entry as ToolOperation)[bind](name, io);
+  const output = (entry as ToolOperation)[publicOutput];
+  if (io === 'model' && output && readDefinition in entry) {
+    const schema = output();
+    if (schema) Object.assign(operation, { [publicOutput]: schema });
+  }
+  return operation;
 }
 
 // A host may combine catalogs or rename operations. A name alone never establishes a pair.

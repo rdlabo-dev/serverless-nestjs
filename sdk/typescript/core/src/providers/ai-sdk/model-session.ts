@@ -1,3 +1,4 @@
+import { omittedReads } from '../../tools/read-candidates.js';
 import { reviewHistory } from '../../conversation/control.js';
 import { turnProgress } from '../../loop/progress.js';
 import { attach } from './media.js';
@@ -249,6 +250,7 @@ export function modelAssistant<T extends object>(
           const boundary = progress ?? turnProgress();
           let attempt = 0;
           let cursor = 0;
+          let offered = sdkTools;
           return session.send<ModelContext, { tools: TurnTool<ModelContext, string>[]; messages: ModelMessage[] }>(
             text,
             {
@@ -275,12 +277,14 @@ export function modelAssistant<T extends object>(
                 const cap = options.maxToolOutputBytes ?? (observation ? pageBudget(evidence) : undefined);
                 const messages: ModelMessage[] = [...history, ...toModelMessages(evidence, cap)];
                 if (observation?.ephemeral) messages.splice(Math.max(0, history.length - 1), 0, observation.ephemeral);
+                const results: { name: string; result: unknown }[] = [];
                 for (const message of messages.slice(history.length)) {
                   if (message.role !== 'tool' || message.content.length !== 1) continue;
                   const part = message.content[0];
                   if (part?.type !== 'tool-result' || part.output.type !== 'json' || !readNames.has(part.toolName))
                     continue;
                   const original = part.output.value;
+                  results.push({ name: part.toolName, result: original });
                   const reduce = (omit = false) => {
                     const value = compactResult(original, omit, boundary.core);
                     return value
@@ -302,6 +306,15 @@ export function modelAssistant<T extends object>(
                   });
                 }
                 if (control) messages.push(...control.instructions);
+                offered = sdkTools;
+                if (results.length && progress?.selection.all && !progress.repair &&
+                    !control?.instructions.length && !observation?.journal?.restored.length) {
+                  const omit = omittedReads(progress.core, options.tools.filter(isRead), results);
+                  if (omit) {
+                    offered = Object.fromEntries(Object.entries(sdkTools).filter(([name]) => !omit.has(name)));
+                    return { tools: turnTools.filter(t => !omit.has(t.name)), messages };
+                  }
+                }
                 return { tools: boundary.replyOnly ? [] : turnTools, messages };
               },
               review:
@@ -337,7 +350,7 @@ export function modelAssistant<T extends object>(
                   ...(model !== undefined && { model }),
                   ...(options.system !== undefined && { system: options.system }),
                   messages: media ? attach(query.messages, history?.at(-1), media) : query.messages,
-                  tools: boundary.replyOnly ? {} : sdkTools,
+                  tools: boundary.replyOnly ? {} : offered,
                   ...(signal !== undefined && { signal }),
                   step,
                 };

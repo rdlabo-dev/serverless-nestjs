@@ -1,3 +1,4 @@
+import { omittedReads } from '../tools/read-candidates.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -56,6 +57,10 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (combined.length) {
       const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);
       const visible = combined.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
+      if (!required && !repair && progress.selection.all && !facts?.length && !options.observation.control?.instructions.length) {
+        const omit = omittedReads(progress.core, tools.filter(t => lookup in t), visible);
+        if (omit) tools = tools.filter(t => !omit.has(t.name));
+      }
       function render(rows: typeof visible, start = 0): { role: string; content: string } {
         return compressible(
           { role: 'user', content: JSON.stringify({ evidence: rows }) },

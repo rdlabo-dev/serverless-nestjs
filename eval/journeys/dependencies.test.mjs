@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replay } from '../replay.mjs';
 import { candidates, journey } from './dependencies.mjs';
+import { createAgent, tool } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
+import { z } from 'zod';
 
 test('the available entry point follows the selected record without any tool calls', async () => {
   const model = replay({ next: () => ({ text: 'Which wine?' }) }, false).model('test');
@@ -40,4 +43,36 @@ test('an offered read still rejects a foreign ID with the same name and type', a
   const turn = await journey(model, 2, true);
   assert.deepEqual(turn.calls, [{ name: 'listBottles', args: { storeId: 'foreign' } }]);
   assert.equal(turn.text, 'Which store?');
+});
+
+for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' follows visible read results only within a turn', async () => {
+  const offers = [];
+  const steps = [
+    { name: 'groups', args: {} }, { name: 'stores', args: { groupId: 'G' } },
+    { name: 'bottles', args: { storeId: 'S' } }, { name: 'detail', args: { bottleId: 'B' } }, { text: '2021' },
+    { name: 'groups', args: {} }, { text: '青空' },
+  ];
+  const provider = replay({ next({ tools }) {
+    offers.push(tools.map(t => t.name).filter(n => ['groups', 'stores', 'bottles', 'detail'].includes(n)).sort());
+    return steps.shift();
+  } }, workers);
+  const read = (description, input, output, value) => tool({
+    kind: 'read', description, inputSchema: z.strictObject(input),
+    outputSchema: z.array(z.strictObject(output)), execute: () => [value],
+  });
+  const tools = {
+    groups: read('Groups', {}, { groupId: z.string() }, { groupId: 'G' }),
+    stores: read('Stores', { groupId: z.string() }, { storeId: z.string() }, { storeId: 'S' }),
+    bottles: read('Wines', { storeId: z.string() }, { bottleId: z.string() }, { bottleId: 'B' }),
+    detail: read('Detail', { bottleId: z.string() }, { vintage: z.number() }, { vintage: 2021 }),
+  };
+  const thread = createAgent({ model: workers ? provider : aiSdk(provider), tools }).startThread();
+  const context = { storeId: 'private' };
+  assert.equal((await thread.run('List wines', { context })).text, '2021');
+  await thread.run('List groups instead', { context });
+  assert.deepEqual(offers[0], ['bottles', 'detail', 'groups', 'stores']);
+  assert.deepEqual(offers[1], ['stores']);
+  assert.deepEqual(offers[2], ['bottles']);
+  assert.deepEqual(offers[3], ['detail']);
+  assert.deepEqual(offers[5], offers[0]);
 });
