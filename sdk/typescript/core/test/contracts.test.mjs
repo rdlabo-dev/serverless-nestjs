@@ -1,6 +1,6 @@
 import { bindOperation } from '../dist/tools/define.js';
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { immediateReply } from '@agent-inside/core/http';
+import { immediateReply } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -151,7 +151,7 @@ test('browser client receives the public turn report', async () => {
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { createToolCatalog, tool as portable } from '@agent-inside/core/tools';
+import { createToolCatalog, tool as portable } from '@agent-inside/core';
 
 function actionWorkers(log) {
   let first = true;
@@ -484,7 +484,7 @@ test('structured entry points never drop inherited limits or accept misplaced gr
 
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   test(name + ' forwards a reservation denial verbatim and never commits a turn', async () => {
-    const { agentError } = await import('@agent-inside/core/errors');
+    const { agentError } = await import('@agent-inside/core');
     const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
@@ -530,7 +530,7 @@ test('screen isolation survives a class-based turn and reads the gate only once'
 });
 
 test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
-  const { handleAssistant } = await import('@agent-inside/core/experimental/structured');
+  const { handleAssistant } = await import('../dist/agent/response.js');
   const provider = workers();
   const plan = Object.create({ message: 'red', models: provider.models });
   Object.defineProperty(plan, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });

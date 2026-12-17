@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStructuredAgent, ReplyTool, StructuredThreadError } from '@agent-inside/core/structured';
-import { createStructuredAssistant } from '@agent-inside/core/experimental/structured';
+import { createStructuredAssistant } from '../dist/agent/structured.js';
 import { defineAction, defineProposal, defineRead } from '../dist/tools/terminal.js';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
@@ -460,4 +460,21 @@ test('a live reply excludes private transcript fields and always keeps the curre
   const wire = turn.request({}, { maxBytes: 4096 });
   assert.deepEqual(wire.messages, ['Q hello', 'A safe']);
   assert.deepEqual(JSON.parse(JSON.stringify(wire.observations)), [{ turn: 1, stock: 5 }]);
+});
+
+test('structured results report unknown usage consistently across ask, threads and HTTP', async () => {
+  const { agent } = setup({}, () => ({ ...message('ok'), usageStatus: 'unknown' }));
+  const once = await agent.ask('red');
+  const thread = agent.startThread();
+  const streamed = thread.runStreamed('red');
+  await collect(streamed.events);
+  for (const { usage } of [once, await streamed.result, await thread.run('again')]) {
+    assert.equal(usage.totalTokens, null);
+    assert.equal(usage.inputTokens, null);
+    assert.equal(usage.outputTokens, null);
+    assert.ok(usage.entries.length > 0);
+    assert.ok(usage.calls.length > 0);
+  }
+  const response = await thread.handle(request({ message: 'red' }));
+  assert.deepEqual((await response.json()).meta.usage, { totalTokens: null });
 });

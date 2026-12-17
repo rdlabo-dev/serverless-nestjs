@@ -19,7 +19,7 @@ Public
 ```ts
 
 // contracts.d.ts
-import type { CalendarOptions, PortableTools, ToolOperation, ToolPreview, ToolServices } from '@agent-inside/core/tools';
+import type { CalendarOptions, PortableTools, ToolOperation, ToolPreview, ToolServices } from '@agent-inside/core';
 type Icon = {
     src: string;
     mimeType?: string;
@@ -107,7 +107,7 @@ export { createMcpServer } from './server.js';
 export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type AuthenticatedMcpServerOptions, type McpServerOptions, type McpRequestOptions, } from './contracts.js';
 
 // server.d.ts
-import { type PortableTools } from '@agent-inside/core/tools';
+import { type PortableTools } from '@agent-inside/core';
 import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpRequestOptions, McpServer, McpServerOptions, ProtectedTools, ServerOptions } from './contracts.js';
 type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
     auth?: never;

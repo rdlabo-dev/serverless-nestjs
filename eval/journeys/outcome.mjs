@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
 import { createAgent as createWorkersAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
-import { tool, createToolCatalog } from '@agent-inside/core/tools';
+import { tool, createToolCatalog } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';

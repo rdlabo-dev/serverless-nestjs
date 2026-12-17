@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { agentError } from '@agent-inside/core';
+import { agentError, readAgentRequest } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { createAgentClient } from '@agent-inside/core/client';
-import { readAgentRequest } from '@agent-inside/core/http';
 import { createMcpServer } from '@agent-inside/mcp';
 import { connect } from '../support/local-auth.mjs';
 import { auth, offlineRead, Permission, principal, tools } from '../support/staff.mjs';

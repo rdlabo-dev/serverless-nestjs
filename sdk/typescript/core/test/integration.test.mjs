@@ -3,9 +3,9 @@ import { conversationContext } from '../dist/request/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
+import { memoryBudgetStore } from '@agent-inside/core';
 import {
   createStructuredAgent,
-  memoryBudgetStore,
   reservedResponseTokens,
   ReplyTool,
 } from '@agent-inside/core/structured';
@@ -166,7 +166,7 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
 const envelope = (data, meta = {}) => ({ data, meta: { threadId: null, usage: { totalTokens: 1 }, ...meta } });
 
 test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
-  const { structuredResponse } = await import('@agent-inside/core/experimental/structured');
+  const { structuredResponse } = await import('../dist/agent/response.js');
   const stages = [];
   const client = createAgentClient({
     endpoint: 'https://example.test',

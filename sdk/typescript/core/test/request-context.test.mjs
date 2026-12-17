@@ -1,5 +1,5 @@
 import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { immediateReply } from '@agent-inside/core/http';
+import { immediateReply } from '@agent-inside/core';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';

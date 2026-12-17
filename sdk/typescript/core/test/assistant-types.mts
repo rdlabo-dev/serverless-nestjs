@@ -85,14 +85,7 @@ operation({ kind: ToolKind.Action, description: 'Reserve', inputSchema: base.inp
 // @ts-expect-error The SDK overload must not swallow an approval callback.
 operation({ description: 'Reserve', inputSchema: base.inputSchema, approve: () => false, execute: () => 0 });
 
-import { createModelAssistant } from '@agent-inside/core/experimental/agent';
 import { createStructuredAgent } from '@agent-inside/core/structured';
-const gatedAction = { ...base, kind: 'action' as const, approve: () => false, execute: () => 1 };
-const sessionOptions = { model: 'example', tools: { reserve: gatedAction } };
-// @ts-expect-error The SDK tool map cannot enforce a raw action's approval callback.
-createModelAssistant(sessionOptions);
-// @ts-expect-error Retention wrappers cannot hide an unbound action.
-createModelAssistant({ sdkTools: { reserve: { tool: gatedAction } } });
 const admission = { provider: preset, allow: async () => false };
 // @ts-expect-error Request admission needs a schema.
 connect(admission);
@@ -230,7 +223,7 @@ const screenReply: ClientResult<{ message: string }> = await createAgentClient({
 createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
 const screenTokens: number | null | undefined = screenReply.meta.usage?.totalTokens;
 
-import { tool as portable } from '@agent-inside/core/tools';
+import { tool as portable } from '@agent-inside/core';
 const publish = portable({
   kind: ToolKind.Action,
   description: 'Reserve stock',
@@ -282,7 +275,7 @@ connect({
 
 import { createAuth } from '@agent-inside/auth';
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
-import { createToolCatalog as registerTools } from '@agent-inside/core/tools';
+import { createToolCatalog as registerTools } from '@agent-inside/core';
 const { confidential } = registerTools({
   confidential: {
     permissions: ['price.read'],
@@ -347,7 +340,7 @@ agent.startThread(misplacedAuth);
 agent.run(req, misplacedAuth);
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { createAgentHandler, type RequestAgentOptions } from '@agent-inside/core/ai-sdk';
-import { immediateReply } from '@agent-inside/core/http';
+import { immediateReply } from '@agent-inside/core';
 declare const screenOptions: RequestAgentOptions<{ message: string }, object, { message: string }>;
 const custom = createAgentHandler(screenOptions);
 const requestResult = await custom.run({message:'test'});
@@ -487,7 +480,7 @@ if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'comple
 // @ts-expect-error Required app-specific reply fields need a formatter.
 const missingFormatter: RequestAgentOptions<{message:string}, object, {message:string; tag:string}> = standardRequest;
 
-import { createToolCatalog } from '@agent-inside/core/tools';
+import { createToolCatalog } from '@agent-inside/core';
 const readStock = tool({ ...base, kind: 'read', execute: ({sku}) => sku.length });
 const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
@@ -545,7 +538,7 @@ storedAgent.startThread();
 storedAgent.runStreamed('red', {threadId:'other'});
 storedAgent.run('red', {scope:['tenant','staff']});
 
-import { tool as portableOperation } from '@agent-inside/core/tools';
+import { tool as portableOperation } from '@agent-inside/core';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
 portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpperCase() });
 // @ts-expect-error Only reads can paginate.

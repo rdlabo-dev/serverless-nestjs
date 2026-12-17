@@ -78,11 +78,11 @@ function checkToolContract(cwd, sdk) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/access', '/http', '/client', '/errors', '/provider', '/testing', '/context', '/structured', '/experimental/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/access', '/client', '/provider', '/testing', '/context', '/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
-    '/tools', '/context/schema', '/presentation', '/cloudflare',
+    '/tools', '/context/schema', '/cloudflare',
   ] },
-  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel', '/experimental/agent'] },
+  runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },
   agent: { entries: ['/openrouter'], packages: ['core'], peers: ['valibot', '@valibot/to-json-schema', 'zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
@@ -154,6 +154,8 @@ try {
           '-e',
           `
         import assert from 'node:assert/strict';
+        for (const path of ['http', 'errors', 'presentation', 'experimental/agent', 'experimental/structured'])
+          assert.throws(() => import.meta.resolve('@agent-inside/core/' + path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
         for(const peer of ['ai','zod','@nestjs/common'])assert.throws(()=>import.meta.resolve(peer),{code:'ERR_MODULE_NOT_FOUND'});
       `,
         ],

@@ -31,6 +31,8 @@ export {
   type PermissionCatalog,
   type PortableRead,
   type PortableAction,
+  type PortableTools,
+  type ToolServices,
   type ToolOperation,
 } from './tools/registry.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
@@ -42,7 +44,9 @@ export type { BudgetStore } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 
-export { AgentErrorCode, agentError } from './transport/errors.js';
+export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
+export { readAgentRequest } from './transport/input.js';
+export { immediateReply, type ImmediateReply } from './request/immediate.js';
 
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';

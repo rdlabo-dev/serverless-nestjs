@@ -98,15 +98,13 @@ test('registered actions enforce confirmation', async () => {
   const root = await import('@agent-inside/core');
   for (const entry of [root, await import('@agent-inside/core/tools')]) assert.ok(!('defineTool' in entry));
   {
-    const entry = await import('@agent-inside/core/structured');
-    assert.equal(entry.ToolKind, root.ToolKind);
-    assert.deepEqual(entry.ToolKind, { Read: 'read', Action: 'action', Proposal: 'proposal' });
+    assert.deepEqual(root.ToolKind, { Read: 'read', Action: 'action', Proposal: 'proposal' });
     let approvals = 0;
     let executions = 0;
     const options = {
       description: 'Reserve',
       inputSchema: z.object({}),
-      kind: entry.ToolKind.Action,
+      kind: root.ToolKind.Action,
       approval: 'required',
       preview: () => {
         approvals++;
@@ -125,7 +123,8 @@ test('registered actions enforce confirmation', async () => {
 });
 
 test('a portable adapter validates and projects the same operations without an agent', async () => {
-  const { tool, bindTools, ToolKind } = await import('@agent-inside/core/tools');
+  const { tool, ToolKind } = await import('@agent-inside/core');
+  const { bindTools } = await import('@agent-inside/core/tools');
   const { z } = await import('zod');
   let writes = 0;
   const inputSchema = z.strictObject({ sku: z.string() });
@@ -163,7 +162,8 @@ test('a portable adapter validates and projects the same operations without an a
 });
 
 test('portable input defaults do not relax the strict model declaration', async () => {
-  const { bindTools, tool, ToolKind } = await import('@agent-inside/core/tools');
+  const { tool, ToolKind } = await import('@agent-inside/core');
+  const { bindTools } = await import('@agent-inside/core/tools');
   const { z } = await import('zod');
   const definition = {
     description: 'Reserve',

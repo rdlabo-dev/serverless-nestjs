@@ -5,11 +5,12 @@ import type { ToolContext } from '../tools/terminal.js';
 import { preparePlan } from '../agent/structured-plan.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { createStructuredAgent, memoryBudgetStore, ReplyTool } from '../structured.js';
+import { memoryBudgetStore } from '../index.js';
+import { createStructuredAgent, ReplyTool } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import { defineProposal } from '../tools/terminal.js';
-import { handleAssistant } from '../experimental-structured.js';
-import type { JevDecision, StructuredTransport } from '../experimental-structured.js';
+import { handleAssistant } from '../agent/response.js';
+import type { JevDecision, StructuredTransport } from '../providers/contract.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });

@@ -1,6 +1,6 @@
 import { createMcpServer } from '@agent-inside/mcp';
 import { createWorkersOAuthProvider } from '@agent-inside/auth/cloudflare';
-import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 const permissions = definePermissions({ InventoryRead: 'inventory.read' });
 const stock = tool({

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { groundedTools } from '../experimental-structured.js';
+import { groundedTools } from './grounded.js';
 import { ReplyTool, replyTools } from '../structured.js';
 
 const stock = { name: 'stock', description: 'Count items' };

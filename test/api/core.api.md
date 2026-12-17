@@ -42,6 +42,7 @@ Public
 - ExecutionConfig
 - FinishReason
 - FormattedRead
+- ImmediateReply
 - InputPart
 - Interrupt
 - InterruptDecision
@@ -49,6 +50,7 @@ Public
 - PermissionCatalog
 - PortableAction
 - PortableRead
+- PortableTools
 - Provider
 - Rates
 - ReadAgent
@@ -71,6 +73,7 @@ Public
 - ToolPolicy
 - ToolPreview
 - ToolRegistration
+- ToolServices
 - Usage
 - UsageRecord
 - UsageStatus
@@ -81,12 +84,15 @@ Public
 - createToolCatalog
 - definePermissions
 - draftReply
+- errorMessage
 - formatReply
 - formatToolError
+- immediateReply
 - memoryBudgetStore
 - memoryThreadStore
 - messageHistory
 - monthlyBudget
+- readAgentRequest
 - reservedTokens
 - summarizeRun
 - tool
@@ -95,29 +101,13 @@ Public
 
 Public
 
+- DecisionProvider
 - DirectProvider
 - ModelCapabilities
 - ProviderOptions
+- StructuredTransport
 - defineProvider
 - openAICompatible
-
-## @agent-inside/core/presentation
-
-Experimental
-
-- ReplyComponent
-- SourceCatalog
-- SourceValue
-- answerHistory
-- createReplyCatalog
-
-## @agent-inside/core/http
-
-Public
-
-- ImmediateReply
-- immediateReply
-- readAgentRequest
 
 ## @agent-inside/core/client
 
@@ -132,14 +122,6 @@ Public
 - createAgentClient
 - createReplyDecoder
 - isEventStream
-
-## @agent-inside/core/errors
-
-Public
-
-- AgentErrorCode
-- agentError
-- errorMessage
 
 ## @agent-inside/core/context/schema
 
@@ -208,30 +190,10 @@ Public
 - workersProvider
 - workersResponsesRequest
 
-## @agent-inside/core/experimental/structured
-
-Experimental
-
-- AnswerStep
-- AssistantHandlerOptions
-- DialogueMessage
-- JevDecision
-- StructuredPlan
-- StructuredQuery
-- StructuredStep
-- StructuredTransport
-- createStructuredAssistant
-- estimateStructuredTokens
-- groundedTools
-- handleAssistant
-- structuredResponse
-
 ## @agent-inside/core/structured
 
 Public
 
-- AgentEvent
-- Budget
 - Evidence
 - Outcomes
 - ReadTool
@@ -247,23 +209,18 @@ Public
 - StructuredTurn
 - StructuredTurnEvent
 - TextReply
-- ThreadStore
 - TokenHold
 - TokenReport
 - ToolCall
 - ToolDeclaration
 - ToolDefinition
-- ToolKind
-- Usage
 - createReservationStore
 - createStructuredAgent
 - encryptedConversation
 - fromEvidence
 - localizedConstraints
-- memoryBudgetStore
 - mergeOutcomes
 - modelHistory
-- monthlyBudget
 - replyTools
 - reservedResponseTokens
 - screenReply
@@ -278,32 +235,11 @@ Public
 
 Public
 
-- ActionContext
 - ActionProjection
-- ApprovalRequirement
-- CalendarOptions
-- CatalogAccess
-- CatalogOptions
-- CatalogRequest
-- CatalogTools
 - GuardedReads
-- PermissionCatalog
-- PortableAction
-- PortableRead
-- PortableTools
-- ScopedCatalog
-- ToolCatalog
-- ToolContext
-- ToolKind
-- ToolOperation
-- ToolPreview
-- ToolRegistration
-- ToolServices
 - approvedAction
 - bindTools
-- createToolCatalog
 - currentSelection
-- definePermissions
 - formatDate
 - guardReads
 - includesLocalTime
@@ -312,7 +248,6 @@ Public
 - pageToolResult
 - previewOf
 - previousRead
-- tool
 
 ## @agent-inside/core/ai-sdk
 
@@ -333,36 +268,6 @@ Public
 - aiSdkUsage
 - createAgent
 - createAgentHandler
-
-## @agent-inside/core/experimental/agent
-
-Experimental
-
-- AiAssistantOptions
-- AssistantInfer
-- AssistantSession
-- AssistantTool
-- AssistantToolSpec
-- Inference
-- Item
-- ModelContext
-- MonthlyAccount
-- RoutingPolicy
-- Sample
-- Session
-- SessionOptions
-- Tier
-- ToolCall
-- Trace
-- TurnOptions
-- TurnTool
-- createJevClassifier
-- createModelAssistant
-- createSessionAssistant
-- openSession
-- readChoice
-- routeModel
-- runTurn
 
 ## @agent-inside/core/openrouter
 
@@ -578,7 +483,7 @@ import type { AgentAuth } from './authorization.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
-export type Provider = DirectAssistantOptions['provider'];
+import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
     interrupts: true;
     checkpoints?: false;
@@ -786,20 +691,6 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
     reply?: never;
 };
 
-// agent/index.d.ts
-export { createModelAssistant } from './model-session.js';
-export type { AiAssistantOptions, AssistantInfer, AssistantSession, AssistantTool, AssistantToolSpec, ModelContext, } from './model-session.js';
-export { runTurn } from '../loop/turn.js';
-export type { Inference, Item, ToolCall, TurnOptions, TurnTool } from '../loop/turn.js';
-export { createAssistant as createSessionAssistant, openSession } from '../conversation/session.js';
-export type { AssistantOptions as SessionOptions, Session } from '../conversation/session.js';
-export { routeModel } from '../routing/route-model.js';
-export type { RoutingPolicy, Tier } from '../routing/route-model.js';
-export { createJevClassifier, readChoice } from '../routing/jev.js';
-export type { Trace } from './turn.js';
-export type { Sample } from '../usage/accounting.js';
-export type { MonthlyAccount } from '../usage/budget.js';
-
 // agent/input.d.ts
 export type InputPart = {
     readonly type: 'text';
@@ -960,19 +851,6 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
     aborted?(): string;
     answer?(value: unknown): string;
 }
-export interface AssistantSession<T extends object> {
-    readonly entries: readonly Entry<T>[];
-    readonly items: readonly Item[];
-    state(): PackedTurns<T>;
-    pack(budget: number): PackedTurns<T>;
-    send(text?: string, options?: {
-        signal?: AbortSignal;
-        maxSteps?: number;
-    }): Promise<string>;
-}
-export declare function createModelAssistant<T extends object>(options: AiAssistantOptions<T>): {
-    open(state?: PackedTurns<T> | readonly Entry<T>[] | undefined): AssistantSession<T>;
-};
 
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
@@ -1033,6 +911,7 @@ export type RunOptions<C extends object = object, Name extends string = string> 
 };
 
 // agent/response.d.ts
+import { type Usage } from './turn.js';
 import { type ToolOperation } from '../tools/registry.js';
 import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { type ThreadAccess } from '../conversation/thread.js';
@@ -1072,12 +951,13 @@ export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'bra
     directReads?: never;
     answerTools?: never;
 };
-export interface StructuredResult<Reply extends object> extends TurnAccounting {
+interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends TurnAccounting<U> {
     denied?: boolean;
     maxStepsReached?: boolean;
     reply: Reply | Response;
     checkpoint: Checkpoint | undefined;
 }
+export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
     ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
     handle(request: Request, options?: Omit<Delivery, 'signal'> & {
@@ -1090,7 +970,6 @@ type PresetPlan<P> = Omit<P, 'provider' | 'models'> & {
 };
 export declare function createStructuredAgent(plan: TextPlan | PresetPlan<TextPlan>): StructuredAgent<TextReply>;
 export declare function createStructuredAgent<Reply extends object>(plan: ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>): StructuredAgent<Reply>;
-export declare function structuredResponse<Reply extends object>(question: string, plan: ResponsePlan<Reply>, delivery?: Delivery): Promise<Response>;
 export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & {
     message: string;
 };
@@ -1115,7 +994,6 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
     };
     configure(input: Input): Promise<Response | RequestPlan<Reply> | TextRequestPlan>;
 }
-export declare function handleAssistant<Input, Reply extends object = object>(request: Request, options: AssistantHandlerOptions<Input, Reply>): Promise<Response>;
 
 // agent/settings.d.ts
 import type { NoTopLevelLimits } from '../usage/invocation.js';
@@ -1222,7 +1100,6 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import { type HostAuthorized, type WithoutRequest } from './admission.js';
 import { type ModelInputBytes } from '../context/live-history.js';
-import type { ThreadProgress } from '../conversation/events.js';
 import { type ModelHistory } from '../routing/outcomes.js';
 import type { StructuredPlan, DialogueMessage } from './structured-plan.js';
 import type { Memory } from '../context/compaction.js';
@@ -1272,11 +1149,6 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
     aborted?(): Reply;
     settle?(usage: TurnUsage): Promise<void>;
 }
-export declare function estimateStructuredTokens(first: StructuredQuery, options: {
-    maxOutputTokens: number;
-    memory?: Memory;
-    maxSteps?: number;
-}): number;
 type PlanBase<Reply, Context extends object> = Omit<Options<Reply, Context>, 'prepare' | 'progress' | 'selected' | 'settle' | 'context' | 'budget' | 'jev' | 'transport'> & (Record<never, never> extends Context ? {
     context?: Context;
 } : {
@@ -1304,31 +1176,6 @@ export type ConnectedPlan<Reply, Context extends object> = PlanBase<Reply, Conte
     jev?: never;
     transport?: never;
 };
-type Declarative<Reply, Context extends object> = PlanBase<Reply, Context> & Connection;
-export declare function createStructuredAssistant<Reply, Context extends object = Record<never, never>>(input: Options<Reply, Context> | Declarative<Reply, Context> | ConnectedPlan<Reply, Context>): {
-    ask: (message: string, signal?: AbortSignal, emit?: (event: ThreadProgress) => void) => Promise<{
-        denied: boolean;
-        reply: Reply;
-        checkpoint: import("../context/compaction.js").Checkpoint | undefined;
-        usage: TurnUsage;
-        trace: import("../usage/accounting.js").TraceEntry[];
-    } | {
-        maxStepsReached?: boolean | undefined;
-        reply: Reply;
-        checkpoint: import("../context/compaction.js").Checkpoint | undefined;
-        usage: TurnUsage;
-        trace: import("../usage/accounting.js").TraceEntry[];
-        denied?: undefined;
-    } | {
-        budget: import("../transport/wire.js").TokenBudget;
-        maxStepsReached?: boolean | undefined;
-        reply: Reply;
-        checkpoint: import("../context/compaction.js").Checkpoint | undefined;
-        usage: TurnUsage;
-        trace: import("../usage/accounting.js").TraceEntry[];
-        denied?: undefined;
-    }>;
-};
 
 // agent/turn.d.ts
 import { type JsonBody } from '../transport/projection.js';
@@ -1345,7 +1192,7 @@ export declare const FinishReason: Readonly<{
     readonly Error: "error";
 }>;
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
-export type Usage = Pick<TurnUsage, 'cost' | 'calls'> & {
+export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
     totalTokens: number | null;
     entries: readonly import('../usage/records.js').UsageRecord[];
     inputTokens: number | null;
@@ -2131,7 +1978,6 @@ export type StreamEvent<T> = Live | (EventMetadata & {
 
 // conversation/session.d.ts
 import type { Entry, PackedTurns } from '../context/history.js';
-import type { Item, TurnOptions, TurnTool } from '../loop/turn.js';
 export interface AssistantOptions<T extends object, Reply> {
     encode?: {
         user?(text: string): Entry<T> | undefined;
@@ -2144,19 +1990,6 @@ export interface AssistantOptions<T extends object, Reply> {
         measure?(text: string, entry: Entry<T>): number;
     };
 }
-export interface Session<T extends object, Reply> {
-    readonly entries: readonly Entry<T>[];
-    readonly items: readonly Item[];
-    state(): PackedTurns<T>;
-    pack(budget: number): PackedTurns<T>;
-    send<Context, Query extends {
-        tools: readonly TurnTool<Context, Reply>[];
-    }>(text: string | undefined, turn: Omit<TurnOptions<Context, Reply, Query>, 'items'>): Promise<Reply>;
-}
-export declare function openSession<T extends object, Reply>(assistant: AssistantOptions<T, Reply>, state?: PackedTurns<T> | readonly Entry<T>[]): Session<T, Reply>;
-export declare function createAssistant<T extends object, Reply>(options: AssistantOptions<T, Reply>): {
-    open(state?: PackedTurns<T> | readonly Entry<T>[]): Session<T, Reply>;
-};
 
 // conversation/store.d.ts
 import { type BudgetStore, type TokenAllowance } from '../usage/budget.js';
@@ -2179,11 +2012,11 @@ export interface AssistantStorage {
 }
 
 // conversation/thread-error.d.ts
-import type { TurnUsage } from '../usage/accounting.js';
+import type { Usage } from '../agent/turn.js';
 export declare class StructuredThreadError extends Error {
     readonly response: Response;
-    readonly usage?: TurnUsage | undefined;
-    constructor(response: Response, usage?: TurnUsage | undefined);
+    readonly usage?: Usage | undefined;
+    constructor(response: Response, usage?: Usage | undefined);
 }
 
 // conversation/thread-store.d.ts
@@ -2196,6 +2029,7 @@ export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // conversation/thread.d.ts
+import { type Usage } from '../agent/turn.js';
 import type { TurnAccounting } from '../usage/budget.js';
 import { type NoRunLimits } from '../usage/invocation.js';
 import { type StreamEvent } from './events.js';
@@ -2218,7 +2052,7 @@ export interface ThreadAccess<Reply> {
     startThread(): StructuredThread<Reply>;
     resumeThread(id: string): StructuredThread<Reply>;
 }
-export interface StructuredTurn<Reply> extends TurnAccounting {
+export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
     threadId: string;
     reply: Reply;
     text: string;
@@ -2238,21 +2072,6 @@ export interface StructuredThread<Reply> {
     };
     handle(request: Request): Promise<Response>;
 }
-
-// errors.d.ts
-export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
-
-// experimental-structured.d.ts
-export { createStructuredAssistant, estimateStructuredTokens } from './agent/structured.js';
-export type { StructuredQuery, StructuredStep, StructuredTransport } from './agent/structured.js';
-export type { JevDecision } from './routing/jev.js';
-export type { AnswerStep, StructuredPlan, DialogueMessage } from './agent/structured-plan.js';
-export { handleAssistant, structuredResponse, type AssistantHandlerOptions } from './agent/response.js';
-export { groundedTools } from './tools/grounded.js';
-
-// http.d.ts
-export { readAgentRequest } from './transport/input.js';
-export { immediateReply, type ImmediateReply } from './request/immediate.js';
 
 // index.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
@@ -2274,7 +2093,7 @@ export { FinishReason, type RunResult, type Usage, type Budget } from './agent/t
 export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
-export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type ToolOperation, } from './tools/registry.js';
+export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
@@ -2282,7 +2101,9 @@ export { monthlyBudget, memoryBudgetStore, reservedTurnTokens as reservedTokens 
 export type { BudgetStore } from './usage/budget.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
-export { AgentErrorCode, agentError } from './transport/errors.js';
+export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
+export { readAgentRequest } from './transport/input.js';
+export { immediateReply, type ImmediateReply } from './request/immediate.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
@@ -2299,7 +2120,6 @@ export type ReviewMode = 'all' | 'writes' | 'off';
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
 // loop/turn.d.ts
-import type { Inference } from '../providers/contract.js';
 import { type BoundOptions } from '../tools/contract.js';
 import { type ToolCall } from '../tools/arguments.js';
 export type Item = ({
@@ -2327,501 +2147,10 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
     execute(call: ToolCall, context: Context): Promise<unknown>;
     finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
 }
-export interface TurnOptions<Context, Reply, Query extends {
-    tools: readonly TurnTool<Context, Reply>[];
-}> {
-    items?: Item[];
-    onRejected?: (reason: import('../conversation/event-types.js').Rejection) => void;
-    calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
-    maxParallelReads?: number;
-    control?: {
-        readonly stale: boolean;
-        apply(): Promise<void>;
-        seal(): void;
-    };
-    maxSteps: number;
-    query(step: number, items: readonly Item[]): Query;
-    context(query: Query, step: number): Context;
-    infer(query: Query, step: number): Promise<Inference>;
-    usage(tokens: number): void;
-    onTool?(name: string): void;
-    review?(proposal: {
-        calls: ToolCall[];
-    } | {
-        answer: unknown;
-    }, query: Query): Promise<boolean>;
-    unavailable(): Reply;
-    exhausted(): Reply;
-    answer(value: unknown): Reply | Promise<Reply>;
-    aborted?(): Reply;
-    signal?: AbortSignal;
-    dispatch?: 'single' | 'each';
-}
-export declare function runTurn<Context, Reply, Query extends {
-    tools: readonly TurnTool<Context, Reply>[];
-}>(options: TurnOptions<Context, Reply, Query>): Promise<Reply>;
-
-// presentation.d.ts
-import { type SourceDraft } from './presentation/draft.js';
-import { type SourceReply } from './presentation/render.js';
-import { type ReplyComponent, type SourceCatalog, type SourceValue } from './presentation/surface.js';
-export type { ReplyComponent, SourceCatalog, SourceValue } from './presentation/surface.js';
-export { answerHistory } from './presentation/compose.js';
-type Capabilities = {
-    a2uiRendererCapabilities?: {
-        '1.0'?: {
-            supportedCatalogIds: readonly string[];
-        } | undefined;
-    } | undefined;
-};
-type ReadSources = (ids: string[]) => Promise<{
-    message?: string;
-    values: Map<string, SourceValue>;
-}>;
-export declare function createReplyCatalog<const Id extends string>(catalogId: Id, policy?: {
-    links?: 'sources';
-}): {
-    schema: import("zod").ZodObject<{
-        version: import("zod").ZodLiteral<"1.0">;
-        createSurface: import("zod").ZodObject<{
-            catalogId: import("zod").ZodLiteral<Id>;
-            surfaceId: import("zod").ZodString;
-            components: import("zod").ZodArray<import("zod").ZodIntersection<import("zod").ZodObject<{
-                id: import("zod").ZodString;
-            }, import("zod/v4/core").$strip>, import("zod").ZodDiscriminatedUnion<[
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Text">;
-                    text: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Image">;
-                    url: import("zod").ZodString;
-                    '@accessibility': import("zod").ZodObject<{
-                        label: import("zod").ZodString;
-                    }, import("zod/v4/core").$strip>;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Link">;
-                    text: import("zod").ZodString;
-                    url: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Map">;
-                    label: import("zod").ZodString;
-                    latitude: import("zod").ZodNumber;
-                    longitude: import("zod").ZodNumber;
-                    attribution: import("zod").ZodString;
-                    attributionUrl: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodEnum<{
-                        Column: "Column";
-                        Row: "Row";
-                        List: "List";
-                    }>;
-                    children: import("zod").ZodArray<import("zod").ZodString>;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Card">;
-                    child: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>
-            ], "component">>>;
-        }, import("zod/v4/core").$strip>;
-    }, import("zod/v4/core").$strip>;
-    createSurface: (components: ReplyComponent[]) => {
-        version: "1.0";
-        createSurface: {
-            catalogId: Id;
-            surfaceId: string;
-            components: ({
-                id: string;
-            } & ({
-                component: "Text";
-                text: string;
-            } | {
-                component: "Image";
-                url: string;
-                '@accessibility': {
-                    label: string;
-                };
-            } | {
-                component: "Link";
-                text: string;
-                url: string;
-            } | {
-                component: "Map";
-                label: string;
-                latitude: number;
-                longitude: number;
-                attribution: string;
-                attributionUrl: string;
-            } | {
-                component: "Column" | "Row" | "List";
-                children: string[];
-            } | {
-                component: "Card";
-                child: string;
-            }))[];
-        };
-    };
-    supports: (input: Capabilities) => boolean;
-    render(ids: readonly string[], options: SourceReply): {
-        historySummary: string;
-        surface?: {
-            version: "1.0";
-            createSurface: {
-                catalogId: Id;
-                surfaceId: string;
-                components: ({
-                    id: string;
-                } & ({
-                    component: "Text";
-                    text: string;
-                } | {
-                    component: "Image";
-                    url: string;
-                    '@accessibility': {
-                        label: string;
-                    };
-                } | {
-                    component: "Link";
-                    text: string;
-                    url: string;
-                } | {
-                    component: "Map";
-                    label: string;
-                    latitude: number;
-                    longitude: number;
-                    attribution: string;
-                    attributionUrl: string;
-                } | {
-                    component: "Column" | "Row" | "List";
-                    children: string[];
-                } | {
-                    component: "Card";
-                    child: string;
-                }))[];
-            };
-        } | undefined;
-        message: string;
-        fields: {
-            id: number;
-            value: string;
-        }[];
-        action: number | null;
-        replyOptions?: string[] | undefined;
-        clarification?: "none" | "yes_no" | undefined;
-    } | undefined;
-    draft(ids: readonly string[], options: SourceDraft): import("./structured.js").Evidence<{
-        message: string;
-        historySummary: string;
-        surface?: {
-            version: "1.0";
-            createSurface: {
-                catalogId: Id;
-                surfaceId: string;
-                components: ({
-                    id: string;
-                } & ({
-                    component: "Text";
-                    text: string;
-                } | {
-                    component: "Image";
-                    url: string;
-                    '@accessibility': {
-                        label: string;
-                    };
-                } | {
-                    component: "Link";
-                    text: string;
-                    url: string;
-                } | {
-                    component: "Map";
-                    label: string;
-                    latitude: number;
-                    longitude: number;
-                    attribution: string;
-                    attributionUrl: string;
-                } | {
-                    component: "Column" | "Row" | "List";
-                    children: string[];
-                } | {
-                    component: "Card";
-                    child: string;
-                }))[];
-            };
-        } | undefined;
-        fields: {
-            id: number;
-            value: string;
-        }[];
-        action: number | null;
-        replyOptions?: string[] | undefined;
-        clarification?: "none" | "yes_no" | undefined;
-    }> | undefined;
-    presentation<C extends object>(options: {
-        sources: SourceCatalog;
-        instructions?: string;
-        progress?: string;
-        read(ids: string[], context: C): ReturnType<ReadSources>;
-    }): (input: Capabilities, context: C | null) => {
-        present_answer: import("./tools/registry.js").PortableRead<object, {
-            message: string;
-            fields: never[];
-            action: null;
-            surface?: {
-                version: "1.0";
-                createSurface: {
-                    catalogId: Id;
-                    surfaceId: string;
-                    components: ({
-                        id: string;
-                    } & ({
-                        component: "Text";
-                        text: string;
-                    } | {
-                        component: "Image";
-                        url: string;
-                        '@accessibility': {
-                            label: string;
-                        };
-                    } | {
-                        component: "Link";
-                        text: string;
-                        url: string;
-                    } | {
-                        component: "Map";
-                        label: string;
-                        latitude: number;
-                        longitude: number;
-                        attribution: string;
-                        attributionUrl: string;
-                    } | {
-                        component: "Column" | "Row" | "List";
-                        children: string[];
-                    } | {
-                        component: "Card";
-                        child: string;
-                    }))[];
-                };
-            } | undefined;
-            historySummary?: string;
-        } | undefined, false, import("zod").ZodObject<{
-            message: import("zod").ZodNullable<import("zod").ZodString>;
-            components: import("zod").ZodArray<import("zod").ZodUnion<readonly [
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    component: import("zod").ZodEnum<{
-                        Column: "Column";
-                        Row: "Row";
-                        List: "List";
-                    }>;
-                    children: import("zod").ZodArray<import("zod").ZodString>;
-                }, import("zod/v4/core").$strict>,
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    component: import("zod").ZodLiteral<"Card">;
-                    child: import("zod").ZodString;
-                }, import("zod/v4/core").$strict>,
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    component: import("zod").ZodLiteral<"Text">;
-                    text: import("zod").ZodString;
-                }, import("zod/v4/core").$strict>,
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    source: import("zod").ZodString;
-                }, import("zod/v4/core").$strict>
-            ]>>;
-        }, import("zod/v4/core").$strict>, {
-            message: string;
-            fields: never[];
-            action: null;
-            surface?: {
-                version: "1.0";
-                createSurface: {
-                    catalogId: Id;
-                    surfaceId: string;
-                    components: ({
-                        id: string;
-                    } & ({
-                        component: "Text";
-                        text: string;
-                    } | {
-                        component: "Image";
-                        url: string;
-                        '@accessibility': {
-                            label: string;
-                        };
-                    } | {
-                        component: "Link";
-                        text: string;
-                        url: string;
-                    } | {
-                        component: "Map";
-                        label: string;
-                        latitude: number;
-                        longitude: number;
-                        attribution: string;
-                        attributionUrl: string;
-                    } | {
-                        component: "Column" | "Row" | "List";
-                        children: string[];
-                    } | {
-                        component: "Card";
-                        child: string;
-                    }))[];
-                };
-            } | undefined;
-            historySummary?: string;
-        } | undefined>;
-    } | undefined;
-    present(args: unknown, sources: SourceCatalog, read: ReadSources): Promise<{
-        message: string;
-        fields: never[];
-        action: null;
-        surface?: {
-            version: "1.0";
-            createSurface: {
-                catalogId: Id;
-                surfaceId: string;
-                components: ({
-                    id: string;
-                } & ({
-                    component: "Text";
-                    text: string;
-                } | {
-                    component: "Image";
-                    url: string;
-                    '@accessibility': {
-                        label: string;
-                    };
-                } | {
-                    component: "Link";
-                    text: string;
-                    url: string;
-                } | {
-                    component: "Map";
-                    label: string;
-                    latitude: number;
-                    longitude: number;
-                    attribution: string;
-                    attributionUrl: string;
-                } | {
-                    component: "Column" | "Row" | "List";
-                    children: string[];
-                } | {
-                    component: "Card";
-                    child: string;
-                }))[];
-            };
-        } | undefined;
-        historySummary?: string;
-    } | undefined>;
-};
-
-// presentation/compose.d.ts
-import { type ReplyComponent, type SourceCatalog, type SourceValue } from './surface.js';
-export declare function answerHistory(message: string, nodes: readonly ReplyComponent[], previous?: {
-    message: string;
-    historySummary: string;
-}): string;
-
-// presentation/draft.d.ts
-import { type SourceReply } from './render.js';
-export interface SourceDraft extends SourceReply {
-    instructions: string;
-    evidenceIds?: readonly string[];
-    requiredText?: readonly string[];
-}
-
-// presentation/render.d.ts
-import { type ReplyComponent, type SourceValue } from './surface.js';
-export interface SourceReply {
-    values: ReadonlyMap<string, SourceValue>;
-    message?: string;
-    plain?: boolean;
-    separator?: string;
-    alternative?: (value: SourceValue, id: string) => string | undefined;
-}
-
-// presentation/surface.d.ts
-import { z } from 'zod';
-export declare const source: z.ZodDiscriminatedUnion<[
-    z.ZodObject<{
-        component: z.ZodLiteral<"Text">;
-        text: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Image">;
-        url: z.ZodString;
-        '@accessibility': z.ZodObject<{
-            label: z.ZodString;
-        }, z.core.$strip>;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Link">;
-        text: z.ZodString;
-        url: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Map">;
-        label: z.ZodString;
-        latitude: z.ZodNumber;
-        longitude: z.ZodNumber;
-        attribution: z.ZodString;
-        attributionUrl: z.ZodString;
-    }, z.core.$strip>
-], "component">;
-export type SourceValue = z.infer<typeof source>;
-declare const component: z.ZodIntersection<z.ZodObject<{
-    id: z.ZodString;
-}, z.core.$strip>, z.ZodDiscriminatedUnion<[
-    z.ZodObject<{
-        component: z.ZodLiteral<"Text">;
-        text: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Image">;
-        url: z.ZodString;
-        '@accessibility': z.ZodObject<{
-            label: z.ZodString;
-        }, z.core.$strip>;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Link">;
-        text: z.ZodString;
-        url: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Map">;
-        label: z.ZodString;
-        latitude: z.ZodNumber;
-        longitude: z.ZodNumber;
-        attribution: z.ZodString;
-        attributionUrl: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodEnum<{
-            Column: "Column";
-            Row: "Row";
-            List: "List";
-        }>;
-        children: z.ZodArray<z.ZodString>;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Card">;
-        child: z.ZodString;
-    }, z.core.$strip>
-], "component">>;
-export type ReplyComponent = z.infer<typeof component>;
-export type SourceCatalog = Readonly<Record<string, {
-    component: SourceValue['component'];
-    description: string;
-}>>;
 
 // provider.d.ts
-import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+import type { DecisionProvider, StructuredTransport, Tier } from './providers/contract.js';
+export type { DecisionProvider, StructuredTransport };
 export interface ModelCapabilities {
     readonly tools: boolean;
     readonly maxOutputTokens: boolean;
@@ -2830,12 +2159,12 @@ export interface ProviderOptions<Id extends string> {
     readonly models: Id | Readonly<Record<Tier, Id>>;
     readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
     readonly generate: StructuredTransport;
-    readonly decide?: JevDecision;
+    readonly decide?: DecisionProvider;
 }
 export interface DirectProvider<Id extends string> {
     readonly models: Readonly<Record<Tier, Id>>;
     (selected: Record<Tier, string>): {
-        jev: JevDecision;
+        jev: DecisionProvider;
         transport: StructuredTransport;
     };
 }
@@ -2876,7 +2205,7 @@ export declare function aiSdk(model: LanguageModel): {
         reasoning: LanguageModel;
         advanced: LanguageModel;
     };
-    jev: JevDecision;
+    jev: import("../contract.js").DecisionProvider;
 };
 export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
 
@@ -2995,12 +2324,13 @@ export interface DecisionInput {
     state: Record<string, unknown>;
     questions: Record<string, ChoiceQuestion>;
 }
-export type JevDecision = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
+export type DecisionProvider = (input: DecisionInput, signal?: AbortSignal) => Promise<(ModelUsage & {
     answers: unknown;
     failure?: FailureReason;
     retryAfterMs?: number;
     model?: string;
 }) | undefined>;
+export type JevDecision = DecisionProvider;
 export type Inference = ModelUsage & ({
     status: 'unavailable';
     reason?: FailureReason;
@@ -3054,7 +2384,7 @@ export declare function openRouterJev(decisions: {
 }, model?: string): JevDecision;
 export declare function openRouterProvider(model: (id: string) => import('ai').LanguageModel, decisions: Parameters<typeof openRouterJev>[0], jevModel?: string): {
     model: (id: string) => import("ai").LanguageModel;
-    jev: JevDecision;
+    jev: import("../contract.js").DecisionProvider;
     models: {
         routine: string;
         reasoning: string;
@@ -3281,12 +2611,6 @@ export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends ob
 
 // routing/jev.d.ts
 import type { ChoiceQuestion, JevDecision, Tier } from '../providers/contract.js';
-export declare function readChoice<K extends string>(answers: unknown, key: string, definition: {
-    criteria: Partial<Record<K, string>>;
-}): {
-    choice: K;
-    confidence: number | undefined;
-} | undefined;
 export declare function createJevClassifier(decide: JevDecision, options?: {
     context?: object;
     questions?: Record<string, ChoiceQuestion>;
@@ -3333,35 +2657,22 @@ export interface RoutingPolicy<Model, Metadata = unknown> {
         metadata?: Metadata;
     } | undefined>;
 }
-export declare function routeModel<Model, Metadata>(policy: RoutingPolicy<Model, Metadata>, question: string, context: {
-    hasPriorContext: boolean;
-    needsReasoning?: boolean;
-}): Promise<{
-    tier: Tier;
-    metadata: Metadata | undefined;
-    tokens: number;
-    modelForAttempt(attempt: number): Model;
-}>;
 
 // schema.d.ts
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export type { AgentEvent } from './conversation/event-types.js';
 export { createStructuredAgent } from './agent/response.js';
 export type { StructuredAgent, StructuredResult, RequestPlan } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
-export { ToolKind } from './tools/define.js';
 export { type ToolDefinition, type ToolDeclaration, type ReadTool } from './tools/terminal.js';
 export { screenReply, localizedConstraints } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
-export { monthlyBudget, memoryBudgetStore, reservedResponseTokens } from './usage/budget.js';
-export type { TokenBudget as Budget, TokenReport } from './usage/budget.js';
-export type { TurnUsage as Usage } from './usage/accounting.js';
+export { reservedResponseTokens } from './usage/budget.js';
+export type { TokenReport } from './usage/budget.js';
 export { encryptedConversation } from './conversation/encrypted-store.js';
-export type { ThreadStore } from './conversation/thread-store.js';
 export { StructuredThreadError, type StructuredThread, type StructuredThreadOptions, type StructuredTurn, type StructuredTurnEvent, } from './conversation/thread.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
@@ -3379,19 +2690,14 @@ export declare function testThreadStore(storeOrFactory: ThreadStore | ThreadStor
 export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreFactory): Promise<void>;
 
 // tools.d.ts
-export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
-export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
-export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
-export { ToolKind } from './tools/define.js';
-export type { ActionContext, ToolContext, ActionProjection } from './tools/terminal.js';
-export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
+export { guardReads, bindTools, type GuardedReads, previewReadOf as previewOf } from './tools/registry.js';
+export type { ActionProjection } from './tools/terminal.js';
+export { nextCalendarDay, formatDate, includesLocalTime } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
-export { previewReadOf as previewOf } from './tools/registry.js';
 
 // tools/arguments.d.ts
 export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
@@ -3676,49 +2982,6 @@ export declare class Evidence<R> {
     } | undefined>;
 }
 export declare function fromEvidence<R extends object>(facts: object, draft: Draft<R>): Evidence<R>;
-
-// tools/grounded.d.ts
-interface NamedTool {
-    name: string;
-    description: string;
-    presentation?: boolean;
-    confirmation?: unknown;
-}
-interface Lookup<T> {
-    key?: string;
-    tools: readonly T[];
-    related?: readonly T[];
-    fallbackReads?: readonly T[];
-    instructions?: string;
-    data?: object;
-}
-export interface GroundedCatalog<T> {
-    tools: readonly T[];
-    directReads: {
-        tools: readonly T[];
-        grouped?: readonly T[];
-        lookupKey?: string;
-        instructions?: (name: string) => string;
-        guidance?: string;
-    };
-    branches?: Record<string, {
-        instructions: string;
-        choices: Record<string, {
-            description: string;
-            tools: readonly T[];
-            instructions?: string;
-            data?: object;
-        }>;
-    }>;
-}
-export declare function groundedTools<T extends NamedTool>(options: {
-    tools: readonly T[];
-    reads: readonly NoInfer<T>[];
-    instructions?: (name: string) => string;
-    lookup?: Lookup<NoInfer<T>>;
-    lookups?: readonly Lookup<NoInfer<T>>[];
-    closing?: readonly NoInfer<T>[];
-}): GroundedCatalog<T>;
 
 // tools/guard.d.ts
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -4307,7 +3570,6 @@ export type Rates = Record<string, {
 
 // usage/budget.d.ts
 import type { TokenBudget } from '../transport/wire.js';
-export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage, TraceEntry } from './accounting.js';
@@ -4328,9 +3590,9 @@ export interface BudgetStore {
     update<T>(key: string, change: (account: MonthlyAccount) => T): Promise<T>;
 }
 export declare function memoryBudgetStore(): BudgetStore;
-export interface TurnAccounting {
+export interface TurnAccounting<U = TurnUsage> {
     trace: readonly TraceEntry[];
-    usage: TurnUsage;
+    usage: U;
     budget?: TokenBudget;
 }
 export interface ReservedBudget<Reply = Response> extends ReservationLimits {

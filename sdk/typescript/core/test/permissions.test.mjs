@@ -7,7 +7,8 @@ import { createAuth } from '@agent-inside/auth';
 import { ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
-import { definePermissions, createToolCatalog, bindTools } from '@agent-inside/core/tools';
+import { definePermissions, createToolCatalog } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider, skuProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 import { z } from 'zod';
@@ -233,7 +234,7 @@ test('only createAgent accepts an auth policy, including inherited configuration
 test('delivery options cannot silently supply access to structured or screen requests', async () => {
   const { createStructuredAgent } = await import('@agent-inside/core/structured');
   const { bindRequestHandler } = await import('../dist/request/index.js');
-  const { structuredResponse } = await import('@agent-inside/core/experimental/structured');
+  const { structuredResponse } = await import('../dist/agent/response.js');
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
   const screen = bindRequestHandler({ schema: z.object({}), tools: () => assert.fail('unexpected preparation') });
   const models = { routine: 's', reasoning: 'm', advanced: 'l' };

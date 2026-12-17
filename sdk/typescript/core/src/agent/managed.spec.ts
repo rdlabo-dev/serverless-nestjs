@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { defineProvider } from '../provider.js';
 import { createAgent as createDirectAgent, memoryBudgetStore, reservedTokens } from '../index.js';
 import { openRouterJev, openRouterProvider } from '../providers/openrouter/decisions.js';
-import type { JevDecision } from '../experimental-structured.js';
+import type { JevDecision } from '../providers/contract.js';
 
 // The engine also accepts explicit snapshots for compaction and accounting tests.
 function managedFixture(options: AssistantOptions) {

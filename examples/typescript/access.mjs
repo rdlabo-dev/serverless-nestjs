@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { bindTools, createToolCatalog, tool } from '@agent-inside/core/tools';
+import { createToolCatalog, tool } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 // A personal session already has its own data. No selection or delegation.

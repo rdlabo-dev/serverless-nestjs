@@ -1,3 +1,4 @@
+import { publicUsage, type Usage } from '../agent/turn.js';
 import { operationReceipt } from '../tools/receipt.js';
 import { observeRun } from './run.js';
 import type { Observation } from './observation.js';
@@ -64,7 +65,7 @@ export interface ThreadAccess<Reply> {
   resumeThread(id: string): StructuredThread<Reply>;
 }
 
-export interface StructuredTurn<Reply> extends TurnAccounting {
+export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
   /** The thread this turn belongs to. */
   threadId: string;
   /** The accepted reply for the turn. */
@@ -132,10 +133,11 @@ export function threadMethods<R extends object | string>(
       if ((fresh && state) || blocksNewRun(state)) throw new StructuredThreadError(agentError('thread_conflict'));
       emit?.(observation.streamStart(id));
       const {
-        result: { reply, usage, budget, trace, errorCode },
+        result: { reply, usage: ledger, budget, trace, errorCode },
         next,
       } = await execute(message, structuredClone(state), signal, observation);
       signal?.throwIfAborted();
+      const usage = publicUsage(ledger);
       if (reply instanceof Response) throw new StructuredThreadError(reply, usage);
       if (errorCode) throw new StructuredThreadError(agentError(errorCode), usage);
       if (!next)

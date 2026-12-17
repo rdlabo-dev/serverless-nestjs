@@ -1,6 +1,7 @@
 import { automaticClassification, modelDecisions } from './routing/model-decisions.js';
 import { chatCompletions } from './providers/chat-completions.js';
-import type { JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+import type { DecisionProvider, StructuredTransport, Tier } from './providers/contract.js';
+export type { DecisionProvider, StructuredTransport };
 
 export interface ModelCapabilities {
   readonly tools: boolean;
@@ -11,12 +12,12 @@ export interface ProviderOptions<Id extends string> {
   readonly models: Id | Readonly<Record<Tier, Id>>;
   readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
   readonly generate: StructuredTransport;
-  readonly decide?: JevDecision;
+  readonly decide?: DecisionProvider;
 }
 
 export interface DirectProvider<Id extends string> {
   readonly models: Readonly<Record<Tier, Id>>;
-  (selected: Record<Tier, string>): { jev: JevDecision; transport: StructuredTransport };
+  (selected: Record<Tier, string>): { jev: DecisionProvider; transport: StructuredTransport };
 }
 
 /** Connect a model service to the built-in reviewed tool loop. */
