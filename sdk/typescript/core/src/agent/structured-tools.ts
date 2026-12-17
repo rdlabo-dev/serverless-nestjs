@@ -1,4 +1,4 @@
-import { readLinks } from '../tools/read-candidates.js';
+import { readSummaries } from '../tools/read-summaries.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -32,7 +32,6 @@ export function structuredTools<Context extends object, Reply>(options: {
   const catalog = registered?.some((t) => lookup in t) ? registered : undefined;
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
-  let reviewReads: StructuredPlan<Context, Reply>['tools'] = [];
   const successfulSteps = new Set<number>();
   // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
@@ -50,7 +49,6 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
-    reviewReads = tools.filter(t => lookup in t);
     if (catalog && !repair && required && required === metadata.read)
       progress.selectRead(required);
     const input = [...prepared.input];
@@ -163,13 +161,13 @@ export function structuredTools<Context extends object, Reply>(options: {
     const tool = queryInput.tools.find((tool) => tool.name === call?.name);
     const accepted = await review(
       checked, queryInput.input, tool?.reviewKind, tool?.description,
-      tool && lookup in tool
-        ? { parameters: tool.parameters, links: readLinks(progress.core, reviewReads, tool.name) } : undefined,
+      tool && lookup in tool ? tool.parameters : undefined,
       name => {
         if (!plan?.replyForRead(ReplyTool.Ask, name)) return false;
         plan.reconsiderRead(name);
         return true;
       },
+      readSummaries(queryInput.tools.filter(t => lookup in t)),
     );
     const reason = progress.repair?.reason;
     if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)

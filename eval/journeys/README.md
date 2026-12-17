@@ -763,7 +763,7 @@ the synthetic catalog and the public execution policy was unchanged.
 
 ### G: select E signatures using the existing graph
 
-Run `node eval/journeys/review-subset.mjs` after building Core. The probe
+Historical experiment at c9014fa. Run `node eval/journeys/review-subset.mjs` on that revision. The probe
 walks ancestors and descendants separately from the proposed read, using
 the Rust parent relation on the visible fixture. It never descends into a
 sibling branch via a parent. A disconnected read or an answer with no

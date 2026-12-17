@@ -65,7 +65,7 @@ export async function trial(provider, variant, task) {
         const { read, ...questions } = input.questions;
         return provider.jev({ ...input, questions }, signal);
       }
-      const { links, ...state } = input.state;
+      const { tools: signatures, ...state } = input.state;
       const names = offers.at(-1);
       const call = state.proposal.calls?.[0];
       const review = call ? reviewQuestion('operation', true) : input.questions.review;

@@ -437,7 +437,7 @@ Use the input name `cursor` for automatic restart handling. Within a turn,
 a restart replaces earlier pages of the same tool and filters in model input
 and saved conversation evidence. The execution journal still records each read.
 The default managed loop can read three 8 KiB pages and answer in four steps.
-A read-only AI SDK catalog with linked reads gets five steps
+A read-only AI SDK catalog with multiple reads and at least one public output schema gets five steps
 by default, enough for four reads and an answer. Explicit limits still apply.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
@@ -574,21 +574,25 @@ Register another tool in `tools` to inherit the same check. The optional `guard`
 
 Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
 
-### Following related reads
+### Reviewing related reads
 
-In a TypeScript agent, a group list can return a single `groupId` that a
-store lookup requires. A store can in turn supply the `storeId` for a wine
-lookup. Declare these fields in the existing input and output schemas.
-Direct and AI SDK agents use these links to leave the first choice open
-for a read-only catalog and explain possible prerequisites to the reviewer.
-The model can use an ID from the question directly or search twice with
-different filters for a comparison. The graph never changes the order of
-the offer, removes a tool, fills arguments, chooses a row or grants access.
+A group list can return a `groupId` that a store lookup accepts. Describe
+what the tools do and declare their inputs and public outputs. For example,
+the reviewer can see these signatures for the reads offered in a step.
 
-A hint requires one qualified required identifier (for example `storeId`,
-`storeID`, `store_id` or `store-id`) with the same scalar type and field
-name in a single producer. Other inputs such as a keyword or optional
-limit remain independent. Generic `id` and `name` fields do not establish
-a link. A reviewer sees tool and field names in these hints, without
-record values. Mixed read/write catalogs keep their usual classification.
-Keep checking the requested record against current permissions in the app.
+```text
+listGroups() -> groupId, name
+listStores(groupId) -> storeId, name
+```
+
+Direct and AI SDK agents derive this context when multiple reads are
+available and at least one declares a public output schema. The summary
+includes top-level field names, omits record values and skips oversized
+catalogs. A read-only catalog meeting these conditions leaves the first
+choice to generation. Mixed catalogs keep their usual classification.
+
+Matching field names confer no permissions. Validate the requested record
+in the application. If no authorized source can establish a fact, the
+agent can explain that limitation. Repeated lookup rejections of the same
+read and arguments lead to a reviewed explanation. A required lookup with
+one generation left reserves that step for the explanation.

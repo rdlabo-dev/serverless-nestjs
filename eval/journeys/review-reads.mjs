@@ -45,16 +45,15 @@ export async function proposals(size) {
       const [{ name, args }] = captured.proposal.calls;
       assert.deepEqual({ name, args }, call);
     }
-    const { links, ...state } = captured;
+    const { tools: signatures, ...state } = captured;
     const info = size && summaries(tools, names);
     if (size) {
       assert.equal(info.E.length, size);
-      if (['listSales', 'listStaff'].includes(call.name)) assert.ok(links?.length);
     }
-    for (const variant of size ? 'BCDEF' : 'ABC') {
+    for (const variant of size ? 'BDEF' : 'AB') {
       const review = call.text ? reviewQuestion('answer') : reviewQuestion('operation', true);
       if (!call.text && variant !== 'A') review.criteria.accept += ' ' + instruction;
-      const evidence = info?.[variant] ? { ...state, tools: info[variant] } : variant === 'C' ? captured : state;
+      const evidence = info?.[variant] ? { ...state, tools: info[variant] } : state;
       const input = { questions: { review }, state: evidence };
       assert.doesNotMatch(JSON.stringify(input), /privateDirectory|confidential/);
       const name = scenario ?? (call.name === 'listGroups' && !expected ? 'excluded' : call.name);

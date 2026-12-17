@@ -7,13 +7,13 @@ export const repairs: Record<Repair, string> = prompts.repairs;
 // A verdict identifies a defect in the current proposal. Generation instructions
 // describe the next step and must never double as classification criteria.
 export type ReviewKind = 'operation' | 'answer' | 'question' | 'limitation';
-export function reviewQuestion(kind: ReviewKind, read = false, linked = false) {
+export function reviewQuestion(kind: ReviewKind, read = false) {
   const { retry, arguments: args, lookup, clarify, blocked } = prompts.criteria;
   return {
     type: 'choice' as const,
     instructions: read ? prompts.read : prompts.instructions.replace('{kind}', kind),
     criteria: {
-      accept: linked ? prompts.linkedRead : prompts.accepted[kind],
+      accept: prompts.accepted[kind],
       retry,
       ...(kind === 'operation' && { arguments: args }),
       lookup,

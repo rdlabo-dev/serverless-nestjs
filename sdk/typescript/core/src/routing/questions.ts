@@ -1,4 +1,4 @@
-import { linkedReads } from '../tools/read-candidates.js';
+import { hasReadSummaries } from '../tools/read-summaries.js';
 import { jevMessage } from './jev.js';
 import type { ChoiceQuestion, createJevClassifier } from './jev.js';
 
@@ -12,7 +12,7 @@ export function lookupQuestion(candidates: readonly { name: string; description:
   const names = new Set(candidates.map((t) => t.name));
   if (names.size !== candidates.length || names.has('other') || names.has(''))
     throw new TypeError('Expected unique read names other than "other"');
-  return candidates.length && !(readOnly && linkedReads(candidates))
+  return candidates.length && !(readOnly && hasReadSummaries(candidates))
     ? {
         type: 'choice' as const,
         instructions: [

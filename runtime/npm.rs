@@ -12,8 +12,6 @@ mod limits;
 #[cfg(target_arch = "wasm32")]
 #[path = "src/meter.rs"]
 mod meter;
-#[path = "src/reads.rs"]
-mod reads;
 #[path = "src/signals.rs"]
 mod signals;
 #[path = "src/tiers.rs"]
@@ -65,10 +63,6 @@ binding! {
     enum Outcome {Accept,Retry,Arguments,Lookup,Clarify,Blocked,Unavailable,Exhausted}
     enum Draft {Generate,Parse,Review,Accept,Stop}
     enum Reservation {Granted,Limit,Busy}
-    fn read_begin(count: usize) -> ();
-    fn read_input(index: usize, field: usize) -> ();
-    fn read_output(index: usize, field: usize) -> ();
-    fn read_parent(index: usize) -> u32;
     fn complete_tokens(known: f64, missing: bool) -> f64;
     fn token_sum(total: f64, next: f64) -> f64;
     fn token_grant(limit: f64, used: f64, requested: f64, partial: bool, unknown: bool) -> f64;

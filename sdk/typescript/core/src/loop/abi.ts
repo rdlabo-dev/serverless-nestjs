@@ -68,10 +68,6 @@ export interface Runtime {
   measure(): number;
   failure_index(status: number): number;
   retry_after(): number;
-  read_begin(count: number): void;
-  read_input(index: number, field: number): void;
-  read_output(index: number, field: number): void;
-  read_parent(index: number): number;
   complete_tokens(known: number, missing: boolean): number;
   token_sum(total: number, next: number): number;
   token_grant(limit: number, used: number, requested: number, partial: boolean, unknown: boolean): number;
