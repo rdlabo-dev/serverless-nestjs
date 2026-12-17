@@ -734,7 +734,7 @@ type Connection = {
     models: StructuredPreset['models'];
 };
 type Named = Record<string, ToolOperation<never, false>>;
-type ReplyOptions<P> = Connection & {
+type ReplyOptions<P> = Connection & import('./admission.js').HostAuthorized & {
     instructions?: string;
     replies: Omit<P, 'provider' | 'models' | 'tools' | 'instructions'>;
 };

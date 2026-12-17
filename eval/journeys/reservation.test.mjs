@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent as directAgent, tool } from '@agent-inside/core';
-import { createAgent as sdkAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent, tool } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { replay } from '../replay.mjs';
 import { confirmedOperation, run, scenarios } from './reservation.mjs';
 
@@ -30,7 +30,7 @@ for (const channel of ['sdk', 'workers']) {
 
   const connect = next => {
     const provider = replay({ next }, channel === 'workers');
-    return channel === 'workers' ? { model: provider } : { provider };
+    return { model: channel === 'workers' ? provider : aiSdk(provider) };
   };
   test(channel + ' never drops a conflicting target before quoting the selected booking', async () => {
     const reads = [];
@@ -49,7 +49,7 @@ for (const channel of ['sdk', 'workers']) {
       { text: '3名で15,500円です。' },
     ];
     // The reviewer accepts everything. Only the host can enforce this boundary.
-    const agent = (channel === 'workers' ? directAgent : sdkAgent)({
+    const agent = createAgent({
       ...connect(() => steps[generation++]), tools: { quote },
     });
     const turn = await agent.run('予約H8を3人にしたら？', { context: { booking: 'H8' } });
@@ -73,7 +73,7 @@ for (const channel of ['sdk', 'workers']) {
           return { ok: true };
         },
       });
-      const agent = (channel === 'workers' ? directAgent : sdkAgent)({
+      const agent = createAgent({
         ...connect(input => {
           generation++;
           if (generation === 1) {

@@ -11,9 +11,13 @@ and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOpt
 and `Provider` types. For a single [AI SDK model](providers/README.md#ai-sdk),
 keep the root factory and pass `model: aiSdk(languageModel)`. For hosted tools or tiered routing, pass `model: aiSdk(provider, models)`. Presets include default tiers.
 
-For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
+For a conversation without `request` or `replies`, use `type InventoryAgent = AgentOf<typeof options>`
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
+For custom requests and controlled replies, infer the type directly with
+`typeof agent` or `ReturnType<typeof buildAgent>` on your own factory.
+For a custom reply formatter, supply its result type to `createAgent<Reply>`.
+
 `AgentInput` accepts text or [ordered content parts](client-input.md). Each call starts a run. A thread binds runs to
 one owner and conversation. A `RunResult` reports the outcome of a run.
 
