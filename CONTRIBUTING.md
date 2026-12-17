@@ -44,7 +44,7 @@ for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release
 
-One tag covers five npm archives, two CPython 3.14+ stable ABI wheels and one
+One tag covers five npm archives, four CPython 3.12+ stable ABI wheels and one
 GitHub Release. Core embeds the shared Rust runtime as Wasm. Keep the
 Rust crate, native replay bundle and desktop examples internal.
 

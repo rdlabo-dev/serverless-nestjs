@@ -5,7 +5,7 @@ available times. Your application supplies the model,
 authorizes each operation and controls access to data. A Rust extension
 handles shared turn decisions.
 
-Use CPython 3.14+ on Linux x86_64 or macOS arm64. The wheel includes
+Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64. The wheel includes
 the native runtime.
 
 ```sh

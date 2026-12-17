@@ -378,6 +378,16 @@ Public
 
 - vercelGateway
 
+## @agent-inside/core/testing
+
+Public
+
+- BudgetStoreFactory
+- StoreTestOptions
+- ThreadStoreFactory
+- testBudgetStore
+- testThreadStore
+
 ## Reachable declarations
 
 ```ts
@@ -3345,6 +3355,17 @@ export { StructuredThreadError, type StructuredThread, type StructuredThreadOpti
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
 export type { ToolCall } from './tools/call.js';
+
+// testing.d.ts
+import type { ThreadStore } from './conversation/thread-store.js';
+import { type BudgetStore } from './usage/budget.js';
+export interface StoreTestOptions {
+    readonly requireLock?: boolean;
+}
+export type ThreadStoreFactory = () => ThreadStore | Promise<ThreadStore>;
+export type BudgetStoreFactory = () => BudgetStore | Promise<BudgetStore>;
+export declare function testThreadStore(storeOrFactory: ThreadStore | ThreadStoreFactory, options?: StoreTestOptions): Promise<void>;
+export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreFactory): Promise<void>;
 
 // tools.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';

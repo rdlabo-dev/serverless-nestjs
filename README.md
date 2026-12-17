@@ -34,14 +34,14 @@ git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 ```
 
-**TypeScript** · Node.js 22.19+ and npm
+**TypeScript** · Node.js 22+ and npm
 
 ```sh
 npm ci
 node examples/typescript/tables.mjs
 ```
 
-**Python** · CPython 3.14+ on Linux x86_64 or macOS arm64
+**Python** · CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64
 
 ```sh
 python -m pip install --only-binary=agent-inside 'agent-inside[chat,mcp]==0.2.1'
@@ -65,7 +65,7 @@ times with a `venue` the caller can access. Live model calls may incur charges.
 [Complete TypeScript example](docs/typescript/README.md) with a model and sample venue.
 
 ```sh
-npm install @agent-inside/core 'zod@^4.5.4'
+npm install @agent-inside/core 'zod@^4.0.0'
 ```
 
 ```js
