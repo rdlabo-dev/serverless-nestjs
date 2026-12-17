@@ -5,13 +5,19 @@
 Your app already has business logic and permissions. Adding AI shouldn't
 mean defining them twice.
 
-**[Try the approval flow without an API key](#try-it-offline)**
+[TypeScript](#typescript) · [Python](#python) · [Try it without an API key](#try-it-offline)
 
 ## Share your first tool
 
-Suppose your restaurant app calls `venue.findTables(guests)` to show
-available tables. Use the same lookup in both places, with `venue` scoped
-to the restaurant the caller can access.
+Use your booking screen’s availability lookup to answer “A table for four
+tonight?” Supply your `model` and a `venue` the caller can access.
+Both SDKs support in-app chat. TypeScript also includes an MCP server.
+
+### TypeScript
+
+```sh
+npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
+```
 
 ```js
 import { createAgent, tool } from '@agent-inside/core';
@@ -31,11 +37,27 @@ const agent = createAgent({ model, tools });
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 ```
 
+[Run the lookup in chat](docs/typescript/README.md#ask-about-a-table) · [Connect an MCP route](sdk/typescript/mcp/README.md#connect-a-route)
+
+### Python
+
+Install the PyPI release with CPython 3.12 on Linux x86_64 or macOS arm64.
+
 ```sh
-npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
 ```
 
-[Chat only](docs/typescript/README.md#ask-about-a-table) · [MCP only](sdk/typescript/mcp/README.md#connect-a-route) · [Python](#python)
+```python
+from agent_inside import Agent
+
+def tables(guests: int) -> list[str]:
+    """Find tables for tonight."""
+    return venue.find_tables(guests)
+
+agent = Agent(model=model, tools=[tables])
+```
+
+[Run the lookup in chat](docs/python/README.md#ask-about-a-table) · [Build from source for CPython 3.14+](docs/python/README.md#install-from-source)
 
 ## Why Agent Inside?
 
@@ -81,37 +103,15 @@ booking, the guest starts a separate request in the app.
 
 ## Try it offline
 
-The external assistant can quote a price for four. Only the guest in the app
-can confirm a change to three. Try it with Node.js 22.19+ and npm.
-The [example](examples/typescript/approval.mjs) uses a scripted model and temporary SQLite database.
+Both examples use scripted model responses and a temporary SQLite database.
 
 ```sh
 git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
-npm ci
-node examples/typescript/approval.mjs
 ```
 
-The example checks that a view-only token cannot change the booking over MCP.
-It reopens SQLite and reloads the confirmation in a fresh agent for each attempt.
-The last line should read `Approval retried. One change saved for three guests.`
-
-## Python
-
-The Python SDK uses your function's type hints and docstring as its tool definition.
-
-```python
-from agent_inside import Agent
-
-def tables(guests: int) -> list[str]:
-    """Find tables for tonight."""
-    return venue.find_tables(guests)
-
-agent = Agent(model=model, tools=[tables])
-```
-
-[Run a lookup in Python](docs/python/README.md) on CPython 3.14+ for Linux x86_64
-or macOS arm64. The MCP server is part of the TypeScript SDK.
+- **[TypeScript](examples/typescript/approval.mjs)** · With Node.js 22.19+, run `npm ci` and then `node examples/typescript/approval.mjs`. A view-only MCP token can get a quote. Retrying the in-app approval saves one change.
+- **[Python](examples/python/recovery.py)** · With the [Python package installed](#python), run `python -I examples/python/recovery.py`. The app recovers a reservation after a lost response without repeating the write.
 
 ## Build your integration
 
