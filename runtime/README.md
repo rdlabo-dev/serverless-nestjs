@@ -394,7 +394,7 @@ native types, check permissions and format receipts. Try changing a retry to
 blacklist the call in an isolated copy. The fourth case must fail.
 
 The first candidate for removing TypeScript code is the completed-read
-check in [managed-tools.ts](../sdk/typescript/core/src/agent/managed-tools.ts)
+check in [managed-tools.ts](../sdk/typescript/core/src/providers/ai-sdk/managed-tools.ts)
 and [structured-tools.ts](../sdk/typescript/core/src/agent/structured-tools.ts).
 Keep it and [progress.ts](../sdk/typescript/core/src/loop/progress.ts) until
 transforms, signatures, recovery and user steering work on both bindings.

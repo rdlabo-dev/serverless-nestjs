@@ -8,8 +8,10 @@ Here you can look up how to register tools, run a turn and read its result.
 Import `createAgent` from `@agent-inside/core` for direct connections,
 including [Chat Completions](providers/chat-completions.md), custom transports
 and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOptions`
-and `Provider` types. Use `@agent-inside/core/ai-sdk` for AI SDK models,
-including the SDK-based OpenRouter and Vercel presets.
+and `Provider` types. For a single [AI SDK model](providers/README.md#ai-sdk),
+keep the root factory and pass `model: aiSdk(languageModel)`. Use the
+`@agent-inside/core/ai-sdk` factory for hosted tools, custom tiers and the
+SDK-based OpenRouter and Vercel presets.
 Both factories use the same registration checks and run contracts.
 
 For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
@@ -315,7 +317,7 @@ structured endpoint, authenticate and authorize the request before calling
 
 ## TypeScript setup
 
-The root entry runs direct providers with Core alone. Import `createAgent` from `@agent-inside/core/ai-sdk` for SDK models. Include the matching `@types/node` in development dependencies for Node HTTP and Buffer types. The first conversation is checked with TypeScript 5.9, `strict` and `NodeNext`.
+The root entry runs direct providers with Core alone. Import `aiSdk` from `@agent-inside/core/ai-sdk` to wrap an SDK model. Include the matching `@types/node` in development dependencies for Node HTTP and Buffer types. The first conversation is checked with TypeScript 5.9, `strict` and `NodeNext`.
 
 With `exactOptionalPropertyTypes` also enabled, AI SDK 6.0.220 reports generic tool type errors in its declaration file. If your project permits it, `skipLibCheck` skips declaration checks while retaining type checks on your application. The direct `/structured` entry avoids the AI SDK dependency and is tested with exact optional properties and full declaration checks.
 

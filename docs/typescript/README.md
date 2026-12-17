@@ -9,7 +9,7 @@ npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
 If you already have a [model connection](providers/README.md), use it in place
-of the sample model. For an AI SDK model, use the AI SDK adapter.
+of the sample model. For an [AI SDK model](providers/README.md#ai-sdk), set `const model = aiSdk(languageModel)` and keep `createAgent` and the tools unchanged.
 
 To try the whole conversation in one file, use Node.js 22.19+ and save the
 following as `first.mjs`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`

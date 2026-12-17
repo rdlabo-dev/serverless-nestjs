@@ -3,7 +3,7 @@ import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 import { tool } from '@agent-inside/core';
-import { createModelAssistant } from '../dist/agent/model-session.js';
+import { createModelAssistant } from '../dist/providers/ai-sdk/model-session.js';
 
 function stockAssistant(model, onUsage) {
   return createModelAssistant({

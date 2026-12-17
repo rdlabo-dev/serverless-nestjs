@@ -1,29 +1,29 @@
-import { reviewHistory } from '../conversation/control.js';
-import { turnProgress } from '../loop/progress.js';
-import { attach } from '../providers/ai-sdk/media.js';
-import { currentPages, pageBudget } from '../context/page-evidence.js';
-import { lookup, isRead } from '../tools/reads.js';
-import { compactResult, compressible } from '../context/live-evidence.js';
-import { type Observation as RunObservation } from '../conversation/observation.js';
-import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
-import { checkNoRequest, type WithoutRequest } from './admission.js';
-import { inferOnce } from '../providers/ai-sdk/inference.js';
+import { reviewHistory } from '../../conversation/control.js';
+import { turnProgress } from '../../loop/progress.js';
+import { attach } from './media.js';
+import { currentPages, pageBudget } from '../../context/page-evidence.js';
+import { lookup, isRead } from '../../tools/reads.js';
+import { compactResult, compressible } from '../../context/live-evidence.js';
+import { type Observation as RunObservation } from '../../conversation/observation.js';
+import { checkBoundTool, type BoundOptions } from '../../tools/contract.js';
+import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
+import { inferOnce } from './inference.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
-import { toModelMessages } from '../providers/ai-sdk/messages.js';
-import type { Entry, PackedTurns } from '../context/history.js';
-import { jsonBytes } from '../context/outputs.js';
-import { recallTurns } from '../context/recall.js';
-import type { ContextPolicy } from '../context/recall.js';
-import { routeForTurn } from '../routing/route-model.js';
-import type { RoutingPolicy } from '../routing/route-model.js';
-import { packTurns, unpackTurns } from '../context/history.js';
-import { openSession } from '../conversation/session.js';
-import type { AssistantOptions, Session } from '../conversation/session.js';
-import { registerTools, type AssistantTools } from '../providers/ai-sdk/registry.js';
-import { agentPermissions, delegated, type PortableRead } from '../tools/registry.js';
-import { needsOwner } from '../tools/collection.js';
-import { normalizeTools, recordedTools } from '../providers/ai-sdk/catalog.js';
-import type { Inference, Item, ToolCall, TurnTool } from '../loop/turn.js';
+import { toModelMessages } from './messages.js';
+import type { Entry, PackedTurns } from '../../context/history.js';
+import { jsonBytes } from '../../context/outputs.js';
+import { recallTurns } from '../../context/recall.js';
+import type { ContextPolicy } from '../../context/recall.js';
+import { routeForTurn } from '../../routing/route-model.js';
+import type { RoutingPolicy } from '../../routing/route-model.js';
+import { packTurns, unpackTurns } from '../../context/history.js';
+import { openSession } from '../../conversation/session.js';
+import type { AssistantOptions, Session } from '../../conversation/session.js';
+import { registerTools, type AssistantTools } from './registry.js';
+import { agentPermissions, delegated, type PortableRead } from '../../tools/registry.js';
+import { needsOwner } from '../../tools/collection.js';
+import { normalizeTools, recordedTools } from './catalog.js';
+import type { Inference, Item, ToolCall, TurnTool } from '../../loop/turn.js';
 
 // Internal model state for a single inference step.
 export interface ModelContext {
@@ -162,7 +162,7 @@ export function modelAssistant<T extends object>(
     start(): number;
     project(first: number, bytes: number, recalled?: Set<number>): ModelMessage[];
   },
-  media?: import('./input.js').MediaInput,
+  media?: import('../../agent/input.js').MediaInput,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');

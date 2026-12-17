@@ -17,7 +17,7 @@ update. The caller should be able to account for all of them with one return val
    in the existing feed. Restore an authorized view with `openTurn`, keep
    its recent messages separate from compaction and resume after UI actions.
 4. Run the offline [thread cases](../test/threads.test.mjs), [provider
-   fixtures](../test/presets.test.mjs), [managed tests](agent/managed.spec.ts)
+   fixtures](../test/presets.test.mjs), [managed tests](providers/ai-sdk/managed.spec.ts)
    and the public [type checks](../test/request-types.mts). No provider key
    is required. Live model accuracy is a separate evaluation.
 
@@ -49,7 +49,7 @@ We revisited [mid-turn compaction](https://github.com/openai/codex/blob/dcfcefa4
 
 ## Verification
 
-[Managed turns](agent/managed.spec.ts) exercise exhaustion before classification,
+[Managed turns](providers/ai-sdk/managed.spec.ts) exercise exhaustion before classification,
 after generation and review, and during compaction. [Structured turns](agent/structured.spec.ts)
 exercise nested drafts and settlement. [Adapter tests](providers/ai-sdk/messages.spec.ts)
 cover malformed feedback, reused IDs and UTF-8 boundaries. [Dispatch tests](loop/turn.spec.ts)

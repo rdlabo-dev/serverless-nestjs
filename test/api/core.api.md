@@ -250,6 +250,7 @@ Public
 
 - AgentOptions
 - AgentTools
+- AiSdkModel
 - AuthenticatedAgentOptions
 - GenerationUsage
 - ModelProvider
@@ -477,7 +478,7 @@ import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { type BudgetOptions } from './request.js';
-import type { TokenAllowance } from '../usage/budget.js';
+import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
     interrupts: true;
@@ -536,7 +537,27 @@ type DirectModel = Omit<DirectAssistantOptions, 'provider'> & {
     model: Provider;
     reviewer?: Provider;
 };
-export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectModel, C, Name>;
+export declare const connectModel: unique symbol;
+export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
+    tools?: Record<string, AgentOperation<object, false>>;
+    budget?: TurnBudget | TokenAllowance;
+};
+export interface AdapterModel<R = unknown> {
+    [connectModel](settings: AdapterSettings): R;
+}
+type AdaptedModel<R = unknown> = AdapterSettings & {
+    model: AdapterModel<R>;
+    models?: never;
+    reviewer?: never;
+};
+export type Preset = Omit<AdapterSettings, 'budget'> & {
+    models?: never;
+    budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
+};
+export type AgentOptions<C extends object = object, Name extends string = string> = Config<DirectModel, C, Name> | Config<AdaptedModel | (Preset & {
+    model: Provider | AdapterModel;
+    reviewer?: never;
+}), C, Name, AgentOperation<C, false>>;
 type LocalHistory = {
     storage?: {
         conversations?: never;
@@ -701,150 +722,6 @@ export type AgentInput = string | {
 export interface MediaInput {
     parts: InputPart[];
     bytes: number;
-}
-
-// agent/managed.d.ts
-import { type MediaReviewer, type MediaSupport } from '../providers/ai-sdk/media.js';
-import type { ReservationLimits } from '../usage/invocation.js';
-import { type WithoutRequest } from './admission.js';
-import { type ModelInputBytes } from '../context/live-history.js';
-import { type TokenAllowance, type TokenGrant } from '../usage/budget.js';
-import { type ModelHistory } from '../routing/outcomes.js';
-import { type AssistantStorage } from '../conversation/store.js';
-import { type AssistantTools } from '../providers/ai-sdk/registry.js';
-import type { Observation } from '../context/conversation.js';
-import type { LanguageModel } from 'ai';
-import type { AiAssistantOptions } from './model-session.js';
-import { type CompactionOptions } from '../context/compaction.js';
-import type { JevDecision } from '../routing/jev.js';
-import type { Tier, RoutingPolicy } from '../routing/route-model.js';
-import { type ReviewMode } from '../loop/decisions.js';
-import type { Rates } from '../usage/accounting.js';
-export interface TurnBudget extends ReservationLimits {
-    maxTurnTokens: number;
-    reserve(tokens: number): Promise<{
-        reply: Response;
-    } | TokenGrant>;
-}
-export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
-    tools?: AssistantTools;
-    sdkTools?: never;
-    system?: never;
-    instructions?: string;
-    prepare?: never;
-    presentation?: never;
-    reply?: never;
-    provider?: never;
-    models: Record<Tier, LanguageModel>;
-    storage?: AssistantStorage;
-    budget?: TurnBudget | TokenAllowance;
-    contextBytes?: number;
-    modelInputBytes?: ModelInputBytes;
-    jev: JevDecision;
-    rates?: Rates;
-    modelHistory?: ModelHistory;
-    recentCount?: number;
-    compaction?: CompactionOptions;
-    maxTurnTokens?: number;
-    review?: ReviewMode;
-    reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
-}
-export interface AssistantProvider {
-    media?: MediaSupport;
-    reviewMedia?: MediaReviewer;
-    prices?(): Promise<Rates>;
-    model(id: string): LanguageModel;
-    jev: JevDecision;
-}
-export interface PresetProvider extends AssistantProvider {
-    models: Record<Tier, string>;
-}
-export interface ModelProvider {
-    media?: MediaSupport;
-    reviewMedia?: MediaReviewer;
-    models: Record<Tier, LanguageModel>;
-    jev: JevDecision;
-    model?: never;
-    transport?: never;
-}
-type Connection = {
-    provider: ModelProvider;
-    models?: never;
-} | {
-    provider: PresetProvider;
-    models?: Partial<Record<Tier, string>>;
-} | {
-    provider: AssistantProvider;
-    models: Record<Tier, string>;
-};
-export type ConnectedOptions = Connection & Omit<ManagedOptions, 'provider' | 'models' | 'jev'> & {
-    jev?: never;
-};
-export type AssistantOptions = ConnectedOptions | ManagedOptions;
-
-// agent/model-session.d.ts
-import { type BoundOptions } from '../tools/contract.js';
-import { type WithoutRequest } from './admission.js';
-import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
-import type { Entry, PackedTurns } from '../context/history.js';
-import type { ContextPolicy } from '../context/recall.js';
-import type { RoutingPolicy } from '../routing/route-model.js';
-import type { AssistantOptions } from '../conversation/session.js';
-import { type AssistantTools } from '../providers/ai-sdk/registry.js';
-import { type PortableRead } from '../tools/registry.js';
-import type { Inference, Item, ToolCall } from '../loop/turn.js';
-export interface ModelContext {
-    context?: object;
-    messages: ModelMessage[];
-    abortSignal?: AbortSignal;
-}
-export interface AssistantTool extends BoundOptions {
-    name: string;
-    description: string;
-    parameters: object;
-    strict?: boolean;
-    validate?(call: ToolCall): boolean | Promise<boolean>;
-    execute?(call: ToolCall, context: ModelContext): Promise<unknown>;
-    retain?(result: unknown): unknown;
-    references?(result: unknown): unknown;
-}
-export interface AssistantToolSpec extends BoundOptions {
-    tool: PortableRead<object, unknown, false>;
-    retain?(result: unknown): unknown;
-    references?(result: unknown): unknown;
-}
-export type AssistantInfer = (input: {
-    model?: LanguageModel;
-    system?: string;
-    messages: ModelMessage[];
-    tools: ToolSet;
-    signal?: AbortSignal;
-    step: number;
-}) => Promise<Inference>;
-export interface AiAssistantOptions<T extends object> extends WithoutRequest, AssistantOptions<T, string> {
-    model?: LanguageModel;
-    routing?: RoutingPolicy<LanguageModel>;
-    recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
-    tools?: AssistantTools | readonly AssistantTool[];
-    context?: object;
-    system?: string;
-    maxSteps?: number;
-    dispatch?: 'single' | 'each';
-    signal?: AbortSignal;
-    contextBytes?: number;
-    maxToolOutputBytes?: number;
-    infer?: AssistantInfer;
-    review?(proposal: {
-        calls: ToolCall[];
-    } | {
-        answer: unknown;
-    }, messages: ModelMessage[]): Promise<boolean>;
-    onUsage?(tokens: number): void;
-    onTool?(name: string): void;
-    unavailable?(): string;
-    exhausted?(): string;
-    aborted?(): string;
-    answer?(value: unknown): string;
 }
 
 // agent/request.d.ts
@@ -1238,9 +1115,9 @@ export type RequestTurn<T> = Result<{
 export { aiSdkUsage, type GenerationUsage, } from './providers/ai-sdk/messages.js';
 export type { AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export type { RequestContext, ToolPolicies } from './request/options.js';
-export { aiSdk, aiSdkDecisions } from './providers/ai-sdk/decisions.js';
-export { createAgent, type AgentOptions, type AuthenticatedAgentOptions, type Provider } from './providers/ai-sdk/agent.js';
-export type { ModelProvider } from './agent/managed.js';
+export { aiSdkDecisions } from './providers/ai-sdk/decisions.js';
+export { aiSdk, type AiSdkModel, createAgent, type AgentOptions, type AuthenticatedAgentOptions, type Provider } from './providers/ai-sdk/agent.js';
+export type { ModelProvider } from './providers/ai-sdk/managed.js';
 export { createAgentHandler, type RequestAgentOptions } from './request/register.js';
 export type { RequestAgent } from './request/handler.js';
 
@@ -2173,37 +2050,101 @@ export declare function openAICompatible<const Id extends string>(options: {
 }): DirectProvider<Id>;
 
 // providers/ai-sdk/agent.d.ts
-import { type Config, type ProtectedOptions } from '../../agent/create.js';
-import { type AssistantOptions } from '../../agent/managed.js';
+import type { LanguageModel } from 'ai';
+import { type AdapterModel, type Preset, type Config, type ProtectedOptions } from '../../agent/create.js';
+import { type AssistantOptions, type ModelProvider } from './managed.js';
 import { type DirectAssistantOptions } from '../../agent/direct.js';
 import type { AgentOperation } from '../../tools/registry.js';
-import type { TokenAllowance } from '../../usage/budget.js';
 import type { ManagedEntry } from './registry.js';
 export type Provider = Extract<NonNullable<AssistantOptions['provider']>, {
     models: object;
 }> | DirectAssistantOptions['provider'];
-type Preset = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
+export type AgentOptions<C extends object = object, N extends string = string> = Config<AssistantOptions, C, N, ManagedEntry<C>> | Config<DirectAssistantOptions | (Preset & {
     provider: Provider;
-    models?: never;
-    tools?: Record<string, AgentOperation<object, false>>;
-    budget?: TokenAllowance | ReturnType<typeof import('../../usage/policy.js').createBudget>;
-};
-export type AgentOptions<C extends object = object, N extends string = string> = Config<AssistantOptions, C, N, ManagedEntry<C>> | Config<DirectAssistantOptions | Preset, C, N>;
+}), C, N>;
 export type AuthenticatedAgentOptions<T extends Record<string, AgentOperation<never, true>>, P> = ProtectedOptions<AgentOptions<never>, T, P>;
 export declare const createAgent: import("../../agent/create.js").AgentFactory<AgentOptions<object, string>, AgentOptions<never, string>>;
+export interface AiSdkModel extends ModelProvider, AdapterModel {
+}
+export declare function aiSdk(model: LanguageModel): AiSdkModel;
 
 // providers/ai-sdk/decisions.d.ts
 import { type LanguageModel } from 'ai';
 import type { JevDecision } from '../../routing/jev.js';
-export declare function aiSdk(model: LanguageModel): {
-    models: {
-        routine: LanguageModel;
-        reasoning: LanguageModel;
-        advanced: LanguageModel;
-    };
-    jev: import("../contract.js").DecisionProvider;
-};
 export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
+
+// providers/ai-sdk/managed.d.ts
+import { type MediaReviewer, type MediaSupport } from './media.js';
+import type { TurnBudget } from '../../usage/budget.js';
+import { type WithoutRequest } from '../../agent/admission.js';
+import { type ModelInputBytes } from '../../context/live-history.js';
+import { type TokenAllowance } from '../../usage/budget.js';
+import { type ModelHistory } from '../../routing/outcomes.js';
+import { type AssistantStorage } from '../../conversation/store.js';
+import { type AssistantTools } from './registry.js';
+import type { Observation } from '../../context/conversation.js';
+import type { LanguageModel } from 'ai';
+import type { AiAssistantOptions } from './model-session.js';
+import { type CompactionOptions } from '../../context/compaction.js';
+import type { JevDecision } from '../../routing/jev.js';
+import type { Tier, RoutingPolicy } from '../../routing/route-model.js';
+import { type ReviewMode } from '../../loop/decisions.js';
+import type { Rates } from '../../usage/accounting.js';
+export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
+    tools?: AssistantTools;
+    sdkTools?: never;
+    system?: never;
+    instructions?: string;
+    prepare?: never;
+    presentation?: never;
+    reply?: never;
+    provider?: never;
+    models: Record<Tier, LanguageModel>;
+    storage?: AssistantStorage;
+    budget?: TurnBudget | TokenAllowance;
+    contextBytes?: number;
+    modelInputBytes?: ModelInputBytes;
+    jev: JevDecision;
+    rates?: Rates;
+    modelHistory?: ModelHistory;
+    recentCount?: number;
+    compaction?: CompactionOptions;
+    maxTurnTokens?: number;
+    review?: ReviewMode;
+    reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
+}
+export interface AssistantProvider {
+    media?: MediaSupport;
+    reviewMedia?: MediaReviewer;
+    prices?(): Promise<Rates>;
+    model(id: string): LanguageModel;
+    jev: JevDecision;
+}
+export interface PresetProvider extends AssistantProvider {
+    models: Record<Tier, string>;
+}
+export interface ModelProvider {
+    media?: MediaSupport;
+    reviewMedia?: MediaReviewer;
+    models: Record<Tier, LanguageModel>;
+    jev: JevDecision;
+    model?: never;
+    transport?: never;
+}
+type Connection = {
+    provider: ModelProvider;
+    models?: never;
+} | {
+    provider: PresetProvider;
+    models?: Partial<Record<Tier, string>>;
+} | {
+    provider: AssistantProvider;
+    models: Record<Tier, string>;
+};
+export type ConnectedOptions = Connection & Omit<ManagedOptions, 'provider' | 'models' | 'jev'> & {
+    jev?: never;
+};
+export type AssistantOptions = ConnectedOptions | ManagedOptions;
 
 // providers/ai-sdk/media.d.ts
 import type { JevDecision } from '../contract.js';
@@ -2228,9 +2169,74 @@ export declare function aiSdkUsage(model: LanguageModel, result: Pick<Awaited<Re
     };
 }): GenerationUsage;
 
+// providers/ai-sdk/model-session.d.ts
+import { type BoundOptions } from '../../tools/contract.js';
+import { type WithoutRequest } from '../../agent/admission.js';
+import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
+import type { Entry, PackedTurns } from '../../context/history.js';
+import type { ContextPolicy } from '../../context/recall.js';
+import type { RoutingPolicy } from '../../routing/route-model.js';
+import type { AssistantOptions } from '../../conversation/session.js';
+import { type AssistantTools } from './registry.js';
+import { type PortableRead } from '../../tools/registry.js';
+import type { Inference, Item, ToolCall } from '../../loop/turn.js';
+export interface ModelContext {
+    context?: object;
+    messages: ModelMessage[];
+    abortSignal?: AbortSignal;
+}
+export interface AssistantTool extends BoundOptions {
+    name: string;
+    description: string;
+    parameters: object;
+    strict?: boolean;
+    validate?(call: ToolCall): boolean | Promise<boolean>;
+    execute?(call: ToolCall, context: ModelContext): Promise<unknown>;
+    retain?(result: unknown): unknown;
+    references?(result: unknown): unknown;
+}
+export interface AssistantToolSpec extends BoundOptions {
+    tool: PortableRead<object, unknown, false>;
+    retain?(result: unknown): unknown;
+    references?(result: unknown): unknown;
+}
+export type AssistantInfer = (input: {
+    model?: LanguageModel;
+    system?: string;
+    messages: ModelMessage[];
+    tools: ToolSet;
+    signal?: AbortSignal;
+    step: number;
+}) => Promise<Inference>;
+export interface AiAssistantOptions<T extends object> extends WithoutRequest, AssistantOptions<T, string> {
+    model?: LanguageModel;
+    routing?: RoutingPolicy<LanguageModel>;
+    recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
+    tools?: AssistantTools | readonly AssistantTool[];
+    context?: object;
+    system?: string;
+    maxSteps?: number;
+    dispatch?: 'single' | 'each';
+    signal?: AbortSignal;
+    contextBytes?: number;
+    maxToolOutputBytes?: number;
+    infer?: AssistantInfer;
+    review?(proposal: {
+        calls: ToolCall[];
+    } | {
+        answer: unknown;
+    }, messages: ModelMessage[]): Promise<boolean>;
+    onUsage?(tokens: number): void;
+    onTool?(name: string): void;
+    unavailable?(): string;
+    exhausted?(): string;
+    aborted?(): string;
+    answer?(value: unknown): string;
+}
+
 // providers/ai-sdk/registry.d.ts
 import type { Tool, ToolSet } from 'ai';
-import type { AssistantTool, AssistantToolSpec } from '../../agent/model-session.js';
+import type { AssistantTool, AssistantToolSpec } from './model-session.js';
 import { type AgentOperation } from '../../tools/registry.js';
 type HostedTool = Extract<Tool, {
     type: 'provider';
@@ -2390,7 +2396,7 @@ export declare function openRouterProvider(model: (id: string) => import('ai').L
 
 // providers/openrouter/preset.d.ts
 import { OpenRouter } from '@openrouter/sdk';
-import type { PresetProvider } from '../../agent/managed.js';
+import type { PresetProvider } from '../ai-sdk/managed.js';
 import type { Rates } from '../../usage/accounting.js';
 export declare function catalogRates(models: Pick<OpenRouter['models'], 'list'>): () => Promise<Rates>;
 export declare function openRouter(apiKey: string, options?: {
@@ -2399,7 +2405,7 @@ export declare function openRouter(apiKey: string, options?: {
 export { openRouterProvider, openRouterJev } from './decisions.js';
 
 // providers/vercel/preset.d.ts
-import type { PresetProvider } from '../../agent/managed.js';
+import type { PresetProvider } from '../ai-sdk/managed.js';
 export declare function vercelGateway(apiKey: string): PresetProvider;
 
 // request/handler.d.ts
@@ -2804,6 +2810,7 @@ export interface CatalogOptions<C extends object> {
 }
 
 // tools/confirmation.d.ts
+import writePolicy from './write-policy.js';
 import type { ToolPreview } from './preview.js';
 export interface InterruptDecision {
     readonly interruptId: string;
@@ -2821,7 +2828,7 @@ export type ExecutionConfig = ({
     readonly requireApproval?: boolean;
     readonly reviewPreview?: (display: Omit<ToolPreview, 'revision'>) => Promise<'continue' | 'stop'>;
 };
-type Resolution = 'completed' | 'not_executed' | 'unknown';
+type Resolution = keyof typeof writePolicy.reconcile;
 export type Reconcile<C> = (request: {
     idempotencyKey: string;
     context: C;
@@ -3413,6 +3420,33 @@ export interface ReadTool extends ToolDeclaration {
 }
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
 
+// tools/write-policy.d.ts
+declare const _default: {
+    readonly approval: {
+        readonly approved: {
+            readonly direct: "execute";
+            readonly journaled: "claim";
+        };
+        readonly pending: {
+            readonly direct: "confirm";
+            readonly journaled: "confirm";
+        };
+    };
+    readonly reconcile: {
+        readonly completed: "completed";
+        readonly not_executed: "invalidated";
+        readonly unknown: "conflict";
+    };
+    readonly recover: {
+        readonly claimed: "reconcile";
+        readonly completed: "acknowledge";
+        readonly declined: "conflict";
+        readonly expired: "conflict";
+        readonly invalidated: "conflict";
+        readonly pending: "approve";
+    };
+};
+
 // transport/delivery.d.ts
 import { type NoRunLimits } from '../usage/invocation.js';
 import { type HostAuthorized } from '../agent/admission.js';
@@ -3590,6 +3624,9 @@ export interface TurnAccounting<U = TurnUsage> {
     trace: readonly TraceEntry[];
     usage: U;
     budget?: TokenBudget;
+}
+export interface TurnBudget extends Omit<ReservedBudget, 'maxOutputTokens'> {
+    maxTurnTokens: number;
 }
 export interface ReservedBudget<Reply = Response> extends ReservationLimits {
     maxOutputTokens: number;
