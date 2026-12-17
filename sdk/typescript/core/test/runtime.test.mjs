@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
+import { monthlyBudget, memoryBudgetStore } from '@agent-inside/core';
 import {
   createStructuredAgent,
-  monthlyBudget,
   modelHistory,
-  memoryBudgetStore,
   encryptedConversation,
   ReplyTool,
 } from '@agent-inside/core/structured';
