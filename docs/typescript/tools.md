@@ -187,6 +187,10 @@ context and limits `allowedTools` to keys of that map. Both paths describe the
 input before Zod transforms and validate it once per invocation. Strict model
 schemas can require explicit values where MCP clients may rely on defaults.
 
+For model calls, a plain `z.object()` rejects undeclared top-level fields
+before Zod can strip them. Use `z.looseObject()` or `.catchall()` if your
+tool accepts extra fields.
+
 Adapter authors
 can instead use `operations` to access each operation's name, `kind`, description,
 JSON Schema in `parameters`, and `execute(args, { context, abortSignal })`.

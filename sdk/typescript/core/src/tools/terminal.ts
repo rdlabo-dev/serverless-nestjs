@@ -117,10 +117,19 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
   const declaration = { name, description, ...toolSchema(schema, io, strict) };
+  // Reject undeclared model fields before a validator can strip a conflicting target.
+  const { parameters } = declaration;
+  const closedFields =
+    io === 'model' && record(parameters) && parameters.additionalProperties === false &&
+    !parameters.patternProperties && record(parameters.properties) ? parameters.properties : undefined;
   return execute
     ? {
         ...declaration,
         async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
+          if (closedFields && record(call.args) && Object.keys(call.args).some(key => !Object.hasOwn(closedFields, key))) {
+            invalid?.([]);
+            return false;
+          }
           const parsed = await parseArguments(schema, call.args, callCalendar(call));
           if (parsed.success) return acceptArguments(call, schema, snapshot ? snapshot(parsed.data) : parsed.data);
           // Never forward argument values, custom messages or client-supplied keys.
