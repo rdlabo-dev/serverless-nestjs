@@ -1,6 +1,9 @@
-import { modelHistory } from '@agent-inside/core/structured';
+import { modelHistory, type StructuredResult, type StructuredTurn, type StructuredThreadError } from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
-import { createAgent, tool, ToolKind } from '@agent-inside/core';
+import {
+  createAgent, tool, ToolKind, readAgentRequest, immediateReply, agentError, errorMessage,
+  AgentErrorCode, type ImmediateReply, type Usage,
+} from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
 
 const history = modelHistory();
@@ -68,6 +71,11 @@ const request = new Request('https://example.test/chat', {
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ message: 'Repeat the count.' }),
 });
+const { message } = await readAgentRequest(request.clone());
+const immediate: ImmediateReply<{ message: string }> = immediateReply({ message: 'Ready' });
+if (message !== 'Repeat the count.' || !immediate) throw Error('Root HTTP helpers failed');
+if (agentError(AgentErrorCode.Forbidden).status !== 403 || !errorMessage(AgentErrorCode.Forbidden))
+  throw Error('Root error helpers failed');
 const response = (await agent.run(request, { threadId: null })).toResponse();
 const body = await response.json();
 if (!response.ok || body.data.text !== '12 bottles' || body.meta.threadId !== null)
@@ -83,3 +91,11 @@ for await (const event of streamed.events) {
   }
 }
 if (archive.retryable()) throw Error('A complete archive cannot be retried');
+
+// A single reporter handles both agent kinds without a type assertion or optional peers.
+function report(turn: StructuredResult<object> | StructuredTurn<object> | typeof result): Usage {
+  return turn.usage;
+}
+if (!report(result).entries.length) throw Error('Missing usage records');
+type ErrorUsage = NonNullable<StructuredThreadError['usage']>;
+const errorUsage: ErrorUsage = result.usage;

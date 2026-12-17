@@ -25,7 +25,8 @@ import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
 
-export type Provider = DirectAssistantOptions['provider'];
+import type { StructuredPreset as Provider } from './structured.js';
+export type { Provider };
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };
 type Durability<C extends object> =
   | { execution?: never }

@@ -335,13 +335,11 @@ export type AssistantOptions = ConnectedOptions | ManagedOptions;
 export function managedRuntime(options: AssistantOptions): Runtime {
   if ('model' in options || 'routing' in options || 'infer' in options)
     throw new TypeError(
-      "For custom sessions import createModelAssistant from '@agent-inside/core/experimental/agent'.",
+      'Pass a provider (or models and jev) to createAgent from @agent-inside/core/ai-sdk, or use createAgent({ model }) from @agent-inside/core.',
     );
   if (options.provider === undefined) {
     if (!options.models || typeof options.jev !== 'function')
-      throw new TypeError(
-        "Supply a provider or models and jev. For single-model sessions import createModelAssistant from '@agent-inside/core/experimental/agent'.",
-      );
+      throw new TypeError('Supply a provider or models and jev.');
     if (options.system !== undefined) throw new TypeError('Use instructions for system guidance.');
     return managedAssistant(options);
   }

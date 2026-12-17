@@ -18,7 +18,7 @@ Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 
 For an answer that needs no model call, import `immediateReply` from
-`@agent-inside/core/http` and return `immediateReply(data)` from `prepare`.
+`@agent-inside/core` and return `immediateReply(data)` from `prepare`.
 Supply the public reply fields your client expects. The handler sends JSON
 with `meta.threadId` set to `null` and zero tokens, even when the client
 accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
@@ -92,37 +92,9 @@ Core calls the optional `report(error, context)` once and formats
 `message(context)` even if reporting fails. Let authorization failures
 propagate. Avoid sending exception details to the model.
 
-For deterministic source lists use `cards.render(ids, { values, message, plain })`.
-Pass `plain: true` for a text-only client. Plain text follows source order. With cards, text is collected into the message and media retain their relative order. Both modes deduplicate IDs and record a textual summary. A custom `alternative` can
-supply app-specific media descriptions without exposing the media URL.
-
-
-## Draft from public sources
-
-Use `createReplyCatalog(id, { links: 'sources' })` to restrict HTTP(S) references
-in generated messages and free Text nodes to the exact Link URLs selected for
-that answer. This also applies to `present_answer`. The default permits free text.
-This policy applies to `draft`, `present` and `presentation`. It does not check
-ordinary agent replies, original source text or host-provided alternatives.
-A final period or comma may follow a link. Separate any following words with whitespace.
-The host must validate the trusted source values, authorize the caller and
-choose the links it wants to publish. This check covers plain text, not arbitrary
-HTML or other rendering syntaxes.
-
-```ts
-const evidence = cards.draft(['address', 'booking'], {
-  values,
-  instructions: 'Write an invitation using the public address.',
-  requiredText: [address],
-  evidenceIds: ['name'],
-});
-```
-
-Return the evidence from a chat read. A missing required phrase or disallowed
-link restores the original rendering. Additional evidence IDs supply public
-facts without adding attachments or authorizing more links. Image URLs and
-map coordinates stay out of the drafting input. Only accepted text enters the
-reply summary.
+For cards and buttons, return [typed data](structured.md) and render it
+in the app. Select public fields and authorize links on the server before
+sending them to the client.
 
 ## Share reads without sharing the chat response
 
@@ -308,35 +280,3 @@ selection kind as an authorization decision.
 For optional reads, put public hints in `lookup.facts` on the primary tool
 policy. Core merges them with request facts only for eligible tools.
 Duplicate keys are rejected.
-
-## Render read-only cards
-
-Use the same catalog ID for the client and the server. The renderer is
-available only when the request advertises that catalog under
-`a2uiRendererCapabilities['1.0'].supportedCatalogIds`.
-
-```ts
-import { createReplyCatalog } from '@agent-inside/core/presentation';
-
-const cards = createReplyCatalog('urn:example:inventory:1');
-const presentation = cards.presentation<{ imageUrl: string }>({
-  sources: { product: { component: 'Image', description: 'Published product photo' } },
-  async read(ids, context) {
-    const photo = {
-      component: 'Image' as const,
-      url: context.imageUrl,
-      '@accessibility': { label: 'Product photo' },
-    };
-    return { values: new Map(ids.map(id => [id, photo])) };
-  },
-});
-```
-
-Pass `presentation` to the typed `createAgentHandler` configuration. Use
-`cards.schema` to validate the optional reply surface on the client.
-The model can arrange text, layout and known source IDs. Only the
-application can supply media and links. Resolve public values using
-the current user's access. A source may return text when an image is
-unavailable. With null context the renderer can only compose text and
-layout. The card history includes image labels and link URLs, so only
-return links that may be stored.

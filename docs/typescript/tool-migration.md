@@ -18,6 +18,24 @@ deprecation period, compatibility adapter or intermediate package release.
 
 **Before deployment**, inventory pending approvals and unsettled writes. A legacy confirmation stores a summary and a version. It cannot establish which changes and warnings a person reviewed. Follow the [cutover steps](#cut-over-persisted-operations) before starting new workers.
 
+## Core imports
+
+Import `tool`, `ToolKind`, `createToolCatalog`, permissions and shared types
+from `@agent-inside/core`. Keep `bindTools`, `guardReads` and `previewOf` in
+`@agent-inside/core/tools`. Import `createStructuredAgent` from
+`@agent-inside/core/structured` and its shared budget, event, thread and
+usage types from the root. Handle `null` when the provider omits token counts.
+
+The root also exports `readAgentRequest`, `immediateReply`, `ImmediateReply`,
+`AgentErrorCode`, `agentError` and `errorMessage`. Remove imports from
+`/http` and `/errors`.
+
+The experimental entry points and `/presentation` have been removed.
+Use `defineProvider` with `createAgent({ model })` for a custom connection.
+Import `DecisionProvider` and `StructuredTransport` from `/provider`.
+Use [structured replies](structured.md) to supply data to your own renderer.
+Low-level session control and the A2UI catalog have no public replacement.
+
 ## NestJS
 
 Uninstall `@agent-inside/nestjs` when upgrading Core. Replace
@@ -69,7 +87,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 
 | Previous API or pattern | Migration |
 | --- | --- |
-| AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core` or `@agent-inside/core/tools`. Do not spread an SDK object into the definition. |
+| AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core`. Do not spread an SDK object into the definition. |
 | `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createStructuredAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
 | `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
 | Implicit kind or handler-free write | Specify `kind: 'read'`, `'action'` or `'proposal'`. Proposals have no handler and never execute. |

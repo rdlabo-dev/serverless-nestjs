@@ -138,10 +138,6 @@ unrelated turn with similar phrasing. Project only authorized text.
 it together. The byte limit applies to the history envelope, excluding
 system instructions, schemas, in-turn feedback and output.
 
-Tool results are retained by default. Use `{ tool, retain, references }`
-to project a smaller result and keep private references out of later model
-messages. See [the projection example](../../examples/typescript/stock.mjs).
-
 For a fixed conversation on `@agent-inside/core/structured`, bind `encryptedConversation({ scope, key, load, save })`
 as the conversation store. Use an AES-GCM CryptoKey and a unique authorized
 conversation scope. Load ciphertext bytes (or undefined) and save bytes.

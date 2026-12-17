@@ -20,7 +20,7 @@ const reply = await client.send({
 });
 ```
 
-Use `readAgentRequest` from `@agent-inside/core/http` for a custom endpoint.
+Use `readAgentRequest` from `@agent-inside/core` for a custom endpoint.
 It reads a Fetch `Request` once and returns `{ message, context }`. Pass
 `message` to `agent.run` after validating the attachments. Treat `context`
 as untrusted application input and select only expected fields. Obtain

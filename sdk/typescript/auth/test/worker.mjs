@@ -1,7 +1,7 @@
 import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
 const permissions = definePermissions({

@@ -62,7 +62,6 @@ for (const name of packages) {
     if (!source) throw new Error('Build before checking ' + specifier);
     const symbols = checker.getExportsOfModule(checker.getSymbolAtLocation(source));
     const stable = publicContext.get(specifier);
-    const experimental = specifier.includes('/experimental/') || specifier === '@agent-inside/core/presentation';
     const names = symbols.map(s => s.name).sort();
     lines.push('## ' + specifier, '');
     if (stable) {
@@ -72,7 +71,7 @@ for (const name of packages) {
       lines.push('Public', '', ...names.filter(n => stable.includes(n)).map(n => '- ' + n), '',
         'Experimental', '', ...names.filter(n => !stable.includes(n)).map(n => '- ' + n), '');
     } else {
-      lines.push(experimental ? 'Experimental' : 'Public', '', ...names.map(n => '- ' + n), '');
+      lines.push('Public', '', ...names.map(n => '- ' + n), '');
     }
     symbols.forEach(collect);
     console.log(specifier, symbols.length);

@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
-import { stockAssistant } from '../../../../examples/typescript/stock.mjs';
+import { z } from 'zod';
+import { tool } from '@agent-inside/core';
+import { createModelAssistant } from '../dist/agent/model-session.js';
+
+function stockAssistant(model, onUsage) {
+  return createModelAssistant({
+    model,
+    onUsage,
+    contextBytes: 8192,
+    tools: {
+      stock: {
+        tool: tool({
+          kind: 'read',
+          description: 'Read current bottle count by SKU',
+          inputSchema: z.strictObject({ sku: z.string() }),
+          execute: async ({ sku }) => ({ sku, count: sku === 'red' ? 12 : 0, internalId: 42 }),
+        }),
+        retain: ({ sku, count }) => ({ sku, count }),
+        references: ({ internalId }) => internalId,
+      },
+    },
+  });
+}
 
 test('Node: AI SDK tool feedback, usage and restored state without Workers bindings', async () => {
   const prompts = [];

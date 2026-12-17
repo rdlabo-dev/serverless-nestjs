@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import * as core from '@agent-inside/core/tools';
+import * as core from '@agent-inside/core';
 
 export function fixture(id) {
   const state = { price: 19500, allowed: true, writes: [], previews: [], quotes: 0, reads: 0, approvals: 0, attempts: 0, checks: 0 };

@@ -1,8 +1,8 @@
-import type { TurnUsage } from '../usage/accounting.js';
+import type { Usage } from '../agent/turn.js';
 export class StructuredThreadError extends Error {
   constructor(
     readonly response: Response,
-    readonly usage?: TurnUsage,
+    readonly usage?: Usage,
   ) {
     super('Thread request failed (' + response.status + ')');
     this.name = 'StructuredThreadError';

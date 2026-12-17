@@ -16,9 +16,10 @@ by the host. These shortcuts reject additional arguments.
 The returned handle is a `StructuredThread`. Its
 `run()` returns a `StructuredTurn` with a typed `reply` and display `text`.
 `runStreamed()` emits `StructuredTurnEvent` values. Handle rejected runs
-with `StructuredThreadError`. Both text and structured turns report
-`usage.totalTokens`, `usage.calls` and optional `budget.remainingTokens`.
-Each individual call records its own `tokens`.
+with `StructuredThreadError`. The `usage` on `ask()`, thread results and
+metered errors uses the same `Usage` type as `agent.run()`. Import it from
+`@agent-inside/core`. An incomplete total is `null`. Input and output counts
+are independent. Detailed calls and entries stay on the server.
 
 For requests with a fixed explanation, pass
 `constraints: { waitlist: { description: 'Live waitlist position', reply: { message: 'Please contact the host.' } } }`.

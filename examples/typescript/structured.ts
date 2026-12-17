@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { tool } from '@agent-inside/core';
 import { createStructuredAgent } from '@agent-inside/core/structured';
-import type { JevDecision, StructuredTransport } from '@agent-inside/core/experimental/structured';
+import type { DecisionProvider, StructuredTransport } from '@agent-inside/core/provider';
 
 export function stockAssistant(
   models: Record<'routine' | 'reasoning' | 'advanced', string>,
-  jev: JevDecision,
+  jev: DecisionProvider,
   transport: StructuredTransport,
   readStock: (sku: string) => Promise<number>,
 ) {

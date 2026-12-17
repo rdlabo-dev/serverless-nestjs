@@ -110,7 +110,8 @@ for (const approval of ['required', 'not_required']) {
 }
 
 test('a preview is a scoped read even for actions with no approval gate', async () => {
-  const { createToolCatalog, previewOf } = await import('@agent-inside/core/tools');
+  const { createToolCatalog } = await import('@agent-inside/core');
+  const { previewOf } = await import('@agent-inside/core/tools');
   let writes = 0, consumed = 0;
   const change = tool({
     kind: 'action', description: 'Change stock', approval: 'not_required',
@@ -130,7 +131,8 @@ test('a preview is a scoped read even for actions with no approval gate', async 
 });
 
 test('authorization and preview use the same normalized target even when a schema reuses an object', async () => {
-  const { createToolCatalog, previewOf } = await import('@agent-inside/core/tools');
+  const { createToolCatalog } = await import('@agent-inside/core');
+  const { previewOf } = await import('@agent-inside/core/tools');
   const shared = {};
   const quote = previewOf(tool({
     kind: 'action', description: 'Change stock', approval: 'required',

@@ -1,5 +1,5 @@
 import { createAuth, type TokenStore } from '@agent-inside/auth';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
 

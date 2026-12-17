@@ -1,4 +1,4 @@
-import { tool, createToolCatalog, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { tool, createToolCatalog, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 

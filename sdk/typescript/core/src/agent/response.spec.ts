@@ -2,9 +2,9 @@ import { createToolCatalog } from '../tools/permissions.js';
 import { defineRead } from '../tools/terminal.js';
 import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
-import { structuredResponse } from '../experimental-structured.js';
+import { structuredResponse } from './response.js';
 import type { StructuredProvider } from '../structured.js';
-import type { StructuredTransport, JevDecision } from '../experimental-structured.js';
+import type { StructuredTransport, JevDecision } from '../providers/contract.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const jev: JevDecision = async ({ questions }) => {
@@ -372,7 +372,7 @@ it('advances reviewed memory separately from the six most recent messages and do
 });
 
 it('validates and admits custom requests before resolving tools and never trusts client settings', async () => {
-  const { handleAssistant } = await import('../experimental-structured.js');
+  const { handleAssistant } = await import('./response.js');
   const { z } = await import('zod');
   const { config, execute } = plan();
   const { provider, ...settings } = config;
@@ -497,7 +497,8 @@ it.each([-5, NaN, Infinity, 0.5])(
     });
     const failed = await assistant.ask('invalid');
     expect(failed.reply).toMatchObject({ status: 503 });
-    expect(failed.usage.totalTokens).toBe(0);
+    expect(failed.usage.totalTokens).toBeNull();
+    expect(failed.usage.calls[0]?.usageStatus).toBe('unknown');
     expect(transport).not.toHaveBeenCalled();
     const next = await assistant.ask('retry');
     expect(next.reply).toMatchObject({ status: 429 });

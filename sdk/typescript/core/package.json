@@ -33,21 +33,9 @@
       "types": "./dist/provider.d.ts",
       "default": "./dist/provider.js"
     },
-    "./presentation": {
-      "types": "./dist/presentation.d.ts",
-      "default": "./dist/presentation.js"
-    },
-    "./http": {
-      "types": "./dist/http.d.ts",
-      "default": "./dist/http.js"
-    },
     "./client": {
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
-    },
-    "./errors": {
-      "types": "./dist/errors.d.ts",
-      "default": "./dist/errors.js"
     },
     "./context/schema": {
       "types": "./dist/context/schema.d.ts",
@@ -60,10 +48,6 @@
     "./cloudflare": {
       "types": "./dist/providers/cloudflare/binding.d.ts",
       "default": "./dist/providers/cloudflare/binding.js"
-    },
-    "./experimental/structured": {
-      "types": "./dist/experimental-structured.d.ts",
-      "default": "./dist/experimental-structured.js"
     },
     "./structured": {
       "types": "./dist/structured.d.ts",
@@ -80,10 +64,6 @@
     "./ai-sdk": {
       "types": "./dist/ai-sdk.d.ts",
       "default": "./dist/ai-sdk.js"
-    },
-    "./experimental/agent": {
-      "types": "./dist/agent/index.d.ts",
-      "default": "./dist/agent/index.js"
     },
     "./openrouter": {
       "types": "./dist/providers/openrouter/preset.d.ts",

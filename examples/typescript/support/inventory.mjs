@@ -1,4 +1,4 @@
-import { tool, ToolKind } from '@agent-inside/core/tools';
+import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
 const stock = new Map([

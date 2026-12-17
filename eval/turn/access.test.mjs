@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createToolCatalog, tool, definePermissions, ToolKind, bindTools } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth } from '../../examples/typescript/support/local-auth.mjs';

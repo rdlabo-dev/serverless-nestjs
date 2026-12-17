@@ -1,3 +1,4 @@
+import { publicUsage, type Usage } from './turn.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
@@ -88,7 +89,7 @@ export type TextPlan = Omit<
   answerTools?: never;
 };
 
-export interface StructuredResult<Reply extends object> extends TurnAccounting {
+interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends TurnAccounting<U> {
   denied?: boolean;
   maxStepsReached?: boolean;
   /** Accepted reply or a `Response` to forward on denial or failure. */
@@ -96,6 +97,8 @@ export interface StructuredResult<Reply extends object> extends TurnAccounting {
   /** Reviewed summary covering earlier turns; persist with the conversation. */
   checkpoint: Checkpoint | undefined;
 }
+
+export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
   /** Run one turn and return the typed reply with usage and balance. */
@@ -234,7 +237,7 @@ export function responseRunner<Reply extends object>(
     question: string,
     signal?: AbortSignal,
     request: Execution = {},
-  ): Promise<StructuredResult<Reply>> {
+  ): Promise<Outcome<Reply>> {
     const state = store && !signal?.aborted ? await store.load() : undefined;
     const { result, next } = await runWithState(question, state, signal, request, !!store);
     if (store && next && !signal?.aborted) await store.save(next);
@@ -246,7 +249,7 @@ export function responseRunner<Reply extends object>(
     signal?: AbortSignal,
     request: Execution = {},
     useHistory = true,
-  ): Promise<{ result: StructuredResult<Reply>; next?: Conversation }> {
+  ): Promise<{ result: Outcome<Reply>; next?: Conversation }> {
     const { observation, progress, context, allowance } = request;
     const base = allowance ? { ...plan, budget: allowance } : plan;
     const funded = {
@@ -322,7 +325,10 @@ function bindPlan<Reply extends object>(
     ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>> {
       if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
         throw new TypeError('Expected an AbortSignal');
-      return enqueue(() => run(question, signal));
+      return enqueue(async () => {
+        const result = await run(question, signal);
+        return { ...result, usage: publicUsage(result.usage) };
+      });
     },
     handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string } = {}) {
       checkDelivery(options);
