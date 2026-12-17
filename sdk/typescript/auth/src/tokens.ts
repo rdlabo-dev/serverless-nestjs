@@ -1,4 +1,4 @@
-import { scopeGrant } from '@agent-inside/core/access';
+import { scopeGrant } from '@agent-inside/core';
 import {
   session,
   restrict,
