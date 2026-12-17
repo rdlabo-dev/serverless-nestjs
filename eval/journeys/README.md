@@ -103,3 +103,48 @@ On `8351655` the public map with three reads required four dispatches and
 reported 590 input and 41 output, while Workers reported no split. Measure
 serialized input bytes separately from provider tokens. The clock includes
 local execution. Neither scripted tokens nor timings predict live cost.
+
+### Compare read selection
+
+Run `node eval/journeys/compare-wine.mjs`. The comparison uses the same
+Workers replay, five messages, evidence handlers and accepting reviewer.
+The host authorizes all fixture reads. The 119-tool case adds 116 archive
+reads. Counts exclude the three built-in replies. No write tools are registered.
+
+- **A** uses an explicit current reply plan. The host excludes the guide from
+  direct selection. Generation can still choose it. This measures one existing
+  configuration, not a restriction on what data the host authorizes.
+- **B** removes the direct read question. Generation selects from all allowed
+  tools. Difficulty classification and review remain. The evaluator uses
+  Core's compiled plan for A and B so the definitions stay identical.
+- **C** uses the existing `createAgent({ model, tools })` path. Core already
+  derives read candidates, retains history and releases the forced selection
+  after a read. Neither B nor C needs an app-supplied route, group, extra prompt
+  or preparation callback. C also needs no evaluation adapter to run in an app.
+
+| Business tools | A input bytes | B input bytes | C input bytes |
+| ---: | ---: | ---: | ---: |
+| 3 | 62,023 | 66,320 | 60,080 |
+| 119 | 313,195 | 393,308 | 274,920 |
+
+These are UTF-8 JSON sizes of inputs observed at classification, generation
+and review, including history and tool declarations. They are neither network
+sizes nor billed tokens. All three normal scripts produced five correct turns
+with four reads and 23 model calls. Each reported 631 fixed fixture tokens.
+When review rejected the stale draft, all three could switch from guide to
+inventory, with five reads and 27 model calls. The negative control must
+report `ok: false` on the inventory question even when the text matches.
+All three returned the unsupported claim when both model and reviewer were
+wrong. The evaluator caught it after delivery. No runtime guard was added.
+
+Keep C as the comparison candidate. B transmitted more data at both sizes.
+A manual shortlist alone cannot establish evidence authority. These results
+do not justify removing existing controls. The script supplies a preferred
+choice when available, so it cannot measure intent recognition. The experiment
+does not establish parity for screen presentation, branch-specific disclosure,
+missing primary tools, writes, or custom progress stages.
+
+For a separately authorized live run, pass `--live <metered adapter path>`
+using the same Workers adapter contract as `run.mjs`. This runs only the
+three normal conversations with three tools. Review the emitted turns and
+provider measurements manually. The text checks are intentionally narrow.
