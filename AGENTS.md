@@ -24,6 +24,13 @@ Prefer removing a step or concept to adding a setting. Count work moved
 into app code or prompts. Fewer exports alone do not make a task simpler.
 Never trade intent, access controls or informed choice for fewer steps.
 
+Apply **More capability, less to learn, less to do.** to the README and
+docs as well. Walk through the same task before and after the change in
+each supported language. Check what readers can accomplish, what they
+must understand or install first, and how they know it worked. Keep
+optional concepts out of the main path. Link where readers need to act
+or verify a claim, and remove duplicate instructions when moving them.
+
 ## Product principles
 
 Start with what a person wants to achieve in an existing app. The same

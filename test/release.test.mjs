@@ -45,7 +45,7 @@ test('release pushes aligned versions and an annotated tag only from synchronize
   const release = () => run(process.execPath, 'scripts/release.mjs', 'minor');
   const manifests = globSync('sdk/typescript/*/package.json');
   for (const path of ['package.json', 'package-lock.json', 'scripts/version.mjs', 'scripts/release.mjs',
-    'README.md', 'docs/python/README.md', 'sdk/python/README.md', 'sdk/python/pyproject.toml', ...manifests])
+    'README.md', 'docs/python/README.md', 'docs/python/mcp.md', 'sdk/python/README.md', 'sdk/python/pyproject.toml', ...manifests])
     cpSync(path, join(cwd, path));
   const [major, minor] = JSON.parse(readFileSync('package.json')).version.split('.');
   const version = major + '.' + (Number(minor) + 1) + '.0';
@@ -79,13 +79,16 @@ test('release pushes aligned versions and an annotated tag only from synchronize
     if (pkg.peerDependencies?.['@agent-inside/core']) assert.equal(pkg.peerDependencies['@agent-inside/core'], version);
   }
   assert.ok(show('sdk/python/pyproject.toml').includes('version = "' + version + '"'));
-  for (const path of ['README.md', 'docs/python/README.md', 'sdk/python/README.md'])
-    assert.ok(show(path).includes('agent-inside[chat]==' + version));
   const minimum = show('sdk/python/pyproject.toml').match(/^requires-python = ">=([0-9.]+)"$/m)[1];
-  assert.ok(show('README.md').includes('agent-inside==' + version));
-  assert.equal(show('README.md').split('CPython ' + minimum + '+ on Linux').length - 1, 2);
-  assert.ok(show('docs/python/README.md').includes('CPython ' + minimum + '+ environment'));
-  assert.ok(show('sdk/python/README.md').includes('CPython ' + minimum + '+ for the published'));
-  assert.ok(!show('docs/python/README.md').includes('+ or later'));
+  for (const [path, extras] of Object.entries({
+    'README.md': ['chat,mcp', 'chat', 'mcp'],
+    'docs/python/README.md': ['chat'],
+    'docs/python/mcp.md': ['mcp'],
+    'sdk/python/README.md': ['chat', 'mcp'],
+  })) {
+    const guide = show(path);
+    for (const extra of extras) assert.ok(guide.includes('agent-inside[' + extra + ']==' + version), path);
+    assert.ok(guide.includes('CPython ' + minimum + '+ on Linux'), path);
+  }
   assert.equal(git('status', '--porcelain'), '');
 });

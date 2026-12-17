@@ -232,7 +232,15 @@ try {
         export { stock, reserve };
       `);
       const toolsGuide = readFileSync('docs/typescript/tools.md', 'utf8');
-      const booking = toolsGuide.split('## Ask what would change')[1].split('```ts\n')[1].split('```')[0];
+      const toolExample = heading => {
+        const section = toolsGuide.split('## ' + heading + '\n')[1]?.split('\n## ')[0];
+        const code = section?.match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
+        assert.ok(code, 'Missing TypeScript example in ' + heading);
+        return code;
+      };
+      writeFileSync(join(cwd, 'tables.mts'), toolExample('Look up tables') +
+        '\ndeclare const venue: { findTables(guests: number): string[] };\nexport { tables };');
+      const booking = toolExample('Ask what would change');
       writeFileSync(join(cwd, 'booking.mts'), booking + `
         interface BookingService {
           quote(guests: number): Promise<{
@@ -242,7 +250,7 @@ try {
         }
         export { bookingTools };
       `);
-      const screen = toolsGuide.match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
+      const screen = toolExample('Restrict a screen to the current shop');
       writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
       copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
@@ -315,7 +323,7 @@ try {
     const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'lookup.mts', 'http.mts'] : [];
     for (const flags of modes)
       compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides,
-        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'booking.mts', 'screen.mts'] : []));
+        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'tables.mts', 'booking.mts', 'screen.mts'] : []));
     console.log(name + ' installed, executed and emitted declarations');
   }
   assert.equal(checked.size, packs.length);

@@ -8,14 +8,10 @@ in the app.
 
 ## Try it offline
 
-Use the [source build](README.md#install-from-source) with standard CPython
-3.14+ on Linux or macOS. The 0.2.0 PyPI release predates Python MCP.
-From the repository root in the build environment, install the wheel with
-the optional MCP dependencies and run the example.
+Use CPython 3.14+ on Linux x86_64 or macOS arm64. From the repository root, run
 
 ```sh
-set -- "$work"/wheels/*.whl
-python -m pip install "$1[mcp]"
+python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
 python -I examples/python/shared.py
 ```
 

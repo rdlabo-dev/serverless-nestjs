@@ -6,7 +6,7 @@ Your app already has business logic and permissions. Adding AI shouldn't
 mean defining them twice.
 
 Build in-app chat with TypeScript or Python. Both SDKs can serve the same
-reads over MCP. Python 0.2.0 supports chat only.
+reads over MCP.
 
 ## From questions to actions
 
@@ -21,13 +21,13 @@ The guest requests and confirms changes in the app.
 | “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
 | Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the booking service checks the version and saves the change. |
 
-To prevent duplicate writes on retry, have your service [enforce a unique operation ID and store the receipt with the update](docs/typescript/examples.md#take-the-booking-example-to-production) in the same transaction.
-
-[TypeScript previews](docs/typescript/tools.md#ask-what-would-change) · [TypeScript forms](docs/typescript/screen.md) · [Python approvals](docs/python/confirmation.md)
+To prevent duplicate writes on retry, your service must enforce a unique
+operation ID and save the receipt in the same transaction as the booking change.
 
 ## Try it offline
 
-Both examples use scripted responses and a temporary SQLite database. No API key is required.
+Ask “A table for four tonight?” through in-app chat and an MCP client.
+Choose either SDK. The model is scripted and the lookup runs locally without an API key.
 
 ```sh
 git clone https://github.com/rdlabo-dev/agent-inside.git
@@ -38,28 +38,31 @@ cd agent-inside
 
 ```sh
 npm ci
-node examples/typescript/approval.mjs
+node examples/typescript/tables.mjs
 ```
 
-The [approval example](examples/typescript/approval.mjs) blocks a write from a view-only token.
-It prints `Approval retried. One change saved for three guests.`
-
-**Python** · CPython 3.12 on Linux x86_64 or macOS arm64
+**Python** · CPython 3.14+ on Linux x86_64 or macOS arm64
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside==0.2.0'
-python -I examples/python/recovery.py
+python -m pip install --only-binary=agent-inside 'agent-inside[chat,mcp]==0.2.1'
+python -I examples/python/shared.py
 ```
 
-The [recovery example](examples/python/recovery.py) verifies that a lost response
-didn’t cause a second reservation. It prints `Reserved red.`
+Chat and MCP each call the lookup once. Both SDKs print the same result.
+
+```text
+Chat: 7 pm or 8 pm
+MCP: 7 pm or 8 pm
+```
 
 ## Share your first tool
 
-Use the availability lookup behind your booking screen. Pass in your
-`model` and a `venue` the caller can access. Live model calls may incur charges.
+In your app, replace the scripted model with your `model` and the sample
+times with a `venue` the caller can access. Live model calls may incur charges.
 
 ### TypeScript
+
+[Complete TypeScript example](docs/typescript/README.md) with a model and sample venue.
 
 ```sh
 npm install @agent-inside/core 'zod@^4.5.4'
@@ -84,17 +87,14 @@ if (result.finishReason !== 'completed') throw new Error(result.finishReason);
 console.log(result.text);
 ```
 
-In an authenticated HTTP route, [stream progress and the reviewed reply](docs/typescript/api.md#streaming)
-with `return agent.runStreamed(request).toResponse()`.
-
-[Complete TypeScript example](docs/typescript/README.md)
-
 ### Python
 
-Use CPython 3.12 on Linux x86_64 or macOS arm64 for the PyPI release.
+[Complete Python example](docs/python/README.md) with a model and sample venue.
+
+Skip installation if you’re using the environment from the offline example.
 
 ```sh
-python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.1'
 ```
 
 ```python
@@ -114,8 +114,6 @@ if result.finish_reason != "completed":
 print(result.text)
 ```
 
-[Complete Python example](docs/python/README.md)
-
 ### Serve the same tool over MCP
 
 The external assistant supplies the model. Use the same lookup and authorize
@@ -133,9 +131,12 @@ import { createMcpServer } from '@agent-inside/mcp';
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 ```
 
-[Connect an authenticated route](docs/typescript/mcp.md)
+**Python** · Skip this install if you ran the offline example.
 
-**Python** · Use the source build with the `mcp` extra on CPython 3.14+.
+```sh
+python -m pip install --only-binary=agent-inside 'agent-inside[mcp]==0.2.1'
+```
+
 Use the `tables` function above for a single venue behind authentication middleware.
 
 ```python
@@ -147,21 +148,22 @@ app = create_mcp_server(
 )
 ```
 
-[Share permissions across chat and MCP](docs/python/mcp.md)
-
 ## Why Agent Inside?
 
 | Built-in TypeScript features | [AI SDK 6](https://vercel.com/blog/ai-sdk-6) | [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) | Agent Inside |
 | --- | :---: | :---: | :---: |
 | Agent execution loop | ✅ |  | ✅ |
-| [Stream answer text as it’s generated](docs/typescript/api.md#streaming) | ✅ |  |  |
+| Stream answer text as it’s generated | ✅ |  |  |
 | MCP client | ✅ | ✅ |  |
 | MCP server |  | ✅ | ✅ |
 | Human approval in chat | ✅ |  | ✅ |
-| [Model review before tool execution in chat](docs/architecture.md#the-turn-loop) |  |  | ✅ |
-| [Shared tools and permissions for chat and MCP servers](examples/typescript/shared.mjs) |  |  | ✅ |
-| [Separate preview and execution permissions](examples/typescript/approval.mjs) |  |  | ✅ |
-| [Fresh approval when a preview changes](docs/typescript/confirmation.md) |  |  | ✅ |
+| Model review before tool execution in chat |  |  | ✅ |
+| Shared tools and permissions for chat and MCP servers |  |  | ✅ |
+| Separate preview and execution permissions |  |  | ✅ |
+| Fresh approval when a preview changes |  |  | ✅ |
+
+In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`
+streams progress over SSE. The answer arrives after review.
 
 Agent Inside follows the MCP specifications for [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 and [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).

@@ -1,89 +1,123 @@
 # Define tools that share a scope
 
-A server can check stock while a manager can also reserve bottles.
-Keep one catalog for chat and MCP and grant each person only the operations
-they can use. [Migrating existing tools?](tool-migration.md)
+## Look up tables
 
-Define the operation once with Core. For a protected catalog, register
-`{ tool: operation, permissions: ['inventory.read'] }` under its public
-name. All listed permissions must be current. A lookup can run without
-approval. A write must declare [its approval policy](confirmation.md).
-
-Give a tool an optional `title` for people. Use `event.title ?? event.name` on
-`tool.started` and `tool.completed`. Show `interrupt.title` when present above
-the approval summary, changes and warnings. Keep using the map key for
-calls and permissions. MCP clients receive the same title in `tools/list`.
-Upgrade clients before sending new approvals. The 0.1.0 client silently
-drops `changes`, `warnings` and `title`. Even without a title, keep old
-clients on the old route until the screen shows the full decision.
-See [upgrade order](tool-migration.md#upgrade-order-from-010).
-
-For a normal conversation with the protected `stock` tool below, pass `auth` to
-`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+Use the guest’s authorized venue for this request. The model supplies
+the party size. Your app decides which restaurant to query.
 
 ```ts
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { createToolCatalog, draftReply, definePermissions, tool, ToolKind, type ToolContext } from '@agent-inside/core';
-import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 
-const Permission = { InventoryRead: 'inventory.read' } as const;
-const { isPermission } = definePermissions(Permission);
-type Shop = { name: string; count(item: string): Promise<number> };
-const countStock = tool({
-  kind: ToolKind.Read,
-  title: 'Check stock',
-  description: 'Count an item at the selected shop.',
-  inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
-  async execute({ item }, { context }: ToolContext<Shop>) {
-    return { stock: await context.count(item) };
+const tables = tool({
+  kind: 'read',
+  description: 'Find tables tonight',
+  inputSchema: z.object({ guests: z.int().min(1) }),
+  execute: ({ guests }) => venue.findTables(guests),
+});
+```
+
+Pass `tools: { tables }` to `createAgent` or [serve the same lookup over MCP](mcp.md).
+For a shared server, resolve the venue from the authenticated caller on every
+request. Return only the times the caller may see.
+
+## Ask what would change
+
+A guest asks “What would four cost?” The booking service quotes ¥19,500
+for four, up ¥8,000 from ¥11,500 for two. On the server, supply your existing
+`BookingService` as `context.booking` for the guest’s selected reservation.
+Its `quote` method reads the current booking and calculates the new total
+without saving anything.
+
+```ts
+import { tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { z } from 'zod';
+
+type BookingContext = ToolContext<{ booking: BookingService }>;
+
+const updateBooking = tool({
+  kind: 'action',
+  description: 'Change the party size of the selected booking',
+  inputSchema: z.strictObject({ guests: z.int().min(1) }),
+  approval: 'required',
+  async preview({ guests }, { context }: BookingContext) {
+    const { revision, date, current, totalJPY } = await context.booking.quote(guests);
+    return {
+      revision, summary: `Change the booking for ${date}?`,
+      changes: {
+        guests: { before: current.guests, after: guests },
+        totalJPY: { before: current.totalJPY, after: totalJPY },
+      },
+    };
+  },
+  execute({ guests }, { context, expectedVersion, idempotencyKey }) {
+    if (!expectedVersion || !idempotencyKey) throw new Error('Missing approval data');
+    return context.booking.change(guests, { expectedVersion, idempotencyKey });
   },
 });
 
-const { stock } = createToolCatalog({
-  stock: { tool: countStock, permissions: [Permission.InventoryRead] },
+const bookingTools = createToolCatalog({
+  update: {
+    tool: updateBooking,
+    permissions: ['booking.change'],
+    preview: { permissions: ['booking.view'] },
+  },
 });
+```
 
-// Resolve access from the trusted request context on every turn.
-type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
+Pass `bookingTools` as `tools` with your [authentication policy](../../sdk/typescript/auth/README.md#in-app-conversations).
+For “Change it to three,” [pause for confirmation](confirmation.md)
+and show the returned changes. Bind the revision to the booking and quoted
+price. On approval, `booking.change` must recheck access, verify that revision
+and apply the change once per idempotency key in the same transaction.
 
-export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
-  return createAgentHandler({
-    provider: workersProvider(ai, gateway),
-    schema: z.object({ message: z.string().trim().min(1) }),
-    tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
-    async prepare({ message }) {
-      const access = await currentAccess();
-      if (!access) return new Response('Forbidden', { status: 403 });
-      return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
-    },
-    reply: (message, details) => ({ message, fields: [], action: null, ...details }),
-    guard: {
-      fields: { shop: z.string().nullable() },
-      check: ({ shop: requested }, current: Shop) => {
-        if (requested !== null && requested !== current.name) return 'Select that shop first.';
-      },
-    },
-  });
+For a reusable entry, use `satisfies ToolRegistration` from
+`@agent-inside/core` to check both grants while preserving the inferred
+preview name. Inline entries need no annotations.
+
+The callback on the action computes the effects. The catalog's `preview`
+policy publishes a read named `preview_update`.
+Omit the policy to keep an approval display private. Name collisions
+fail registration. In a scoped catalog, give the read its own scopes
+and check the target in the shared `authorize` callback for both names.
+See [project access](../../examples/typescript/access.mjs).
+
+With both operations available, the framework explains that an explicit
+change can go straight to the action and that a prior preview is unnecessary.
+It mentions required confirmation when known. With just the read, there
+is no invitation to call a hidden action. No prompt configuration is needed.
+These descriptions guide selection. They cannot establish the user's intent.
+Withhold immediate writes until the host has established an execution request.
+Keep consequential changes behind approval.
+
+For a custom name, a standalone forecast, or a read passed to
+`catalog.read`, derive `quote: previewOf(updateBooking)` before registering
+permissions. Import `previewOf` from `@agent-inside/core/tools`.
+Explicit aliases have independent descriptions.
+
+The read runs the same input validation, approval policy and preview. It
+returns only summary, changes and warnings. It never consumes an approval
+or calls execute, including when approval is optional. Treat those display
+fields as public to each recipient. Omit the read wherever that is unsafe.
+Supply read-only services to the policy and preview. A callback is application
+code and the library cannot prevent it from sending mail or charging a card.
+
+Use `summary` for the target. Put facts that affect a decision into
+`changes`. Each entry has a `before`, an `after`, or both. A nested value
+keeps a deadline together with its time zone and fee. Use `warnings` for
+uncertainty, such as delivery that cannot be guaranteed. Omit unknown
+values instead of treating them as zero. Include any side effects the guest
+should know about before confirming.
+
+```js
+const additionalChanges = {
+  notification: { after: { channel: 'email', recipients: 3 } },
+  cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
 }
 ```
 
-The shared `stock` tool returns only public facts such as `{ stock: 12 }`.
-Register it directly with MCP or an agent. On a screen, `draftReply` passes those
-facts to a reviewed draft and formats the accepted text with `reply`. Set
-`includeQuestion: false` to omit the latest question from the draft input.
-The screen guard runs before the read. A guard refusal skips drafting.
-Use `fromEvidence` directly only in screen-specific or structured handlers.
-Evidence cannot be serialized as a tool result.
-
-Return current server permissions from `prepare` for protected portable reads.
-Every declared permission is required before routing. Omitting permissions selects
-only unmarked portable reads. An empty list hides all portable reads.
-Portable actions and proposals cannot run on this read-only path.
-
-Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
-
-Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
+Compare spending limits with the quoted total of ¥19,500 in the host,
+even if the model reports a different number.
 
 ## Built-in reads
 
@@ -136,7 +170,7 @@ export const operations = bindTools(tools);
 ```
 
 For [Agent Inside Auth](../../sdk/typescript/auth/README.md), register every protected
-tool with `createToolCatalog` as in the screen example above.
+tool with `createToolCatalog` as in the screen example below.
 All listed permissions are required. Multiple tools can share them.
 Plain `tool()` rejects permission declarations.
 Raw `bindTools` adapters should filter using `operation.permits(permissions)`
@@ -393,100 +427,85 @@ and MCP calls receive only `{ status: 'completed' }`. For chat, use an
 [Action reply](conversations.md#actions-and-existing-tools).
 Proposals cannot have an output schema.
 
-## Ask what would change
+## Restrict a screen to the current shop
 
-A guest asks “What would four cost?” The booking service quotes ¥19,500
-for four, up ¥8,000 from ¥11,500 for two. On the server, supply your existing
-`BookingService` as `context.booking` for the guest’s selected reservation.
-Its `quote` method reads the current booking and calculates the new total
-without saving anything.
+A server can check stock while a manager can also reserve bottles.
+Keep one catalog for chat and MCP and grant each person only the operations
+they can use. [Migrating existing tools?](tool-migration.md)
+
+Define the operation once with Core. For a protected catalog, register
+`{ tool: operation, permissions: ['inventory.read'] }` under its public
+name. All listed permissions must be current. A lookup can run without
+approval. A write must declare [its approval policy](confirmation.md).
+
+Give a tool an optional `title` for people. Use `event.title ?? event.name` on
+`tool.started` and `tool.completed`. Show `interrupt.title` when present above
+the approval summary, changes and warnings. Keep using the map key for
+calls and permissions. MCP clients receive the same title in `tools/list`.
+
+For a normal conversation with the protected `stock` tool below, pass `auth` to
+`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
-import { tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createToolCatalog, draftReply, definePermissions, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
-type BookingContext = ToolContext<{ booking: BookingService }>;
+const Permission = { InventoryRead: 'inventory.read' } as const;
+const { isPermission } = definePermissions(Permission);
+type Shop = { name: string; count(item: string): Promise<number> };
+const countStock = tool({
+  kind: ToolKind.Read,
+  title: 'Check stock',
+  description: 'Count an item at the selected shop.',
+  inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
+  async execute({ item }, { context }: ToolContext<Shop>) {
+    return { stock: await context.count(item) };
+  },
+});
 
-const updateBooking = tool({
-  kind: 'action',
-  description: 'Change the party size of the selected booking',
-  inputSchema: z.strictObject({ guests: z.int().min(1) }),
-  approval: 'required',
-  async preview({ guests }, { context }: BookingContext) {
-    const { revision, date, current, totalJPY } = await context.booking.quote(guests);
-    return {
-      revision, summary: `Change the booking for ${date}?`,
-      changes: {
-        guests: { before: current.guests, after: guests },
-        totalJPY: { before: current.totalJPY, after: totalJPY },
+const { stock } = createToolCatalog({
+  stock: { tool: countStock, permissions: [Permission.InventoryRead] },
+});
+
+// Resolve access from the trusted request context on every turn.
+type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
+
+export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
+  return createAgentHandler({
+    provider: workersProvider(ai, gateway),
+    schema: z.object({ message: z.string().trim().min(1) }),
+    tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
+    async prepare({ message }) {
+      const access = await currentAccess();
+      if (!access) return new Response('Forbidden', { status: 403 });
+      return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
+    },
+    reply: (message, details) => ({ message, fields: [], action: null, ...details }),
+    guard: {
+      fields: { shop: z.string().nullable() },
+      check: ({ shop: requested }, current: Shop) => {
+        if (requested !== null && requested !== current.name) return 'Select that shop first.';
       },
-    };
-  },
-  execute({ guests }, { context, expectedVersion, idempotencyKey }) {
-    if (!expectedVersion || !idempotencyKey) throw new Error('Missing approval data');
-    return context.booking.change(guests, { expectedVersion, idempotencyKey });
-  },
-});
-
-const bookingTools = createToolCatalog({
-  update: {
-    tool: updateBooking,
-    permissions: ['booking.change'],
-    preview: { permissions: ['booking.view'] },
-  },
-});
-```
-
-Pass `bookingTools` as `tools` with your [authentication policy](../../sdk/typescript/auth/README.md#in-app-conversations).
-For “Change it to four,” [pause for confirmation](confirmation.md#register-once-decide-per-request)
-and show the returned changes. Bind the revision to the booking and quoted
-price. On approval, `booking.change` must recheck access, verify that revision
-and apply the change once per idempotency key in the same transaction.
-
-For a reusable entry, use `satisfies ToolRegistration` from
-`@agent-inside/core` to check both grants while preserving the inferred
-preview name. Inline entries need no annotations.
-
-The callback on the action computes the effects. The catalog's `preview`
-policy publishes a read named `preview_update`.
-Omit the policy to keep an approval display private. Name collisions
-fail registration. In a scoped catalog, give the read its own scopes
-and check the target in the shared `authorize` callback for both names.
-See [project access](../../examples/typescript/access.mjs).
-
-With both operations available, the framework explains that an explicit
-change can go straight to the action and that a prior preview is unnecessary.
-It mentions required confirmation when known. With just the read, there
-is no invitation to call a hidden action. No prompt configuration is needed.
-These descriptions guide selection. They cannot establish the user's intent.
-Withhold immediate writes until the host has established an execution request.
-Keep consequential changes behind approval.
-
-For a custom name, a standalone forecast, or a read passed to
-`catalog.read`, derive `quote: previewOf(updateBooking)` before registering
-permissions. Import `previewOf` from `@agent-inside/core/tools`.
-Explicit aliases have independent descriptions.
-
-The read runs the same input validation, approval policy and preview. It
-returns only summary, changes and warnings. It never consumes an approval
-or calls execute, including when approval is optional. Treat those display
-fields as public to each recipient. Omit the read wherever that is unsafe.
-Supply read-only services to the policy and preview. A callback is application
-code and the library cannot prevent it from sending mail or charging a card.
-
-Use `summary` for the target. Put facts that affect a decision into
-`changes`. Each entry has a `before`, an `after`, or both. A nested value
-keeps a deadline together with its time zone and fee. Use `warnings` for
-uncertainty, such as delivery that cannot be guaranteed. Omit unknown
-values instead of treating them as zero. Include any side effects the guest
-should know about before confirming.
-
-```js
-const additionalChanges = {
-  notification: { after: { channel: 'email', recipients: 3 } },
-  cancellation: { after: { through: '2026-12-23T23:59:59+09:00', feeJPY: 0 } },
+    },
+  });
 }
 ```
 
-Compare spending limits with the quoted total of ¥19,500 in the host,
-even if the model reports a different number.
+The shared `stock` tool returns only public facts such as `{ stock: 12 }`.
+Register it directly with MCP or an agent. On a screen, `draftReply` passes those
+facts to a reviewed draft and formats the accepted text with `reply`. Set
+`includeQuestion: false` to omit the latest question from the draft input.
+The screen guard runs before the read. A guard refusal skips drafting.
+Use `fromEvidence` directly only in screen-specific or structured handlers.
+Evidence cannot be serialized as a tool result.
+
+Return current server permissions from `prepare` for protected portable reads.
+Every declared permission is required before routing. Omitting permissions selects
+only unmarked portable reads. An empty list hides all portable reads.
+Portable actions and proposals cannot run on this read-only path.
+
+Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
+
+Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).

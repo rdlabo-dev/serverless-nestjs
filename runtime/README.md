@@ -189,7 +189,7 @@ tests for actual permissions, writes, recovery and field performance.
 
 ## Use the installed Python wheel
 
-For a Python-only install, follow the [source installation and provider guide](../docs/python/README.md).
+For a Python-only install, follow the [Python installation and provider guide](../docs/python/README.md).
 If you ran the full comparison build, use its installed wheel with
 `eval/turn/.venv/bin/python -I examples/python/inventory.py` from the
 repository root. The [SQLite example](../examples/python/inventory.py) uses a scripted provider

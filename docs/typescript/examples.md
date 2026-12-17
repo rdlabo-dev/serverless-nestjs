@@ -1,12 +1,10 @@
 # Examples
 
-Start with [a table for four](README.md#ask-about-a-table) to use your own model.
-Use the examples below to check specific behavior before connecting real data.
-
 Run `npm ci` at the repository root. The examples in this table use local data and scripted model responses.
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |
+| [Table availability](../../examples/typescript/tables.mjs) | `node examples/typescript/tables.mjs` | Chat and MCP both return 7 or 8 pm for four guests. |
 | [Booking change](../../examples/typescript/approval.mjs) | `node examples/typescript/approval.mjs` | Quote over MCP, confirm in the app and retry the same decision. Check that SQLite records one change. |
 | [Music library](../../examples/typescript/music.mjs) | `node examples/typescript/music.mjs` | Two listeners ask the same question. Chat and MCP each return the current listener’s last saved song. |
 | [Chat only](../../examples/typescript/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
@@ -20,13 +18,9 @@ For a server integration, try the [Workers AI handler with Hono](providers/cloud
 or the [NestJS inventory demo](../../examples/typescript/serverless-nestjs/README.md#inventory-demo).
 Both guides include a local check with scripted model responses.
 
-The [authenticated example](../../examples/typescript/shared.mjs) prints the following counts.
+## Check shared permissions
 
-```text
-Chat: red: 12 bottles
-MCP: red: 12 bottles
-```
-
+The signed-in user and the scoped MCP token both see `red: 12 bottles`.
 Try a second read with `npm run example:shared -- shortage`. Both paths
 return `{"sku":"red","missing":8}` for a target of 20 bottles.
 To try your own lookup, add a read beside `shortage` in
@@ -40,10 +34,9 @@ or `npm run playground -- --shared --vercel` sends **paid requests** with the
 shared tools. Use synthetic data only. The example signs in as a demo user.
 For a separate project, install the [provider dependencies](providers/README.md) first.
 
-Run the standalone examples with `npm run example` for chat or
-`npm run example:mcp` for MCP. [The chat example](../../examples/typescript/example.mjs) prints `red: 12 bottles`. Change 12 to 24
-in [inventory.mjs](../../examples/typescript/support/inventory.mjs) and run it again. The answer comes
-from the tool. Run `npm run playground` and enter `red` or `blue`, then `/new` to start
+## Try the playground
+
+Run `npm run playground` and enter `red` or `blue`, then `/new` to start
 over or `/exit` to quit. The [offline fixture](../../examples/typescript/support/local-provider.mjs)
 accepts literal SKUs, always approves and simulates token counts.
 
@@ -54,7 +47,7 @@ These modes **make paid requests**. Try “How many red bottles?” followed by
 
 ## Take the booking example to production
 
-The [example](../../examples/typescript/approval.mjs) has one guest and one
+The booking example has one guest and one
 booking. It uses an in-process HTTP client and a private directory. Each approval
 attempt reopens SQLite and reloads the thread in a fresh agent.
 

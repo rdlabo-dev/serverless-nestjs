@@ -1,7 +1,7 @@
 # Pause and resume an action
 
-A guest wants to change a reservation from two to three. Show the new total
-before saving. If the price changes during approval, ask again. The booking
+A guest wants to change a reservation from two to three. Show the change
+from ¥11,500 to ¥15,500 before saving. If the price changes during approval, ask again. The booking
 service must check the caller’s permissions and the version in the same transaction.
 
 ## Define the action

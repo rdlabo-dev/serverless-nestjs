@@ -340,11 +340,26 @@ thread format has a separate [storage contract](execution.md).
 
 The [API reports](../../test/api/) list the status of every entry point.
 
+## Choose your packages
+
+Start with `@agent-inside/core`. Install any extensions at the same exact
+version as Core.
+
+| Integration | Add to Core | Additional dependencies |
+| --- | --- | --- |
+| MCP over HTTP | [`@agent-inside/mcp`](mcp.md) | `zod@^4.5.4` |
+| Personal tokens or OAuth | [`@agent-inside/auth`](../../sdk/typescript/auth/) | `@cloudflare/workers-oauth-provider@^1.4.2` for Workers OAuth |
+| NestJS injection | [`@agent-inside/nestjs`](../../sdk/typescript/nestjs/) | `@nestjs/common@^12.0.0` and provider peers |
+| OpenTelemetry | [`@agent-inside/otel`](../../sdk/typescript/otel/) | `@opentelemetry/api@^1.10.0` |
+
+For a direct Chat Completions connection, Core alone is enough.
+Check the imports you use for additional dependencies.
+
 | Core import | Install alongside Core |
 | --- | --- |
 | Root, `/http`, `/client`, `/errors`, `/provider`, `/context`, `/structured`, `/experimental/structured` | Nothing |
-| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | Zod 4 |
-| `/ai-sdk`, `/vercel`, `/experimental/agent` | AI SDK 6 and Zod 4 |
+| `/tools`, `/context/schema`, `/presentation`, `/cloudflare` | `zod@^4.5.4` |
+| `/ai-sdk`, `/vercel`, `/experimental/agent` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 
 Tool schemas in the root API use Standard Schema and Standard JSON Schema. Install Zod 4 when your tools use Zod.

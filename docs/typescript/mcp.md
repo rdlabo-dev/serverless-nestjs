@@ -7,20 +7,19 @@ to serve Streamable HTTP.
 ## Try it offline
 
 From the repository root with Node.js 22.19+ and npm, run the
-[shared inventory example](../../examples/typescript/shared.mjs).
+[table lookup](../../examples/typescript/tables.mjs).
 
 ```sh
 npm ci
-npm run example:shared
+node examples/typescript/tables.mjs
 ```
 
-Chat and MCP both print `red: 12 bottles`. The example reuses the same
-[permission rules](../../examples/typescript/support/staff-tools.mjs)
-with a signed-in user and a scoped client token. No API key is needed.
+Chat and MCP both print `7 pm or 8 pm` for four guests. The example uses
+a scripted model and an in-memory client. No API key is needed.
 
 ## Share a permission rule
 
-Keep the [table lookup](README.md) and its `tools` in scope. Add the MCP
+Keep the [first conversation’s tools](README.md) in scope. Add the MCP
 package at the same version as Core.
 
 ```sh
@@ -42,8 +41,14 @@ app.all('/mcp', requireMcpAuth, (c) => {
 
 Your middleware supplies the authenticated user. Bind the lookup to the
 [caller's venue](../../sdk/typescript/mcp/README.md#supply-a-service-per-request).
-To declare permissions once for both callers, use a [shared catalog](tools.md#share-a-catalog-across-requests)
-and [the same auth policy](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp).
+
+For a [shared catalog](tools.md#share-a-catalog-across-requests), declare
+`tables.read` with `definePermissions`. Use your existing session and permission
+lookup in Core’s `AgentAuth` for chat. In MCP middleware, pass the same lookup
+result to `mcp.handle(request, { context, permissions })` instead of listing
+tool names. Keep venue ownership checks in the service. The optional
+[Auth package](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp)
+can handle personal tokens or OAuth.
 
 ## Check what the caller can see
 

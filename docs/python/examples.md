@@ -1,19 +1,19 @@
 # Examples
 
-Start with [a table for four](README.md) to use your own model.
-For offline checks, install the Python package and run these commands from
-the repository root. The examples use scripted model responses. The shared example needs the [MCP extra](mcp.md).
+Inventory and recovery work with the [PyPI installation](README.md).
+For chat and MCP together, install the [MCP extra](mcp.md).
+All three examples use scripted responses and need no API key.
 
 | Start with | Run from the repository root | What to look for |
 | --- | --- | --- |
-| [Inventory](../../examples/python/inventory.py) | `python -I examples/python/inventory.py` | Two reads return 12 red bottles and 4 white. |
 | [Chat and MCP](../../examples/python/shared.py) | `python -I examples/python/shared.py` | Both return 7 or 8 pm for four guests. |
+| [Inventory](../../examples/python/inventory.py) | `python -I examples/python/inventory.py` | Two reads return 12 red bottles and 4 white. |
 | [Recovery](../../examples/python/recovery.py) | `python -I examples/python/recovery.py` | A lost response is recovered after restart. SQLite contains one reservation. |
 
 ## Inspect a lookup
 
 Change the red stock in the inventory fixture and rerun the example.
-The [typed function](tools.md) queries the database for the count.
+The typed function queries the database for the count.
 The scripted provider chooses the SKUs and formats the result.
 
 ## Inspect a recovery
