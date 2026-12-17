@@ -1,3 +1,4 @@
+import { readTurn } from '../transport/input.js';
 import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
@@ -13,7 +14,7 @@ import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from 
 import { start, type AgentInput, type MediaInput } from './input.js';
 import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
-import { memoryThreadStore, stateStore, serialize, threadKey, validThreadId } from '../conversation/thread-store.js';
+import { enqueue, memoryThreadStore, stateStore, serialize, threadKey, validThreadId, withThreadLock } from '../conversation/thread-store.js';
 
 import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
@@ -51,6 +52,16 @@ export interface Runtime {
   ): Promise<ConversationResult>;
 }
 
+function isRequest(message: AgentInput | Request): message is Request {
+  return typeof Request !== 'undefined' && message instanceof Request;
+}
+
+type Submission = RunCommand | { kind: 'http'; request: Request };
+
+function commandFor(message: AgentInput | Request): Submission {
+  return isRequest(message) ? { kind: 'http', request: message } : start(message);
+}
+
 export function bindAgent(
   runtime: Runtime,
   options: {
@@ -78,20 +89,12 @@ export function bindAgent(
     if (id !== null) threadKey(id, scope);
     else if (options.execution) throw new TypeError('Durable execution requires a thread');
     async function submit(
-      command: RunCommand,
+      input: Submission,
       settings: ExecutionOptions,
       emit?: (event: StreamSignal) => void,
       control?: Control,
       parent?: RunContext['observation'],
     ): Promise<RunResult> {
-      if (command.kind === 'start' && (typeof command.input !== 'string' || !command.input.trim()))
-        return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-      const attachments = command.kind === 'start' ? command.media : undefined;
-      const tiers = attachments && runtime.mediaTiers?.(attachments);
-      const artifacts = options.storage?.artifacts;
-      if (attachments && !tiers) throw new UnsupportedMedia('Attachments require a media-capable provider');
-      if (attachments && options.execution && (!options.execution.checkpoints || !artifacts))
-        throw new UnsupportedMedia('Durable attachments require checkpoints and storage.artifacts');
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
         throw new TypeError('The authorization policy owns permissions and context');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
@@ -102,12 +105,53 @@ export function bindAgent(
       if (
         request.limits?.maxOutputTokens !== undefined &&
         runtime.supportsMaxOutputTokens === false &&
-        command.kind !== 'resume'
+        input.kind !== 'resume'
       )
         throw new InvalidAdmission('This provider does not support maxOutputTokens');
+      // Capture grants and limits before awaiting an untrusted request body.
+      if (input.kind === 'http') {
+        const incoming = input.request.signal;
+        request.signal = request.signal ? AbortSignal.any([incoming, request.signal]) : incoming;
+      }
       if (control) request.signal = control.bind(request.signal);
-      const { signal } = request;
       const lock = id === null ? undefined : threadKey(id, scope, request.allowedTools);
+      // Reserve the local queue before reading a POST. Take the storage lock only after validation.
+      const run = () => dispatch(input, request, lock, emit, control, parent);
+      return input.kind === 'http' && lock ? enqueue(store, lock, run) : run();
+    }
+
+    async function dispatch(
+      input: Submission,
+      request: ResolvedRequest,
+      lock: string | undefined,
+      emit?: (event: StreamSignal) => void,
+      control?: Control,
+      parent?: RunContext['observation'],
+    ): Promise<RunResult> {
+      let command: RunCommand;
+      if (input.kind === 'http') {
+        const parsed = await readTurn(input.request, request.signal ?? input.request.signal);
+        if (typeof parsed === 'string') return finishTurn(id, undefined, { errorCode: parsed });
+        command = parsed;
+      } else {
+        command = input;
+      }
+      const { signal } = request;
+      if (command.kind === 'start' && !command.input.trim())
+        return finishTurn(id, undefined, { errorCode: 'invalid_request' });
+      const attachments = command.kind === 'start' ? command.media : undefined;
+      const artifacts = options.storage?.artifacts;
+      let tiers: NonNullable<ThreadExecution['media']>['tiers'] | undefined;
+      try {
+        tiers = attachments && runtime.mediaTiers?.(attachments);
+        if (attachments && !tiers) throw new UnsupportedMedia('Attachments require a media-capable provider');
+        if (attachments && options.execution && (!options.execution.checkpoints || !artifacts))
+          throw new UnsupportedMedia('Durable attachments require checkpoints and storage.artifacts');
+      } catch (error) {
+        if (input.kind === 'http' && error instanceof UnsupportedMedia)
+          return finishTurn(id, undefined, { errorCode: 'unsupported_media_type' });
+        throw error;
+      }
       let result: ConversationResult | undefined;
       let settled: TurnError | undefined;
       async function execute(run: RunContext): Promise<RunResult> {
@@ -216,7 +260,8 @@ export function bindAgent(
           const run = new RunContext(id, observation, request, command, control);
           emit?.(observation.streamStart(run.threadId));
           try {
-            const result = await (lock ? serialize(store, lock, () => execute(run)) : execute(run));
+            const schedule = input.kind === 'http' ? withThreadLock : serialize;
+            const result = await (lock ? schedule(store, lock, () => execute(run)) : execute(run));
             return run.finish(result);
           } catch (error) {
             if (parent && error instanceof Pause) throw error;
@@ -268,14 +313,14 @@ export function bindAgent(
     checkPlacement(identity, 'thread');
     const { submit, discard } = open(id, fresh, identity);
     async function run(
-      message: AgentInput,
+      message: AgentInput | Request,
       settings: ThreadRunOptions = {},
       emit?: (event: StreamSignal) => void,
       control?: Control,
     ) {
       if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
         throw new TypeError('A thread already owns its ID and scope');
-      return submit(start(message), settings, emit, control);
+      return submit(commandFor(message), settings, emit, control);
     }
     return {
       id,
@@ -301,26 +346,26 @@ export function bindAgent(
           return submit({ kind: 'resume', decision: decision(input) }, settings);
         },
       }),
-      run: (message: AgentInput, settings?: ThreadRunOptions) => run(message, settings),
-      runStreamed: (message: AgentInput, settings?: ThreadRunOptions) =>
-        controlled<RunResult>((emit, control) => run(message, settings, emit, control)),
+      run: (message: AgentInput | Request, settings?: ThreadRunOptions) => run(message, settings),
+      runStreamed: (message: AgentInput | Request, settings?: ThreadRunOptions) =>
+        controlled((emit, control) => run(message, settings, emit, control)),
     };
   }
 
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
-  async function run(message: AgentInput, settings: RunOptions = {}, emit?: (event: StreamSignal) => void, control?: Control) {
+  async function run(message: AgentInput | Request, settings: RunOptions = {}, emit?: (event: StreamSignal) => void, control?: Control) {
     const { threadId } = settings;
     if (threadId != null && !validThreadId(threadId))
       return finishTurn(crypto.randomUUID(), undefined, { errorCode: 'thread_not_found' });
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId == null, settings);
-    return submit(start(message), settings, emit, control);
+    return submit(commandFor(message), settings, emit, control);
   }
   const agent = {
     startThread: (options: ThreadOptions = {}) => thread(crypto.randomUUID(), true, options),
     resumeThread: (id: string, options: ThreadOptions = {}) => thread(id, false, options),
-    run: (message: AgentInput, settings?: RunOptions) => run(message, settings),
-    runStreamed: (message: AgentInput, settings?: RunOptions) =>
-      controlled<RunResult>((emit, control) => run(message, settings, emit, control)),
+    run: (message: AgentInput | Request, settings?: RunOptions) => run(message, settings),
+    runStreamed: (message: AgentInput | Request, settings?: RunOptions) =>
+      controlled((emit, control) => run(message, settings, emit, control)),
   };
   if (options.eligible && !options.requiresScope) children.set(agent, {
     action: options.childAction,

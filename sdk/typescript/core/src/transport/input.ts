@@ -1,3 +1,4 @@
+import { withSignal } from './abort.js';
 import { maxAttachmentBytes, maxInputParts, start, type AgentInput, type InputPart, type MediaInput } from '../agent/input.js';
 import { record } from '../json.js';
 
@@ -76,4 +77,15 @@ export async function readAgentRequest(request: Request): Promise<{
   const { media } = start({ content: parts });
   if (!media) return invalid();
   return { message: { content: media.parts }, context };
+}
+
+// The standard route accepts input only. Extra fields belong to custom adapters.
+export async function readTurn(request: Request, signal: AbortSignal) {
+  if (request.method !== 'POST') return 'method_not_allowed';
+  if (!requestFormat(request)) return 'unsupported_media_type';
+  if (signal.aborted) return 'cancelled';
+  const body = await withSignal(() => readAgentRequest(request), signal).catch(() => undefined);
+  if (signal.aborted) return 'cancelled';
+  if (!body || Object.keys(body.context).length) return 'invalid_request';
+  return start(body.message);
 }

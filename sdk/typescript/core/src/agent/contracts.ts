@@ -6,10 +6,11 @@ import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.j
 import type { StreamEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
-import type { RunResult } from './turn.js';
+import type { Projection, RunResult } from './turn.js';
 type Identified<T, I> = RunResult<T> & { threadId: I };
 export type RunEvent<T = never, I extends Id = Id> = StreamEvent<Identified<T, I>>;
 export interface StreamedRun<T = never, I extends Id = Id> {
+  toResponse<B>(...args: [T] extends [never] ? [] : [Projection<T, B>]): Promise<Response>;
   steer(message: string): boolean;
   cancel(): boolean;
   events: AsyncIterable<RunEvent<T, I>>;
@@ -28,12 +29,12 @@ type RunMethods<C, O, E extends Mode, I extends Id> = true extends (
   ? TextRunner<C, O, I>
   : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
 interface StructuredRunner<O, I extends Id> {
-  run: <S extends ModelSchema>(message: AgentInput, options: O & { output: S }) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
-  runStreamed: <S extends ModelSchema>(message: AgentInput, options: O & { output: S }) => StreamedRun<StandardSchemaV1.InferOutput<S>, I>;
+  run: <S extends ModelSchema>(message: AgentInput | Request, options: O & { output: S }) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
+  runStreamed: <S extends ModelSchema>(message: AgentInput | Request, options: O & { output: S }) => StreamedRun<StandardSchemaV1.InferOutput<S>, I>;
 }
 interface TextRunner<C, O, I extends Id> {
-  run: (message: AgentInput, ...args: Args<C, O>) => Promise<Identified<never, I>>;
-  runStreamed: (message: AgentInput, ...args: Args<C, O>) => StreamedRun<never, I>;
+  run: (message: AgentInput | Request, ...args: Args<C, O>) => Promise<Identified<never, I>>;
+  runStreamed: (message: AgentInput | Request, ...args: Args<C, O>) => StreamedRun<never, I>;
 }
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? {

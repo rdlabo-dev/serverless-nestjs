@@ -84,6 +84,9 @@ if (result.finishReason !== 'completed') throw new Error(result.finishReason);
 console.log(result.text);
 ```
 
+In an authenticated HTTP route, [stream progress and the reviewed reply](docs/typescript/api.md#streaming)
+with `return agent.runStreamed(request).toResponse()`.
+
 [Complete TypeScript example](docs/typescript/README.md)
 
 ### Python

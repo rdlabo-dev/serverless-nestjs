@@ -36,9 +36,10 @@ export interface TurnDetails {
   trace: Trace;
 }
 type PublicResponse = { toResponse(): Response };
+export type Projection<T, B> = { serialize: (output: T) => B & JsonBody<B> };
 type Completed<T> = [T] extends [never]
   ? PublicResponse
-  : { output: T; toResponse<B>(options: { serialize: (output: T) => B & JsonBody<B> }): Response };
+  : { output: T; toResponse<B>(options: Projection<T, B>): Response };
 
 type Result<Success> = TurnDetails &
   (

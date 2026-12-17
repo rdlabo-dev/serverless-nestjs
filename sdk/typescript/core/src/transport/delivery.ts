@@ -61,6 +61,13 @@ export async function deliver(
     return deliveredReply(result, privateMemory);
   }
   if (!delivery.stream) return complete(delivery.signal);
+  return streamResponse(complete, delivery);
+}
+
+export async function streamResponse(
+  complete: (signal: AbortSignal, progress: Progress) => Promise<Response>,
+  delivery: Pick<Delivery, 'signal' | 'defer' | 'errorStatus'> = {},
+) {
   const abort = new AbortController();
   const signal = delivery.signal ? AbortSignal.any([delivery.signal, abort.signal]) : abort.signal;
   const encoder = new TextEncoder();

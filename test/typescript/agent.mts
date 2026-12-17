@@ -92,6 +92,17 @@ const typed = agent.runStreamed('count', {
   limits: { maxSteps: 2 },
   output: z.object({ total: z.number() }),
 });
+typed.toResponse({ serialize: ({ total }) => ({ count: total }) });
+// @ts-expect-error Structured answers require an explicit public projection.
+typed.toResponse();
+// @ts-expect-error Projection must be synchronous.
+typed.toResponse({ serialize: async value => value });
+declare const incoming: Request;
+agent.runStreamed(incoming, { principal }).toResponse();
+// @ts-expect-error Requests cannot supply their own principal.
+agent.run(incoming);
+// @ts-expect-error The authorization policy owns context.
+agent.runStreamed(incoming, { principal, context: {} });
 const checked = await typed.result;
 if (checked.finishReason === 'completed') {
   checked.output.total.toFixed();
