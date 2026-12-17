@@ -51,9 +51,9 @@ export function prepareReads<
     const policy = policies && Object.hasOwn(policies, name) ? policies[name] : undefined;
     const { enabled, instructions, topic, lookup, presentation, routing, progress, scoped } = policy ?? {};
     if (policy && 'read' in policy) throw new TypeError('Use routing to select a read strategy');
-    if (routing !== undefined && !['direct', 'reference', 'model'].includes(routing))
+    if (routing !== undefined && routing !== 'model' && routing !== 'reference')
       throw new TypeError('Unknown routing: ' + name);
-    const read = routing === 'reference' ? routing : routing === undefined ? undefined : routing === 'direct';
+    const read = routing === 'model' ? false : routing;
     if (presentation && read) throw new TypeError('Presentation tools cannot be direct reads');
     const scope = scoped === false ? undefined : guard;
     const schema = readTool.inputSchema;

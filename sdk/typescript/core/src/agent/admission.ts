@@ -69,7 +69,6 @@ export function snapshotPlan<T extends object>(options: T) {
     'routes',
     'branches',
     'required',
-    'answerTools',
     'directReads',
     'constraints',
     'dialogue',

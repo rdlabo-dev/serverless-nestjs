@@ -345,3 +345,50 @@ Both models asked which store to use. Luna also claimed both stores carried
 the wine in both conditions, without supporting evidence. Count those two
 answers as failures. The graph helped narrow the search but could not
 establish what the results proved. Retain this as an evaluation experiment.
+
+### Which settings change the outcome?
+
+Local omission check on the TypeScript screen planner. No inference or
+private records were used. Give five authorized reads identical descriptions
+and empty input schemas. Set general turn data to `{ general: true }` and
+use the following policies on the request agent.
+
+```js
+const policies = {
+  stock: { lookup: { key: 'inventory', data: { warehouse: 1 } } },
+  orders: { lookup: { key: 'sales', data: { shop: 2 } } },
+  basis: { topic: 'sales' },
+  guide: { routing: 'reference' },
+  card: { presentation: true },
+};
+```
+
+Run `preparePlan(await agent.plan({}), '?').prepare(0, metadata)` internally.
+Remove one policy field at a time, or omit one generated field from the
+plan immediately before calling `preparePlan`. Compare actual offers and
+model-visible data. With no classification the baseline offers basis,
+stock, orders and ask_user. With conflicting `{ lookup: 'inventory',
+read: 'basis' }` it offers only stock and ask_user with warehouse data.
+
+| Omission | Observed change |
+| --- | --- |
+| routing on guide | The fallback also offers reference material. |
+| presentation on card | The fallback also offers the renderer as a read. |
+| topic on basis | The conflicting choice forces basis with general data. |
+| lookup on both primaries | The fallback expands from four tools to eight, including the card and guide. |
+| generated branches | The conflicting choice forces basis with general data. |
+| generated directReads | With matching sales and basis, the offer expands from basis to basis, orders and ask_user. |
+
+A second scripted run used a default guide and a route for `intent=live`
+offering stock and guide with stock required. The classifier selected live,
+generation proposed guide, review accepted and the turn had one step.
+The full configuration dispatched nothing. Removing either the route or
+its required constraint dispatched guide once. Restricting the route to
+stock alone also excludes guide, but changes the set presented to generation.
+
+These results establish a need for source boundaries and execution
+constraints. They do not establish that all the current public options are
+necessary. The screen already compiles branches and direct reads from the
+policies above. A custom terminal tool without a declared kind cannot be
+assumed safe for a read retry. Keep explicit plans until equivalent
+constraints can be derived without asking the host to reimplement them.

@@ -400,9 +400,12 @@ export function structuredRuntime<Reply, Context extends object>(
             return generate(
               query,
               progress.generation(),
-              options.selected &&
+              (plan?.answerProgress || (config.prepare && config.selected)) &&
                 (async (name) => {
-                  if (query.tools.some((t) => t.name === name)) await options.selected!(name);
+                  const tool = query.tools.find((t) => t.name === name);
+                  if (!tool) return;
+                  if (config.prepare) await config.selected?.(name);
+                  else if (tool.presentation || tool.reviewKind) await plan?.answerProgress?.();
                 }),
             );
           },

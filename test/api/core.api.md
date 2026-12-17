@@ -870,14 +870,13 @@ export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'
     compaction?: CompactionOptions;
     budget?: BoundPlan<Reply>['budget'] | TokenAllowance;
 };
-export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'answerTools' | 'memory'> & {
+export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'memory'> & {
     tools?: readonly ReadTool[] | Record<string, ToolOperation<object, false>>;
     memory?: Memory | ConversationStore;
     required?: never;
     routes?: never;
     branches?: never;
     directReads?: never;
-    answerTools?: never;
 };
 interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends TurnAccounting<U> {
     denied?: boolean;
@@ -1019,7 +1018,6 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
         when: Record<string, string>;
     })[];
     onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
-    answerTools?: readonly string[];
     maxAnswerLength?: number;
 }
 
@@ -2829,7 +2827,7 @@ export interface ToolCall {
 import type { ScopedRead } from './scoped-reads.js';
 export type ToolPolicy<C extends object, R extends object> = Pick<ScopedRead<C, R>, 'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'> & {
     progress?: string;
-    routing?: 'direct' | 'reference' | 'model';
+    routing?: 'reference' | 'model';
 };
 type ErrorReply<C, R> = ((error: unknown, context: C) => R | Promise<R>) | {
     when: (error: unknown) => boolean;

@@ -408,3 +408,9 @@ clarifying prerequisite reads and unsupported claims in the review
 instructions passed three of four. The single-store refusal persisted.
 Keep this as experimental evidence. Neither run establishes a reliable
 success rate or justifies removing existing routing controls.
+
+## Progress follows the active reply
+
+If a screen can render a card in one branch and fetch evidence under
+the same name in another, the evidence selection must not announce an
+answer. Selecting the actual card should signal the answer once.
