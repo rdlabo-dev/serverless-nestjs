@@ -56,6 +56,10 @@ Expect **7 or 8 pm** for four, then **8 pm** for six. The second question
 uses the first exchange in `prior`. Change `guests <= 4` to `guests <= 6`
 and run again. Both parties should now have the same choice.
 
+Now replace the second question with “For six tomorrow?” The sample
+only knows tonight’s times. Check that the answer explains this limit
+and makes no claim about tomorrow. See [how review works](../architecture.md#the-turn-loop).
+
 ## Use it in your app
 
 Replace the sample times with [a lookup scoped to the caller](tools.md).

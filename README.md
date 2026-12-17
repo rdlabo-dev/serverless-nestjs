@@ -116,6 +116,11 @@ if result.finish_reason != "completed":
 print(result.text)
 ```
 
+Try “And tomorrow?” with the same tool. It only covers tonight. A useful
+answer explains that tomorrow’s availability is unknown. “No tables left”
+would require a lookup for tomorrow. A completed turn can be a question or
+an explanation, and a booking still needs a receipt from your service.
+
 ### Serve the same tool over MCP
 
 The external assistant supplies the model. Use the same lookup and authorize

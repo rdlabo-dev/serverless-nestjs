@@ -59,6 +59,10 @@ The first answer should offer 7 and 8 pm. The second should offer only 8 pm.
 Wording can vary. Change `guests <= 4` to `guests <= 6` and repeat the
 conversation. Both parties should now have the same choice.
 
+Now replace the second question with “For six tomorrow?” The sample
+only knows tonight’s times. Check that the answer explains this limit
+and makes no claim about tomorrow. See [how review works](../architecture.md#the-turn-loop).
+
 ## Use it in your app
 
 Replace the sample venue with [a lookup scoped to the caller](http.md#pass-private-context-to-a-read).
