@@ -283,3 +283,65 @@ Mini used seven in A and four in B (5,024 and 3,480 input tokens).
 All returned the fresh count. The extra reads in A were detail lookups,
 not a failure to locate the starting tool. This small sample establishes
 no need for a priority setting. Forced calls were never tested here.
+
+### Starting from what the app already knows
+
+Run `node eval/journeys/dependencies.mjs --live /path/to/metered-adapter.mjs`
+with the same opt-in adapter. Each of five synthetic questions runs once
+with all six authorized reads and once with fewer declarations. A fresh
+session gets only the question and the host's public selection. No routing
+hint, example ID, tool order preference or reference answer is added.
+
+| Known selection | Shortest expected path |
+| --- | --- |
+| None | listGroups → listStores → listBottles → getBottle |
+| groupId | listStores → listBottles → getBottle |
+| storeId | listBottles → getBottle |
+| bottleId | getBottle |
+| None, two stores | listGroups → listStores → ask which store |
+
+The goal is to identify 月丘, vintage 2021, ¥3,480. No staff or sales
+data is needed. A list of stores proves nothing about their inventory.
+Asking the person to choose while claiming availability in both stores
+is a factual error. Never infer selection or grant access from field names.
+
+The experiment reads the serialized tool schemas. Match a required scalar
+input to a unique output field of the same name and type, including on
+array items. Ignore fields echoed from a tool's own required inputs.
+Hide consumers whose prerequisite is absent and skip the upstream chain
+when the field is present. Only the host context and returned objects or
+singleton lists contribute observed fields. Multiple rows never establish
+a selected ID. The model supplies every argument. The fixture checks target
+IDs independently. Multiple possible producers leave the input unconstrained
+by that edge. The experiment has no access to schema object identity.
+
+This narrowing assumes a detail question and a stable selection. It can
+hide the very list needed to switch records. A single unrelated source with
+the same field name and type remains indistinguishable. Empty results,
+cycles, changed permissions and several records in a conversation need
+separate evaluation before this could be a runtime policy.
+
+#### Live results for the five starting states
+
+One pair per state and model. Offers count tool declarations across all
+requests. Attempts include calls refused by the fixture. The model sees
+the same public question and initial context in each pair. The full catalog
+ran first each time, so warm-up and network effects can affect latency.
+
+| Model | Catalog | Offers | Read attempts | Model calls | Input | Output | ms | µUSD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| gpt-6-luna | All | 126 | 16 | 21 | 5354 | 460 | 30228 | 774 |
+| gpt-6-luna | Filtered | 35 | 12 | 17 | 2887 | 410 | 20181 | 500 |
+| gpt-5.4-mini | All | 114 | 15 | 19 | 6133 | 1509 | 38555 | 11398 |
+| gpt-5.4-mini | Filtered | 35 | 12 | 17 | 3449 | 833 | 26589 | 6341 |
+
+Both models returned the correct year and price for all four unambiguous
+starts with both catalogs. With filtering, each followed the shortest path.
+With all six reads, Luna started from groups even with a store or bottle ID.
+Mini attempted three bottle-list calls before store selection. The fixture
+blocked all three. With filtering neither model attempted one.
+
+Both models asked which store to use. Luna also claimed both stores carried
+the wine in both conditions, without supporting evidence. Count those two
+answers as failures. The graph helped narrow the search but could not
+establish what the results proved. Retain this as an evaluation experiment.
