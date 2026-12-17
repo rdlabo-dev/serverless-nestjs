@@ -10,17 +10,17 @@ const wines = [
   { sku: 'R42', name: '月丘' },
   { sku: 'R83', name: '夕凪' },
 ];
-const questions = [
+export const questions = [
   '赤ワインを3本見せて', '2番目の詳細を教えて', 'さっきの値段はいくらだっけ？',
   '今は何本残っている？', 'これに合う料理は？',
 ];
-const answers = ['山吹 R17、月丘 R42、夕凪 R83', '月丘 R42 はピノ・ノワール、3480円です。',
+export const answers = ['山吹 R17、月丘 R42、夕凪 R83', '月丘 R42 はピノ・ノワール、3480円です。',
   '3480円です。', '残り7本です。', '鴨のローストが合います。'];
-const sources = ['stock', 'stockDetail', null, 'stock', 'wineGuide'];
+export const sources = ['stock', 'stockDetail', null, 'stock', 'wineGuide'];
 const sku = z.enum(['R17', 'R42', 'R83']);
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 
-function inventory(record, remaining) {
+export function inventory(record, remaining) {
   function read(name, description, shape, lookup) {
     return tool({ kind: 'read', description, inputSchema: z.strictObject(shape), execute(input) {
       const result = lookup(input);

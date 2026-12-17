@@ -148,3 +148,39 @@ For a separately authorized live run, pass `--live <metered adapter path>`
 using the same Workers adapter contract as `run.mjs`. This runs only the
 three normal conversations with three tools. Review the emitted turns and
 provider measurements manually. The text checks are intentionally narrow.
+
+### What information is missing from the tool definition?
+
+Run `node eval/journeys/minimal-wine.mjs base` after building Core on a Mac
+with Swift and an available on-device Foundation Models model. This optional
+probe uses synthetic data. Each turn starts a fresh greedy session with the
+same correct preceding dialogue. Only the tool names, descriptions and input
+schemas are exposed in the baseline. The model emits a name (or `none`) and
+a JSON argument string. No expected choice, reviewer or route is supplied.
+Score the name and exact arguments independently of final wording. Listing
+every wine for one SKU counts as an unnecessarily broad read even if the
+answer could be extracted from it.
+
+One exploratory pass on macOS 27.2.1, five requests per row. Bytes cover
+the JSON user inputs only. The system prompt, generated response schema
+and model output are excluded. No token counts were available.
+
+| Variant | Change from base | Name correct | Exact call | Input bytes |
+| --- | --- | ---: | ---: | ---: |
+| base | Original tools | 4 | 3 | 5767 |
+| schema | Explain when to omit SKU | 4 | 3 | 6092 |
+| history | Add a past/current instruction | 4 | 3 | 6227 |
+| both | schema and history | 4 | 3 | 6552 |
+| description | Show both stock argument forms | 4 | 3 | 5872 |
+| choice | Explicitly allow recall without lookup | 4 | 3 | 6222 |
+| combined | description and choice | 4 | 3 | 6327 |
+| base --answer | Rephrase system task around direct answering | 3 | 2 | 5767 |
+| schema --answer | Same rephrasing with SKU guidance | 4 | 2 | 6092 |
+
+Base requested one wine instead of three. SKU guidance fixed that request
+but broadened the current-stock read to the whole list. Every variant
+requested a new price for a previously quoted value. No additional setting
+earned its place. The output format still asks for a choice even with
+`--answer`. These are first decisions on one device, not end-to-end results
+for the AI SDK, a screen, or a production provider. Repeat with native tool
+calling and free text before drawing conclusions about API requirements.
