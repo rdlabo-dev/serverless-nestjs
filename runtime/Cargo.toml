@@ -31,3 +31,11 @@ strip = true
 [[example]]
 name = "native"
 path = "../test/native/main.rs"
+
+[[example]]
+name = "npm"
+path = "npm.rs"
+crate-type = ["rlib"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(bindings)'] }

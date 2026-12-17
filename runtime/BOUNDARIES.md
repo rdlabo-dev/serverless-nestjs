@@ -28,6 +28,18 @@ ownership across the runtime and its hosts.
 
 ## What the bindings share
 
+- [Billing](src/billing.rs) prices a receipt and compares exact decimal
+  amounts. [Limits](src/limits.rs) checks token totals, partial grants and
+  exhaustion. Bindings select the account and period, supply outstanding
+  holds, and atomically persist changes. An expired hold frees capacity
+  without invalidating a later receipt.
+- [Signals](src/signals.rs) resolves conflicting status codes and provider
+  codes and converts fractional retry delays to milliseconds. The client
+  reads HTTP headers, performs the wait and observes cancellation.
+- [Evidence selection](src/engine.rs) visits results newest first. A page
+  restart supersedes earlier pages only for the same query. Hosts measure
+  wire bytes and keep complete call/result pairs in the journal.
+
 - Workers and Python construct the turn with validated limits before budget
   reservation or classification. Rust checks the step range, token limit and
   read concurrency. The adapters guard against lossy JSON conversion. Workers
@@ -45,7 +57,7 @@ ownership across the runtime and its hosts.
 | Remaining code | Reason to keep it and condition for removal |
 | --- | --- |
 | Published turn bindings | The JS host still owns the provider conversation, structured reply tools, native values, asynchronous dispatch and history. Both public paths pass interned signatures to the same Rust driver after native argument validation. Keep the binding tests for transformed inputs, resumed reads, cancellation and shared buffers. |
-| Published routing, context, billing, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
+| Published routing, history, account storage, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
 | Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
 | Private host catalog and receipt handling | Workers direct execution accepts actions only with a versioned journal. Python supports both legacy and versioned journals. Native probes replay fixed proposals. Keep permission checks and atomic claims with the host. |
 | Published auth and MCP | The npm and native bindings use the same Rust grant policy for scope intersection and delegation. The npm catalog asks Rust for visibility at discovery and dispatch. The host verifies credentials, refreshes membership and parent grants, checks app-defined resource containment and handles HTTP challenges. |

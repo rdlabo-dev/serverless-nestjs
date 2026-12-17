@@ -1,10 +1,12 @@
 // Command adapter for hosts with native validators, provider-executed calls
 // and partial dispatch. Flow owns the shared rules for both host protocols.
 use crate::engine::{self, *};
+use crate::limits::{self, count};
 use crate::signals::SIGNALS;
-use crate::{Command, Draft, Outcome, Reason, Restriction, Verdict};
+use crate::{Command, Draft, Outcome, Reason, Reservation, Restriction, Verdict};
 
 pub struct State {
+    replaced: Vec<u32>,
     grant: crate::grant::Grant<u32>,
     active: Vec<u32>,
     requested: Vec<u32>,
@@ -27,6 +29,52 @@ pub struct State {
 }
 
 impl State {
+    pub fn complete_tokens(&self, known: f64, missing: bool) -> f64 {
+        count(known)
+            .and_then(|n| limits::complete(n, missing))
+            .map_or(f64::NAN, |n| n as f64)
+    }
+    pub fn token_sum(&self, total: f64, next: f64) -> f64 {
+        limits::sum(count(total), count(next)).map_or(f64::NAN, |n| n as f64)
+    }
+    pub fn token_grant(
+        &self,
+        limit: f64,
+        used: f64,
+        requested: f64,
+        partial: bool,
+        unknown: bool,
+    ) -> f64 {
+        let (Some(limit), Some(used), Some(requested)) =
+            (count(limit), count(used), count(requested))
+        else {
+            return 0.0;
+        };
+        limits::grant(limit, used, requested, partial, unknown) as f64
+    }
+    pub fn token_stop(&self, known: f64, limit: f64, reserved: bool) -> bool {
+        limits::exhausted(count(known), count(limit), reserved)
+    }
+    // Numeric-only quota stores cannot persist incomplete usage.
+    pub fn settle_tokens(&self, known: f64, reserved: f64, unknown: bool) -> f64 {
+        if unknown { known.max(reserved) } else { known }
+    }
+    pub fn reservation_status(
+        &self,
+        used: f64,
+        held: f64,
+        requested: f64,
+        limit: f64,
+        background: bool,
+    ) -> Reservation {
+        if used >= limit {
+            Reservation::Limit
+        } else if used + held + (if background { requested } else { 0.0 }) >= limit {
+            Reservation::Busy
+        } else {
+            Reservation::Granted
+        }
+    }
     pub fn current_permission(&mut self, id: u32) {
         self.grant.current.push(id);
     }
@@ -81,6 +129,7 @@ impl State {
 
     pub fn new() -> Self {
         Self {
+            replaced: vec![],
             grant: crate::grant::Grant {
                 scopes: vec![],
                 current: vec![],
@@ -496,6 +545,15 @@ impl State {
     }
     pub fn repeated(&mut self, key: u32) -> bool {
         self.flow.rejected.contains(&key)
+    }
+    pub fn visible_page(&mut self, key: u32, restarted: bool, cursor: bool) -> bool {
+        engine::visible_page(&mut self.replaced, key, restarted, cursor)
+    }
+    pub fn output_bytes(&self) -> f64 {
+        engine::OUTPUT_BYTES as f64
+    }
+    pub fn output_remaining(&self, remaining: f64, bytes: f64) -> f64 {
+        engine::output_remaining(remaining as u64, bytes as u64).map_or(-1.0, |n| n as f64)
     }
     pub fn compact_output(&self, bytes: usize) -> bool {
         engine::compact_output(bytes)

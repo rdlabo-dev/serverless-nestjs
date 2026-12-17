@@ -1,4 +1,4 @@
-pub use crate::signals::SIGNALS;
+use crate::signals::{SIGNALS, failure_index};
 use serde_json::Value;
 pub fn reason(failure: &Value) -> Option<&str> {
     let code = failure["code"].as_str();
@@ -6,11 +6,5 @@ pub fn reason(failure: &Value) -> Option<&str> {
     if status.is_none() && code.is_none() {
         return failure["reason"].as_str();
     }
-    SIGNALS
-        .iter()
-        .find(|(_, statuses, codes)| {
-            status.is_some_and(|s| statuses.contains(&s))
-                || code.is_some_and(|c| codes.contains(&c))
-        })
-        .map(|row| row.0)
+    failure_index(status, code).map(|i| SIGNALS[i].0)
 }

@@ -1,8 +1,9 @@
-import { amount } from './decimal.js';
+import { policy } from '../wasm.js';
+import { amount, price } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
 import type { TraceTiming } from '../conversation/event-types.js';
 import type { FailureReason } from '../providers/failure.js';
-import { usageSummary, reportedCost, validRate, tokenCount } from './cost.js';
+import { usageSummary, reportedCost, tokenCount } from './cost.js';
 import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
 import type { ModelUsage, UsageStatus } from '../providers/contract.js';
@@ -40,8 +41,8 @@ export function tokenTotal(
   let total = 0;
   for (const call of calls) {
     const count = tokenCount(call[field]);
-    if (count === undefined || !Number.isSafeInteger(total + count)) return null;
-    total += count;
+    total = policy().token_sum(total, count ?? NaN);
+    if (Number.isNaN(total)) return null;
   }
   return total;
 }
@@ -77,17 +78,19 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   // the threshold, including work completed during cancellation.
   function canStart() {
     if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
-    if (maxTurnTokens !== undefined && tokens >= maxTurnTokens) observation.budgetStopped = true;
-    if ((reserved || maxTurnTokens !== undefined) && usageSummary({ totalTokens: tokens, calls: samples }).totalTokens === null)
-      observation.budgetStopped = true;
+    if (reserved || maxTurnTokens !== undefined) {
+      const { totalTokens } = usageSummary({ totalTokens: tokens, calls: samples });
+      if (policy().token_stop(totalTokens ?? NaN, maxTurnTokens ?? NaN, reserved)) observation.budgetStopped = true;
+    }
     return !observation.budgetStopped;
   }
   let difficulty: Tier | undefined;
   const samples: Sample[] = [];
   observation.canSpend = canStart;
   observation.chargeChild = sample => {
-    if (!Number.isSafeInteger(tokens + sample.tokens)) throw new InvalidUsage('Invalid child token count');
-    tokens += sample.tokens;
+    const next = policy().token_sum(tokens, tokenCount(sample.tokens) ?? NaN);
+    if (Number.isNaN(next)) throw new InvalidUsage('Invalid child token count');
+    tokens = next;
     observation.tokens += sample.tokens;
     const { difficulty: _childTier, ...charge } = sample;
     samples.push(charge);
@@ -104,7 +107,8 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
       sample.usageStatus = 'unknown';
     if (sample.stage === 'generate' && difficulty) sample.difficulty = difficulty;
     // Reject invalid increments before they can reduce spend or poison settlement.
-    if (!Number.isSafeInteger(sample.tokens) || sample.tokens < 0 || !Number.isSafeInteger(tokens + sample.tokens)) {
+    const next = policy().token_sum(tokens, tokenCount(sample.tokens) ?? NaN);
+    if (Number.isNaN(next)) {
       const invalid = {
         stage: sample.stage,
         model: sample.model,
@@ -119,34 +123,14 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
       observation.record(invalid, 'failed');
       throw new InvalidUsage('Invalid token count');
     }
-    tokens += sample.tokens;
-    const rate = sample.model && rates?.[sample.model];
+    tokens = next;
     const billed = reportedCost(sample.cost);
-    let cost = billed;
-    let estimate: string | undefined;
-    if (
-      cost === undefined &&
-      rate &&
-      validRate(rate.input) &&
-      validRate(rate.output) &&
-      (rate.cachedInput === undefined || validRate(rate.cachedInput)) &&
-      sample.inputTokens !== undefined &&
-      sample.outputTokens !== undefined
-    ) {
-      const hit = sample.cachedInputTokens ?? 0;
-      const cached = Number.isSafeInteger(hit) && hit >= 0 && hit <= sample.inputTokens ? hit : 0;
-      estimate = amount([
-        [rate.input, sample.inputTokens - cached],
-        [rate.cachedInput ?? rate.input, cached],
-        [rate.output, sample.outputTokens],
-      ], 6);
-      cost = Number(estimate);
-    }
+    const exact = price(sample, sample.model ? rates?.[sample.model] : undefined, billed);
+    const cost = reportedCost(Number(exact));
     const usageStatus = sample.usageStatus ?? 'reported';
-    cost = reportedCost(cost);
     const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
     samples.push({ ...sample, usageStatus, costStatus, cost });
-    observation.meter.model(samples.at(-1)!, estimate);
+    observation.meter.model(samples.at(-1)!, exact);
     observation.owner?.chargeChild?.(samples.at(-1)!);
     observation.record(samples.at(-1)!, status);
   }

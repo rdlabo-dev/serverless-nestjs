@@ -1,4 +1,4 @@
-import { amount, exceeds } from './decimal.js';
+import { amount, within } from './decimal.js';
 import { budgetExceeded } from './budget.js';
 import { settledUSD, usageSummary } from './cost.js';
 import type { TurnUsage } from './accounting.js';
@@ -122,7 +122,7 @@ export function createBudget(options: {
     const key = keys[index] + period;
     const row = accounts[key] ??= { used: '0', unknown: false, holds: {} };
     for (const [id, hold] of Object.entries(row.holds)) if (hold.expires <= time) delete row.holds[id];
-    const denied = row.unknown || exceeds(rule.limit, [row.used, value, ...Object.values(row.holds).map(h => h.value)]);
+    const denied = !within(rule.limit, row.unknown, [row.used, value, ...Object.values(row.holds).map(h => h.value)]);
     return { key, value, denied };
   }
   const budget = {

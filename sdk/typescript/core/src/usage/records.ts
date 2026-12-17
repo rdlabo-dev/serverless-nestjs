@@ -1,4 +1,4 @@
-import { decimal } from './decimal.js';
+import { amount } from './decimal.js';
 import type { Sample, UsageStatus } from './accounting.js';
 
 export interface UsageRecord {
@@ -27,7 +27,7 @@ export class Meter {
     this.recorded?.(record);
   }
 
-  model(sample: Sample, estimate?: string) {
+  model(sample: Sample, exact?: string) {
     const status = sample.usageStatus ?? 'reported';
     this.append({
       source: sample.model ?? 'model',
@@ -37,7 +37,7 @@ export class Meter {
       status,
       ...(sample.cost !== undefined && {
         cost: Object.freeze({
-          amount: estimate ?? decimal(sample.cost),
+          amount: exact ?? amount([[sample.cost, 1]]),
           currency: 'USD' as const,
           status: sample.costStatus === 'estimated' ? 'estimated' as const : 'reported' as const,
         }),

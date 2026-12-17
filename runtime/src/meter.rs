@@ -1,0 +1,71 @@
+// Synchronous scratch space for numeric facts and provider signals. No account identifiers,
+// callbacks, tool data or conversation state cross this boundary.
+use crate::billing::*;
+use serde_json::Value;
+use std::cell::RefCell;
+
+thread_local! {static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn buffer(size: usize) -> *mut u8 {
+    BUFFER.with_borrow_mut(|bytes| {
+        bytes.resize(size, 0);
+        bytes.as_mut_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn measure() -> usize {
+    BUFFER.with_borrow_mut(|bytes| {
+        let result = serde_json::from_slice(bytes).ok().and_then(calculate);
+        *bytes = result.unwrap_or_default().into_bytes();
+        bytes.len()
+    })
+}
+
+fn calculate(facts: Value) -> Option<String> {
+    if let Some(terms) = facts["terms"].as_array() {
+        let sum = terms
+            .iter()
+            .try_fold(bigdecimal::BigDecimal::from(0), |sum, term| {
+                let value = match term[0].as_str() {
+                    Some(s) if s.starts_with('.') => return None,
+                    Some(s) => balance(s, 1024).ok()?,
+                    None => decimal(&term[0])?,
+                };
+                Some(sum + value * count(&term[1])?)
+            })?;
+        if let Some(limit) = facts.get("limit") {
+            return Some(within(&sum, &decimal(limit)?, facts["unknown"].as_bool()?).to_string());
+        }
+        return Some(sum.normalized().to_plain_string());
+    }
+    let cost = price(
+        &facts,
+        &facts["rate"],
+        count(&facts["inputTokens"]),
+        count(&facts["outputTokens"]),
+    )?;
+    Some(cost.normalized().to_plain_string())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn failure_index(status: f64) -> i32 {
+    BUFFER.with_borrow(|bytes| {
+        crate::signals::failure_index(
+            crate::limits::count(status),
+            std::str::from_utf8(bytes).ok(),
+        )
+        .map_or(-1, |i| i as i32)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn retry_after() -> f64 {
+    BUFFER.with_borrow(|bytes| {
+        std::str::from_utf8(bytes)
+            .ok()
+            .and_then(crate::signals::retry_ms)
+            .map_or(f64::NAN, |ms| ms as f64)
+    })
+}

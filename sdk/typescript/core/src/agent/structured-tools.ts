@@ -1,10 +1,9 @@
 import { descriptionOf } from '../tools/contract.js';
-import { currentFacts } from '../context/page-evidence.js';
+import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
 import { repairs } from '../loop/repair.js';
-import { omittedOutputs } from '../context/outputs.js';
 import { lookup, observations, type Observer } from '../tools/reads.js';
 import { ReplyTool, replyKind, languageInstructions, isBuiltinReply } from '../tools/replies.js';
 import { Evidence } from '../tools/evidence.js';

@@ -1,4 +1,5 @@
-import { outputLimit } from './outputs.js';
+import { policy, runtime } from '../wasm.js';
+import { jsonBytes, validateOutputLimit } from './outputs.js';
 import { signature } from '../tools/arguments.js';
 import type { Item } from '../loop/turn.js';
 
@@ -22,7 +23,7 @@ export function pageBudget(items: readonly Item[]) {
 // A restarted page replaces only the earlier version of this query. Keep
 // the execution journal intact for accounting, recovery and audit.
 function supersededPages<T extends Fact>(facts: readonly T[]) {
-  const replaced = new Set<string>();
+  let pages: ReturnType<typeof runtime> | undefined;
   const stale = new Set<T>();
   for (let index = facts.length - 1; index >= 0; index--) {
     const fact = facts[index]!;
@@ -31,8 +32,8 @@ function supersededPages<T extends Fact>(facts: readonly T[]) {
     if (!fact.args || typeof fact.args !== 'object' || Array.isArray(fact.args)) continue;
     const { cursor, ...args } = fact.args as Record<string, unknown>;
     const key = signature({ name: fact.name, args });
-    if (replaced.has(key)) stale.add(fact);
-    if (page.restarted && typeof cursor === 'string' && cursor) replaced.add(key);
+    pages ??= runtime();
+    if (!pages.core.visible_page(pages.id(key), page.restarted, typeof cursor === 'string' && !!cursor)) stale.add(fact);
   }
   return stale;
 }
@@ -59,4 +60,22 @@ export function currentPages(items: readonly Item[]) {
     hidden.add(output);
   }
   return items.filter(item => !hidden.has(item));
+}
+
+export function outputLimit(bytes = policy().output_bytes()) {
+  return validateOutputLimit(bytes);
+}
+
+// Prefer recent evidence, retaining call/result pairs even when the payload
+// cannot fit. Protocol framing and omission notices are outside this budget.
+export function omittedOutputs<T>(rows: readonly T[], value: (row: T) => unknown, remaining: number) {
+  const omitted = new Map<T, { completed: true; outputOmitted: true; originalBytes: number }>();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    const bytes = jsonBytes(value(row));
+    const left = policy().output_remaining(remaining, bytes);
+    if (left < 0) omitted.set(row, { completed: true, outputOmitted: true, originalBytes: bytes });
+    else remaining = left;
+  }
+  return omitted;
 }

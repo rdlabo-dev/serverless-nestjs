@@ -1,3 +1,4 @@
+import { policy } from '../wasm.js';
 import type { TurnUsage } from './accounting.js';
 import { amount } from './decimal.js';
 
@@ -53,7 +54,8 @@ export function usageSummary<T extends number | null>({ totalTokens: knownTokens
   const incomplete = calls
     ? calls.some(call => call.usageStatus === 'unknown')
     : entries?.some(entry => entry.unit === 'token' && entry.status === 'unknown');
-  return { knownTokens, totalTokens: incomplete ? null : knownTokens, cost: cost ?? null };
+  const total = policy().complete_tokens(knownTokens ?? NaN, !!incomplete);
+  return { knownTokens, totalTokens: Number.isNaN(total) ? null : total, cost: cost ?? null };
 }
 
 // Detailed records preserve fractions lost by the numeric summary. Never

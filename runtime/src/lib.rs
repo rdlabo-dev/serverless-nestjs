@@ -1,6 +1,7 @@
 // Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
 pub mod access;
+mod billing;
 mod bindings;
 mod budget;
 mod dialogue;
@@ -10,6 +11,7 @@ mod evidence;
 mod failure;
 mod grant;
 mod journal;
+mod limits;
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]
 mod native;
 mod policy;

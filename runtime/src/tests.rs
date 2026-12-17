@@ -981,3 +981,41 @@ fn an_older_argument_rejection_does_not_reclassify_a_later_reply() {
     let request = turn.advance(json!({"text":"Which one?"})).unwrap();
     assert_eq!(request["rubric"], PROMPTS.rubric("answer", false));
 }
+
+#[test]
+fn cached_charge_and_reported_cost_fill_the_last_fraction_of_a_budget() {
+    let mut turn = start(3, "[]").unwrap();
+    let policy = json!({"tokenLimit":100,"reserveTokens":10,"costLimit":0.3,"reserveCost":0.1});
+    let transact = |turn: &Turn, request: Value| -> Value {
+        serde_json::from_str(&turn.transact(&request.to_string()).unwrap()).unwrap()
+    };
+    let held = transact(&turn, json!({"id":"first","policy":policy}));
+    // One ordinary and one cached input cost exactly 0.1 together.
+    let rate = json!({"input":75000,"cachedInput":25000,"output":1});
+    turn.usage
+        .record(
+            "generate",
+            Some(2),
+            &json!({"inputTokens":2,"cachedInputTokens":1,"outputTokens":0,"rate":rate}),
+        )
+        .unwrap();
+    turn.usage
+        .record(
+            "review",
+            Some(1),
+            &json!({"inputTokens":1,"outputTokens":0,"rate":rate,"cost":"0.1"}),
+        )
+        .unwrap();
+    let settled = transact(&turn, json!({"id":"first","account":held["account"]}));
+    assert_eq!(settled["account"]["usd"], "0.2");
+    let last = transact(
+        &turn,
+        json!({"id":"last","policy":policy,"account":settled["account"]}),
+    );
+    assert_eq!(last["granted"], true);
+    let extra = transact(
+        &turn,
+        json!({"id":"extra","policy":policy,"account":last["account"]}),
+    );
+    assert_eq!(extra["granted"], false);
+}

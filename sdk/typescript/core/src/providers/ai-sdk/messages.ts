@@ -1,4 +1,5 @@
-import { wireValue, omittedOutputs, outputLimit } from '../../context/outputs.js';
+import { wireValue } from '../../context/outputs.js';
+import { omittedOutputs, outputLimit } from '../../context/page-evidence.js';
 import { reportedCost, tokenCount } from '../../usage/cost.js';
 import { jsonSchema, tool } from 'ai';
 import type { JSONValue, LanguageModel, ModelMessage, generateText } from 'ai';
