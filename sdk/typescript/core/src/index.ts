@@ -35,6 +35,7 @@ export {
   type ToolServices,
   type ToolOperation,
 } from './tools/registry.js';
+export { scopeGrant } from './access.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';

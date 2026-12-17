@@ -94,6 +94,7 @@ Public
 - monthlyBudget
 - readAgentRequest
 - reservedTokens
+- scopeGrant
 - summarizeRun
 - tool
 
@@ -224,12 +225,6 @@ Public
 - replyTools
 - reservedResponseTokens
 - screenReply
-
-## @agent-inside/core/access
-
-Public
-
-- scopeGrant
 
 ## @agent-inside/core/tools
 
@@ -2094,6 +2089,7 @@ export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
+export { scopeGrant } from './access.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';

@@ -26,6 +26,9 @@ from `@agent-inside/core`. Keep `bindTools`, `guardReads` and `previewOf` in
 `@agent-inside/core/structured` and its shared budget, event, thread and
 usage types from the root. Handle `null` when the provider omits token counts.
 
+Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
+Upgrade Auth and Core together. Auth uses the same Rust permission checks.
+
 The root also exports `readAgentRequest`, `immediateReply`, `ImmediateReply`,
 `AgentErrorCode`, `agentError` and `errorMessage`. Remove imports from
 `/http` and `/errors`.

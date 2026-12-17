@@ -78,7 +78,7 @@ function checkToolContract(cwd, sdk) {
 }
 
 const consumers = {
-  client: { packages: ['core'], peers: [], entries: ['', '/access', '/client', '/provider', '/testing', '/context', '/structured'] },
+  client: { packages: ['core'], peers: [], entries: ['', '/client', '/provider', '/testing', '/context', '/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
     '/tools', '/context/schema', '/cloudflare',
   ] },
@@ -154,7 +154,7 @@ try {
           '-e',
           `
         import assert from 'node:assert/strict';
-        for (const path of ['http', 'errors', 'presentation', 'experimental/agent', 'experimental/structured'])
+        for (const path of ['access', 'http', 'errors', 'presentation', 'experimental/agent', 'experimental/structured'])
           assert.throws(() => import.meta.resolve('@agent-inside/core/' + path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
         for(const peer of ['ai','zod','@nestjs/common'])assert.throws(()=>import.meta.resolve(peer),{code:'ERR_MODULE_NOT_FOUND'});
       `,
