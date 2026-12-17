@@ -1,3 +1,4 @@
+import { record } from '../json.js';
 import type { ToolCall } from '../tools/call.js';
 import type { FailureReason } from './failure.js';
 
@@ -75,10 +76,10 @@ export type Inference = ModelUsage & (
 // Keep rejected calls available for field checks without adding them to history.
 export const discardedCalls = new WeakMap<Inference, readonly ToolCall[]>();
 
-export function rejectBatch(result: Inference, raw: readonly { name?: unknown; arguments?: unknown }[]) {
+export function rejectBatch(result: Inference, raw: readonly unknown[]) {
   const calls: ToolCall[] = [];
   for (const item of raw) {
-    if (typeof item.name !== 'string' || typeof item.arguments !== 'string') continue;
+    if (!record(item) || typeof item.name !== 'string' || typeof item.arguments !== 'string') continue;
     try {
       calls.push({ name: item.name, args: JSON.parse(item.arguments) });
     } catch {

@@ -58,7 +58,7 @@ for (const channel of ['sdk', 'workers']) {
   });
 
   const attempts = [['all', true], ['off', true], ['all', false], ['all', true, 'batch']];
-  if (channel === 'workers') attempts.push(['all', true, 'mixed response']);
+  if (channel === 'workers') attempts.push(['all', true, 'mixed response'], ['all', true, 'malformed call']);
   for (const [review, conflict, batch] of attempts) {
     const scenario = conflict ? 'cannot retry a write by dropping an undeclared booking'
       : 'can correct the type of a declared write argument';
@@ -78,6 +78,9 @@ for (const channel of ['sdk', 'workers']) {
           generation++;
           if (generation === 1) {
             const call = { name: 'update', args: { change: conflict ? { guests: 3, booking: 'K8' } : { guests: '3' } } };
+            if (batch === 'malformed call') return { output: [
+              { type: 'function_call', call_id: null, name: call.name, arguments: JSON.stringify(call.args) },
+            ] };
             if (batch === 'mixed response') return { output: [
               { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Checking' }] },
               { type: 'function_call', name: call.name, arguments: JSON.stringify(call.args) },

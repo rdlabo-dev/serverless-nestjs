@@ -1,3 +1,4 @@
+import { record } from '../json.js';
 import { rejectBatch } from './contract.js';
 import { providerFailure, failureUsage } from './failure.js';
 import { reportedCost } from '../usage/cost.js';
@@ -39,8 +40,10 @@ const output = z.object({
           name: z.string(),
           arguments: z.string(),
         }),
-      ]).nullable().catch(null),
-    ),
+      ]),
+    )
+    .transform((items) => items.filter((item) => item.type === 'function_call'))
+    .refine((calls) => calls.length > 0),
 });
 
 // Only announce a function name. Its arguments and answer are usable after completion and validation.
@@ -93,11 +96,13 @@ function callResult(
     outputTokens: reported?.output_tokens,
   };
   if (failure) return { ...failure, ...sample };
-  const items = output.safeParse(body).data?.output;
-  const results = items?.filter(item => item?.type === 'function_call');
-  if (!results?.length) return { status: 'calls', ...sample, calls: [] };
-  // Reject the whole response, but retain valid calls for the same field checks.
-  if (items?.includes(null)) return rejectBatch({ status: 'calls', ...sample, calls: [] }, results);
+  const results = output.safeParse(body).data?.output;
+  if (!results) {
+    // Wire metadata can be invalid while the tool name and arguments are intact.
+    // Inspect the raw proposals only for conflicts, never for dispatch.
+    const raw = record(body) && Array.isArray(body.output) ? body.output : [];
+    return rejectBatch({ status: 'calls', ...sample, calls: [] }, raw);
+  }
   if (results.length > maximum || results.some(r => requiredName !== undefined && r.name !== requiredName))
     return rejectBatch({
       status: 'calls', ...sample, calls: [],
