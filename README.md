@@ -6,11 +6,21 @@ A guest asks an external assistant, “What would four cost?” It can quote
 ¥19,500 but can't change the booking. In your app the guest asks for three,
 checks the new total of ¥15,500 and confirms. Both use the same booking service.
 
-| What should guests be able to do? | A good starting point | What you define |
-| --- | --- | --- |
-| Ask about tables in your app | AI SDK | How your chat calls the availability lookup |
-| Check availability from an external assistant | Official MCP SDK | Which tools your server exposes to the client |
-| Get a quote in either place, then confirm a change in your app | **Agent Inside** | [One booking action](docs/architecture.md#sharing-a-booking-action) with separate permissions to preview and commit |
+| TypeScript feature | [AI SDK 6](https://vercel.com/blog/ai-sdk-6) | [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) | Agent Inside |
+| --- | :---: | :---: | :---: |
+| Validate tool inputs | ✓ | ✓ | ✓ |
+| Run a model-driven tool loop | ✓ | — | ✓ |
+| Serve tools over MCP | — | ✓ | ✓ |
+| Connect to an external MCP server | ✓ | ✓ | — |
+| Require human approval in chat | ✓ | — | ✓ |
+| Have a model review tool calls before execution in chat | — | — | ✓ |
+| [Share tool permissions across chat and MCP](docs/architecture.md#sharing-a-booking-action) | — | — | ✓ |
+| [Ask for approval again if the preview changes](docs/typescript/confirmation.md) | — | — | ✓ |
+
+✓ = provided by the SDK or its official packages. — = requires another package or app code.
+
+You can [keep your AI SDK model](docs/typescript/providers/README.md#ai-sdk).
+[Redefine local tools](docs/typescript/tool-migration.md#replace-the-old-apis) with Agent Inside’s `tool()`.
 
 [Try the booking offline](#try-it-offline) · [Connect MCP only](sdk/typescript/mcp/README.md#connect-a-route) · [Python](#python)
 
@@ -45,8 +55,7 @@ the proposed arguments and calls your lookup. Your service decides what's availa
 npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-[Run the complete example](docs/typescript/README.md#ask-about-a-table) with
-a model, or [keep your AI SDK model](docs/typescript/providers/README.md#ai-sdk).
+[Run the complete example](docs/typescript/README.md#ask-about-a-table) with a model.
 Start a separate thread for each conversation. Generation and review both
 use model calls. [Compare the cost and results](eval/README.md#compare-with-ai-sdk).
 
