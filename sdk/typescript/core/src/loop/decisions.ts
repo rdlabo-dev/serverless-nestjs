@@ -15,6 +15,14 @@ import type { JevDecision } from '../routing/jev.js';
 import { usageLedger } from '../usage/accounting.js';
 import type { Rates, Sample } from '../usage/accounting.js';
 
+/** Proposal review policy, independent of classification and constraint routing. */
+export type ReviewMode = 'all' | 'writes' | 'off';
+
+export function checkReviewMode(mode: unknown): ReviewMode {
+  if (mode === undefined || mode === 'all' || mode === 'writes' || mode === 'off') return mode ?? 'all';
+  throw new TypeError("review must be 'all', 'writes', or 'off'");
+}
+
 export function decisions(
   question: string,
   options: {
@@ -22,6 +30,8 @@ export function decisions(
     mediaReview?: { decide: JevDecision; parts: readonly import('../agent/input.js').InputPart[] };
     jev: JevDecision;
     reviewDecision?: JevDecision;
+    review?: ReviewMode;
+    readTools?: ReadonlySet<string>;
     rates?: Rates;
     maxTurnTokens?: number;
   },
@@ -29,6 +39,8 @@ export function decisions(
   turnSignal?: AbortSignal,
   output?: import('../agent/output.js').OutputContract,
 ) {
+  const reviewMode = checkReviewMode(options.review);
+  const readTools = options.readTools;
   const ledger = usageLedger(options.rates, options.maxTurnTokens, observation);
   function decision(stage: 'classify' | 'review', decide = options.jev): JevDecision {
     return async (input) => {
@@ -119,8 +131,10 @@ export function decisions(
         );
         if (typeof draft !== 'string' || !draft.trim() || draft.length > maxSummaryLength || signal?.aborted)
           return previous;
-        const verdict = await inspectProposal({ ...source, summary: draft }, check, pins.review(turns));
-        if (verdict !== 'accept' || signal?.aborted) return previous;
+        if (reviewMode !== 'off') {
+          const verdict = await inspectProposal({ ...source, summary: draft }, check, pins.review(turns));
+          if (verdict !== 'accept' || signal?.aborted) return previous;
+        }
         summary = draft.trim();
       }
       if (!summary) return previous;
@@ -164,6 +178,23 @@ export function decisions(
               ? args.message
               : undefined;
         if (!(await output.validate(candidate))) return progress.record('retry', call);
+      }
+      if (reviewMode === 'off') {
+        if (observation?.control?.stale) return false;
+        if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
+        return progress.record('accept', call, !!readSchema, kind === 'operation');
+      }
+      if (reviewMode === 'writes') {
+        const hasWrite =
+          kind === 'operation' &&
+          'calls' in proposal &&
+          !(proposal.calls.length === 1 && readSchema) &&
+          proposal.calls.some((entry) => !readTools?.has(entry.name));
+        if (!hasWrite) {
+          if (observation?.control?.stale) return false;
+          if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
+          return progress.record('accept', call, !!readSchema, kind === 'operation');
+        }
       }
       const review = reviewQuestion(kind, !!readSchema);
       if (options.mediaReview) {

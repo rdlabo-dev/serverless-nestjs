@@ -17,6 +17,7 @@ import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js'
 import { turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/page-evidence.js';
 import type { ThreadProgress } from '../conversation/events.js';
+import { isRead, lookup } from '../tools/reads.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
@@ -24,7 +25,7 @@ import { preparePlan } from './structured-plan.js';
 import type { StructuredPlan, AnswerStep, DialogueMessage } from './structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
-import { decisions } from '../loop/decisions.js';
+import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import { routeForTurn } from '../routing/route-model.js';
@@ -83,6 +84,8 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   maxSteps?: number;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
+  /** Proposal review policy (`'all'` by default). Independent of classification and constraints. */
+  review?: ReviewMode;
   /** Raise the minimum tier to reasoning when this returns true. */
   reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
   budget?: never;
@@ -212,6 +215,7 @@ export function structuredRuntime<Reply, Context extends object>(
   } else {
     config = input;
   }
+  checkReviewMode(config.review);
   checkBudget(config.budget, 'response');
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   if (config.prepare && config.budget) throw new TypeError('Use tools and routes with budget instead of prepare');
@@ -228,6 +232,11 @@ export function structuredRuntime<Reply, Context extends object>(
       observation = new Observation(undefined, emit),
     ) {
       const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, config.maxTurnTokens, config.budget?.maxTurnTokens);
+      const readTools = new Set(
+        ('tools' in config && Array.isArray(config.tools) ? config.tools : [])
+          .filter((tool) => isRead(tool) || lookup in tool || ('kind' in tool && tool.kind === 'read'))
+          .map((tool) => tool.name),
+      );
       const {
         ledger,
         classify,
@@ -235,7 +244,7 @@ export function structuredRuntime<Reply, Context extends object>(
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(question, { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
+      } = decisions(question, { ...config, readTools, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);

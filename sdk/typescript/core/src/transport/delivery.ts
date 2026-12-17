@@ -6,6 +6,7 @@ import { streamError } from './errors.js';
 import { replyResponse } from './http.js';
 
 export type Progress = (stage: string, detail?: string) => Promise<void>;
+export type Delta = (text: string) => Promise<void>;
 export function checkDelivery(options: object) {
   checkHostAccess(options);
   checkPlanLimits(options);
@@ -65,7 +66,7 @@ export async function deliver(
 }
 
 export async function streamResponse(
-  complete: (signal: AbortSignal, progress: Progress) => Promise<Response>,
+  complete: (signal: AbortSignal, progress: Progress, delta: Delta) => Promise<Response>,
   delivery: Pick<Delivery, 'signal' | 'defer' | 'errorStatus'> = {},
 ) {
   const abort = new AbortController();
@@ -73,33 +74,42 @@ export async function streamResponse(
   const encoder = new TextEncoder();
   let output: ReadableStreamDefaultController<Uint8Array> | undefined;
   const { promise: started, resolve: open } = Promise.withResolvers<Response>();
+  function ensureStream() {
+    if (output) return;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        output = controller;
+      },
+      cancel() {
+        abort.abort();
+      },
+    });
+    open(
+      new Response(body, {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-store, no-transform',
+          'Content-Encoding': 'identity',
+        },
+      }),
+    );
+  }
   function event(name: string, value: string) {
     if (abort.signal.aborted) return;
     const lines = value.replace(/\r\n|\r|\n/g, '\ndata: ');
     output?.enqueue(encoder.encode('event: ' + name + '\ndata: ' + lines + '\n\n'));
   }
-  const work = complete(signal, async (stage, detail) => {
-    if (!output) {
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          output = controller;
-        },
-        cancel() {
-          abort.abort();
-        },
-      });
-      open(
-        new Response(body, {
-          headers: {
-            'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-store, no-transform',
-            'Content-Encoding': 'identity',
-          },
-        }),
-      );
-    }
-    event('progress', JSON.stringify({ stage, detail }));
-  });
+  const work = complete(
+    signal,
+    async (stage, detail) => {
+      ensureStream();
+      event('progress', JSON.stringify({ stage, detail }));
+    },
+    async (text) => {
+      ensureStream();
+      event('delta', JSON.stringify({ text }));
+    },
+  );
   const response = await Promise.race([started, work]);
   if (output) {
     const sending = work

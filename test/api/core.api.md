@@ -53,6 +53,7 @@ Public
 - Rates
 - ReadAgent
 - ResponseMetadata
+- ReviewMode
 - RunEvent
 - RunOptions
 - RunResult
@@ -831,6 +832,7 @@ import type { AiAssistantOptions } from './model-session.js';
 import { type CompactionOptions } from '../context/compaction.js';
 import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
+import { type ReviewMode } from '../loop/decisions.js';
 import type { Rates } from '../usage/accounting.js';
 export interface TurnBudget extends ReservationLimits {
     maxTurnTokens: number;
@@ -858,6 +860,7 @@ export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<
     recentCount?: number;
     compaction?: CompactionOptions;
     maxTurnTokens?: number;
+    review?: ReviewMode;
     reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
 }
 export interface AssistantProvider {
@@ -1129,7 +1132,8 @@ export declare const sharedSettings: readonly [
     "reasoningSignal",
     "maxTurnTokens",
     "modelInputBytes",
-    "maxToolOutputBytes"
+    "maxToolOutputBytes",
+    "review"
 ];
 export declare const registrationKeys: readonly [
     "instructions",
@@ -1145,6 +1149,7 @@ export declare const registrationKeys: readonly [
     "maxTurnTokens",
     "modelInputBytes",
     "maxToolOutputBytes",
+    "review",
     "limits",
     "execution",
     "onEvent",
@@ -1221,6 +1226,7 @@ import type { ThreadProgress } from '../conversation/events.js';
 import { type ModelHistory } from '../routing/outcomes.js';
 import type { StructuredPlan, DialogueMessage } from './structured-plan.js';
 import type { Memory } from '../context/compaction.js';
+import { type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import type { Tier, RoutingPolicy } from '../routing/route-model.js';
@@ -1252,6 +1258,7 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
     modelInputBytes?: ModelInputBytes;
     maxSteps?: number;
     maxTurnTokens?: number;
+    review?: ReviewMode;
     reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
     budget?: never;
     prepare(attempt: number, metadata: Record<string, string | undefined>): Omit<StructuredQuery, 'tools'> & {
@@ -1404,6 +1411,7 @@ import type { Transcript } from './context/transcript.js';
 export declare const agentAccept = "text/event-stream, application/json;q=0.9";
 export declare function isEventStream(contentType: string | null): boolean;
 type Progress = (stage: string, detail?: string) => void;
+type Delta = (text: string) => void;
 export declare class AgentClientError extends Error {
     readonly status: number;
     readonly code: string;
@@ -1417,10 +1425,12 @@ interface Decoder<R> {
 }
 export declare function createReplyDecoder(options?: {
     onProgress?: Progress;
+    onDelta?: Delta;
     replySchema?: never;
 }): Decoder<ClientResult>;
 export declare function createReplyDecoder<R>(options: {
     onProgress?: Progress;
+    onDelta?: Delta;
     replySchema: ReplySchema<R>;
 }): Decoder<ClientResult<R>>;
 interface ClientOptions {
@@ -1440,6 +1450,7 @@ interface ClientOptions {
 type SendOptions = {
     context?: object;
     onProgress?: Progress;
+    onDelta?: Delta;
     signal?: AbortSignal;
 };
 export interface AgentClient<R = ClientResult> {
@@ -2264,6 +2275,7 @@ export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from 
 export { summarizeRun } from './usage/summary.js';
 export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
+export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type ToolOperation, } from './tools/registry.js';
@@ -2283,6 +2295,9 @@ export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatR
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 export type { ToolPolicy } from './tools/catalog.js';
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
+
+// loop/decisions.d.ts
+export type ReviewMode = 'all' | 'writes' | 'off';
 
 // loop/repair.d.ts
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
