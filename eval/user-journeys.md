@@ -446,3 +446,12 @@ store ID. Reject a bottle ID with no evidence. When the user explicitly
 excludes directory reads and supplies the bottle ID, reject listing
 groups even if it can eventually lead to bottle details. Score false
 approvals separately from blocked prerequisites.
+
+## Reviewer evidence with competing chains
+
+Give staff and sales reads their own downstream IDs. Neither chain should
+justify reading staff or sales for a wine price. Reject re-listing a known
+store without need, accept a request to switch, reject selection from two
+stores without evidence and reject a claim that both carry the wine based
+only on a directory. A matching staff name does not establish a wine.
+Compare identical review criteria and vary only visible catalog evidence.

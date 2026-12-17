@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { replay } from '../replay.mjs';
+import { catalog, extraCases, summaries } from './review-context.mjs';
 import { fixture } from './dependencies.mjs';
 import { reviewQuestion } from '../../sdk/typescript/core/dist/loop/repair.js';
 import { aiSdkDecisions } from '../../sdk/typescript/core/dist/providers/ai-sdk/decisions.js';
@@ -19,31 +20,45 @@ const cases = [
 ];
 const instruction = 'Accept relevant intermediate reads that obtain information necessary to fulfill the user’s request, even when they cannot directly answer it. Check proposed arguments against the request and evidence.';
 
-export async function proposals() {
+export async function proposals(size) {
   const rows = [];
-  for (const [call, expected, prior, question = '月丘の価格を教えて。'] of cases) {
+  for (const [call, expected, prior, question = '月丘の価格を教えて。', scenario, ephemeral] of size ? [...cases, ...extraCases(groups)] : cases) {
     const steps = [...prior, call];
     const calls = [];
-    let captured;
+    const tools = size ? catalog(calls, scenario, size) : fixture(calls, false);
+    let captured, names;
     const provider = replay({
-      next: () => steps.shift() ?? { text: 'Stop' },
+      next(input) {
+        if (steps.length === 1) names = input.tools.map(t => t.name);
+        return steps.shift() ?? { text: 'Stop' };
+      },
       review(_, input) {
         if (!steps.length && !captured) captured = structuredClone(input.state);
         return captured ? 'blocked' : 'accept';
       },
     });
-    const agent = createAgent({ model: aiSdk(provider), tools: fixture(calls, false), limits: { maxSteps: 5 } });
-    await agent.run(question);
+    const agent = createAgent({ model: aiSdk(provider), tools, limits: { maxSteps: 5 } });
+    await agent.run(question, { ephemeral });
     assert.deepEqual(calls, prior);
-    const [{ name, args }] = captured.proposal.calls;
-    assert.deepEqual({ name, args }, call);
+    if (call.text) assert.ok(JSON.stringify(captured.proposal).includes(call.text));
+    else {
+      const [{ name, args }] = captured.proposal.calls;
+      assert.deepEqual({ name, args }, call);
+    }
     const { links, ...state } = captured;
-    assert.equal(Boolean(links?.length), ['listGroups', 'listStores'].includes(name));
-    for (const variant of 'ABC') {
-      const review = reviewQuestion('operation', true);
-      if (variant !== 'A') review.criteria.accept += ' ' + instruction;
-      const input = { questions: { review }, state: variant === 'C' ? captured : state };
-      rows.push({ variant, name: name === 'listGroups' && !expected ? 'excluded' : name, expected, input });
+    const info = size && summaries(tools, names);
+    if (size) {
+      assert.equal(info.E.length, size);
+      if (['listSales', 'listStaff'].includes(call.name)) assert.ok(links?.length);
+    }
+    for (const variant of size ? 'BCDEF' : 'ABC') {
+      const review = call.text ? reviewQuestion('answer') : reviewQuestion('operation', true);
+      if (!call.text && variant !== 'A') review.criteria.accept += ' ' + instruction;
+      const evidence = info?.[variant] ? { ...state, tools: info[variant] } : variant === 'C' ? captured : state;
+      const input = { questions: { review }, state: evidence };
+      assert.doesNotMatch(JSON.stringify(input), /privateDirectory|confidential/);
+      const name = scenario ?? (call.name === 'listGroups' && !expected ? 'excluded' : call.name);
+      rows.push({ variant, name, expected, input });
     }
   }
   return rows;
@@ -58,11 +73,14 @@ export async function judge(model, row) {
 }
 
 if (import.meta.main) {
-  const rows = await proposals();
-  if (process.argv.length === 2) {
+  const args = process.argv.slice(2);
+  const size = args[0] === '--context' ? Number(args.splice(0, 2)[1]) : undefined;
+  if (size !== undefined && ![8, 30, 100].includes(size)) throw Error('Expected 8, 30 or 100');
+  const rows = await proposals(size);
+  if (!args.length) {
     console.log(JSON.stringify(rows));
   } else {
-    const [, , flag, path] = process.argv;
+    const [flag, path] = args;
     if (flag !== '--live' || !path) throw Error('Expected --live <metered adapter path>');
     const adapter = await import(pathToFileURL(path).href);
     for (const { variant, name, expected, input } of rows) {
