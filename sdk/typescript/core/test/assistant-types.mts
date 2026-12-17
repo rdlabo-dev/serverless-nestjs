@@ -230,7 +230,7 @@ const screenReply: ClientResult<{ message: string }> = await createAgentClient({
 createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
 const screenTokens: number | null | undefined = screenReply.meta.usage?.totalTokens;
 
-import { tool as portable } from '@agent-inside/core/tools';
+import { tool as portable } from '@agent-inside/core';
 const publish = portable({
   kind: ToolKind.Action,
   description: 'Reserve stock',
@@ -282,7 +282,7 @@ connect({
 
 import { createAuth } from '@agent-inside/auth';
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
-import { createToolCatalog as registerTools } from '@agent-inside/core/tools';
+import { createToolCatalog as registerTools } from '@agent-inside/core';
 const { confidential } = registerTools({
   confidential: {
     permissions: ['price.read'],
@@ -487,7 +487,7 @@ if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'comple
 // @ts-expect-error Required app-specific reply fields need a formatter.
 const missingFormatter: RequestAgentOptions<{message:string}, object, {message:string; tag:string}> = standardRequest;
 
-import { createToolCatalog } from '@agent-inside/core/tools';
+import { createToolCatalog } from '@agent-inside/core';
 const readStock = tool({ ...base, kind: 'read', execute: ({sku}) => sku.length });
 const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
@@ -545,7 +545,7 @@ storedAgent.startThread();
 storedAgent.runStreamed('red', {threadId:'other'});
 storedAgent.run('red', {scope:['tenant','staff']});
 
-import { tool as portableOperation } from '@agent-inside/core/tools';
+import { tool as portableOperation } from '@agent-inside/core';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
 portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpperCase() });
 // @ts-expect-error Only reads can paginate.

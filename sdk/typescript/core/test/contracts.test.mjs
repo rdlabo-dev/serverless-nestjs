@@ -151,7 +151,7 @@ test('browser client receives the public turn report', async () => {
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { createToolCatalog, tool as portable } from '@agent-inside/core/tools';
+import { createToolCatalog, tool as portable } from '@agent-inside/core';
 
 function actionWorkers(log) {
   let first = true;

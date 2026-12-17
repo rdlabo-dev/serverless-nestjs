@@ -308,35 +308,3 @@ selection kind as an authorization decision.
 For optional reads, put public hints in `lookup.facts` on the primary tool
 policy. Core merges them with request facts only for eligible tools.
 Duplicate keys are rejected.
-
-## Render read-only cards
-
-Use the same catalog ID for the client and the server. The renderer is
-available only when the request advertises that catalog under
-`a2uiRendererCapabilities['1.0'].supportedCatalogIds`.
-
-```ts
-import { createReplyCatalog } from '@agent-inside/core/presentation';
-
-const cards = createReplyCatalog('urn:example:inventory:1');
-const presentation = cards.presentation<{ imageUrl: string }>({
-  sources: { product: { component: 'Image', description: 'Published product photo' } },
-  async read(ids, context) {
-    const photo = {
-      component: 'Image' as const,
-      url: context.imageUrl,
-      '@accessibility': { label: 'Product photo' },
-    };
-    return { values: new Map(ids.map(id => [id, photo])) };
-  },
-});
-```
-
-Pass `presentation` to the typed `createAgentHandler` configuration. Use
-`cards.schema` to validate the optional reply surface on the client.
-The model can arrange text, layout and known source IDs. Only the
-application can supply media and links. Resolve public values using
-the current user's access. A source may return text when an image is
-unavailable. With null context the renderer can only compose text and
-layout. The card history includes image labels and link URLs, so only
-return links that may be stored.

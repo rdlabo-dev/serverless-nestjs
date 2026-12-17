@@ -80,7 +80,7 @@ function checkToolContract(cwd, sdk) {
 const consumers = {
   client: { packages: ['core'], peers: [], entries: ['', '/access', '/client', '/provider', '/testing', '/context', '/structured'] },
   tools: { packages: ['core'], peers: ['zod'], entries: [
-    '/tools', '/context/schema', '/presentation', '/cloudflare',
+    '/tools', '/context/schema', '/cloudflare',
   ] },
   runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel'] },
   mcp: { entries: ['/tools'], packages: ['core', 'mcp'], peers: ['zod', '@types/node', '@modelcontextprotocol/client'] },

@@ -34,7 +34,7 @@ The TypeScript example uses your application's `./app` module for membership,
 inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) for a working local setup.
 
 ```ts
-import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';

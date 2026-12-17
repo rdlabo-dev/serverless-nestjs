@@ -4,7 +4,7 @@ import {
 } from "@agent-inside/auth/workspace";
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { createToolCatalog, tool } from '@agent-inside/core/tools';
+import { createToolCatalog, tool } from '@agent-inside/core';
 import { z } from 'zod';
 
 const writes = [];

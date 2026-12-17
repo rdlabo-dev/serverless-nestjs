@@ -1,7 +1,8 @@
 import { createAgent, tool, formatToolError, formatReply, type ChatRead, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
 import { replyTools } from '@agent-inside/core/structured';
-import { guardReads, createToolCatalog, definePermissions, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, definePermissions, ToolKind } from '@agent-inside/core';
+import { guardReads } from '@agent-inside/core/tools';
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
 

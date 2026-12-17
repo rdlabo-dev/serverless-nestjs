@@ -154,7 +154,8 @@ Use the same tools map with `createStructuredAgent`. The map key supplies the na
 Both use the same schema and confirmation checks.
 
 ```ts
-import { bindTools, tool, ToolKind, type ToolContext } from '@agent-inside/core/tools';
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 type Services = { inventory: { count(sku: string): Promise<number> } };

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { bindTools, createToolCatalog, tool } from '@agent-inside/core/tools';
+import { createToolCatalog, tool } from '@agent-inside/core';
+import { bindTools } from '@agent-inside/core/tools';
 
 function scoped({ approval = 'not_required', preview, execute, approve, abortSignal, visible = () => true }) {
   const update = tool({

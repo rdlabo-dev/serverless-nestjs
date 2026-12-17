@@ -30,6 +30,8 @@ export {
   type PermissionCatalog,
   type PortableRead,
   type PortableAction,
+  type PortableTools,
+  type ToolServices,
   type ToolOperation,
 } from './tools/registry.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';

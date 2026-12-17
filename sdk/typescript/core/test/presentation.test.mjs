@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createReplyCatalog } from '@agent-inside/core/presentation';
+import { createReplyCatalog } from '../dist/presentation.js';
 import { bindTools } from '@agent-inside/core/tools';
 
 const cards = createReplyCatalog('urn:demo');
@@ -89,7 +89,7 @@ test('stored surfaces must use the negotiated catalog and a valid tree', () => {
 });
 
 test('ordered sources render once with safe plain alternatives and bounded history', async () => {
-  const { answerHistory } = await import('@agent-inside/core/presentation');
+  const { answerHistory } = await import('../dist/presentation.js');
   const values = new Map([
     ['photo', { component: 'Image', url: 'https://example.org/private.jpg', '@accessibility': { label: 'red' } }],
     ['label', { component: 'Text', text: 'Product' }],

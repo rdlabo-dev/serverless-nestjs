@@ -3,7 +3,7 @@
 import { createAgent as sdkAgent } from '@agent-inside/core/ai-sdk';
 import { createAgent as workersAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog, tool } from '@agent-inside/core/tools';
+import { createToolCatalog, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';

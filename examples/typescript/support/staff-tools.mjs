@@ -1,4 +1,4 @@
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
 import { lookup } from './inventory.mjs';
 
 export const Permission = { Read: 'inventory.read', Issue: 'tokens.issue' };

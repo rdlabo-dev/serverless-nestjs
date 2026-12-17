@@ -3,7 +3,8 @@ import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { guardReads, tool, approvedAction, createToolCatalog, bindTools } from '@agent-inside/core/tools';
+import { tool, createToolCatalog } from '@agent-inside/core';
+import { guardReads, approvedAction, bindTools } from '@agent-inside/core/tools';
 
 test('closed model inputs reject extra keys before transforms and open inputs preserve them', async () => {
   const call = { name: 'quote', args: { guests: 3, booking: 'K8' } };

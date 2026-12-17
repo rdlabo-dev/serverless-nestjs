@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { createToolCatalog, definePermissions, tool } from '@agent-inside/core/tools';
+import { createToolCatalog, definePermissions, tool } from '@agent-inside/core';
 import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';

@@ -3,9 +3,9 @@ import { conversationContext } from '../dist/request/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
+import { memoryBudgetStore } from '@agent-inside/core';
 import {
   createStructuredAgent,
-  memoryBudgetStore,
   reservedResponseTokens,
   ReplyTool,
 } from '@agent-inside/core/structured';

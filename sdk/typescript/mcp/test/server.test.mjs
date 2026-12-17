@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { McpServer, ResourceTemplate, completable, createMcpHandler } from '@modelcontextprotocol/server';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { bindTools, createToolCatalog, definePermissions, guardReads, tool, ToolKind } from '@agent-inside/core/tools';
+import { createToolCatalog, definePermissions, tool, ToolKind } from '@agent-inside/core';
+import { bindTools, guardReads } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 

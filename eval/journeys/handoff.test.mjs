@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog } from '@agent-inside/core/tools';
+import { createToolCatalog } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { fixture } from '../effect-fixture.mjs';

@@ -203,7 +203,7 @@ dialogueTurn.request({}, { maxBytes: 20, trimTail: 'messages' });
 // @ts-expect-error Evidence indices belong to the dialogue.
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'observations' });
 
-import { createReplyCatalog } from '@agent-inside/core/presentation';
+import { createReplyCatalog } from '../dist/presentation.js';
 const catalog = createReplyCatalog('urn:demo');
 const surface = catalog.createSurface([{id:'root', component:'Text', text:'Hello'}]);
 const catalogId: 'urn:demo' = surface.createSurface.catalogId;

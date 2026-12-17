@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { definePermissions } from '@agent-inside/core/tools';
+import { definePermissions } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { workspaceRoutes } from '@agent-inside/auth/client';
 import { createWorkspaceHandler } from '@agent-inside/auth/workspace';

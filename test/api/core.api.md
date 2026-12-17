@@ -50,6 +50,7 @@ Public
 - PermissionCatalog
 - PortableAction
 - PortableRead
+- PortableTools
 - Provider
 - Rates
 - ReadAgent
@@ -71,6 +72,7 @@ Public
 - ToolPolicy
 - ToolPreview
 - ToolRegistration
+- ToolServices
 - Usage
 - UsageRecord
 - UsageStatus
@@ -105,16 +107,6 @@ Public
 - StructuredTransport
 - defineProvider
 - openAICompatible
-
-## @agent-inside/core/presentation
-
-Experimental
-
-- ReplyComponent
-- SourceCatalog
-- SourceValue
-- answerHistory
-- createReplyCatalog
 
 ## @agent-inside/core/client
 
@@ -201,8 +193,6 @@ Public
 
 Public
 
-- AgentEvent
-- Budget
 - Evidence
 - Outcomes
 - ReadTool
@@ -218,23 +208,18 @@ Public
 - StructuredTurn
 - StructuredTurnEvent
 - TextReply
-- ThreadStore
 - TokenHold
 - TokenReport
 - ToolCall
 - ToolDeclaration
 - ToolDefinition
-- ToolKind
-- Usage
 - createReservationStore
 - createStructuredAgent
 - encryptedConversation
 - fromEvidence
 - localizedConstraints
-- memoryBudgetStore
 - mergeOutcomes
 - modelHistory
-- monthlyBudget
 - replyTools
 - reservedResponseTokens
 - screenReply
@@ -249,32 +234,11 @@ Public
 
 Public
 
-- ActionContext
 - ActionProjection
-- ApprovalRequirement
-- CalendarOptions
-- CatalogAccess
-- CatalogOptions
-- CatalogRequest
-- CatalogTools
 - GuardedReads
-- PermissionCatalog
-- PortableAction
-- PortableRead
-- PortableTools
-- ScopedCatalog
-- ToolCatalog
-- ToolContext
-- ToolKind
-- ToolOperation
-- ToolPreview
-- ToolRegistration
-- ToolServices
 - approvedAction
 - bindTools
-- createToolCatalog
 - currentSelection
-- definePermissions
 - formatDate
 - guardReads
 - includesLocalTime
@@ -283,7 +247,6 @@ Public
 - pageToolResult
 - previewOf
 - previousRead
-- tool
 
 ## @agent-inside/core/ai-sdk
 
@@ -2119,7 +2082,7 @@ export type { UsageRecord } from './usage/records.js';
 export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
-export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type ToolOperation, } from './tools/registry.js';
+export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
 export type { Rates, UsageStatus } from './usage/accounting.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
@@ -2170,465 +2133,6 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
     execute(call: ToolCall, context: Context): Promise<unknown>;
     finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
 }
-
-// presentation.d.ts
-import { type SourceDraft } from './presentation/draft.js';
-import { type SourceReply } from './presentation/render.js';
-import { type ReplyComponent, type SourceCatalog, type SourceValue } from './presentation/surface.js';
-export type { ReplyComponent, SourceCatalog, SourceValue } from './presentation/surface.js';
-export { answerHistory } from './presentation/compose.js';
-type Capabilities = {
-    a2uiRendererCapabilities?: {
-        '1.0'?: {
-            supportedCatalogIds: readonly string[];
-        } | undefined;
-    } | undefined;
-};
-type ReadSources = (ids: string[]) => Promise<{
-    message?: string;
-    values: Map<string, SourceValue>;
-}>;
-export declare function createReplyCatalog<const Id extends string>(catalogId: Id, policy?: {
-    links?: 'sources';
-}): {
-    schema: import("zod").ZodObject<{
-        version: import("zod").ZodLiteral<"1.0">;
-        createSurface: import("zod").ZodObject<{
-            catalogId: import("zod").ZodLiteral<Id>;
-            surfaceId: import("zod").ZodString;
-            components: import("zod").ZodArray<import("zod").ZodIntersection<import("zod").ZodObject<{
-                id: import("zod").ZodString;
-            }, import("zod/v4/core").$strip>, import("zod").ZodDiscriminatedUnion<[
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Text">;
-                    text: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Image">;
-                    url: import("zod").ZodString;
-                    '@accessibility': import("zod").ZodObject<{
-                        label: import("zod").ZodString;
-                    }, import("zod/v4/core").$strip>;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Link">;
-                    text: import("zod").ZodString;
-                    url: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Map">;
-                    label: import("zod").ZodString;
-                    latitude: import("zod").ZodNumber;
-                    longitude: import("zod").ZodNumber;
-                    attribution: import("zod").ZodString;
-                    attributionUrl: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodEnum<{
-                        Column: "Column";
-                        Row: "Row";
-                        List: "List";
-                    }>;
-                    children: import("zod").ZodArray<import("zod").ZodString>;
-                }, import("zod/v4/core").$strip>,
-                import("zod").ZodObject<{
-                    component: import("zod").ZodLiteral<"Card">;
-                    child: import("zod").ZodString;
-                }, import("zod/v4/core").$strip>
-            ], "component">>>;
-        }, import("zod/v4/core").$strip>;
-    }, import("zod/v4/core").$strip>;
-    createSurface: (components: ReplyComponent[]) => {
-        version: "1.0";
-        createSurface: {
-            catalogId: Id;
-            surfaceId: string;
-            components: ({
-                id: string;
-            } & ({
-                component: "Text";
-                text: string;
-            } | {
-                component: "Image";
-                url: string;
-                '@accessibility': {
-                    label: string;
-                };
-            } | {
-                component: "Link";
-                text: string;
-                url: string;
-            } | {
-                component: "Map";
-                label: string;
-                latitude: number;
-                longitude: number;
-                attribution: string;
-                attributionUrl: string;
-            } | {
-                component: "Column" | "Row" | "List";
-                children: string[];
-            } | {
-                component: "Card";
-                child: string;
-            }))[];
-        };
-    };
-    supports: (input: Capabilities) => boolean;
-    render(ids: readonly string[], options: SourceReply): {
-        historySummary: string;
-        surface?: {
-            version: "1.0";
-            createSurface: {
-                catalogId: Id;
-                surfaceId: string;
-                components: ({
-                    id: string;
-                } & ({
-                    component: "Text";
-                    text: string;
-                } | {
-                    component: "Image";
-                    url: string;
-                    '@accessibility': {
-                        label: string;
-                    };
-                } | {
-                    component: "Link";
-                    text: string;
-                    url: string;
-                } | {
-                    component: "Map";
-                    label: string;
-                    latitude: number;
-                    longitude: number;
-                    attribution: string;
-                    attributionUrl: string;
-                } | {
-                    component: "Column" | "Row" | "List";
-                    children: string[];
-                } | {
-                    component: "Card";
-                    child: string;
-                }))[];
-            };
-        } | undefined;
-        message: string;
-        fields: {
-            id: number;
-            value: string;
-        }[];
-        action: number | null;
-        replyOptions?: string[] | undefined;
-        clarification?: "none" | "yes_no" | undefined;
-    } | undefined;
-    draft(ids: readonly string[], options: SourceDraft): import("./structured.js").Evidence<{
-        message: string;
-        historySummary: string;
-        surface?: {
-            version: "1.0";
-            createSurface: {
-                catalogId: Id;
-                surfaceId: string;
-                components: ({
-                    id: string;
-                } & ({
-                    component: "Text";
-                    text: string;
-                } | {
-                    component: "Image";
-                    url: string;
-                    '@accessibility': {
-                        label: string;
-                    };
-                } | {
-                    component: "Link";
-                    text: string;
-                    url: string;
-                } | {
-                    component: "Map";
-                    label: string;
-                    latitude: number;
-                    longitude: number;
-                    attribution: string;
-                    attributionUrl: string;
-                } | {
-                    component: "Column" | "Row" | "List";
-                    children: string[];
-                } | {
-                    component: "Card";
-                    child: string;
-                }))[];
-            };
-        } | undefined;
-        fields: {
-            id: number;
-            value: string;
-        }[];
-        action: number | null;
-        replyOptions?: string[] | undefined;
-        clarification?: "none" | "yes_no" | undefined;
-    }> | undefined;
-    presentation<C extends object>(options: {
-        sources: SourceCatalog;
-        instructions?: string;
-        progress?: string;
-        read(ids: string[], context: C): ReturnType<ReadSources>;
-    }): (input: Capabilities, context: C | null) => {
-        present_answer: import("./tools/registry.js").PortableRead<object, {
-            message: string;
-            fields: never[];
-            action: null;
-            surface?: {
-                version: "1.0";
-                createSurface: {
-                    catalogId: Id;
-                    surfaceId: string;
-                    components: ({
-                        id: string;
-                    } & ({
-                        component: "Text";
-                        text: string;
-                    } | {
-                        component: "Image";
-                        url: string;
-                        '@accessibility': {
-                            label: string;
-                        };
-                    } | {
-                        component: "Link";
-                        text: string;
-                        url: string;
-                    } | {
-                        component: "Map";
-                        label: string;
-                        latitude: number;
-                        longitude: number;
-                        attribution: string;
-                        attributionUrl: string;
-                    } | {
-                        component: "Column" | "Row" | "List";
-                        children: string[];
-                    } | {
-                        component: "Card";
-                        child: string;
-                    }))[];
-                };
-            } | undefined;
-            historySummary?: string;
-        } | undefined, false, import("zod").ZodObject<{
-            message: import("zod").ZodNullable<import("zod").ZodString>;
-            components: import("zod").ZodArray<import("zod").ZodUnion<readonly [
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    component: import("zod").ZodEnum<{
-                        Column: "Column";
-                        Row: "Row";
-                        List: "List";
-                    }>;
-                    children: import("zod").ZodArray<import("zod").ZodString>;
-                }, import("zod/v4/core").$strict>,
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    component: import("zod").ZodLiteral<"Card">;
-                    child: import("zod").ZodString;
-                }, import("zod/v4/core").$strict>,
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    component: import("zod").ZodLiteral<"Text">;
-                    text: import("zod").ZodString;
-                }, import("zod/v4/core").$strict>,
-                import("zod").ZodObject<{
-                    id: import("zod").ZodString;
-                    source: import("zod").ZodString;
-                }, import("zod/v4/core").$strict>
-            ]>>;
-        }, import("zod/v4/core").$strict>, {
-            message: string;
-            fields: never[];
-            action: null;
-            surface?: {
-                version: "1.0";
-                createSurface: {
-                    catalogId: Id;
-                    surfaceId: string;
-                    components: ({
-                        id: string;
-                    } & ({
-                        component: "Text";
-                        text: string;
-                    } | {
-                        component: "Image";
-                        url: string;
-                        '@accessibility': {
-                            label: string;
-                        };
-                    } | {
-                        component: "Link";
-                        text: string;
-                        url: string;
-                    } | {
-                        component: "Map";
-                        label: string;
-                        latitude: number;
-                        longitude: number;
-                        attribution: string;
-                        attributionUrl: string;
-                    } | {
-                        component: "Column" | "Row" | "List";
-                        children: string[];
-                    } | {
-                        component: "Card";
-                        child: string;
-                    }))[];
-                };
-            } | undefined;
-            historySummary?: string;
-        } | undefined>;
-    } | undefined;
-    present(args: unknown, sources: SourceCatalog, read: ReadSources): Promise<{
-        message: string;
-        fields: never[];
-        action: null;
-        surface?: {
-            version: "1.0";
-            createSurface: {
-                catalogId: Id;
-                surfaceId: string;
-                components: ({
-                    id: string;
-                } & ({
-                    component: "Text";
-                    text: string;
-                } | {
-                    component: "Image";
-                    url: string;
-                    '@accessibility': {
-                        label: string;
-                    };
-                } | {
-                    component: "Link";
-                    text: string;
-                    url: string;
-                } | {
-                    component: "Map";
-                    label: string;
-                    latitude: number;
-                    longitude: number;
-                    attribution: string;
-                    attributionUrl: string;
-                } | {
-                    component: "Column" | "Row" | "List";
-                    children: string[];
-                } | {
-                    component: "Card";
-                    child: string;
-                }))[];
-            };
-        } | undefined;
-        historySummary?: string;
-    } | undefined>;
-};
-
-// presentation/compose.d.ts
-import { type ReplyComponent, type SourceCatalog, type SourceValue } from './surface.js';
-export declare function answerHistory(message: string, nodes: readonly ReplyComponent[], previous?: {
-    message: string;
-    historySummary: string;
-}): string;
-
-// presentation/draft.d.ts
-import { type SourceReply } from './render.js';
-export interface SourceDraft extends SourceReply {
-    instructions: string;
-    evidenceIds?: readonly string[];
-    requiredText?: readonly string[];
-}
-
-// presentation/render.d.ts
-import { type ReplyComponent, type SourceValue } from './surface.js';
-export interface SourceReply {
-    values: ReadonlyMap<string, SourceValue>;
-    message?: string;
-    plain?: boolean;
-    separator?: string;
-    alternative?: (value: SourceValue, id: string) => string | undefined;
-}
-
-// presentation/surface.d.ts
-import { z } from 'zod';
-export declare const source: z.ZodDiscriminatedUnion<[
-    z.ZodObject<{
-        component: z.ZodLiteral<"Text">;
-        text: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Image">;
-        url: z.ZodString;
-        '@accessibility': z.ZodObject<{
-            label: z.ZodString;
-        }, z.core.$strip>;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Link">;
-        text: z.ZodString;
-        url: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Map">;
-        label: z.ZodString;
-        latitude: z.ZodNumber;
-        longitude: z.ZodNumber;
-        attribution: z.ZodString;
-        attributionUrl: z.ZodString;
-    }, z.core.$strip>
-], "component">;
-export type SourceValue = z.infer<typeof source>;
-declare const component: z.ZodIntersection<z.ZodObject<{
-    id: z.ZodString;
-}, z.core.$strip>, z.ZodDiscriminatedUnion<[
-    z.ZodObject<{
-        component: z.ZodLiteral<"Text">;
-        text: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Image">;
-        url: z.ZodString;
-        '@accessibility': z.ZodObject<{
-            label: z.ZodString;
-        }, z.core.$strip>;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Link">;
-        text: z.ZodString;
-        url: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Map">;
-        label: z.ZodString;
-        latitude: z.ZodNumber;
-        longitude: z.ZodNumber;
-        attribution: z.ZodString;
-        attributionUrl: z.ZodString;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodEnum<{
-            Column: "Column";
-            Row: "Row";
-            List: "List";
-        }>;
-        children: z.ZodArray<z.ZodString>;
-    }, z.core.$strip>,
-    z.ZodObject<{
-        component: z.ZodLiteral<"Card">;
-        child: z.ZodString;
-    }, z.core.$strip>
-], "component">>;
-export type ReplyComponent = z.infer<typeof component>;
-export type SourceCatalog = Readonly<Record<string, {
-    component: SourceValue['component'];
-    description: string;
-}>>;
 
 // provider.d.ts
 import type { DecisionProvider, JevDecision, StructuredTransport, Tier } from './providers/contract.js';
@@ -3145,20 +2649,16 @@ import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/sp
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export type { AgentEvent } from './conversation/event-types.js';
 export { createStructuredAgent } from './agent/response.js';
 export type { StructuredAgent, StructuredResult, RequestPlan } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
-export { ToolKind } from './tools/define.js';
 export { type ToolDefinition, type ToolDeclaration, type ReadTool } from './tools/terminal.js';
 export { screenReply, localizedConstraints } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
-export { monthlyBudget, memoryBudgetStore, reservedResponseTokens } from './usage/budget.js';
-export type { TokenBudget as Budget, TokenReport } from './usage/budget.js';
-export type { TurnUsage as Usage } from './usage/accounting.js';
+export { reservedResponseTokens } from './usage/budget.js';
+export type { TokenReport } from './usage/budget.js';
 export { encryptedConversation } from './conversation/encrypted-store.js';
-export type { ThreadStore } from './conversation/thread-store.js';
 export { StructuredThreadError, type StructuredThread, type StructuredThreadOptions, type StructuredTurn, type StructuredTurnEvent, } from './conversation/thread.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
@@ -3176,19 +2676,14 @@ export declare function testThreadStore(storeOrFactory: ThreadStore | ThreadStor
 export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreFactory): Promise<void>;
 
 // tools.d.ts
-export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 import { z } from 'zod';
-export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
-export { tool, guardReads, definePermissions, bindTools, type PermissionCatalog, type PortableRead, type GuardedReads, type PortableAction, type PortableTools, type ToolServices, type ToolOperation, } from './tools/registry.js';
-export { ToolKind } from './tools/define.js';
-export type { ActionContext, ToolContext, ActionProjection } from './tools/terminal.js';
-export { nextCalendarDay, formatDate, includesLocalTime, type CalendarOptions } from './tools/calendar.js';
+export { guardReads, bindTools, type GuardedReads, previewReadOf as previewOf } from './tools/registry.js';
+export type { ActionProjection } from './tools/terminal.js';
+export { nextCalendarDay, formatDate, includesLocalTime } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
-export { previewReadOf as previewOf } from './tools/registry.js';
 
 // tools/arguments.d.ts
 export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
@@ -4061,7 +3556,6 @@ export type Rates = Record<string, {
 
 // usage/budget.d.ts
 import type { TokenBudget } from '../transport/wire.js';
-export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage, TraceEntry } from './accounting.js';

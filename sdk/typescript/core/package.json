@@ -33,10 +33,6 @@
       "types": "./dist/provider.d.ts",
       "default": "./dist/provider.js"
     },
-    "./presentation": {
-      "types": "./dist/presentation.d.ts",
-      "default": "./dist/presentation.js"
-    },
     "./client": {
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
