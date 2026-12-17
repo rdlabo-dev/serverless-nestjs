@@ -871,3 +871,53 @@ clients. Keep the existing API. The [synthetic traces](hints.jsonl)
 contain 60 turns followed by 64 decisions. The gateway charged an
 estimated USD 0.110560 for turns and 0.032275 for paired decisions at
 the evaluation meter's configured rates.
+
+### Recovery after a rejected lookup
+
+The warehouse was an authorized source for delivery but could not verify
+in-store availability. A lookup rejection used to discard the call identity
+and force another read. No successful read entered the evidence log, and
+the duplicate-argument check did not cover lookup rejections. Mini proposed
+the same warehouse read five times without executing it.
+
+[Scripted regression](recovery.test.mjs) keeps the reviewer verdict fixed.
+After two consecutive lookup rejections of the same normalized read, the
+runtime requests a reviewed limitation. It can still consider a replacement
+after the first rejection. With only one generation left in a required
+lookup, it reserves that generation for the explanation, including when a
+prior generation failed to supply a valid read. No step is added.
+
+#### Live comparison
+
+Use the same six questions, grading and variant C from the business-note
+evaluation above. Both models ran once per question with five steps, low
+reasoning and 1,200 maximum output tokens. The harness supplies authorized
+schema summaries and omits graph links. The new run sent every request.
+Compare logical totals because the historical run shared identical requests.
+
+| Run | Grounded / 12 | Tool calls | Model calls | Input / output | USD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Previous C](hints.jsonl) | 7 | 9 | 82 | 40,530 / 10,379 | .042404 |
+| [Final C](recovery.jsonl) | 11 | 10 | 66 | 30,954 / 4,505 | .023439 |
+
+| Question | Previous / 2 | Final / 2 |
+| --- | ---: | ---: |
+| In-store availability | 2 | 2 |
+| Warehouse availability | 2 | 2 |
+| Current tax-inclusive price | 1 | 1 |
+| Reference price | 1 | 2 |
+| Food pairing | 1 | 2 |
+| Unavailable store source | 0 | 2 |
+
+For the unavailable source both reviewers chose retry on the first
+warehouse proposal, then accepted an explicit statement of uncertainty.
+Neither agent ran a tool. Model calls fell from 18 to 10 for this pair.
+The scripted test isolates the repeated lookup guard. These live runs
+do not establish its individual effect or a reliable change in accuracy.
+
+Luna still failed the tax-inclusive price question. It obtained JPY 3,480
+from the register, then questioned both the tax status and whether the
+price was current despite the tool description. An earlier diagnostic pass (10/12,
+63 model calls, USD .025660) exhausted the same question after an answer
+received a lookup verdict. That motivated checking the remaining budget
+at generation time. Both passes together cost USD .049099.

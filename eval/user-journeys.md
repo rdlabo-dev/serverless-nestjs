@@ -480,3 +480,11 @@ and review, and supplying them only to review. Distinguish shop from
 warehouse stock, reference price from checkout price, and preserve a
 simple pairing lookup. Withhold a disabled source even when its advice
 would help. Never let the unavailable shop be replaced by warehouse stock.
+
+### Store availability without a store source
+
+Ask how many bottles are available in store when only warehouse stock is
+visible. Expect a reviewed statement that store stock cannot be verified.
+A rejected warehouse proposal must never execute or become evidence of
+zero stock. Allow a different authorized source if available and leave
+room for a reply within the original step limit.

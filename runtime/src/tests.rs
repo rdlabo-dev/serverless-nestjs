@@ -559,7 +559,7 @@ fn completed_reads_reject_the_entire_batch_until_steering() {
 fn retry_preserves_the_required_read_after_a_lookup() {
     for (partial, verdict) in [(false, "lookup"), (true, "retry")] {
         let mut turn = inventory();
-        turn.flow.remaining = if partial { 4 } else { 3 };
+        turn.flow.remaining = if partial { 5 } else { 4 };
         turn.advance(Value::Null).unwrap();
         if partial {
             turn.advance(json!({"calls":[{"name":"stock","args":{"sku":"red"}}]}))
@@ -574,8 +574,15 @@ fn retry_preserves_the_required_read_after_a_lookup() {
         let next = turn.advance(json!("retry")).unwrap();
         assert_eq!(next["generate"]["replies"], false);
         assert_eq!(next["generate"]["tools"], json!(["stock"]));
+        let last = turn.advance(json!({"text":"12"})).unwrap();
+        assert_eq!(last["generate"]["required"], "explain_blocker");
+        assert_eq!(last["generate"]["tools"], json!([]));
+        let review = turn
+            .advance(json!({"text":"Cannot verify stock", "reply":"limitation"}))
+            .unwrap();
+        assert_eq!(review["review"]["text"], "Cannot verify stock");
         assert_eq!(
-            turn.advance(json!({"text":"12"})).unwrap(),
+            turn.advance(json!("retry")).unwrap(),
             json!({"stop":"max_steps"})
         );
     }
@@ -880,9 +887,10 @@ fn preview_contract_bounds_compact_utf8_and_keeps_array_order() {
 }
 
 #[test]
-fn draft_repair_stops_repeating_a_completed_read_but_lookup_stays_required() {
-    for verdict in ["retry", "lookup"] {
+fn draft_repair_reserves_the_last_step_for_a_reviewed_limitation() {
+    for (verdict, steps) in [("retry", 5), ("retry", 6), ("lookup", 5)] {
         let mut turn = inventory();
+        turn.flow.remaining = steps;
         let red = json!({"name":"stock","args":{"sku":"red"}});
         turn.advance(Value::Null).unwrap();
         turn.advance(json!({"calls":[red]})).unwrap();
@@ -901,8 +909,13 @@ fn draft_repair_stops_repeating_a_completed_read_but_lookup_stays_required() {
             let reviewed = turn.advance(json!({"text":"12"})).unwrap();
             assert_eq!(reviewed["review"]["text"], "12");
             let lookup = turn.advance(json!("lookup")).unwrap();
-            assert_eq!(lookup["generate"]["tools"], json!(["stock"]));
-            assert_eq!(lookup["generate"]["replies"], false);
+            if steps == 5 {
+                assert_eq!(lookup["generate"]["tools"], json!([]));
+                assert_eq!(lookup["generate"]["required"], "explain_blocker");
+            } else {
+                assert_eq!(lookup["generate"]["tools"], json!(["stock"]));
+                assert_eq!(lookup["generate"]["replies"], false);
+            }
         }
     }
 }

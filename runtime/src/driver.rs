@@ -191,6 +191,9 @@ impl State {
         if aborted {
             Command::Aborted
         } else if self.steps < self.limit {
+            if !self.stopped() && self.flow.reserve_reply() {
+                self.outcome = Outcome::Blocked;
+            }
             self.steps += 1;
             Command::Infer
         } else {
@@ -533,10 +536,11 @@ impl State {
             Unavailable,
             Exhausted,
         ][code as usize];
-        self.outcome = if outcome == Retry && self.flow.repeated_retry((key != 0).then_some(key)) {
-            Clarify
-        } else {
-            outcome
+        let identity = (key != 0).then_some(key);
+        self.outcome = match outcome {
+            Retry if self.flow.repeated_retry(identity) => Clarify,
+            Lookup if self.flow.repeated_lookup(identity) => Blocked,
+            _ => outcome,
         };
         let event = match self.outcome {
             Accept => Event::Accept,
