@@ -1,3 +1,4 @@
+import { registerRequest, type RequestFactory } from '../request/register.js';
 import { checkHostAccess, snapshotOptions, snapshotPlan } from './admission.js';
 import { createAgent as conversation } from './create.js';
 import { createStructuredAgent, type StructuredAgent, type TextPlan, type ResponsePlan } from './response.js';
@@ -33,6 +34,7 @@ interface ReplyFactory {
 }
 
 function register(input: object) {
+  if ('request' in input) return registerRequest(input);
   if ('replies' in input) {
     checkHostAccess(input);
     const { model, models, tools, instructions, replies, ...rest } = snapshotOptions(
@@ -47,4 +49,4 @@ function register(input: object) {
   return conversation(input as Parameters<typeof conversation>[0]);
 }
 
-export const createAgent = register as typeof conversation & ReplyFactory;
+export const createAgent = register as RequestFactory & typeof conversation & ReplyFactory;

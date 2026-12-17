@@ -454,3 +454,31 @@ stockChoices.run('Stock?', { context: { shop: 'a' } });
 stockChoices.run('Stock?');
 // @ts-expect-error Streaming on a thread must use the same context.
 stockChoices.startThread().runStreamed('Stock?', { context: { shop: 42 } });
+
+const customScreen = createAgent({
+  model: provider, tools: {},
+  request: {
+    schema: z.object({ sku: z.string() }),
+    prepare(input) { return { message: input.sku, context: {} }; },
+  },
+});
+customScreen.run({ sku: 'red' });
+// @ts-expect-error Validate typed requests before calling prepare.
+customScreen.run({ sku: 1 });
+// @ts-expect-error Authenticated HTTP calls require a principal.
+agent.handle(incoming);
+agent.handle(incoming, { principal });
+const taggedScreen = createAgent({
+  model: provider, tools: {},
+  request: {
+    schema: z.object({ text: z.string() }),
+    transcript: { read(input) { return { latest: input.text, history: [], selected: true }; } },
+    prepare(input, question) {
+      input.text.toUpperCase();
+      const selected: boolean = question.selected;
+      // @ts-expect-error Never expose fields missing from the reader output.
+      question.unknown;
+      return { context: { selected } };
+    },
+  },
+});

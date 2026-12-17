@@ -1,5 +1,4 @@
 import { DuplicateObservationError } from '../context/history.js';
-import { z } from 'zod';
 import type { RuntimeTurn } from './options.js';
 import { agentError } from '../transport/errors.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
@@ -9,9 +8,6 @@ export type ConversationInput = {
   latest: string;
   history: readonly DialogueMessage[];
 };
-
-// A custom transcript may have private events of any shape. Project only opted-in fields.
-const publicEvents = z.array(z.object({ turn: z.number().int().nonnegative(), event: z.string() }));
 
 type Awaitable<T> = T | Promise<T>;
 
@@ -30,7 +26,7 @@ export type RequestSource<I, Q extends ConversationInput, Turn extends { context
 
 export type PreparedTurn = {
   request: RuntimeTurn & { message?: string };
-  dialogue?: { screenEvents?: z.output<typeof publicEvents>; message: string; history: readonly DialogueMessage[] };
+  dialogue?: { screenEvents?: { turn: number; event: string }[]; message: string; history: readonly DialogueMessage[] };
 };
 
 export function bindSource(
@@ -66,7 +62,7 @@ export function bindSource(
       dialogue: {
         message: latest,
         history,
-        screenEvents: shareEvents && 'events' in question ? publicEvents.parse(question.events) : undefined,
+        screenEvents: shareEvents && 'events' in question ? (await import('./plan.js')).publicEvents.parse(question.events) : undefined,
       },
     };
   };

@@ -143,3 +143,6 @@ export function conversationContext<C extends object | undefined>(options: {
     visibleTurnIds: visibleTurnIds(source ?? {}),
   };
 }
+
+// A custom transcript may have private events of any shape. Project only opted-in fields.
+export const publicEvents: { parse(input: unknown): { turn: number; event: string }[] } = z.array(z.object({ turn: z.number().int().nonnegative(), event: z.string() }));

@@ -421,7 +421,10 @@ type ThreadMethods<C, O, E extends Mode> = {
     }): Promise<boolean>;
 } : {});
 export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
-export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & {
+type Http<C, O> = {
+    handle(request: Request, ...args: Args<C, O>): Promise<Response>;
+};
+export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & Http<C, RunOptions<C, Name>> & {
     startThread: (options?: ThreadOptions) => Thread<C, Name>;
     resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
 };
@@ -433,7 +436,9 @@ type Scoped = {
 };
 export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? {} : {
     threadId?: string | undefined;
-}), E> & {
+}), E> & Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? {} : {
+    threadId?: string;
+})> & {
     startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
     resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
 };
@@ -461,7 +466,11 @@ export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
     principal: P;
 }, AuthenticatedRunOptions<P> & (E extends undefined ? {} : {
     threadId?: string | undefined;
-}), E> & {
+}), E> & Http<{
+    principal: P;
+}, AuthenticatedRunOptions<P> & (E extends undefined ? {} : {
+    threadId?: string;
+})> & {
     startThread: (options: Owner<P>) => AuthenticatedThread<E>;
     resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
 };
@@ -711,6 +720,7 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
 };
 
 // agent/factory.d.ts
+import { type RequestFactory } from '../request/register.js';
 import { createAgent as conversation } from './create.js';
 import { type StructuredAgent, type TextPlan, type ResponsePlan } from './response.js';
 import type { StructuredPreset, StructuredProvider } from './structured.js';
@@ -753,7 +763,7 @@ interface ReplyFactory {
         tools: ResponsePlan<R>['tools'];
     }): ReplyAgent<R>;
 }
-export declare const createAgent: typeof conversation & ReplyFactory;
+export declare const createAgent: RequestFactory & typeof conversation & ReplyFactory;
 
 // agent/input.d.ts
 export type InputPart = {
@@ -2487,7 +2497,7 @@ import { type Delivery as DeliveryOptions } from '../transport/delivery.js';
 import { type HostAuthorized } from '../agent/admission.js';
 import { type RequestTurn } from '../agent/turn.js';
 import { type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
-import { type RequestPlanOptions } from './plan.js';
+import type { RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
 import type { Tier } from '../routing/route-model.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
@@ -2638,18 +2648,24 @@ export type ReadRegistry<C extends object, R extends object, T extends Record<st
 
 // request/register.d.ts
 import { type Step } from '../tools/controls.js';
-import type { screenStep } from '../context/schema.js';
 import type { HostTurn } from './options.js';
 import type { GuardFields } from '../tools/guard.js';
 import { type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import type { ChatRead } from '../tools/rendering.js';
 import { type ReadRegistry } from './policies.js';
 import { type ConversationInput, type RequestSource } from './transcript.js';
-export type RequestAgentOptions<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = RequestConnection<I, R> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>> & Omit<ReadRegistry<C, R, T, Fields>, 'reply'> & (Step extends R ? {
+export type RequestAgentOptions<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & RequestConnection<I, R> & Screen<I, C, R, Facts, Scope, T, Fields, Q> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>;
+type Screen<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> & (Step extends R ? {
     reply?: ReadRegistry<C, R, T, Fields>['reply'];
 } : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
     timeZone?: string;
-    stepSchema?: ReturnType<typeof screenStep>;
+    stepSchema?: {
+        shape: {
+            message: {
+                maxLength: number | null;
+            };
+        };
+    };
     storage?: never;
     execution?: never;
     instructions?: string;
@@ -2661,6 +2677,41 @@ export declare function createAgentHandler<I extends object, C extends object, R
     transcript: object;
 }>): RequestAgent<I, R, Facts, C>;
 export declare function createAgentHandler<I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts, C>;
+type Preset = import('../agent/structured.js').StructuredPreset;
+type Connection = import('../agent/structured.js').StructuredProvider | undefined;
+type Registration<I extends object, C extends object, R extends object, F extends object, S, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+    model: M;
+    request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
+        schema: {
+            safeParse(value: unknown): {
+                success: false;
+            } | {
+                success: true;
+                data: I;
+            };
+        };
+    } & Screen<I, C, R, F, S, T, Fields, Q>;
+} & ([
+    M
+] extends [
+    Preset | undefined
+] ? {
+    models?: Partial<Preset['models']>;
+} : {
+    models: Preset['models'];
+});
+export interface RequestFactory {
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
+        request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+            transcript: object;
+        }>;
+    }): RequestAgent<I, R, Facts, C>;
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
+        request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+            transcript?: never;
+        }>;
+    }): RequestAgent<I, R, Facts, C>;
+}
 
 // request/transcript.d.ts
 import type { DialogueMessage } from '../agent/structured-plan.js';

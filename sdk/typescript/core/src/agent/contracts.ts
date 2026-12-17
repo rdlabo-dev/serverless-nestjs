@@ -57,7 +57,8 @@ export type Thread<C extends object = object, Name extends string = string, E ex
   E
 > &
   ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
-export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & {
+type Http<C, O> = { handle(request: Request, ...args: Args<C, O>): Promise<Response> };
+export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & Http<C, RunOptions<C, Name>> & {
   startThread: (options?: ThreadOptions) => Thread<C, Name>;
   resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
 }
@@ -67,7 +68,7 @@ export type ScopedAgent<C extends object, Name extends string, E extends Mode = 
   C & Scoped,
   RunOptions<C, Name> & Scoped & (E extends undefined ? {} : { threadId?: string | undefined }),
   E
-> & {
+> & Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? {} : { threadId?: string })> & {
   startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
   resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
 };
@@ -89,7 +90,7 @@ export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
   { principal: P },
   AuthenticatedRunOptions<P> & (E extends undefined ? {} : { threadId?: string | undefined }),
   E
-> & {
+> & Http<{ principal: P }, AuthenticatedRunOptions<P> & (E extends undefined ? {} : { threadId?: string })> & {
   startThread: (options: Owner<P>) => AuthenticatedThread<E>;
   resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
 };

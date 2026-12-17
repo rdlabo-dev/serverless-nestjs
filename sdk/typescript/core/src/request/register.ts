@@ -1,7 +1,6 @@
 import { screenReply, type Step } from '../tools/controls.js';
 import { routingFacts } from './facts.js';
 import { admitTurn } from './admission.js';
-import type { screenStep } from '../context/schema.js';
 import { calendarAnchor } from '../tools/calendar.js';
 import type { HostTurn } from './options.js';
 import { checkBudget } from '../usage/limits.js';
@@ -23,15 +22,24 @@ export type RequestAgentOptions<
   T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
   Fields extends GuardFields = {},
   Q extends ConversationInput = ConversationInput,
-> = RequestConnection<I, R> &
-  RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>> &
-  Omit<ReadRegistry<C, R, T, Fields>, 'reply'> &
+> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & RequestConnection<I, R> & Screen<I, C, R, Facts, Scope, T, Fields, Q> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>;
+
+type Screen<
+  I extends object,
+  C extends object,
+  R extends object,
+  Facts extends object = object,
+  Scope = string,
+  T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
+  Fields extends GuardFields = {},
+  Q extends ConversationInput = ConversationInput,
+> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> &
   (Step extends R
     ? { reply?: ReadRegistry<C, R, T, Fields>['reply'] }
     : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
     timeZone?: string;
     /** Use the step message limit as the default maxLength. Other field limits stay per turn. */
-    stepSchema?: ReturnType<typeof screenStep>;
+    stepSchema?: { shape: { message: { maxLength: number | null } } };
     storage?: never;
     execution?: never;
     /** System guidance for the turn, used when prepare returns no instructions. */
@@ -154,4 +162,64 @@ function bindRequestAgent(options: RequestAgentOptions<object, object, object>) 
       };
     },
   });
+}
+
+type Preset = import('../agent/structured.js').StructuredPreset;
+type Connection = import('../agent/structured.js').StructuredProvider | undefined;
+type Registration<I extends object, C extends object, R extends object, F extends object, S,
+  T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection> =
+  Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+    model: M;
+    request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
+      schema: { safeParse(value: unknown): { success: false } | { success: true; data: I } };
+    } & Screen<I, C, R, F, S, T, Fields, Q>;
+  } & ([M] extends [Preset | undefined] ? { models?: Partial<Preset['models']> } : { models: Preset['models'] });
+
+export interface RequestFactory {
+  // Contextually type prepare(input, question) even when the transcript arrives via an object spread.
+  <
+    M extends Connection,
+    I extends object,
+    C extends object,
+    R extends object = Step,
+    Facts extends object = object,
+    Scope = string,
+    T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
+    Fields extends GuardFields = {},
+    Q extends ConversationInput = ConversationInput,
+  >(
+    options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
+      request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>
+    },
+  ): RequestAgent<I, R, Facts, C>;
+  <
+    M extends Connection,
+    I extends object,
+    C extends object,
+    R extends object = Step,
+    Facts extends object = object,
+    Scope = string,
+    T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
+    Fields extends GuardFields = {},
+    Q extends ConversationInput = ConversationInput,
+  >(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
+      request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>
+    }): RequestAgent<I, R, Facts, C>;
+}
+
+export function registerRequest(input: object) {
+  checkHostAccess(input);
+  const { model, models, tools, request, ...rest } = snapshotOptions(
+    input as { model: object; models?: object; tools: object; request: object }, ['model', 'models', 'tools', 'request'],
+  );
+  if (Object.keys(rest).length) throw new TypeError('Unsupported request agent setting: ' + Object.keys(rest)[0]);
+  checkHostAccess(request);
+  for (const key of ['provider', 'tools', 'model', 'models', 'storage', 'execution', 'threads', 'memory', 'context', 'output'])
+    if (key in request) throw new TypeError('Unsupported request setting: ' + key);
+  const settings = snapshotOptions(request, [
+    'schema', 'prepare', 'transcript', 'allow', 'policies', 'guard', 'onToolError', 'reply', 'presentation',
+    'timeZone', 'stepSchema', 'instructions', 'readInstructions', 'budget', 'onEvent', 'rates',
+    'modelInputBytes', 'maxToolOutputBytes',
+  ]);
+  return createAgentHandler({ ...settings, provider: model, models, tools } as RequestAgentOptions<object, object, object>);
 }

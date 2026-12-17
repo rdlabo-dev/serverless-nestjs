@@ -13,7 +13,7 @@ import {
   type AssistantHandlerOptions,
   type RequestPlan,
 } from '../agent/response.js';
-import { acknowledgementTool, requestPlan, conversationContext, type RequestPlanOptions } from './plan.js';
+import type { RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
 import type { Tier } from '../routing/route-model.js';
 import { resolveModels } from '../agent/response.js';
@@ -170,6 +170,8 @@ export function bindRequestHandler<
     checkBudget(budget);
     if (acknowledgement && constraints && Object.hasOwn(constraints, 'thanks'))
       throw new TypeError('Duplicate acknowledgement constraint');
+    // Only custom screens use the optional Zod controls.
+    const { acknowledgementTool, requestPlan, conversationContext } = await import('./plan.js');
     const settings: Omit<PreparedRequest<Reply, Context>, 'read'> = {
       message,
       onEvent: options.onEvent,
