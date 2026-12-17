@@ -2235,7 +2235,8 @@ export interface StructuredThread<Reply> {
 }
 
 // errors.d.ts
-export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
+export { AgentErrorCode, agentError } from './transport/errors.js';
+export { errorMessage } from './transport/errors.js';
 
 // experimental-structured.d.ts
 export { createStructuredAssistant, estimateStructuredTokens } from './agent/structured.js';
