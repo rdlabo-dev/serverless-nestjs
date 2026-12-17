@@ -13,17 +13,17 @@ Users request, review and confirm the change in your app.
 
 | TypeScript feature | [AI SDK 6](https://vercel.com/blog/ai-sdk-6) | [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) | Agent Inside |
 | --- | :---: | :---: | :---: |
-| Validate tool inputs | ✓ | ✓ | ✓ |
-| Run a model-driven tool loop | ✓ | — | ✓ |
-| Manage chat state with React hooks | ✓ | — | — |
-| Stream answer text as the model generates it | ✓ | — | — |
-| Serve tools over MCP | — | ✓ | ✓ |
-| Connect to an external MCP server | ✓ | ✓ | — |
-| Run multiple local writes in parallel in one model step | ✓ | — | — |
-| Require human approval in chat | ✓ | — | ✓ |
-| Have a model review tool calls before execution in chat | — | — | ✓ |
-| [Share tool permissions across chat and MCP](docs/architecture.md#sharing-a-booking-action) | — | — | ✓ |
-| [Ask for approval again if the preview changes](docs/typescript/confirmation.md) | — | — | ✓ |
+| Validate tool inputs | ✅ | ✅ | ✅ |
+| Run a model-driven tool loop | ✅ |  | ✅ |
+| Manage chat state with React hooks | ✅ |  |  |
+| Stream answer text as the model generates it | ✅ |  |  |
+| Serve tools over MCP |  | ✅ | ✅ |
+| Connect to an external MCP server | ✅ | ✅ |  |
+| Run multiple local writes in parallel in one model step | ✅ |  |  |
+| Require human approval in chat | ✅ |  | ✅ |
+| Have a model review tool calls before execution in chat |  |  | ✅ |
+| [Share tool permissions across chat and MCP](docs/architecture.md#sharing-a-booking-action) |  |  | ✅ |
+| [Ask for approval again if the preview changes](docs/typescript/confirmation.md) |  |  | ✅ |
 
 **Design choices**
 
@@ -59,9 +59,9 @@ const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 ```
 
-- **[Chat only](docs/typescript/README.md#ask-about-a-table)** — Skip the MCP package. Ask “A table for four tonight?” and then “For six?” in the same thread. The agent uses your model for generation and review.
-- **[MCP only](sdk/typescript/mcp/README.md#connect-a-route)** — Skip `createAgent`. Authenticate each request and grant access to `tables` for the caller’s restaurant. The external assistant supplies the model.
-- **[Python](#python)** — Use your function’s type hints for in-app chat.
+- **[Chat only](docs/typescript/README.md#ask-about-a-table)** Skip the MCP package. Ask “A table for four tonight?” and then “For six?” in the same thread. The agent uses your model for generation and review.
+- **[MCP only](sdk/typescript/mcp/README.md#connect-a-route)** Skip `createAgent`. Authenticate each request and grant access to `tables` for the caller’s restaurant. The external assistant supplies the model.
+- **[Python](#python)** Use your function’s type hints for in-app chat.
 
 ## What if I change my reservation?
 
