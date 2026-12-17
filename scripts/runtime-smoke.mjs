@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
-import { createAgent, memoryBudgetStore, memoryThreadStore, tool } from '../sdk/typescript/core/dist/index.js';
-import { createAgentClient } from '../sdk/typescript/core/dist/client.js';
-import { defineProvider } from '../sdk/typescript/core/dist/provider.js';
-import { testBudgetStore, testThreadStore } from '../sdk/typescript/core/dist/testing.js';
+import { createAgent, memoryBudgetStore, memoryThreadStore, tool } from '@agent-inside/core';
+import { createAgentClient } from '@agent-inside/core/client';
+import { defineProvider } from '@agent-inside/core/provider';
+import { testBudgetStore, testThreadStore } from '@agent-inside/core/testing';
 import { z } from 'zod';
 
+const reads = [];
 const readStock = tool({
   kind: 'read',
   description: 'Read stock level',
   inputSchema: z.strictObject({ sku: z.string() }),
-  execute: async ({ sku }) => ({ sku, count: 7 }),
+  execute: async ({ sku }) => {
+    reads.push(sku);
+    return { sku, count: 7 };
+  },
 });
 
 let called = false;
@@ -59,10 +63,11 @@ const client = createAgentClient({
   fetch: async () => agent.runStreamed('How many red bottles?', { scope: ['smoke'] }).toResponse(),
 });
 const reply = await client.send('How many red bottles?', {
-  onProgress: (event) => stages.push(event.stage),
+  onProgress: stage => stages.push(stage),
 });
 assert.equal(reply.data.text, '7 red bottles in stock.');
-assert.ok(stages.length > 0, 'expected progress events over SSE');
+assert.deepEqual(reads, ['red']);
+assert.ok(stages.includes('generate'), 'expected progress events over SSE');
 
 await testThreadStore(() => memoryThreadStore());
 await testBudgetStore(() => memoryBudgetStore());

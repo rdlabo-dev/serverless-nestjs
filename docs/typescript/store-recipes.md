@@ -1,23 +1,41 @@
-# Store recipes
+# Persist a conversation
 
-Agent Inside does not ship official adapter packages for every database. Instead,
-`ThreadStore` is a three-method contract (`load`, `save`, and optional `withLock`)
-verified by `testThreadStore()` and `testBudgetStore()` from
-[`@agent-inside/core/testing`](conversations.md#persist-a-conversation).
+## SQLite in one Node.js isolate
 
-Copy the recipe that matches your stack, adapt table or key names to your app,
-and run the conformance suite against an isolated test instance.
+Copy [sqlite-threads.mjs](../../examples/typescript/sqlite-threads.mjs).
+Create the store once and reuse it as `storage.conversations` across your
+agents. Its queue lives in one instance. A second instance, worker thread
+or process opening the same database bypasses that queue.
 
-## Rules every store must obey
+```js
+import { DatabaseSync } from 'node:sqlite';
+import { sqliteThreadStore } from './sqlite-threads.mjs';
 
-1. **Key by the entire opaque `key` string.** Never parse or strip the scope prefix; a thread ID alone never authorizes access.
-2. **Hold `withLock` for the full callback.** Keep exclusivity across `load`, model calls, tool calls, and `save`, and always release in `finally`.
-3. **Never retry the `work` callback.** A retry can replay a side-effecting tool call that already succeeded.
+const conversations = sqliteThreadStore(new DatabaseSync('threads.db'));
+```
 
-## PostgreSQL (`pg`)
+The [conformance test](../../sdk/typescript/core/test/sqlite-recipe.test.mjs)
+exercises this exact implementation against an isolated in-memory database,
+including failure recovery and approval retries.
 
-Uses a dedicated client connection per locked turn with a session-level advisory
-lock (`pg_advisory_lock`) keyed by a 64-bit hash of the opaque key:
+## Shared storage
+
+The following examples handle persistence. Supply your application's
+`withLock` to serialize all writers across instances. Use the entire opaque
+key for both storage and locking. Keep ownership from load through model
+and tool calls until the final save settles. Always release on failure.
+Never retry the callback, which may already have changed a booking.
+
+If you cannot guarantee exclusive access, route turns to one serialized
+owner per key. A lease that expires mid-turn lets a stale writer overwrite
+a newer snapshot. Enforce idempotency and version checks in the business
+service as well.
+
+## PostgreSQL
+
+Use a pool for the statements below. Avoid holding a connection from
+that same pool while waiting for the callback to acquire another one.
+A pool of one would deadlock.
 
 ```sql
 CREATE TABLE IF NOT EXISTS agent_threads (
@@ -31,7 +49,7 @@ CREATE TABLE IF NOT EXISTS agent_threads (
 import type { Pool } from 'pg';
 import type { ThreadStore } from '@agent-inside/core';
 
-export function postgresThreadStore(pool: Pool): ThreadStore {
+export function postgresThreadStore(pool: Pool, withLock: Required<ThreadStore>['withLock']): ThreadStore {
   return {
     async load(key) {
       const { rows } = await pool.query<{ snapshot: string }>(
@@ -49,75 +67,16 @@ export function postgresThreadStore(pool: Pool): ThreadStore {
         [key, snapshot],
       );
     },
-    async withLock(key, work) {
-      const client = await pool.connect();
-      try {
-        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key]);
-        return await work();
-      } finally {
-        await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key]).catch(() => {});
-        client.release();
-      }
-    },
+    withLock,
   };
 }
 ```
 
-## SQLite (`node:sqlite` / `better-sqlite3`)
+## Cloudflare D1
 
-For single-process Node apps (CLI, desktop, single-container), serialize turns
-per opaque key in-process and persist snapshots with `ON CONFLICT DO UPDATE`.
-If multiple processes share the same SQLite file, coordinate `withLock` through
-an external lock or a single writer service.
-
-```ts
-import type { DatabaseSync } from 'node:sqlite';
-import type { ThreadStore } from '@agent-inside/core';
-
-export function sqliteThreadStore(db: DatabaseSync): ThreadStore {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS agent_threads (
-      storage_key TEXT PRIMARY KEY,
-      snapshot    TEXT NOT NULL,
-      updated_at  INTEGER NOT NULL
-    )
-  `);
-  const selectStmt = db.prepare('SELECT snapshot FROM agent_threads WHERE storage_key = ?');
-  const upsertStmt = db.prepare(`
-    INSERT INTO agent_threads (storage_key, snapshot, updated_at)
-    VALUES (?, ?, ?)
-    ON CONFLICT(storage_key) DO UPDATE SET snapshot = excluded.snapshot, updated_at = excluded.updated_at
-  `);
-  const queues = new Map<string, Promise<unknown>>();
-
-  return {
-    async load(key) {
-      const row = selectStmt.get(key) as { snapshot: string } | undefined;
-      return row?.snapshot;
-    },
-    async save(key, snapshot) {
-      upsertStmt.run(key, snapshot, Date.now());
-    },
-    withLock(key, work) {
-      const previous = queues.get(key) ?? Promise.resolve();
-      const run = previous.catch(() => {}).then(() => work());
-      const tail = run
-        .then(() => {}, () => {})
-        .finally(() => {
-          if (queues.get(key) === tail) queues.delete(key);
-        });
-      queues.set(key, tail);
-      return run;
-    },
-  };
-}
-```
-
-## Cloudflare D1 (with Durable Object or lease lock)
-
-D1 persists snapshots across Workers. Because Workers isolates run concurrently,
-delegate `withLock` to a keyed Durable Object (or an exclusive lease service) so
-two requests for the same thread never overlap:
+Run the turn inside the owner responsible for serializing the key, for
+example a Durable Object with a per-key queue. An isolate-local queue in
+each front-end Worker cannot coordinate the others.
 
 ```sql
 CREATE TABLE IF NOT EXISTS agent_threads (
@@ -130,9 +89,7 @@ CREATE TABLE IF NOT EXISTS agent_threads (
 ```ts
 import type { ThreadStore } from '@agent-inside/core';
 
-type Locker = <T>(key: string, work: () => Promise<T>) => Promise<T>;
-
-export function d1ThreadStore(db: D1Database, withLock?: Locker): ThreadStore {
+export function d1ThreadStore(db: D1Database, withLock: Required<ThreadStore>['withLock']): ThreadStore {
   return {
     async load(key) {
       const row = await db
@@ -151,70 +108,35 @@ export function d1ThreadStore(db: D1Database, withLock?: Locker): ThreadStore {
         .bind(key, snapshot, Date.now())
         .run();
     },
-    ...(withLock && { withLock }),
+    withLock,
   };
 }
 ```
 
-## Redis (`ioredis`)
+## Redis
 
-Stores snapshots with an optional TTL and acquires a token-checked `NX PX` lease
-with renewal while `work()` runs. Waiters poll briefly until the lock frees or
-times out; `work()` is still invoked at most once.
+Use a separate namespace for snapshots. Keep records at least as long as
+pending decisions and recovery receipts can be needed. An expiring Redis
+key by itself cannot provide the lock contract.
 
 ```ts
 import type Redis from 'ioredis';
 import type { ThreadStore } from '@agent-inside/core';
 
-const RELEASE_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
-const RENEW_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
-
-export function redisThreadStore(
-  redis: Redis,
-  { prefix = 'agent:thread:', ttlSeconds = 60 * 60 * 24 * 7, leaseMs = 30_000 } = {},
-): ThreadStore {
+export function redisThreadStore(redis: Redis, withLock: Required<ThreadStore>['withLock']): ThreadStore {
   return {
     async load(key) {
-      const value = await redis.get(prefix + key);
-      return value ?? undefined;
+      return (await redis.get('agent:thread:' + key)) ?? undefined;
     },
     async save(key, snapshot) {
-      await redis.set(prefix + key, snapshot, 'EX', ttlSeconds);
+      await redis.set('agent:thread:' + key, snapshot);
     },
-    async withLock(key, work) {
-      const lockKey = `${prefix}lock:${key}`;
-      const token = crypto.randomUUID();
-      const deadline = Date.now() + leaseMs;
-      while (true) {
-        const ok = await redis.set(lockKey, token, 'PX', leaseMs, 'NX');
-        if (ok === 'OK') break;
-        if (Date.now() >= deadline) throw new Error('Timed out waiting for thread lock');
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      const timer = setInterval(() => {
-        void redis.eval(RENEW_LUA, 1, lockKey, token, String(leaseMs)).catch(() => {});
-      }, Math.floor(leaseMs / 3));
-      try {
-        return await work();
-      } finally {
-        clearInterval(timer);
-        await redis.eval(RELEASE_LUA, 1, lockKey, token).catch(() => {});
-      }
-    },
+    withLock,
   };
 }
 ```
 
-## Verify your store
-
-Run the conformance helpers from `@agent-inside/core/testing` against an
-isolated test instance before shipping:
-
-```ts
-import { testThreadStore, testBudgetStore } from '@agent-inside/core/testing';
-
-await testThreadStore(() => createMyThreadStore(), { requireLock: true });
-await testBudgetStore(() => createMyBudgetStore());
-```
+Run [store conformance checks](conversations.md#persist-a-conversation)
+on a disposable database. Separately start two independent clients for
+the same key and verify that the second loads the first client's committed
+snapshot. Repeat with the first client failing during a turn.

@@ -1,134 +1,50 @@
-# Headless approval UI recipe
+# Show an approval card
 
-Agent Inside keeps UI concerns out of the SDK instead of maintaining separate
-React, Vue, and Angular hook packages. `@agent-inside/core/client` handles SSE
-framing, progress, and error normalization; a small framework-neutral
-controller owns your view state and approval card lifecycle.
+Use the [browser controller](../../examples/typescript/approval-chat.mjs) with
+the [booking action](confirmation.md). It keeps one conversation in memory.
+Create a fresh controller when the signed-in user or conversation changes.
 
-See [Pause and resume an action](confirmation.md) for the server-side
-`interrupt` / `resume` contract.
+```js
+import { createApprovalChat } from './approval-chat.mjs';
 
-## Framework-neutral state controller
+const chat = createApprovalChat({ chatEndpoint: '/chat', resumeEndpoint: '/resume' });
+const unsubscribe = chat.subscribe(() => render(chat.getSnapshot()));
+await chat.send('Change my booking to three guests.');
+```
 
-```ts
-import type { Interrupt } from '@agent-inside/core';
-import { createAgentClient } from '@agent-inside/core/client';
+Show `messages` as text and `stage` as progress. Only enable chat input in
+`idle`. In `awaiting_approval`, display the summary, every change, warnings
+and expiry. Bind each button to the ID of the card the user actually saw.
 
-export type ChatPhase = 'idle' | 'streaming' | 'awaiting_approval' | 'resuming' | 'error';
-
-export interface ApprovalChatState {
-  phase: ChatPhase;
-  threadId?: string;
-  progressStage?: string;
-  messages: Array<{ role: 'user' | 'assistant'; text: string }>;
-  pendingInterrupt?: Interrupt;
-  error?: string;
-}
-
-export function createApprovalChat(options: {
-  chatEndpoint: string;
-  resumeEndpoint: string;
-  fetch?: typeof fetch;
-}) {
-  const client = createAgentClient({ endpoint: options.chatEndpoint, fetch: options.fetch });
-  const doFetch = options.fetch ?? globalThis.fetch;
-  const listeners = new Set<() => void>();
-
-  let state: ApprovalChatState = { phase: 'idle', messages: [] };
-  const emit = (patch: Partial<ApprovalChatState>) => {
-    state = { ...state, ...patch };
-    for (const listener of listeners) listener();
-  };
-
-  return {
-    getSnapshot: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-
-    async send(prompt: string) {
-      emit({
-        phase: 'streaming',
-        progressStage: undefined,
-        error: undefined,
-        messages: [...state.messages, { role: 'user', text: prompt }],
-      });
-      try {
-        const reply = await client.send(prompt, {
-          onProgress: (event) => emit({ progressStage: event.stage }),
-        });
-        if (reply.finishReason === 'interrupted' && reply.interrupt) {
-          emit({
-            phase: 'awaiting_approval',
-            threadId: reply.threadId,
-            progressStage: undefined,
-            pendingInterrupt: reply.interrupt,
-          });
-          return;
-        }
-        const text = typeof reply.data === 'object' && reply.data && 'text' in reply.data
-          ? String(reply.data.text)
-          : '';
-        emit({
-          phase: 'idle',
-          threadId: reply.threadId,
-          progressStage: undefined,
-          messages: [...state.messages, { role: 'assistant', text }],
-        });
-      } catch (err) {
-        emit({ phase: 'error', progressStage: undefined, error: err instanceof Error ? err.message : 'Request failed' });
-      }
-    },
-
-    async decide(approved: boolean) {
-      const interrupt = state.pendingInterrupt;
-      if (!interrupt || !state.threadId) return;
-      emit({ phase: 'resuming', error: undefined });
-      try {
-        // Send only explicit decision fields — never treat free-text chat input as approval.
-        const res = await doFetch(options.resumeEndpoint, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            threadId: state.threadId,
-            interruptId: interrupt.interruptId,
-            approved,
-          }),
-        });
-        const body = (await res.json()) as {
-          finishReason?: string;
-          text?: string;
-          interrupt?: Interrupt;
-        };
-        if (!res.ok) throw new Error(body.text ?? `Resume failed (${res.status})`);
-        if (body.finishReason === 'interrupted' && body.interrupt) {
-          // Stale preview detected on the server: show the refreshed diff and ask again.
-          emit({ phase: 'awaiting_approval', pendingInterrupt: body.interrupt });
-          return;
-        }
-        emit({
-          phase: 'idle',
-          pendingInterrupt: undefined,
-          messages: [...state.messages, { role: 'assistant', text: body.text ?? '' }],
-        });
-      } catch (err) {
-        emit({ phase: 'error', error: err instanceof Error ? err.message : 'Resume failed' });
-      }
-    },
-  };
+```js
+function showCard({ interrupt }) {
+  const { interruptId } = interrupt;
+  renderCard(interrupt, {
+    approve: () => chat.decide(interruptId, true),
+    decline: () => chat.decide(interruptId, false),
+  });
 }
 ```
 
-## Bind to any UI framework
+Clear the card while resuming. A changed price produces a new card and
+requires another click. In `error`, stop and [check the outcome](confirmation.md#reconcile-an-uncertain-write)
+before continuing. Call `unsubscribe()` when the view closes.
 
-Because `getSnapshot` and `subscribe` follow the standard external-store shape,
-binding takes a few lines in any framework:
+## Connect your endpoints
 
-- **React**: `const state = useSyncExternalStore(chat.subscribe, chat.getSnapshot);`
-- **Vue**: `const state = shallowRef(chat.getSnapshot()); onScopeDispose(chat.subscribe(() => { state.value = chat.getSnapshot(); }));`
-- **Angular**: `const state = signal(chat.getSnapshot()); destroyRef.onDestroy(chat.subscribe(() => state.set(chat.getSnapshot())));`
+Use your existing authenticated fetch wrapper, including CSRF protection,
+for both endpoints. Pass it as `fetch` to the controller.
 
-When `state.phase === 'awaiting_approval'`, render `state.pendingInterrupt.summary`,
-`state.pendingInterrupt.changes`, and any `state.pendingInterrupt.warnings` with
-explicit **Approve** (`chat.decide(true)`) and **Decline** (`chat.decide(false)`) buttons.
+- `/chat` accepts `{ message }`. Keep the thread ID in the authenticated
+  [server session](http.md) and return `runStreamed(...).toResponse()`.
+- `/resume` accepts exactly `{ threadId, interruptId, approved }`. Validate
+  the body, match the thread against that session and resolve the current
+  principal on the server. Call `agent.resumeThread(threadId, { principal })`,
+  then return `(await thread.resume({ interruptId, approved })).toResponse()`
+  as JSON. Send no model text or tool arguments as approval.
+
+## Subscribe in your UI
+
+- React: `useSyncExternalStore(chat.subscribe, chat.getSnapshot)`
+- Vue: `const state = shallowRef(chat.getSnapshot()); onScopeDispose(chat.subscribe(() => { state.value = chat.getSnapshot(); }));`
+- Angular: `const state = signal(chat.getSnapshot()); destroyRef.onDestroy(chat.subscribe(() => state.set(chat.getSnapshot())));`

@@ -31,9 +31,13 @@ jobs:
           cache: npm
       - run: npm ci
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
       - run: bun scripts/runtime-smoke.mjs
       - uses: denoland/setup-deno@v2
-      - run: deno run --allow-read --allow-env --allow-net scripts/runtime-smoke.mjs
+        with:
+          deno-version: '2.9.9'
+      - run: deno run --no-lock scripts/runtime-smoke.mjs
 
   nestjs:
     runs-on: ubuntu-latest
