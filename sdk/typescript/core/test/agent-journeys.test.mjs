@@ -3,7 +3,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, immediateReply, tool } from '@agent-inside/core';
 import { aiSdk, createAgentHandler } from '@agent-inside/core/ai-sdk';
-import { createStructuredAgent, ReplyTool } from '@agent-inside/core/structured';
+import { ReplyTool } from '@agent-inside/core/structured';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 const post = (input, accept = 'application/json') => new Request('https://example.test/chat', {
@@ -44,8 +44,8 @@ test('typed clarification keeps choices and review across direct and HTTP calls'
         calls: [{ name: ReplyTool.Ask, args: { message: 'red or blue?', options: ['red', 'blue'] } }] };
     },
   };
-  const agent = createStructuredAgent({ provider, models });
-  const turn = await agent.ask('Stock?');
+  const agent = createAgent({ model: provider, models, replies: {} });
+  const turn = await agent.run('Stock?');
   assert.deepEqual(turn.reply.replyOptions, ['red', 'blue']);
   assert.deepEqual(turn.usage.calls.map(c => c.stage), ['classify', 'generate', 'review']);
   const response = await agent.handle(post({ message: 'Stock?' }));
@@ -83,4 +83,35 @@ test('provider tiers resolve once with overrides before the first turn', async (
   }, { advanced: 'override' });
   createAgent({ model });
   assert.deepEqual(ids, ['a', 'b', 'override']);
+});
+
+test('reply tools see only the current turn context on direct, HTTP and thread calls', async () => {
+  const offered = [];
+  const model = {
+    models, async jev(input) { const result = await localProvider.jev(input); delete result.answers.read; return result; },
+    async transport({ tools }) {
+      offered.push(tools.some(t => t.name === 'stock'));
+      return { status: 'calls', tokens: 2,
+        calls: [{ name: ReplyTool.Ask, args: { message: 'red or blue?', options: ['red', 'blue'] } }] };
+    },
+  };
+  const stock = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}),
+    enabled: context => context.canRead, execute: assert.fail });
+  const agent = createAgent({ model, tools: { stock }, replies: {} });
+  const staff = { context: { canRead: true } };
+  const guest = { context: { canRead: false } };
+  await agent.run('Stock?', staff);
+  await agent.handle(post({ message: 'Stock?' }), guest);
+  const thread = agent.startThread();
+  await thread.runStreamed('Stock?', staff).result;
+  await thread.run('Stock?', guest);
+  assert.deepEqual(offered, [true, false, true, false]);
+});
+
+test('reply configuration keeps inherited budget and rejects misplaced grants', async () => {
+  const model = { models, jev: assert.fail, transport: assert.fail };
+  const replies = Object.create({ budget: { limitTokens: 0 } });
+  const agent = createAgent({ model, replies });
+  assert.equal((await agent.run('hello')).reply.status, 429);
+  assert.throws(() => createAgent({ model, replies: Object.create({ permissions: ['read'] }) }), TypeError);
 });

@@ -710,6 +710,51 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
     reply?: never;
 };
 
+// agent/factory.d.ts
+import { createAgent as conversation } from './create.js';
+import { type StructuredAgent, type TextPlan, type ResponsePlan } from './response.js';
+import type { StructuredPreset, StructuredProvider } from './structured.js';
+import type { TextReply } from '../tools/replies.js';
+import type { ToolOperation, ToolServices } from '../tools/registry.js';
+import type { StructuredThread } from '../conversation/thread.js';
+type Connection = {
+    model: StructuredPreset;
+    models?: Partial<StructuredPreset['models']>;
+} | {
+    model: StructuredProvider;
+    models: StructuredPreset['models'];
+};
+type Named = Record<string, ToolOperation<never, false>>;
+type ReplyOptions<P> = Connection & {
+    instructions?: string;
+    replies: Omit<P, 'provider' | 'models' | 'tools' | 'instructions'>;
+};
+type WithContext<F, C> = F extends (input: infer I, settings?: infer S) => infer R ? (input: I, ...args: object extends C ? [
+    options?: S
+] : [
+    options: S & {
+        context: C;
+    }
+]) => R : never;
+type Thread<R, C> = {
+    [K in keyof StructuredThread<R>]: K extends 'id' ? string : WithContext<StructuredThread<R>[K], C>;
+};
+type ReplyAgent<R extends object, C = object> = {
+    [K in Exclude<keyof StructuredAgent<R>, 'ask'>]: K extends 'run' | 'handle' ? WithContext<StructuredAgent<R>[K], C> : StructuredAgent<R>[K] extends (...args: infer Args) => unknown ? (...args: Args) => Thread<R, C> : never;
+};
+interface ReplyFactory {
+    <T extends Named = {}>(options: ReplyOptions<TextPlan> & {
+        tools?: T;
+    }): ReplyAgent<TextReply, keyof T extends never ? object : ToolServices<T>>;
+    (options: ReplyOptions<TextPlan> & {
+        tools: TextPlan['tools'];
+    }): ReplyAgent<TextReply>;
+    <R extends object>(options: ReplyOptions<ResponsePlan<R>> & {
+        tools: ResponsePlan<R>['tools'];
+    }): ReplyAgent<R>;
+}
+export declare const createAgent: typeof conversation & ReplyFactory;
+
 // agent/input.d.ts
 export type InputPart = {
     readonly type: 'text';
@@ -835,8 +880,13 @@ interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends Tur
 export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
     ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
+    run(question: string, options?: {
+        signal?: AbortSignal;
+        context?: object;
+    }): Promise<StructuredResult<Reply>>;
     handle(request: Request, options?: Omit<Delivery, 'signal'> & {
         message?: string;
+        context?: object;
     }): Promise<Response>;
 }
 type PresetPlan<P> = Omit<P, 'provider' | 'models'> & {
@@ -1678,8 +1728,8 @@ export declare function memorySchemas({ maxIdLength, maxTextLength }: {
     }, z.core.$strip>;
 };
 export declare const clarification: z.ZodEnum<{
-    none: "none";
     yes_no: "yes_no";
+    none: "none";
 }>;
 export declare const readTurn: z.ZodNumber;
 export declare function choiceSelections<const F extends z.ZodRawShape>(fields: F, limits: {
@@ -1702,8 +1752,8 @@ export declare function screenStep({ maxLength, maxFields, maxValueLength }?: {
     }, z.core.$strip>>;
     replyOptions: z.ZodOptional<z.ZodArray<z.ZodString>>;
     clarification: z.ZodOptional<z.ZodEnum<{
-        none: "none";
         yes_no: "yes_no";
+        none: "none";
     }>>;
     action: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strip>;
@@ -1933,7 +1983,8 @@ export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
     text: string;
 }
 export type StructuredTurnEvent<Reply> = StreamEvent<StructuredTurn<Reply>>;
-type RunOptions = StructuredOptions & {
+type RunOptions = Omit<StructuredOptions, 'context'> & {
+    context?: object;
     signal?: AbortSignal;
     scope?: never;
     id?: never;
@@ -1945,7 +1996,7 @@ export interface StructuredThread<Reply> {
         events: AsyncIterable<StructuredTurnEvent<Reply>>;
         result: Promise<StructuredTurn<Reply>>;
     };
-    handle(request: Request): Promise<Response>;
+    handle(request: Request, options?: Pick<RunOptions, 'context'>): Promise<Response>;
 }
 
 // index.d.ts
@@ -1957,7 +2008,7 @@ export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/conf
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/event-types.js';
-export { createAgent } from './agent/create.js';
+export { createAgent } from './agent/factory.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
 export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedRun, RunEvent, } from './agent/contracts.js';
@@ -2648,7 +2699,7 @@ export declare function createJevClassifier(decide: JevDecision, options?: {
 }): (question: string, hasPriorContext: boolean) => Promise<{
     metadata: Record<string, string | undefined>;
     tokens: number;
-    choice?: "advanced" | "routine" | "reasoning" | undefined;
+    choice?: "routine" | "reasoning" | "advanced" | undefined;
     confidence?: number | undefined;
 } | undefined>;
 
@@ -3256,7 +3307,7 @@ export declare function bindTools<T extends PortableTools>(tools: T, options?: B
 export declare function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
 declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
     name: string;
-    kind: "action" | "proposal" | "read";
+    kind: "proposal" | "read" | "action";
     title: string | undefined;
     description: string;
     parameters: object;

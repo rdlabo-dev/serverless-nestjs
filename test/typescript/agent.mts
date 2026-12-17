@@ -441,3 +441,16 @@ await tieredProtected.run('stock?', { principal });
 tieredProtected.run('stock?');
 // @ts-expect-error A connected model already owns its tiers.
 createAgent({ model: tiered, models: { advanced: 'other' } });
+
+const stockChoices = createAgent({
+  model: provider, replies: {},
+  tools: { stock: tool({
+    kind: 'read', description: 'Read stock', inputSchema: z.object({}),
+    execute: (_, { context }: ToolContext<{ shop: string }>) => context.shop,
+  }) },
+});
+stockChoices.run('Stock?', { context: { shop: 'a' } });
+// @ts-expect-error A reply with private services still needs its context.
+stockChoices.run('Stock?');
+// @ts-expect-error Streaming on a thread must use the same context.
+stockChoices.startThread().runStreamed('Stock?', { context: { shop: 42 } });

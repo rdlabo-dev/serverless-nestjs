@@ -475,7 +475,8 @@ test('structured entry points never drop inherited limits or accept misplaced gr
   assert.throws(() => createStructuredAgent(Object.create({ ...options, allow: () => false })), TypeError);
   const assistant = createStructuredAgent({ provider: workers() });
   const thread = assistant.startThread();
-  for (const option of [{ allowedTools: [] }, { budget: { limitTokens: 0 } }, { context: {} }]) {
+  assert.throws(() => assistant.thread({ scope: ['a'], context: {} }), TypeError);
+  for (const option of [{ allowedTools: [] }, { budget: { limitTokens: 0 } }, { permissions: [] }]) {
     assert.throws(() => assistant.thread({ scope: ['a'], ...option }), TypeError);
     assert.throws(() => thread.run('red', option), TypeError);
     assert.throws(() => thread.runStreamed('red', option), TypeError);
