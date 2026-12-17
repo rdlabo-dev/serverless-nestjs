@@ -55,6 +55,37 @@ A10 runs the same two lookups with different limits. Two steps stop the turn bef
 Three steps allow an answer unless the token budget runs out. The host log supplies the values,
 and the trace identifies each lookup and its completion status.
 
+## Compare with AI SDK
+
+From the repository root after `npm ci`, run the same 12 read-only tasks
+with AI SDK's `generateText` and with Agent Inside using AI SDK.
+
+```sh
+node eval/compare.mjs --compare-sdk > /tmp/booking.json
+node -p "require('/tmp/booking.json').summary"
+```
+
+Both use the same ledger functions, schemas, task instructions, questions,
+generation model and grader. The order alternates by question. Each turn
+allows five steps, a 12,000-token budget checked between steps and 60 seconds.
+Agent Inside adds its own prompts, tool handling, classification and review.
+
+In the scripted replay both paths made 21 generation calls. Agent Inside
+also made 12 classification and 21 review calls. The script supplies the
+correct proposals and accepts every review. These counts illustrate the
+work per task. Replay timings, tokens and scores cannot predict live performance.
+
+For a **paid run**, set `OPENROUTER_API_KEY` and `MODEL_REASONING`, then add
+`--live` to the first command before redirecting output. This sends 24 turns
+of synthetic data to OpenRouter. Compare `completion`, `toolAccuracy` and
+`extraCalls` alongside `modelCalls`, `tokens`, `p50ms`, `p95ms` and `costPerSuccess`.
+Model calls count generation and decision attempts at the provider interface.
+This comparison uses reported prices only. Missing costs stay `null`.
+With 12 turns per path, p95 is the slowest turn. Repeat before drawing conclusions.
+
+This compares two complete read loops. To isolate [the effect of review](#compare-runs-with-and-without-review)
+or [check writes and recovery](journeys/README.md), use the separate suites below.
+
 ## Run a live comparison
 
 **Live runs send data to an external service and incur charges.** Set `OPENROUTER_API_KEY`.
