@@ -129,12 +129,12 @@ try {
       continue;
     }
     if (name === 'runtime') {
-      for (const example of ['approval', 'history', 'restaurant/journey', 'file-threads', 'support/local-provider', 'support/inventory']) {
+      for (const example of ['history', 'restaurant/journey', 'file-threads', 'support/local-provider', 'support/inventory']) {
         const file = 'examples/typescript/' + example + '.mjs';
         mkdirSync(join(cwd, dirname(file)), { recursive: true });
         copyFileSync(file, join(cwd, file));
       }
-      execFileSync(process.execPath, ['--test', 'examples/typescript/approval.mjs', 'examples/typescript/history.mjs', 'examples/typescript/restaurant/journey.mjs'], { cwd, stdio: 'inherit' });
+      execFileSync(process.execPath, ['--test', 'examples/typescript/history.mjs', 'examples/typescript/restaurant/journey.mjs'], { cwd, stdio: 'inherit' });
       continue;
     }
     if (name === 'otel') {
@@ -244,11 +244,12 @@ try {
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }
     if (name === 'shared') {
-      for (const file of ['shared', 'support/staff', 'support/staff-tools', 'support/inventory', 'support/local-auth', 'support/local-provider']) {
+      for (const file of ['shared', 'approval', 'file-threads', 'support/staff', 'support/staff-tools', 'support/inventory', 'support/local-auth', 'support/local-provider']) {
         const example = 'examples/typescript/' + file + '.mjs';
         mkdirSync(join(cwd, dirname(example)), { recursive: true });
         copyFileSync(example, join(cwd, example));
       }
+      execFileSync(process.execPath, ['examples/typescript/approval.mjs'], { cwd, stdio: 'inherit' });
       const output = execFileSync(process.execPath, ['examples/typescript/shared.mjs'], { cwd, encoding: 'utf8' });
       assert.match(output, /Chat: red: 12 bottles\s+MCP: red: 12 bottles/);
       copyFileSync('test/typescript/shared.mts', join(cwd, 'shared.mts'));

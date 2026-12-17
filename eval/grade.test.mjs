@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
@@ -387,3 +388,18 @@ for (const channel of ['sdk', 'workers']) {
     assert.match(final.question, /one active reservation per party/i);
   });
 }
+
+test('SDK comparison grades identical reads and counts decision calls separately from generation', () => {
+  const report = JSON.parse(execFileSync(process.execPath, ['eval/compare.mjs', '--compare-sdk']));
+  assert.equal(report.source, 'scripted-replay');
+  const [sdk, agent] = report.summary;
+  for (const result of [sdk, agent]) {
+    assert.equal(result.n, tasks.length);
+    assert.equal(result.completion, 1);
+    assert.equal(result.costPerSuccess, null);
+    assert.ok(result.p50ms <= result.p95ms);
+  }
+  assert.equal(sdk.modelCalls, sdk.generations);
+  assert.equal(sdk.generations, agent.generations);
+  assert.ok(agent.modelCalls > agent.generations);
+});

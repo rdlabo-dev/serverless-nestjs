@@ -21,11 +21,23 @@ and [history manager](https://github.com/openai/codex/blob/cc02805fc5bdf6690c3aa
 informed our separation of a turn from its saved conversation. See the
 [TypeScript design notes](../sdk/typescript/core/src/codex.md) for the comparison.
 
-The gap for us was having to connect these policies again in every app.
-We wanted a wine inventory assistant and a restaurant assistant to share
-the same checks, escalation rules, evidence handling and accounting.
-Only the host knows which records the user can access and which operations
-are safe to perform.
+## Sharing a booking action
+
+Suppose you already use AI SDK for chat and the official MCP SDK for HTTP.
+A new rule lets a guest ask about prices through MCP but requires confirmation
+in your app to change the booking.
+
+| Work | With separate registrations | With Agent Inside |
+| --- | --- | --- |
+| Offer a quote | Connect the same quote function and input schema to both registrations. | Add a preview permission to [one action](typescript/tools.md#ask-what-would-change). Both adapters expose `preview_update`. |
+| Restrict access | Apply the policy to chat, MCP discovery and direct calls. | Pass the catalog to both adapters. Derive each caller's grants from your login or token. |
+| Confirm in chat | Save the proposed change and compare it with current terms on approval. | Supply a locked thread store. The agent saves the command and requests a fresh decision if the preview changes. |
+| Save the booking | Check ownership, version and idempotency in the service. | Keep those same checks. The action receives the approved version and idempotency key. |
+
+If your existing integration already centralizes these checks, the savings
+may be small. You can also [serve only MCP](../sdk/typescript/mcp/README.md#connect-a-route)
+without running an agent. For chat, [measure the additional decisions](../eval/README.md#compare-with-ai-sdk)
+against your own latency and cost limits.
 
 ## Execution boundaries
 

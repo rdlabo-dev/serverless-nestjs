@@ -1,135 +1,149 @@
-// Two demo users, one process, no network. The model is scripted.
+// One signed-in guest, one booking, no network. The model is scripted.
 import assert from 'node:assert/strict';
-import { z } from 'zod';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileThreads } from './file-threads.mjs';
-import { createToolCatalog } from '@agent-inside/core/tools';
-import { tool, ToolKind } from '@agent-inside/core';
+import { DatabaseSync } from 'node:sqlite';
+import { z } from 'zod';
+import { createToolCatalog, definePermissions, tool } from '@agent-inside/core/tools';
 import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
 import { immediateReply, readAgentRequest } from '@agent-inside/core/http';
-import { skuProvider } from './support/local-provider.mjs';
+import { createMcpServer } from '@agent-inside/mcp';
+import { fileThreads } from './file-threads.mjs';
+import { connect, localAuth, principal } from './support/local-auth.mjs';
+import { offlineProvider } from './support/local-provider.mjs';
 
-const provider = skuProvider('reserve', () => assert.fail('Unexpected generation after approval'));
-/** @param {string} message */
-const reply = (message) => ({ message });
-const selection = createAgentHandler({
-  provider: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
-  reply,
-  schema: z.object({ message: z.string() }),
-  tools: {},
-  prepare: () => immediateReply({ message: 'Select a shop first.' }),
-});
-
-const reservations = new Set();
-const reserve = tool({
-  kind: ToolKind.Action,
-  description: 'Reserve one bottle',
-  inputSchema: z.strictObject({ sku: z.literal('red') }),
+const permissions = definePermissions({ View: 'booking.view', Change: 'booking.change', Issue: 'tokens.issue' });
+const total = guests => 3500 + 4000 * guests;
+const update = tool({
+  kind: 'action', description: 'Change the party size of the selected booking',
+  inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
   approval: 'required',
-  preview: ({ sku }) => ({
-    revision: String(reservations.size),
-    summary: 'Reserve one ' + sku + ' bottle?',
-    changes: { reserved: { before: reservations.size, after: reservations.size + 1 } },
-  }),
-  execute(_, { expectedVersion, idempotencyKey }) {
-    // This in-memory check and update run together. Use a conditional write in a database.
-    if (reservations.has(idempotencyKey)) return;
-    assert.ok(idempotencyKey);
-    assert.equal(expectedVersion, String(reservations.size));
-    reservations.add(idempotencyKey);
-  },
-});
-const tools = createToolCatalog({
-  reserve: {
-    tool: reserve,
-    permissions: ['booking.write'],
-    preview: { permissions: ['booking.view'] },
-  },
-});
-
-// Demo data. In production load current membership and versions from your server.
-const memberships = [
-  { shop: 'north', userId: 'leo', permissions: ['booking.view'] },
-  { shop: 'north', userId: 'mia', permissions: ['booking.view', 'booking.write'] },
-];
-const auth = {
-  session({ shop, userId }) {
+  preview({ guests }, { context }) {
+    const current = context.current();
     return {
-      scope: [shop, userId],
-      async authorize() {
-        const member = memberships.find(m => m.shop === shop && m.userId === userId);
-        if (!member) return null;
-        return { context: {}, permissions: member.permissions, accessVersion: '1', credentialVersion: '1' };
+      revision: String(current.version), summary: 'Change booking A for December 24?',
+      changes: {
+        guests: { before: current.guests, after: guests },
+        totalJPY: { before: total(current.guests), after: total(guests) },
       },
     };
   },
-};
-
-// Membership in one shop grants no access to another.
-assert.equal(await auth.session({ shop: 'south', userId: 'mia' }).authorize(), null);
-
-// A viewer can explore the change without permission to reserve.
-const explore = createAgent({
-  tools, auth,
-  provider: skuProvider('preview_reserve', ({ changes }) =>
-    'Preview only. Reserved bottles: ' + changes.reserved.before + ' → ' + changes.reserved.after),
-});
-const quote = await explore.run('red', { principal: { shop: 'north', userId: 'leo' } });
-assert.equal(quote.text, 'Preview only. Reserved bottles: 0 → 1');
-assert.equal(reservations.size, 0);
-console.log(quote.text, 'Bookings saved:', reservations.size);
-
-// A staff member now explicitly requests the reservation.
-const directory = await mkdtemp(join(tmpdir(), 'approval-'));
-const conversations = await fileThreads(directory);
-// A private demo directory with one writer. Reject concurrent attempts.
-conversations.withLock = async (_, work) => {
-  const lock = join(directory, 'busy');
-  await mkdir(lock);
-  try { return await work(); } finally { await rmdir(lock); }
-};
-const agent = createAgent({
-  provider,
-  tools, auth,
-  storage: { conversations },
-  execution: { interrupts: true, version: 'inventory-v1' },
-});
-
-// In a server, derive the principal from the authenticated session on every request.
-let shop;
-const client = createAgentClient({
-  endpoint: 'https://example.test/reserve',
-  replySchema: z.strictObject({ message: z.string() }),
-  async fetch(url, init) {
-    const request = new Request(url, init);
-    if (!shop) return selection.handle(request);
-    const { message } = await readAgentRequest(request);
-    return (await agent.startThread({ principal: { shop, userId: 'mia' } }).run(message)).toResponse();
+  execute({ guests }, { context, expectedVersion, idempotencyKey }) {
+    assert.ok(expectedVersion && idempotencyKey);
+    return context.change(guests, expectedVersion, idempotencyKey);
   },
 });
+const tools = createToolCatalog({
+  update: { tool: update, permissions: ['booking.change'], preview: { permissions: ['booking.view'] } },
+});
 
-const early = await client.send('red');
-assert.equal(early.finishReason, 'completed');
-assert.equal(early.meta.usage.totalTokens, 0);
-console.log('Without a shop:', early.data.message);
+const directory = await mkdtemp(join(tmpdir(), 'approval-'));
+const database = join(directory, 'booking.db');
+const db = new DatabaseSync(database);
+// Each row is both a version of this booking and its receipt.
+db.exec(`CREATE TABLE booking (version INTEGER PRIMARY KEY, guests INTEGER, receipt TEXT UNIQUE);
+         INSERT INTO booking VALUES (1, 2, NULL)`);
+const current = () => db.prepare('SELECT version, guests FROM booking ORDER BY version DESC LIMIT 1').get();
+function change(guests, expectedVersion, key) {
+  const result = db.prepare(`INSERT INTO booking
+    SELECT version + 1, ?, ? FROM booking
+    WHERE version = ? AND version = (SELECT MAX(version) FROM booking)
+    ON CONFLICT(receipt) DO NOTHING`).run(guests, key, expectedVersion);
+  if (!result.changes && !db.prepare('SELECT 1 FROM booking WHERE receipt = ? AND guests = ?').get(key, guests))
+    return { status: 'version_conflict' };
+  return { guests };
+}
 
-shop = 'north';
-const result = await client.send('red');
-assert.equal(result.finishReason, 'interrupted');
-assert.equal(reservations.size, 0);
-assert.deepEqual(result.interrupt.changes.reserved, { before: 0, after: 1 });
-console.log(result.interrupt.summary, result.interrupt.changes);
+const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
+  if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
+  return { context: { current, change }, permissions: ['booking.view', 'booking.change', 'tokens.issue'], accessVersion: '1' };
+});
 
-// Simulate an explicit click. The server reloads the scoped thread, never new tool arguments.
-const thread = agent.resumeThread(result.meta.threadId, { principal: { shop, userId: 'mia' } });
-const confirmed = await thread.resume({ interruptId: result.interrupt.interruptId, approved: true });
-assert.equal(confirmed.finishReason, 'completed');
-assert.equal(confirmed.text, 'Action completed.');
-assert.equal(confirmed.usage.totalTokens, 0);
-assert.equal(reservations.size, 1);
-console.log(confirmed.text, 'Bookings saved:', reservations.size);
-await rm(directory, { recursive: true });
+// The external assistant only gets a quote, even though the guest can edit in the app.
+async function quote() {
+  const mcp = createMcpServer({ name: 'restaurant', version: '1', tools, auth });
+  const client = await connect(mcp, auth, ['booking.view']);
+  try {
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['preview_update']);
+    const args = { guests: 4 };
+    const result = await client.callTool({ name: 'preview_update', arguments: args });
+    assert.equal(result.structuredContent.changes.totalJPY.after, 19500);
+    await assert.rejects(client.callTool({ name: 'update', arguments: args }), { code: -32602 });
+    assert.equal(current().version, 1);
+    console.log('MCP quote for four: ¥19,500. Booking still for two.');
+  } finally { await client.close(); }
+}
+
+async function openAgent() {
+  const conversations = await fileThreads(directory);
+  // Reject concurrent attempts in this private, single-writer demo.
+  conversations.withLock = async (_, work) => {
+    const lock = join(directory, 'busy');
+    await mkdir(lock);
+    try { return await work(); } finally { await rmdir(lock); }
+  };
+  return createAgent({
+    tools, auth, storage: { conversations },
+    execution: { interrupts: true, version: 'booking-v1' },
+    provider: offlineProvider('update', () => ({
+      type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: 'update', input: '{"guests":3}',
+    })),
+  });
+}
+
+async function requestChange() {
+  const agent = await openAgent();
+  const selection = createAgentHandler({
+    provider: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
+    reply: message => ({ message }), schema: z.object({ message: z.string() }), tools: {},
+    prepare: () => immediateReply({ message: 'Select a booking first.' }),
+  });
+  let selected = false;
+  const client = createAgentClient({
+    endpoint: 'https://example.test/booking',
+    replySchema: z.strictObject({ message: z.string() }),
+    async fetch(url, init) {
+      const request = new Request(url, init);
+      if (!selected) return selection.handle(request);
+      const { message } = await readAgentRequest(request);
+      return (await agent.startThread({ principal }).run(message)).toResponse();
+    },
+  });
+  const early = await client.send('Change it to three.');
+  assert.equal(early.meta.usage.totalTokens, 0);
+  assert.equal(early.data.message, 'Select a booking first.');
+  selected = true;
+  const result = await client.send('Change booking A to three.');
+  assert.equal(result.finishReason, 'interrupted');
+  assert.deepEqual(result.interrupt.changes, {
+    guests: { before: 2, after: 3 }, totalJPY: { before: 11500, after: 15500 },
+  });
+  assert.equal(current().version, 1);
+  console.log(result.interrupt.summary, result.interrupt.changes);
+  return result;
+}
+
+try {
+  await quote();
+  const { meta, interrupt } = await requestChange();
+  // Simulate a click and a retry after a lost response. Load a fresh agent each time.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    db.close();
+    db.open();
+    const agent = await openAgent();
+    const thread = agent.resumeThread(meta.threadId, { principal });
+    const confirmed = await thread.resume({ interruptId: interrupt.interruptId, approved: true });
+    assert.equal(confirmed.finishReason, 'completed');
+    assert.equal(confirmed.usage.totalTokens, 0);
+    assert.equal(current().version, 2);
+    assert.equal(current().guests, 3);
+  }
+  assert.equal(db.prepare('SELECT COUNT(receipt) AS saved FROM booking').get().saved, 1);
+  console.log('Approval retried. One change saved for three guests.');
+} finally {
+  if (db.isOpen) db.close();
+  await rm(directory, { recursive: true, force: true });
+}

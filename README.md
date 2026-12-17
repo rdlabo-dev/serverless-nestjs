@@ -1,9 +1,18 @@
 # Agent Inside
 
-**You define the tools. Agent Inside runs the conversation.**
+**Give in-app chat and MCP the same tools. Decide who can use each one.**
 
-Your booking screen already calls `venue.findTables(guests)`.
-Give that same function to your AI assistant.
+A guest asks an external assistant, “What would four cost?” It can quote
+¥19,500 but can't change the booking. In your app the guest asks for three,
+checks the new total of ¥15,500 and confirms. Both use the same booking service.
+
+[Start with a lookup](#first-conversation) · [Connect MCP only](sdk/typescript/mcp/README.md#connect-a-route) · [Try the booking offline](#try-it-offline) · [Python](#python)
+
+## First conversation
+
+Your booking screen already calls `venue.findTables(guests)`. Give that
+function to the agent with the venue the signed-in guest can access.
+Import `createAgent` and `tool` from `@agent-inside/core` and `z` from `zod`.
 
 ```js
 const tools = {
@@ -23,53 +32,37 @@ for (const question of ['A table for four tonight?', 'For six?']) {
 }
 ```
 
-You never wrote a rule for “For six?” The thread keeps the question in
-context. Agent Inside checks the proposed arguments, calls your function
-and gives the result back to the model. Your restaurant decides what's available.
-
-Using MCP alone? [Connect these tools to a route](sdk/typescript/mcp/README.md#connect-a-route).
-The client supplies the model.
-
-## First conversation
-
-### JavaScript and TypeScript
+The thread carries the first question into “For six?” Agent Inside checks
+the proposed arguments and calls your lookup. Your service decides what's available.
 
 ```sh
 npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
-Import `createAgent` and `tool` from `@agent-inside/core` and `z` from `zod`.
-Use your [model connection](docs/typescript/providers/README.md) and the service for
-the restaurant the caller can access. Start a separate thread for each conversation.
-
-[Run the complete example](docs/typescript/README.md#ask-about-a-table) with a live
-model, then change the available times to see the answers follow your data.
+[Run the complete example](docs/typescript/README.md#ask-about-a-table) with
+a model, or [keep your AI SDK model](docs/typescript/providers/README.md#ai-sdk).
+Start a separate thread for each conversation. Generation and review both
+use model calls. [Compare the cost and results](eval/README.md#compare-with-ai-sdk).
 
 ## Use the same tool over MCP
 
-Want the same lookup in an external assistant? Pass the same `tools` object
-to the MCP server after installing `@agent-inside/mcp`.
+Install `@agent-inside/mcp` and pass the same `tools` to the server.
+The external client supplies its own model.
 
 ```js
 import { createMcpServer } from '@agent-inside/mcp';
 
-const mcp = createMcpServer({
-  name: 'restaurant',
-  version: '1.0.0',
-  tools,
-});
+const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 ```
 
-Authenticate each request and grant access to `tables` only when the caller
-can see the restaurant’s availability.
+[Authenticate each request](sdk/typescript/mcp/README.md#connect-a-route)
+and grant access to `tables` only for the caller's restaurant.
 
 ## What if I change my reservation?
 
-**“How much would four people cost?”** and **“Change my booking to four”**
-use [one action, `updateBooking`](docs/typescript/tools.md#ask-what-would-change).
-Your service calculates the new price in `preview`
-and saves the change in `execute`. Give the preview its own read permission
-when people should be able to explore a change.
+Define [one action](docs/typescript/tools.md#ask-what-would-change) with
+`preview` to calculate the price and `execute` to save the change.
+Share the following catalog as `tools` in chat and MCP.
 
 ```js
 import { createToolCatalog } from '@agent-inside/core/tools';
@@ -83,17 +76,27 @@ const bookingTools = createToolCatalog({
 });
 ```
 
-With [approval required](docs/typescript/confirmation.md#register-once-decide-per-request),
-a guest with both permissions can compare options for a ¥11,500 booking for two.
-
-| They ask | What happens |
+| Guest request | What happens with approval required |
 | --- | --- |
-| “What would four cost?” | `preview_update` quotes ¥19,500, up ¥8,000. The booking stays at two. |
-| “And three?” | The new quote is ¥15,500. Still no write. |
-| “Change it to three.” | Your app shows the change from two to three and ¥11,500 to ¥15,500. |
-| They tap **Confirm** | Your app resumes the saved request. The service checks the approved version and commits once. |
+| “What would four cost?” | A token with only `booking.view` can call `preview_update`. The booking stays at two. |
+| “Change it to three.” | In the app, a guest with both grants sees two → three guests and ¥11,500 → ¥15,500. |
+| Confirm | The agent rechecks the preview. A changed price needs fresh approval. Your service commits the approved version. |
 
-Your app owns the confirmation screen, authorization and atomic write.
+## Try it offline
+
+Use Node.js 22.19+ and npm. The [booking example](examples/typescript/approval.mjs)
+uses a scripted model, an MCP client and a temporary SQLite database.
+
+```sh
+git clone https://github.com/rdlabo-dev/agent-inside.git
+cd agent-inside
+npm ci
+node examples/typescript/approval.mjs
+```
+
+The example checks that a view-only token cannot change the booking over MCP.
+It reopens SQLite and reloads the confirmation in a fresh agent for each attempt.
+The last line should read `Approval retried. One change saved for three guests.`
 
 ## Python
 
@@ -112,34 +115,11 @@ agent = Agent(model=model, tools=[tables])
 [Run a lookup in Python](docs/python/README.md) on CPython 3.12 for Linux x86_64
 or macOS arm64. The MCP server is part of the TypeScript SDK.
 
-## Try it offline
-
-To test permissions and approval without paying for model calls, run the
-[examples](docs/typescript/examples.md) with Node.js 22.19+ and npm. They use scripted
-model responses and real local tools.
-
-```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-npm ci
-node examples/typescript/shared.mjs
-node examples/typescript/approval.mjs
-```
-
-The inventory lookup prints the same count in chat and MCP. The reservation
-example prints `Bookings saved: 0` after the preview and `Bookings saved: 1`
-after a simulated confirmation click.
-
-## What we didn't build
-
-Keep your login, your UI and your existing server. Use the function behind
-a button as a tool, [limit access per user](docs/typescript/http.md#per-user-tool-permissions)
-and [show a draft in your own form](docs/typescript/screen.md). You can run the agent
-inside your [HTTP handler](docs/typescript/http.md#serve-an-existing-agent).
-
 ## Build your integration
 
-The [developer guide](docs/README.md) explains how each SDK handles a request. Upgrading from 0.1.0? [Upgrade clients
-and drain pending writes](docs/typescript/tool-migration.md) before switching servers.
+Keep your login, UI and server. [Compare the integration work](docs/architecture.md#sharing-a-booking-action)
+and [check what your app must provide](docs/typescript/examples.md#take-the-booking-example-to-production).
+Upgrading from 0.1.0? [Upgrade clients and drain pending writes](docs/typescript/tool-migration.md)
+before switching servers.
 
-[API reference](docs/typescript/api.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Developer guide](docs/README.md) · [API reference](docs/typescript/api.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

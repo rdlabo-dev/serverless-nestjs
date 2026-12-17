@@ -35,7 +35,7 @@ export const tasks = cases.map(([id, question, expected, day = 0]) => {
         : 'The current business day is December 6.';
   return { id, question, expected, day, boundary, context: ledgerContext + '\n' + context };
 });
-export function fixture(task, record) {
+export function fixture(task, record, read = spec => tool({ kind: 'read', ...spec })) {
   const ledger = task.boundary ? { active: [1, 4, 7] } : task.expected.ask ? {} : {
     active: [null, 3], guests: [null, 6], pending: [null, 1], cancelled: [null, 1],
   };
@@ -47,8 +47,7 @@ export function fixture(task, record) {
       cancelled: 'Number of cancelled reservations',
     }).map(([name, description]) => [
       name,
-      tool({
-        kind: 'read',
+      read({
         description,
         inputSchema: z.strictObject({
           day: z.number().int().min(-1).max(1).describe(dayOffset),
