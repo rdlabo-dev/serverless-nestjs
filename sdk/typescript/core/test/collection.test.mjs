@@ -94,6 +94,29 @@ test('a regular union may rewrite literal fields before choosing a branch', asyn
   }
 });
 
+test('only the declared discriminator selects a branch, even with fallback fields', async () => {
+  const change = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('one'), status: z.literal('selected').catch('selected') }),
+    z.object({ kind: z.literal('two'), booking: z.string() }),
+  ]);
+  const schema = z.object({ change });
+  const quote = defineTerminalTool('quote', 'Quote', schema, assert.fail);
+  assert.deepEqual(Object.keys(quote.parameters.properties.change), ['oneOf']);
+  const call = { name: 'quote', args: { change: { kind: 'one', status: 'other', booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+  assert.equal(await quote.execute(call, {}), undefined);
+});
+
+test('a preprocessor may synthesize a missing required field in a regular union', async () => {
+  const change = z.union([
+    z.object({ kind: z.preprocess(() => 'one', z.literal('one')), guests: z.int() }),
+    z.object({ guests: z.int(), booking: z.string() }),
+  ]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: { guests: 3, booking: 'K8' } } };
+  assert.equal(await quote.validate(call), false);
+});
+
 test('adapter fields preserve closed model inputs and the original MCP view', async () => {
   const schema = z.object({ change: z.object({ guests: z.int() }) }).transform(input => input);
   const guarded = extendInput(schema, { scope: z.object({ shop: z.string() }) }, 'guard');
