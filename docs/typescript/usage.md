@@ -61,7 +61,7 @@ For example, after a 300-token turn starting at
 balance alongside detailed usage. The remaining balance is the limit minus
 settled usage, floored at zero. Pending reservations affect admission only.
 
-For one-shot `handleAssistant` or `structuredResponse`, supply a trusted
+When creating a structured agent per request, supply a trusted
 current `usedTokens` (including zero) on each request or use a shared
 transactional `store`. A snapshot alone cannot coordinate concurrent
 requests or persist charges after errors. For multiple workers use the

@@ -15,7 +15,7 @@ export const FinishReason = Object.freeze({
 } as const);
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
-export type Usage = Pick<TurnUsage, 'cost' | 'calls'> & {
+export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
   totalTokens: number | null;
   entries: readonly import('../usage/records.js').UsageRecord[];
   /** Null if any call omitted its input count. */
@@ -23,6 +23,22 @@ export type Usage = Pick<TurnUsage, 'cost' | 'calls'> & {
   /** Null if any call omitted its output count. */
   outputTokens: number | null;
 };
+
+// Settlement retains known counts. A partial total must never be reported as complete.
+export function publicUsage(usage?: TurnUsage): Usage {
+  const calls = usage?.calls ?? [];
+  const summary = usage ? usageSummary(usage) : { totalTokens: 0, cost: 0 };
+  return {
+    totalTokens: summary.totalTokens,
+    inputTokens: tokenTotal(calls, 'inputTokens'),
+    outputTokens: tokenTotal(calls, 'outputTokens'),
+    cost: summary.cost,
+    calls,
+    entries: usage?.entries ?? [],
+    ...(usage?.budgetStopped && { budgetStopped: true }),
+  };
+}
+
 export type Budget = TokenBudget;
 export type Trace = readonly TraceEntry[];
 
@@ -71,20 +87,11 @@ export function finishTurn(
     usedTokens: budget.usedTokens,
     remainingTokens: budget.remainingTokens,
   };
-  const calls = usage?.calls ?? [];
-  const summary = usage ? usageSummary(usage) : { totalTokens: 0, cost: 0 };
   const details = {
     runId: crypto.randomUUID(),
     threadId,
     trace,
-    usage: {
-      totalTokens: summary.totalTokens,
-      inputTokens: tokenTotal(calls, 'inputTokens'),
-      outputTokens: tokenTotal(calls, 'outputTokens'),
-      cost: summary.cost,
-      calls,
-      entries: usage?.entries ?? [],
-    },
+    usage: publicUsage(usage),
     ...(balance && { budget: balance }),
   };
   if ('errorCode' in outcome) {

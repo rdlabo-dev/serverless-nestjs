@@ -482,7 +482,7 @@ import type { AgentAuth } from './authorization.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { type BudgetOptions } from './request.js';
 import type { TokenAllowance } from '../usage/budget.js';
-export type Provider = DirectAssistantOptions['provider'];
+import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
     interrupts: true;
     checkpoints?: false;
@@ -908,6 +908,7 @@ export type RunOptions<C extends object = object, Name extends string = string> 
 };
 
 // agent/response.d.ts
+import { type Usage } from './turn.js';
 import { type ToolOperation } from '../tools/registry.js';
 import type { Observer as EventObserver } from '../conversation/event-types.js';
 import { type ThreadAccess } from '../conversation/thread.js';
@@ -947,12 +948,13 @@ export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'bra
     directReads?: never;
     answerTools?: never;
 };
-export interface StructuredResult<Reply extends object> extends TurnAccounting {
+interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends TurnAccounting<U> {
     denied?: boolean;
     maxStepsReached?: boolean;
     reply: Reply | Response;
     checkpoint: Checkpoint | undefined;
 }
+export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
     ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
     handle(request: Request, options?: Omit<Delivery, 'signal'> & {
@@ -1183,7 +1185,7 @@ export declare const FinishReason: Readonly<{
     readonly Error: "error";
 }>;
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
-export type Usage = Pick<TurnUsage, 'cost' | 'calls'> & {
+export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
     totalTokens: number | null;
     entries: readonly import('../usage/records.js').UsageRecord[];
     inputTokens: number | null;
@@ -2003,11 +2005,11 @@ export interface AssistantStorage {
 }
 
 // conversation/thread-error.d.ts
-import type { TurnUsage } from '../usage/accounting.js';
+import type { Usage } from '../agent/turn.js';
 export declare class StructuredThreadError extends Error {
     readonly response: Response;
-    readonly usage?: TurnUsage | undefined;
-    constructor(response: Response, usage?: TurnUsage | undefined);
+    readonly usage?: Usage | undefined;
+    constructor(response: Response, usage?: Usage | undefined);
 }
 
 // conversation/thread-store.d.ts
@@ -2020,6 +2022,7 @@ export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // conversation/thread.d.ts
+import { type Usage } from '../agent/turn.js';
 import type { TurnAccounting } from '../usage/budget.js';
 import { type NoRunLimits } from '../usage/invocation.js';
 import { type StreamEvent } from './events.js';
@@ -2042,7 +2045,7 @@ export interface ThreadAccess<Reply> {
     startThread(): StructuredThread<Reply>;
     resumeThread(id: string): StructuredThread<Reply>;
 }
-export interface StructuredTurn<Reply> extends TurnAccounting {
+export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
     threadId: string;
     reply: Reply;
     text: string;
@@ -2135,7 +2138,7 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
 }
 
 // provider.d.ts
-import type { DecisionProvider, JevDecision, StructuredTransport, Tier } from './providers/contract.js';
+import type { DecisionProvider, StructuredTransport, Tier } from './providers/contract.js';
 export type { DecisionProvider, StructuredTransport };
 export interface ModelCapabilities {
     readonly tools: boolean;
@@ -2150,7 +2153,7 @@ export interface ProviderOptions<Id extends string> {
 export interface DirectProvider<Id extends string> {
     readonly models: Readonly<Record<Tier, Id>>;
     (selected: Record<Tier, string>): {
-        jev: JevDecision;
+        jev: DecisionProvider;
         transport: StructuredTransport;
     };
 }
@@ -3576,9 +3579,9 @@ export interface BudgetStore {
     update<T>(key: string, change: (account: MonthlyAccount) => T): Promise<T>;
 }
 export declare function memoryBudgetStore(): BudgetStore;
-export interface TurnAccounting {
+export interface TurnAccounting<U = TurnUsage> {
     trace: readonly TraceEntry[];
-    usage: TurnUsage;
+    usage: U;
     budget?: TokenBudget;
 }
 export interface ReservedBudget<Reply = Response> extends ReservationLimits {

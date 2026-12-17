@@ -58,7 +58,7 @@ if (!(stock instanceof Response)) {
 import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
 import { tool } from '@agent-inside/core';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
-import { handleAssistant } from '../dist/experimental-structured.js';
+import { handleAssistant } from '../dist/agent/response.js';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
 const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), () => ({
   message: '7',
@@ -100,7 +100,7 @@ turn.reply.message.toUpperCase();
 turn.state;
 
 import type { RequestPlan, StructuredAgent, StructuredResult } from '@agent-inside/core/structured';
-import type { AssistantHandlerOptions } from '../dist/experimental-structured.js';
+import type { AssistantHandlerOptions } from '../dist/agent/response.js';
 
 type ScreenReply = { message: string; fields: { id: number; value: string }[]; action: number | null };
 const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
@@ -202,17 +202,3 @@ dialogueTurn.request({ controls: ['a'] }, { maxBytes: 1024, trimTail: 'controls'
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'messages' });
 // @ts-expect-error Evidence indices belong to the dialogue.
 dialogueTurn.request({}, { maxBytes: 20, trimTail: 'observations' });
-
-import { createReplyCatalog } from '../dist/presentation.js';
-const catalog = createReplyCatalog('urn:demo');
-const surface = catalog.createSurface([{id:'root', component:'Text', text:'Hello'}]);
-const catalogId: 'urn:demo' = surface.createSurface.catalogId;
-catalog.presentation<{team:string}>({
-  sources:{photo:{component:'Image',description:'Product image'}},
-  async read(ids, context) {
-    context.team.toUpperCase();
-    // @ts-expect-error The resolver only receives the authorized context.
-    context.privateField;
-    return {values:new Map()};
-  },
-});

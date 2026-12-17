@@ -109,7 +109,7 @@ test('steering before the first generation invalidates the original read selecti
 });
 
 test('AI SDK decisions require high confidence to resolve a constraint before generation', async () => {
-  const { createStructuredAssistant } = await import('../dist/experimental-structured.js');
+  const { createStructuredAssistant } = await import('../dist/agent/structured.js');
   for (const confidence of [0.9, 0.89, null]) {
     const jev = aiSdkDecisions(new MockLanguageModelV3({
       doGenerate: async ({ responseFormat }) => completion({

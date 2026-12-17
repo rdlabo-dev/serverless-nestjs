@@ -51,11 +51,11 @@ export function budgetExceeded() {
 }
 
 /** What every completed turn reports back to the app. */
-export interface TurnAccounting {
+export interface TurnAccounting<U = TurnUsage> {
   /** Ordered trace of routing decisions, tool dispatches and metered calls. */
   trace: readonly TraceEntry[];
   /** Whole-turn usage including classification, review and rejected attempts. */
-  usage: TurnUsage;
+  usage: U;
   /** The balance after settlement, when a budget is configured. */
   budget?: TokenBudget;
 }

@@ -148,8 +148,9 @@ These are unpermissioned reads. Keep private history in chat and use
 
 ## Portable tools
 
-Use `@agent-inside/core/tools` for shared business operations. It loads Zod
-without the AI SDK, providers or agent loop. Use `tool` for a named map.
+Define shared operations with `tool` from `@agent-inside/core`. Import
+`bindTools` from `@agent-inside/core/tools` only when an adapter needs to
+invoke them directly. This helper entry point loads Zod.
 Use the same tools map with `createStructuredAgent`. The map key supplies the name.
 Both use the same schema and confirmation checks.
 

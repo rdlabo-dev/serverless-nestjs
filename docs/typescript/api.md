@@ -288,19 +288,10 @@ An unknown count makes only that sum null. This report never modifies
 | [`run(request)` and `runStreamed(request)`](http.md) | Serve JSON or SSE | Authenticate and limit request size first |
 | `createAgentHandler` from `/ai-sdk` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
-| `createModelAssistant`    | Core operations or provider-hosted tools   | Host owns request admission and billing                                           |
 
-SDK adapters reject raw
-operation options because only the builder binds their approval checks.
-For HTTP admission on a structured plan, put `allow` on
-[`handleAssistant`](http.md). Only a literal `true` admits a request
-when a callback is provided. Plain conversation factories reject `allow`.
-
-## Lower-level APIs
-
-| When you need                            | Entry point                                               |
-| ---------------------------------------- | --------------------------------------------------------- |
-| Zod tool definitions and AI SDK adapters | `@agent-inside/core/tools` and `@agent-inside/core/ai-sdk` |
+SDK adapters accept tools created with the root `tool` builder. For a
+structured endpoint, authenticate and authorize the request before calling
+[`assistant.handle(request)`](http.md#return-an-http-response).
 
 ## TypeScript setup
 
@@ -314,18 +305,23 @@ To try the local build in a separate application, [pack the core workspace](../.
 
 ## Public API boundary
 
-Use the root package for agents, threads and turns. Use `/tools` for shared
-operations, `/client` and `/errors` in the browser, `/context` for transcripts,
-`/structured` for typed replies and `/presentation` for read-only cards. Connection adapters
-live under `/cloudflare`, `/openrouter`, `/vercel` and `/ai-sdk`.
+Start with `@agent-inside/core` for agents, tools, permissions, HTTP request
+parsing and errors. Use `/client` for browser requests, `/provider` to connect
+a model, and `/testing` to check application stores.
+
+| Task | Import from |
+| --- | --- |
+| Bind a tool map, derive a preview or guard reads | `/tools` |
+| Return typed application data | [`/structured`](structured.md) |
+| Store transcripts or validate checkpoints | [`/context`, `/context/schema`](context.md) |
+| Check scopes against a verified snapshot | `/access` |
+| Connect a specific model SDK | `/cloudflare`, `/openrouter`, `/vercel`, `/ai-sdk` |
 
 ## Compatibility before 1.0
 
-Public entry points preserve source compatibility within a minor series.
 The [context guide](context.md) lists the public transcript, reply and storage
-helpers. Other exports of `/context` and `/context/schema` are experimental,
-as are `/presentation` and paths under `/experimental/`. Experimental APIs
-may change in any release. Internal files are excluded from package exports.
+helpers. Other exports of `/context` and `/context/schema` are experimental.
+Internal files are excluded from package exports.
 Detailed routing decisions in `turn.trace` and the monthly ledger layout
 are experimental. Use `onEvent` for lifecycle notifications. The versioned
 thread format has a separate [storage contract](execution.md).
@@ -348,7 +344,7 @@ Check the imports you use for additional dependencies.
 
 | Core import | Install alongside Core |
 | --- | --- |
-| Root, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
+| Root, `/access`, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
 | `/tools`, `/context/schema`, `/cloudflare` | `zod@^4.5.4` |
 | `/ai-sdk`, `/vercel` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |

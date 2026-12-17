@@ -166,7 +166,7 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
 const envelope = (data, meta = {}) => ({ data, meta: { threadId: null, usage: { totalTokens: 1 }, ...meta } });
 
 test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
-  const { structuredResponse } = await import('../dist/experimental-structured.js');
+  const { structuredResponse } = await import('../dist/agent/response.js');
   const stages = [];
   const client = createAgentClient({
     endpoint: 'https://example.test',

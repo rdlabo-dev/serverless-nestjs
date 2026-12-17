@@ -265,13 +265,11 @@ The default POST body is `{ message }`. When a host already parsed and
 validated a custom request, pass `{ message: validatedText }` to `handle`.
 The request signal propagates through the whole turn. For programmatic
 calls, `ask(question, signal?)` returns `{ reply, checkpoint, usage }`.
-The reply may be a Response for a denial or a failure. The lower-level
-`structuredResponse(question, plan, delivery)` remains available.
+The reply may be a Response for a denial or a failure.
 
-Structured `assistant.handle` and `handleAssistant` select SSE when the
-request explicitly prefers `text/event-stream`. Otherwise they return JSON.
-An explicit `stream` option overrides negotiation. The lower-level
-`structuredResponse` uses that option directly. The stream emits `progress`
+`assistant.handle` selects SSE when the request explicitly prefers
+`text/event-stream`. Otherwise it returns JSON. An explicit `stream`
+option overrides negotiation. The stream emits `progress`
 followed by `reply` or `error`. Each `progress` event carries a JSON object with
 a string `stage` and an optional string `detail`, for example
 `{"stage":"interpret"}`. Custom SSE clients should decode JSON even when
