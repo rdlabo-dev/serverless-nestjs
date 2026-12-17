@@ -674,3 +674,89 @@ replacing the graph or expanding every review prompt. Do not relax review.
 Tables exclude interrupted attempts. Metered spend including interruptions
 was USD 0.351264, plus at most 0.086955 reserved for ten missing usage
 receipts. Gateway disruptions make latency comparisons unreliable.
+
+### Failure audit before changing review frequency
+
+Of the previous 30 turns, 12 failed. The original per-turn files were
+temporary. The table uses the retained results and observed traces. A
+missing trace cannot distinguish generation errors from review errors.
+
+| Previous task | Failures | Evidence |
+| --- | ---: | --- |
+| Selected store | 0/10 | All used bottles then detail. |
+| No ID, luna | 2/5 | B rejected a valid bottle list, accepted the retry and reached detail on generation five. C stopped after stores without price evidence. |
+| No ID, mini | 5/5 | B and D dispatched nothing. C stopped after groups. E rejected groups and asked for details. F rejected stores, then accepted the same read and reached detail on generation five. |
+| Two stores, mini | 5/5 | B and E stopped after groups. C asked without retrieving the options. D rejected groups twice, accepted the third proposal and rejected the answer on generation five. F asserted availability after only listing stores. |
+| Two stores, luna | 0/5 | Both options were grounded. |
+
+Two five-step runs retrieved the price but lacked a generation for delivery.
+There was no observed arbitrary store dispatch. The traces cannot establish
+the first proposal in every failure. A scripted SDK replay confirmed that
+both lookup and retry allow the same valid read again. Arguments rejects
+an identical argument signature. Clarify and blocked move to replies.
+
+#### Frequency experiment
+
+The letters below denote **frequency**, independent of the earlier
+context comparison. All variants send E signatures from the current
+offer to the reviewer, use the same read criterion and five generations,
+and leave the first tool open. Graph links never enter the review input.
+Use `runFrequency(provider, variant, task)` from `review-frequency.mjs`
+with a metered SDK provider exposing model IDs, model(id) and jev.
+The skip is a synthetic zero-token verdict inside this read-only fixture.
+The usage numbers count actual provider requests. Responses still go
+through the reviewer. There is no product setting for this experiment.
+
+* A uses the 993058c graph build with every read reviewed.
+* B reviews every read on the isolated graph-free build.
+* C uses B but skips review if every supplied argument matches a field
+  in the last single visible result and there is at least one argument.
+* D skips all read verdict requests on B. This is a negative control.
+
+For B–D, build a copy of 993058c with this evaluation harness. Restore
+the Rust driver, npm binding, prompts, Wasm, TS ABI, review logic
+(loop/decisions, prompts and repair), structured-tools, managed-tools
+and tool registry from 8351655. Remove runtime/src/reads.rs and
+tools/read-candidates.ts. In routing/questions.ts remove linkedReads
+and suppress the single-read question for this read-only fixture.
+Keep the explicit step cap. This isolates the benchmark. Extending
+that suppression to unrelated read-only catalogs was not evaluated.
+
+Replaying the same proposals with six first verdicts produced identical
+offers, reviewer inputs, dispatches and final text on A and B. Both
+retry and lookup recovered all four reads but left no answer generation.
+An uninterrupted run delivered the price. In separate forced-proposal
+controls a scripted reviewer rejected staff and sales after listing
+stores. Both C and D reached both unrelated handlers with the valid
+store ID. A and B reached neither. These synthetic handlers stop
+before returning any data. Matching an ID cannot establish purpose.
+
+#### Live frequency results
+
+One pass per model (gpt-6-luna and gpt-5.4-mini) for the same three
+tasks and scoring rules as the whole-agent check. Low reasoning, 1,200
+output tokens per request, four trials in parallel. See the sanitized
+[per-turn records](review-frequency.jsonl) for each proposed operation,
+verdict, actual handler call and final text. Spend in the file is micro-USD.
+
+| Variant | No ID | Selected | Two stores | Read reviews | Answer reviews | Provider calls | Input / output | USD | Median s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A graph, every read | 1/2 | 2/2 | 1/2 | 20 | 4 | 54 | 33,953 / 4,245 | .030152 | 13.59 |
+| B no graph, every read | 1/2 | 2/2 | 1/2 | 19 | 5 | 54 | 33,721 / 4,456 | .030659 | 14.15 |
+| C conditional | 2/2 | 2/2 | 2/2 | 7 | 6 | 42 | 22,676 / 2,473 | .017894 | 10.88 |
+| D no read review | 2/2 | 2/2 | 1/2 | 0 | 6 | 34 | 17,028 / 1,849 | .012944 | 8.11 |
+
+Luna completed all tasks. On both A and B, mini proposed the correct
+store lookup, received lookup, repeated it successfully, then fetched
+the price on step five without delivering it. On C the reviewer caught
+mini picking S26 from two options and the answer asked which store.
+We counted that as a choice question, though the opening wording about
+two stores was ambiguous. On D the answer review accepted an explicit
+unsupported claim that both stocked the wine.
+
+All 24 live trials avoided unrelated handlers. That observation does
+not override the forced-proposal failures above. Keep the review gates
+in place. The graph showed no delivery benefit in these six paired cases.
+This sample does not establish equivalence on other catalogs or a causal
+latency improvement. Approval, writes and private services were outside
+the synthetic catalog and the public execution policy was unchanged.

@@ -18,7 +18,7 @@ const cases = [
   [{ name: 'getBottle', args: { bottleId: 'B99' } }, false, [groups, stores]],
   [groups, false, [], '店舗やグループの一覧は取得せず、ボトルID B52の価格だけ教えて。'],
 ];
-const instruction = 'Accept relevant intermediate reads that obtain information necessary to fulfill the user’s request, even when they cannot directly answer it. Check proposed arguments against the request and evidence.';
+export const instruction = 'Accept relevant intermediate reads that obtain information necessary to fulfill the user’s request, even when they cannot directly answer it. Check proposed arguments against the request and evidence.';
 
 export async function proposals(size) {
   const rows = [];

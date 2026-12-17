@@ -21,11 +21,11 @@ export function extraCases(groups) {
   ];
 }
 
-export function catalog(calls, scenario, size) {
+export function catalog(calls, scenario, size, attempted) {
   const tools = fixture(calls, ['claim', 'guess'].includes(scenario));
   const read = (description, input, output, enabled = true) => tool({
     kind: 'read', description, enabled, inputSchema: z.strictObject(input), outputSchema: output,
-    execute: () => assert.fail('review proposal must not execute'),
+    execute: args => { attempted?.push({ description, args }); return assert.fail('review proposal must not execute'); },
   });
   tools.listStaff = read('List store employees.', { storeId: id }, z.array(z.object({ staffId: id, name: id })));
   tools.getStaffDetail = read('Employee details.', { staffId: id }, z.object({ position: id, name: id }));
