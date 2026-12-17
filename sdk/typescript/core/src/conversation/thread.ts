@@ -32,7 +32,7 @@ interface StructuredOptions extends NoRunLimits {
   threadId?: never;
 }
 
-function checkOptions(options: StructuredOptions, run: boolean) {
+function checkOptions(options: StructuredOptions | RunOptions, run: boolean) {
   checkPlanLimits(options);
   const unsupported = [
     'auth',
@@ -40,7 +40,7 @@ function checkOptions(options: StructuredOptions, run: boolean) {
     'permissions',
     'allowedTools',
     'budget',
-    'context',
+    ...(!run ? ['context'] : []),
     'threadId',
     ...(run ? ['scope', 'id'] : ['signal']),
   ];
@@ -76,7 +76,7 @@ export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
 
 export type StructuredTurnEvent<Reply> = StreamEvent<StructuredTurn<Reply>>;
 
-type RunOptions = StructuredOptions & { signal?: AbortSignal; scope?: never; id?: never };
+type RunOptions = Omit<StructuredOptions, 'context'> & { context?: object; signal?: AbortSignal; scope?: never; id?: never };
 export interface StructuredThread<Reply> {
   /** Public conversation ID. Reuse the original scope when resuming. */
   readonly id: string;
@@ -91,7 +91,7 @@ export interface StructuredThread<Reply> {
     result: Promise<StructuredTurn<Reply>>;
   };
   /** Serve a `POST {message}` request for this thread as JSON. Use `runStreamed` for events. */
-  handle(request: Request): Promise<Response>;
+  handle(request: Request, options?: Pick<RunOptions, 'context'>): Promise<Response>;
 }
 
 // A successful typed operation need not have display text. Keep the result
@@ -107,6 +107,7 @@ type Execute<R> = (
   state: Conversation | undefined,
   signal?: AbortSignal,
   observation?: Observation,
+  context?: object,
 ) => Promise<{ result: { reply: R | Response; errorCode?: AgentErrorCode } & TurnAccounting; next?: Conversation }>;
 export function threadMethods<R extends object | string>(
   repository: ThreadStore | undefined,
@@ -124,6 +125,7 @@ export function threadMethods<R extends object | string>(
       observation: Observation,
       signal?: AbortSignal,
       emit?: (event: StreamSignal) => void,
+      context?: object,
     ): Promise<StructuredTurn<R>> {
       signal?.throwIfAborted();
       if (typeof message !== 'string' || !message.trim()) throw new TypeError('Expected a nonempty message');
@@ -135,7 +137,7 @@ export function threadMethods<R extends object | string>(
       const {
         result: { reply, usage: ledger, budget, trace, errorCode },
         next,
-      } = await execute(message, structuredClone(state), signal, observation);
+      } = await execute(message, structuredClone(state), signal, observation, context);
       signal?.throwIfAborted();
       const usage = publicUsage(ledger);
       if (reply instanceof Response) throw new StructuredThreadError(reply, usage);
@@ -151,23 +153,25 @@ export function threadMethods<R extends object | string>(
       id,
       run(message, options = {}) {
         checkOptions(options, true);
-        const { signal } = options;
-        return observeRun(onEvent, signal, (obs) => serialize(store, key, () => turn(message, obs, signal)));
+        const { signal, context } = options;
+        return observeRun(onEvent, signal, (obs) => serialize(store, key, () => turn(message, obs, signal, undefined, context)));
       },
       runStreamed(message, options = {}) {
         checkOptions(options, true);
-        const { signal } = options;
+        const { signal, context } = options;
         return streamTurn<StructuredTurn<R>>((emit) =>
-          observeRun(onEvent, signal, (obs) => serialize(store, key, () => turn(message, obs, signal, emit)), emit),
+          observeRun(onEvent, signal, (obs) => serialize(store, key, () => turn(message, obs, signal, emit, context)), emit),
         );
       },
-      handle(request) {
+      handle(request, options = {}) {
+        checkOptions(options, true);
+        const { context } = options;
         return enqueue(store, key, async () => {
           const message = await requestMessage(request);
           if (message instanceof Response) return message;
           try {
             const result = await observeRun(onEvent, request.signal, (obs) =>
-              withThreadLock(store, key, () => turn(message, obs, request.signal)),
+              withThreadLock(store, key, () => turn(message, obs, request.signal, undefined, context)),
             );
             const { reply } = result;
             return replyResponse(typeof reply === 'string' ? { reply } : reply, result);

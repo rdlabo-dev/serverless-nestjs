@@ -103,8 +103,9 @@ export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
   /** Run one turn and return the typed reply with usage and balance. */
   ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
+  run(question: string, options?: { signal?: AbortSignal; context?: object }): Promise<StructuredResult<Reply>>;
   /** Serve a `POST {message}` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
-  handle(request: Request, options?: Omit<Delivery, 'signal'> & { message?: string }): Promise<Response>;
+  handle(request: Request, options?: Omit<Delivery, 'signal'> & { message?: string; context?: object }): Promise<Response>;
 }
 
 export function isTextPlan<R extends object>(plan: ResponsePlan<R> | TextPlan): plan is TextPlan {
@@ -231,7 +232,7 @@ export function responseRunner<Reply extends object>(
   settings: ResponsePlan<Reply> & { defaultSteps?: number },
   store?: ConversationStore,
   reviewer?: StructuredPreset,
-  availableTools?: () => readonly string[],
+  availableTools?: (context?: object, allowed?: readonly string[]) => readonly string[],
 ) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
@@ -267,7 +268,7 @@ export function responseRunner<Reply extends object>(
         ? [base.instructions, request.output.instructions].filter(Boolean).join('\n')
         : base.instructions,
     };
-    const allowed = request.allowedTools ?? availableTools?.();
+    const allowed = availableTools?.(context, request.allowedTools) ?? request.allowedTools;
     const active = allowed
       ? {
           ...funded,
@@ -317,34 +318,38 @@ export function responseRunner<Reply extends object>(
 function bindPlan<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
-  availableTools?: () => readonly string[],
+  availableTools?: (context?: object, allowed?: readonly string[]) => readonly string[],
 ): StructuredAgent<Reply> {
   const { plan, invoke: run, runWithState } = responseRunner(settings, store, undefined, availableTools);
   const enqueue = conversationQueue(store);
+  function submit(question: string, options: { signal?: AbortSignal; context?: object } = {}) {
+    checkDelivery(options);
+    const { signal, context } = options;
+    if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
+      throw new TypeError('Expected an AbortSignal');
+    return enqueue(async () => {
+      const result = await run(question, signal, { context });
+      return { ...result, usage: publicUsage(result.usage) };
+    });
+  }
   return {
     ...threadMethods<Reply>(
       plan.threads,
       !!(store || plan.memory || plan.dialogue || plan.visibleTurnIds),
-      (message, memory, signal, observation) =>
-        runWithState(message, memory, signal, { observation }).catch(rethrowCause),
+      (message, memory, signal, observation, context) =>
+        runWithState(message, memory, signal, { observation, context }).catch(rethrowCause),
       settings.onEvent,
     ),
-    ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>> {
-      if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
-        throw new TypeError('Expected an AbortSignal');
-      return enqueue(async () => {
-        const result = await run(question, signal);
-        return { ...result, usage: publicUsage(result.usage) };
-      });
-    },
-    handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string } = {}) {
+    run: submit,
+    ask: (question, signal) => submit(question, { signal }),
+    handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string; context?: object } = {}) {
       checkDelivery(options);
       return enqueue(async (hold) => {
-        const { message, ...delivery } = options;
+        const { message, context, ...delivery } = options;
         const question = await requestMessage(request, message);
         if (question instanceof Response) return question;
         return deliver(
-          (signal, progress) => run(question, signal, { progress }),
+          (signal, progress) => run(question, signal, { progress, context }),
           {
             ...delivery,
             stream: delivery.stream ?? acceptsEvents(request),
