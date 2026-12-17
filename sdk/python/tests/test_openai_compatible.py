@@ -17,6 +17,18 @@ def reply(message, reason="tool_calls"):
     }, None
 
 
+class TransportTest(unittest.IsolatedAsyncioTestCase):
+    async def test_fractional_retry_delay(self):
+        from unittest.mock import AsyncMock, Mock
+        from agent_inside.providers import _post
+
+        response = Mock(status_code=429, headers={"retry-after": "0.25"})
+        response.json.return_value = {}
+        with patch.dict("sys.modules", httpx=Mock()):
+            _, _, delay = await _post("https://example.org", "test", {}, AsyncMock(post=AsyncMock(return_value=response)))
+        self.assertEqual(delay, 250)
+
+
 class CompatibleTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.provider = openai_compatible(base_url="https://example.org/v1/", api_key="test",

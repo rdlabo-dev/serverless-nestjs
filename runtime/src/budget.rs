@@ -2,7 +2,8 @@
 // and hold identity. An absent price never silently releases the USD budget.
 use super::{
     Turn,
-    usage::{MAX, decimal},
+    billing::{balance, decimal, within},
+    limits::{self, MAX},
 };
 use bigdecimal::BigDecimal;
 use serde::{Deserialize, Serialize};
@@ -44,18 +45,8 @@ struct Transaction {
     pending: Option<Value>,
 }
 
-// Accept persisted non-negative decimals only. A snapshot cannot supply
-// arbitrary exponents or materialize an unbounded integer.
-fn amount(value: &str) -> Result<BigDecimal, &'static str> {
-    if value.len() > 700 || !value.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
-        return Err("invalid balance");
-    }
-    value.parse().map_err(|_| "invalid balance")
-}
 fn sum(a: u64, b: u64) -> Result<u64, &'static str> {
-    a.checked_add(b)
-        .filter(|n| *n <= MAX)
-        .ok_or("invalid token balance")
+    limits::sum(Some(a), Some(b)).ok_or("invalid token balance")
 }
 
 impl Turn {
@@ -76,7 +67,7 @@ impl Turn {
             unknown_tokens: false,
             holds: BTreeMap::new(),
         });
-        let mut usd = amount(&row.usd)?;
+        let mut usd = balance(&row.usd, 700)?;
         if let Some(p) = policy {
             let cap = decimal(&p.cost_limit).ok_or("invalid cost limit")?;
             let cost = decimal(&p.reserve_cost)
@@ -92,13 +83,16 @@ impl Turn {
             let mut tokens = sum(0, row.tokens)?;
             for hold in row.holds.values() {
                 tokens = sum(tokens, hold.tokens)?;
-                usd += amount(&hold.usd)?;
+                usd += balance(&hold.usd, 700)?;
             }
-            let remaining = p.token_limit.saturating_sub(tokens);
-            let granted = !row.unpriced
-                && !row.unknown_tokens
-                && p.reserve_tokens <= remaining
-                && &usd + &cost <= cap;
+            let grant = limits::grant(
+                p.token_limit,
+                tokens,
+                p.reserve_tokens,
+                false,
+                row.unknown_tokens,
+            );
+            let granted = grant > 0 && within(&(&usd + &cost), &cap, row.unpriced);
             if granted {
                 row.holds.insert(
                     id,

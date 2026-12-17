@@ -16,14 +16,24 @@ typed tools with your own provider.
 The [Workers](../eval/turn/direct.mjs) and [Python](../sdk/python/agent_inside/__init__.py)
 bindings exchange typed receipts with Rust. Both npm paths use the
 [command driver](src/driver.rs) with the same [engine](src/engine.rs).
-Each turn has its own Wasm instance. Only numeric facts and signature IDs
-cross the boundary. JS retains callback receivers, provider IDs, native
-values and cancellation signals.
+Each turn has its own Wasm instance. JS retains callback receivers, provider
+IDs, native values and cancellation signals. Page projections use local
+signature IDs. The browser history entry stays independent of Wasm.
+
+Synchronous calculations share a separate instance. The binding passes
+counts, decimal prices, balances and machine-readable provider signals.
+Rust applies the same cache pricing, budget and retry rules as the native
+binding. Keep monetary values as decimal strings through settlement.
+Never pass credentials, provider messages or account identifiers to the
+calculation buffer.
 
 Run `sh runtime/npm.sh` from the repository root with Rust 1.100.1,
 rustfmt and the wasm32-unknown-unknown target. Commit the generated ABI
-and Wasm together. The same command with `--check` runs the Rust driver
-tests and checks both files. The ordinary npm build embeds the module for
+and Wasm together. The producer build uses the locked Cargo dependencies
+for exact decimal arithmetic. The npm compiler wrapper normalizes crate
+metadata and registry paths so macOS and Linux produce identical bytes.
+The same command with `--check` runs the Rust driver tests and checks both
+files. The ordinary npm build embeds the module for
 Node and browsers. Workers use the workerd export condition and a Wasm
 module loader. Consumers need no Rust installation or runtime downloads.
 

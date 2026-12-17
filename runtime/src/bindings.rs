@@ -53,7 +53,7 @@ impl Turn {
                     if provider || classified {
                         let tokens = raw["tokens"]
                             .as_u64()
-                            .filter(|n| *n <= super::usage::MAX - self.usage.known_tokens);
+                            .filter(|n| *n <= super::limits::MAX - self.usage.known_tokens);
                         self.usage.record(stage, tokens, &raw["charge"])?;
                     }
                 }
@@ -122,6 +122,10 @@ impl Turn {
     }
     fn finish(&mut self, cancelled: bool) -> String {
         self.interrupt(cancelled)
+    }
+    #[staticmethod]
+    fn retry_after(seconds: &str) -> Option<u64> {
+        super::signals::retry_ms(seconds)
     }
     #[staticmethod]
     fn failure_reason(data: &str) -> Option<String> {

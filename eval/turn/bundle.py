@@ -34,7 +34,7 @@ def assemble():
         "README.md": root / "eval/turn/BUNDLE.md",
         "lib/" + native: runtime / "target/native/release" / native,
     }
-    for name in ["runtime/Cargo.toml", "runtime/Cargo.lock", "sdk/python/pyproject.toml",
+    for name in ["runtime/Cargo.toml", "runtime/Cargo.lock", "runtime/npm.rs", "sdk/python/pyproject.toml",
                  "sdk/python/LICENSE", "sdk/python/README.md", "sdk/python/agent_inside/__init__.py",
                  "sdk/python/agent_inside/providers.py", "test/native/turn.h", "test/native/module.modulemap",
                  "test/native/main.rs", "test/native/main.swift", "test/native/Replay.kt",

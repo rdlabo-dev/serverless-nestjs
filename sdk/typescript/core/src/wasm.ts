@@ -14,3 +14,17 @@ function intern() {
     return ids.get(signature)!;
   };
 }
+
+// Only synchronous, stateless calculations share this instance. Stateful
+// turns and page projections always get their own instance and signature IDs.
+let shared: Runtime | undefined;
+const encoder = new TextEncoder();
+export function policy(input?: string) {
+  const core = shared ??= runtime().core;
+  if (input !== undefined) {
+    const bytes = encoder.encode(input);
+    const offset = core.buffer(bytes.length);
+    new Uint8Array(core.memory.buffer, offset, bytes.length).set(bytes);
+  }
+  return core;
+}

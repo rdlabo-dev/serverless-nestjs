@@ -57,7 +57,23 @@ export enum Draft {
   Accept,
   Stop,
 }
+export enum Reservation {
+  Granted,
+  Limit,
+  Busy,
+}
 export interface Runtime {
+  readonly memory: WebAssembly.Memory;
+  buffer(size: number): number;
+  measure(): number;
+  failure_index(status: number): number;
+  retry_after(): number;
+  complete_tokens(known: number, missing: boolean): number;
+  token_sum(total: number, next: number): number;
+  token_grant(limit: number, used: number, requested: number, partial: boolean, unknown: boolean): number;
+  token_stop(known: number, limit: number, reserved: boolean): 0 | 1;
+  settle_tokens(known: number, reserved: number, unknown: boolean): number;
+  reservation_status(used: number, held: number, requested: number, limit: number, background: boolean): Reservation;
   current_permission(id: number): void;
   granted_scope(id: number): void;
   active_scope(id: number): void;
@@ -114,6 +130,9 @@ export interface Runtime {
   retry_question(): 0 | 1;
   repeated(key: number): 0 | 1;
   evidence(): 0 | 1;
+  visible_page(key: number, restarted: boolean, cursor: boolean): 0 | 1;
+  output_bytes(): number;
+  output_remaining(remaining: number, bytes: number): number;
   compact_output(bytes: number): 0 | 1;
   retain_field(boolean: boolean, number: boolean, text: boolean, utf16: number): 0 | 1;
   keep_summary(original: number, summary: number, fields: number): 0 | 1;

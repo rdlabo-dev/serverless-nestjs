@@ -1,3 +1,5 @@
+import { Reservation } from '../loop/abi.js';
+import { policy } from '../wasm.js';
 import { mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
 import type { ReservationOptions } from './budget.js';
 
@@ -54,11 +56,11 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
             row.reservations = row.reservations.filter((r) => r.createdAt === undefined || r.expiresAt > now);
           }
         }
-        if (row.tokens >= limit) return { status: 'limit' } as const;
         const held = row.reservations.reduce((sum, r) => sum + (r.expiresAt > now ? r.tokens : 0), 0);
         // Foreground turns can use the final token. Background work must leave headroom.
-        if (row.tokens + held + (priority === 'background' ? tokens : 0) >= limit)
-          return { status: 'busy' } as const;
+        const status = policy().reservation_status(row.tokens, held, tokens, limit, priority === 'background');
+        if (status === Reservation.Limit) return { status: 'limit' } as const;
+        if (status === Reservation.Busy) return { status: 'busy' } as const;
         const id: string = crypto.randomUUID();
         const expiresAt = now + holdTtlMs;
         if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Invalid reservation expiry');
@@ -74,7 +76,7 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
         const index = row.reservations.findIndex((r) => r.id === id);
         if (index >= 0) row.reservations.splice(index, 1);
         else if (!late || !(await late.take(id))) return undefined;
-        row.tokens = quantity(quantity(row.tokens) + actual);
+        row.tokens = quantity(policy().token_sum(quantity(row.tokens), actual));
         if (delta && row.outcomes !== undefined) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
         return { usedTokens: row.tokens };
       });

@@ -1,9 +1,17 @@
 // A Wasm instance is private to one invocation. The host retains JS values,
 // passing only facts and interned signature IDs across this boundary.
+#[cfg(target_arch = "wasm32")]
+#[path = "src/billing.rs"]
+mod billing;
 #[path = "src/engine.rs"]
 mod engine;
 #[path = "src/grant.rs"]
 mod grant;
+#[path = "src/limits.rs"]
+mod limits;
+#[cfg(target_arch = "wasm32")]
+#[path = "src/meter.rs"]
+mod meter;
 #[path = "src/signals.rs"]
 mod signals;
 #[path = "src/tiers.rs"]
@@ -28,6 +36,11 @@ macro_rules! binding {
             $(println!("  {},",stringify!($variant));)*
             println!("}}");)*
             println!("export interface Runtime {{");
+            println!("  readonly memory: WebAssembly.Memory;");
+            println!("  buffer(size: number): number;");
+            println!("  measure(): number;");
+            println!("  failure_index(status: number): number;");
+            println!("  retry_after(): number;");
             $(let params:&[(&str,&str)] = &[$((stringify!($param),stringify!($ty))),*];
             println!("  {}({}): {};",stringify!($func),
                 params.iter().map(|(k,v)|format!("{}: {}",k,if *v=="bool" {"boolean"} else {"number"})).collect::<Vec<_>>().join(", "),
@@ -49,6 +62,13 @@ binding! {
     enum Reason {None,Multiple,Unavailable,Invalid}
     enum Outcome {Accept,Retry,Arguments,Lookup,Clarify,Blocked,Unavailable,Exhausted}
     enum Draft {Generate,Parse,Review,Accept,Stop}
+    enum Reservation {Granted,Limit,Busy}
+    fn complete_tokens(known: f64, missing: bool) -> f64;
+    fn token_sum(total: f64, next: f64) -> f64;
+    fn token_grant(limit: f64, used: f64, requested: f64, partial: bool, unknown: bool) -> f64;
+    fn token_stop(known: f64, limit: f64, reserved: bool) -> bool;
+    fn settle_tokens(known: f64, reserved: f64, unknown: bool) -> f64;
+    fn reservation_status(used: f64, held: f64, requested: f64, limit: f64, background: bool) -> Reservation;
     fn current_permission(id: u32) -> ();
     fn granted_scope(id: u32) -> ();
     fn active_scope(id: u32) -> ();
@@ -105,6 +125,9 @@ binding! {
     fn retry_question() -> bool;
     fn repeated(key: u32) -> bool;
     fn evidence() -> bool;
+    fn visible_page(key:u32, restarted:bool, cursor:bool) -> bool;
+    fn output_bytes() -> f64;
+    fn output_remaining(remaining:f64, bytes:f64) -> f64;
     fn compact_output(bytes: usize) -> bool;
     fn retain_field(boolean: bool, number: bool, text: bool, utf16: usize) -> bool;
     fn keep_summary(original: usize, summary: usize, fields: usize) -> bool;

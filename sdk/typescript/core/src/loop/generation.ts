@@ -99,7 +99,7 @@ export function generationGate(steps: number, canStart: () => boolean, signal?: 
         result = await infer();
         if (result.status !== 'unavailable') return result;
         const { reason, retryAfterMs } = result;
-        const delay = core.recover(replaySafe, policy.failures.findIndex(([name]) => name === reason),
+        const delay = core.recover(replaySafe, policy.failures.findIndex(name => name === reason),
           retryAfterMs != null, typeof retryAfterMs === 'number' ? retryAfterMs : NaN);
         if (delay === -2 || !allowed()) return result;
         if (delay === -1) {

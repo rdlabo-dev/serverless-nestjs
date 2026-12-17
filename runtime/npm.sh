@@ -5,7 +5,10 @@ mkdir -p target
 rustfmt --edition 2024 --check npm.rs
 rustc --edition=2024 --test npm.rs -o target/npm-tests
 target/npm-tests
-rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C strip=symbols -C link-arg=-zstack-size=32768 npm.rs -o target/turn.wasm
+RUSTC_WRAPPER="$PWD/npm-rustc.sh" \
+RUSTFLAGS="-C link-arg=-zstack-size=65536 -C opt-level=z -C panic=abort -C strip=symbols" \
+  cargo rustc --crate-type=cdylib --locked --release --target wasm32-unknown-unknown --example npm
+cp target/wasm32-unknown-unknown/release/examples/npm.wasm target/turn.wasm
 rustc --edition=2024 --cfg bindings npm.rs -o target/bindings
 target/bindings > target/abi.ts
 if [ "${1:-}" = --check ]; then

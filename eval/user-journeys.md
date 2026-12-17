@@ -136,6 +136,10 @@ changes which details can be shared. Do not count renamed cases as new coverage.
 - Count unnecessary prompts, model calls and elapsed time across all runs
   for one goal. Separate human wait from processing time. Count each charge
   once across retries and recovery. Keep unknown usage unknown.
+  For a throttled request with a fractional Retry-After of 0.25 seconds,
+  preserve 250 ms in both SDKs. Check the failure receipt without sleeping
+  or sending another request. Compare cached charges at the exact budget
+  boundary and keep superseded pages out of generation and review.
   When a reservation is refused after review, compare the final usage
   against provider receipts. Include rejected attempts, keep missing input
   or output counts unknown, and exclude approval data from usage.

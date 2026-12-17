@@ -8,7 +8,7 @@ import { managedTools } from './managed-tools.js';
 import { sdkInference } from '../providers/ai-sdk/inference.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { turnLimits } from '../loop/generation.js';
-import { outputLimit } from '../context/outputs.js';
+import { outputLimit } from '../context/page-evidence.js';
 import { tokenAllowance, type TokenAllowance, type TokenGrant } from '../usage/budget.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
 import { repairs } from '../loop/repair.js';

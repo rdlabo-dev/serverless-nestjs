@@ -1,5 +1,6 @@
 import { settledUSD, usageSummary } from './cost.js';
-import { amount, exceeds } from './decimal.js';
+import { policy } from '../wasm.js';
+import { amount, within } from './decimal.js';
 import type { TokenBudget } from '../transport/wire.js';
 export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import { checkLimitPlacement } from './invocation.js';
@@ -75,9 +76,10 @@ export interface TokenGrant {
   settle(usage: TurnUsage): Promise<void | TokenBudget>;
 }
 
-function balance(limitTokens: number, usedTokens: number): TokenBudget {
+function balance(limitTokens: number, usedTokens: number, incomplete = false): TokenBudget {
   if (!Number.isSafeInteger(usedTokens) || usedTokens < 0) throw new RangeError('Invalid usedTokens');
-  return { limitTokens, usedTokens, remainingTokens: Math.max(0, limitTokens - usedTokens) };
+  const remainingTokens = policy().token_grant(limitTokens, usedTokens, limitTokens, true, incomplete);
+  return { limitTokens, usedTokens, remainingTokens };
 }
 
 interface HoldOptions {
@@ -203,13 +205,14 @@ function createBudget(
       const key = accountKey();
       const id = crypto.randomUUID();
       const grant = await account(key, (row, createdAt) => {
-        if (limitTokens !== undefined && row.incompleteTokens) return 0;
         const holds = Object.values(row.holds);
-        const pendingTokens = holds.reduce((sum, hold) => sum + hold.tokens, row.tokens);
-        const remaining = limitTokens === undefined ? Infinity : limitTokens - pendingTokens;
-        const tokens = Math.min(requested, maxTurnTokens, partial ? remaining : Infinity);
-        if (tokens <= 0 || tokens > remaining) return 0;
-        if (monthlyUSD !== undefined && (row.unpriced > 0 || exceeds(monthlyUSD, [row.usd, reserveUSD, ...holds.map(h => h.usd)]))) return 0;
+        const pending = holds.reduce((sum, hold) => sum + hold.tokens, row.tokens);
+        const tokens = policy().token_grant(limitTokens ?? Number.MAX_SAFE_INTEGER,
+          limitTokens === undefined ? 0 : pending, Math.min(requested, maxTurnTokens), partial,
+          limitTokens !== undefined && !!row.incompleteTokens);
+        if (!tokens) return 0;
+        if (monthlyUSD !== undefined && !within(monthlyUSD, row.unpriced > 0,
+          [row.usd, reserveUSD, ...holds.map(h => h.usd)])) return 0;
         row.holds[id] = { tokens, usd: reserveUSD, createdAt, expiresAt: createdAt + holdTtlMs };
         return { grantedTokens: tokens };
       });
@@ -231,18 +234,16 @@ function createBudget(
           const delta = turnOutcomes(usage);
           if (Object.keys(delta).length) row.outcomes = mergeOutcomes(row.outcomes ?? {}, delta);
           const { knownTokens, totalTokens, cost } = usageSummary(usage);
-          if (!Number.isSafeInteger(row.tokens + knownTokens)) throw new RangeError('Invalid token balance');
-          row.tokens += knownTokens;
+          const settledTokens = policy().token_sum(row.tokens, knownTokens);
+          if (Number.isNaN(settledTokens)) throw new RangeError('Invalid token balance');
+          row.tokens = settledTokens;
           if (totalTokens === null) row.incompleteTokens = true;
           const updated = amount([[row.usd, 1], [settledUSD(usage), 1]]);
           if (!Number.isFinite(Number(updated))) throw new RangeError('Invalid cost');
           if (cost === null) row.unpriced++;
           row.usd = updated;
           delete row.holds[id];
-          if (limitTokens !== undefined) {
-            const settled = balance(limitTokens, row.tokens);
-            return row.incompleteTokens ? { ...settled, remainingTokens: 0 } : settled;
-          }
+          if (limitTokens !== undefined) return balance(limitTokens, row.tokens, row.incompleteTokens);
         });
       }
       let pending: ReturnType<typeof commit> | undefined;
@@ -321,7 +322,7 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
       const commit = async (usage: TurnUsage) => {
         // Numeric-only stores cannot record an unknown total. Preserve the reservation.
         const { knownTokens, totalTokens } = usageSummary(usage);
-        const billed = totalTokens ?? Math.max(tokens, knownTokens);
+        const billed = policy().settle_tokens(knownTokens, tokens, totalTokens === null);
         const result = hold.outcomes
           ? await store.settle(scope, period, hold.id, billed, turnOutcomes(usage))
           : await store.settle(scope, period, hold.id, billed);

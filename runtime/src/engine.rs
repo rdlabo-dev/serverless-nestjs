@@ -240,6 +240,29 @@ pub fn reviewed(accepted: bool, index: usize, count: usize) -> Reviewed {
 
 // The host measures its own wire representation. Only sizes and JSON types
 // cross the npm boundary, keeping projected values and key order local.
+pub const OUTPUT_BYTES: u64 = 16384;
+
+// Both projections visit the newest evidence first. A restart invalidates
+// older pages of this query, never an unrelated result or the journal.
+pub fn visible_page<T: PartialEq>(
+    replaced: &mut Vec<T>,
+    key: T,
+    restarted: bool,
+    cursor: bool,
+) -> bool {
+    if replaced.contains(&key) {
+        return false;
+    }
+    if restarted && cursor {
+        replaced.push(key);
+    }
+    true
+}
+
+pub fn output_remaining(remaining: u64, bytes: u64) -> Option<u64> {
+    remaining.checked_sub(bytes)
+}
+
 pub fn compact_output(bytes: usize) -> bool {
     bytes >= 192
 }

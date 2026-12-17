@@ -1,3 +1,4 @@
+import { policy as runtimePolicy } from '../wasm.js';
 import type { ModelUsage } from './contract.js';
 import policy from '../loop/policy.js';
 import { tokenCount, reportedCost } from '../usage/cost.js';
@@ -15,19 +16,17 @@ export function providerFailure(error: unknown) {
   const status = outer.statusCode ?? outer.status;
   const detail = object(outer.error ?? object(outer.data).error);
   const code = detail.code ?? outer.code;
-  const reason = policy.failures.find(([, statuses, codes]) =>
-    statuses.some(value => value === status) || codes.some(value => value === code),
-  )?.[0];
+  const index = runtimePolicy(typeof code === 'string' ? code : '').failure_index(typeof status === 'number' ? status : NaN);
+  const reason = policy.failures[index];
   if (!reason && !(typeof status === 'number' && status >= 400) && status !== 'failed' && status !== 'incomplete') return;
   const headers = outer.responseHeaders ?? outer.headers;
   const delay = headers instanceof Headers ? headers.get('retry-after') : object(headers)['retry-after'];
-  const seconds = typeof delay === 'string' && delay.trim() ? Number(delay) : NaN;
-  const retryAfterMs = Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : undefined;
+  const retryAfterMs = typeof delay === 'string' ? runtimePolicy(delay).retry_after() : NaN;
   return {
     status: 'unavailable' as const,
     ...failureUsage(error),
     reason,
-    ...(retryAfterMs !== undefined && Number.isSafeInteger(retryAfterMs) && { retryAfterMs }),
+    ...(!Number.isNaN(retryAfterMs) && { retryAfterMs }),
   };
 }
 export function cachedTokens(usage: Record<string, unknown>) {

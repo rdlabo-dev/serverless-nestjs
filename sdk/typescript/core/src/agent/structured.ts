@@ -15,7 +15,7 @@ import {
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { turnLimits } from '../loop/generation.js';
-import { outputLimit } from '../context/outputs.js';
+import { outputLimit } from '../context/page-evidence.js';
 import type { ThreadProgress } from '../conversation/events.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';

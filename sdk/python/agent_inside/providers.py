@@ -2,7 +2,7 @@
 import json
 from urllib.parse import urlsplit
 
-from . import Metered, ProviderFailure, _wire
+from . import Metered, ProviderFailure, Turn, _wire
 
 
 def _count(value):
@@ -77,7 +77,7 @@ async def _post(url, api_key, payload, client=None):
     except ValueError:
         body = None
     delay = response.headers.get("retry-after", "")
-    retry = int(delay) * 1000 if delay.isascii() and delay.isdigit() and len(delay) < 10 else None
+    retry = Turn.retry_after(delay)
     return response.status_code, body, retry
 
 
