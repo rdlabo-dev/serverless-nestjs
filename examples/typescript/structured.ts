@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { tool } from '@agent-inside/core';
-import { createStructuredAgent } from '@agent-inside/core/structured';
+import { createAgent, tool } from '@agent-inside/core';
 import type { DecisionProvider, StructuredTransport } from '@agent-inside/core/provider';
 
 export function stockAssistant(
@@ -16,12 +15,14 @@ export function stockAssistant(
     execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
   });
 
-  return createStructuredAgent({
+  return createAgent({
     models,
-    provider: { jev, transport },
+    model: { jev, transport },
     tools: { lookup },
     instructions: 'Check inventory using the requested SKU. Report the exact count.',
-    unavailable: () => ({ message: 'Inventory is offline.' }),
-    exhausted: () => ({ message: 'Which SKU should I check?' }),
+    replies: {
+      unavailable: () => ({ message: 'Inventory is offline.' }),
+      exhausted: () => ({ message: 'Which SKU should I check?' }),
+    },
   });
 }

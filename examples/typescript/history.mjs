@@ -1,7 +1,8 @@
 // Two independent storage choices for the same stock question.
 import assert from 'node:assert/strict';
 import { messageHistory } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import { tools } from './support/inventory.mjs';
 import { localProvider } from './support/local-provider.mjs';
@@ -11,7 +12,7 @@ const history = messageHistory([
   { id: 'q', role: 'user', content: 'red' },
   { id: 'a', role: 'assistant', content: 'red: 11 bottles' },
 ]);
-const agent = createAgent({ provider: localProvider, tools, storage: { conversations: history.conversations } });
+const agent = createAgent({ model: aiSdk(localProvider), tools, storage: { conversations: history.conversations } });
 const current = await agent.run('red', { threadId: history.threadId, scope: ['demo-shop', 'staff'] });
 assert.equal(current.text, 'red: 12 bottles');
 console.log('Fresh lookup', current.text);

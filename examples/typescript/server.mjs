@@ -1,5 +1,6 @@
 import { lookup } from './support/inventory.mjs';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 
 // Define once. No user, credentials or inventory instance is captured.
@@ -7,7 +8,7 @@ const stock = tool(lookup);
 
 // Call once at server initialization.
 export function inventoryAgent(provider, storage) {
-  return createAgent({ provider, tools: { stock }, storage });
+  return createAgent({ model: typeof provider === 'function' || 'transport' in provider ? provider : aiSdk(provider), tools: { stock }, storage });
 }
 
 // Snapshot the server's own settings before awaiting the body, including non-enumerable ceilings.

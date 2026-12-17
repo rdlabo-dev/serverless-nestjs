@@ -50,7 +50,8 @@ with a common configuration. At request time, authenticate the user and
 resolve their permissions before passing a private context to `run`.
 
 ```ts
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-inside/core';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
@@ -65,7 +66,7 @@ const stock = tool({
 
 // Server startup
 declare const key: string, storage: AgentStorage;
-const agent = createAgent({ provider: openRouter(key), tools: { stock }, storage });
+const agent = createAgent({ model: aiSdk(openRouter(key)), tools: { stock }, storage });
 
 // Called for each authenticated POST
 type Session = { canReadStock: boolean; tenantId: string; userId: string; threadId?: string };
@@ -250,16 +251,16 @@ already provide authentication, use `createReplyDecoder` with the existing HTTP 
 
 ## Return an HTTP response
 
-For a typed terminal tool, use the same `createStructuredAgent`, `ask` and
-`handle` API. Import from `@agent-inside/core/structured` to omit the AI SDK
-entirely. Use
-`provider: { jev, transport }` or [workersProvider](providers/cloudflare.md#direct-binding)
-for structured replies.
+For a standard conversation, `agent.handle(request, { context })` negotiates
+JSON or SSE. Supply the same trusted scope or principal as for `run`. Use
+`run` and an explicit output projection for typed data.
+
+For custom reply choices and delivery hooks, use a direct model and `replies`.
 
 ```ts
-import { createStructuredAgent } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core';
 
-const assistant = createStructuredAgent<{ message: string }>({ provider, models, tools, instructions });
+const assistant = createAgent({ model: provider, models, tools, instructions, replies: {} });
 return assistant.handle(request, {
   stream: true,
   defer: (work) => ctx.waitUntil(work),

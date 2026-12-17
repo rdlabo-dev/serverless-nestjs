@@ -54,6 +54,8 @@ Public
 - Provider
 - Rates
 - ReadAgent
+- RequestAgent
+- RequestContext
 - ResponseMetadata
 - ReviewMode
 - RunEvent
@@ -70,6 +72,7 @@ Public
 - ToolContext
 - ToolKind
 - ToolOperation
+- ToolPolicies
 - ToolPolicy
 - ToolPreview
 - ToolRegistration
@@ -201,7 +204,6 @@ Public
 - ReadTool
 - ReplyTool
 - RequestPlan
-- StructuredAgent
 - StructuredPreset
 - StructuredProvider
 - StructuredResult
@@ -217,7 +219,6 @@ Public
 - ToolDeclaration
 - ToolDefinition
 - createReservationStore
-- createStructuredAgent
 - encryptedConversation
 - fromEvidence
 - localizedConstraints
@@ -249,22 +250,14 @@ Public
 
 Public
 
-- AgentOptions
 - AgentTools
+- AiSdkConnection
 - AiSdkModel
-- AuthenticatedAgentOptions
 - GenerationUsage
 - ModelProvider
-- Provider
-- RequestAgent
-- RequestAgentOptions
-- RequestContext
-- ToolPolicies
 - aiSdk
 - aiSdkDecisions
 - aiSdkUsage
-- createAgent
-- createAgentHandler
 
 ## @agent-inside/core/openrouter
 
@@ -655,8 +648,14 @@ type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & Ex
     [K in keyof O as K extends 'limits' | 'execution' | ('model' extends keyof O ? 'models' : never) ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : K extends 'models' ? Provider['models'] : ExecutionConfig>;
 };
 export interface AgentFactory<Options, Scoped> {
-    <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
-    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(options: ProtectedOptions<Scoped, T, P> & {
+    <const O extends Options | Scoped>(options: {
+        request?: never;
+        replies?: never;
+    } & Registration<O, Options>): AgentOf<O>;
+    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(options: {
+        request?: never;
+        replies?: never;
+    } & ProtectedOptions<Scoped, T, P> & {
         execution?: E;
     } & Registration<O, Options>): AuthenticatedAgent<P, E>;
 }
@@ -854,7 +853,6 @@ import { type Memory, type CompactionOptions, type Checkpoint } from '../context
 import { type ReadTool } from '../tools/terminal.js';
 import type { TextReply } from '../tools/replies.js';
 import { type Delivery, type Progress } from '../transport/delivery.js';
-import type { Tier } from '../routing/route-model.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 type Context = Observer & {
     progress?: Progress;
@@ -899,12 +897,6 @@ export interface StructuredAgent<Reply extends object> extends ThreadAccess<Repl
         context?: object;
     }): Promise<Response>;
 }
-type PresetPlan<P> = Omit<P, 'provider' | 'models'> & {
-    provider: StructuredPreset;
-    models?: Partial<Record<Tier, string>>;
-};
-export declare function createStructuredAgent(plan: TextPlan | PresetPlan<TextPlan>): StructuredAgent<TextReply>;
-export declare function createStructuredAgent<Reply extends object>(plan: ResponsePlan<Reply> | PresetPlan<ResponsePlan<Reply>>): StructuredAgent<Reply>;
 export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & {
     message: string;
 };
@@ -1177,12 +1169,9 @@ export type RequestTurn<T> = Result<{
 // ai-sdk.d.ts
 export { aiSdkUsage, type GenerationUsage, } from './providers/ai-sdk/messages.js';
 export type { AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
-export type { RequestContext, ToolPolicies } from './request/options.js';
 export { aiSdkDecisions } from './providers/ai-sdk/decisions.js';
-export { aiSdk, type AiSdkModel, createAgent, type AgentOptions, type AuthenticatedAgentOptions, type Provider } from './providers/ai-sdk/agent.js';
+export { aiSdk, type AiSdkModel, type AiSdkConnection } from './providers/ai-sdk/agent.js';
 export type { ModelProvider } from './providers/ai-sdk/managed.js';
-export { createAgentHandler, type RequestAgentOptions } from './request/register.js';
-export type { RequestAgent } from './request/handler.js';
 
 // client.d.ts
 import { type AgentInput } from './agent/input.js';
@@ -1738,8 +1727,8 @@ export declare function memorySchemas({ maxIdLength, maxTextLength }: {
     }, z.core.$strip>;
 };
 export declare const clarification: z.ZodEnum<{
-    yes_no: "yes_no";
     none: "none";
+    yes_no: "yes_no";
 }>;
 export declare const readTurn: z.ZodNumber;
 export declare function choiceSelections<const F extends z.ZodRawShape>(fields: F, limits: {
@@ -1762,8 +1751,8 @@ export declare function screenStep({ maxLength, maxFields, maxValueLength }?: {
     }, z.core.$strip>>;
     replyOptions: z.ZodOptional<z.ZodArray<z.ZodString>>;
     clarification: z.ZodOptional<z.ZodEnum<{
-        yes_no: "yes_no";
         none: "none";
+        yes_no: "yes_no";
     }>>;
     action: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strip>;
@@ -2018,6 +2007,8 @@ export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/conf
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/event-types.js';
+export type { RequestContext, ToolPolicies } from './request/options.js';
+export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
@@ -2115,25 +2106,15 @@ export declare function openAICompatible<const Id extends string>(options: {
 
 // providers/ai-sdk/agent.d.ts
 import type { LanguageModel } from 'ai';
-import { connectModel, type AdapterModel, type Preset, type Config, type ProtectedOptions } from '../../agent/create.js';
-import { type AssistantOptions, type ModelProvider, type AssistantProvider, type PresetProvider, type ManagedOptions } from './managed.js';
-import { type DirectAssistantOptions } from '../../agent/direct.js';
-import type { AgentOperation } from '../../tools/registry.js';
+import { connectModel, type AdapterModel, type AdapterSettings } from '../../agent/create.js';
+import { type ModelProvider, type AssistantProvider, type PresetProvider, type ManagedOptions } from './managed.js';
 import type { ManagedEntry } from './registry.js';
-export type Provider = Extract<NonNullable<AssistantOptions['provider']>, {
-    models: object;
-}> | DirectAssistantOptions['provider'];
-export type AgentOptions<C extends object = object, N extends string = string> = Config<AssistantOptions, C, N, ManagedEntry<C>> | Config<DirectAssistantOptions | (Preset & {
-    provider: Provider;
-}), C, N>;
-export type AuthenticatedAgentOptions<T extends Record<string, AgentOperation<never, true>>, P> = ProtectedOptions<AgentOptions<never>, T, P>;
-export declare const createAgent: import("../../agent/create.js").AgentFactory<AgentOptions<object, string>, AgentOptions<never, string>>;
 type Tiers = PresetProvider['models'];
 type ConnectionSettings = Pick<ManagedOptions, 'contextBytes' | 'recall'>;
 export interface AiSdkModel extends ModelProvider, AdapterModel {
 }
 export interface AiSdkConnection extends AdapterModel {
-    readonly [connectModel]: (settings: import('../../agent/create.js').AdapterSettings) => unknown;
+    readonly [connectModel]: (settings: AdapterSettings) => unknown;
 }
 declare module '../../agent/create.js' {
     interface ModelOptions<C extends object, N extends string> {
@@ -2143,7 +2124,7 @@ declare module '../../agent/create.js' {
             budget?: ManagedOptions['budget'];
             models?: never;
             reviewer?: never;
-        } & Omit<import('../../agent/create.js').AdapterSettings, 'tools' | 'budget'>, C, N, ManagedEntry<C>>;
+        } & Omit<AdapterSettings, 'tools' | 'budget'>, C, N, ManagedEntry<C>>;
     }
 }
 export declare function aiSdk(model: LanguageModel): AiSdkModel;
@@ -2214,20 +2195,6 @@ export interface ModelProvider {
     model?: never;
     transport?: never;
 }
-type Connection = {
-    provider: ModelProvider;
-    models?: never;
-} | {
-    provider: PresetProvider;
-    models?: Partial<Record<Tier, string>>;
-} | {
-    provider: AssistantProvider;
-    models: Record<Tier, string>;
-};
-export type ConnectedOptions = Connection & Omit<ManagedOptions, 'provider' | 'models' | 'jev'> & {
-    jev?: never;
-};
-export type AssistantOptions = ConnectedOptions | ManagedOptions;
 
 // providers/ai-sdk/media.d.ts
 import type { JevDecision } from '../contract.js';
@@ -2654,7 +2621,6 @@ import { type RequestAgent, type RequestConnection, type AuthorizedTurn } from '
 import type { ChatRead } from '../tools/rendering.js';
 import { type ReadRegistry } from './policies.js';
 import { type ConversationInput, type RequestSource } from './transcript.js';
-export type RequestAgentOptions<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & RequestConnection<I, R> & Screen<I, C, R, Facts, Scope, T, Fields, Q> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>;
 type Screen<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> & (Step extends R ? {
     reply?: ReadRegistry<C, R, T, Fields>['reply'];
 } : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
@@ -2673,13 +2639,9 @@ type Screen<I extends object, C extends object, R extends object, Facts extends 
     budget?: AuthorizedTurn<R, Facts, Scope>['budget'];
     presentation?(input: NoInfer<I>, context: C | null): Record<string, ChatRead<object, R>> | undefined;
 };
-export declare function createAgentHandler<I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, {
-    transcript: object;
-}>): RequestAgent<I, R, Facts, C>;
-export declare function createAgentHandler<I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts, C>;
 type Preset = import('../agent/structured.js').StructuredPreset;
 type Connection = import('../agent/structured.js').StructuredProvider | undefined;
-type Registration<I extends object, C extends object, R extends object, F extends object, S, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+type Registration<I extends object, C extends object, R extends object, F extends object, S, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection, Source> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
     model: M;
     request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
         schema: {
@@ -2690,7 +2652,7 @@ type Registration<I extends object, C extends object, R extends object, F extend
                 data: I;
             };
         };
-    } & Screen<I, C, R, F, S, T, Fields, Q>;
+    } & Screen<I, C, R, F, S, T, Fields, Q> & Source;
 } & ([
     M
 ] extends [
@@ -2701,16 +2663,12 @@ type Registration<I extends object, C extends object, R extends object, F extend
     models: Preset['models'];
 });
 export interface RequestFactory {
-    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
-        request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
-            transcript: object;
-        }>;
-    }): RequestAgent<I, R, Facts, C>;
-    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
-        request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
-            transcript?: never;
-        }>;
-    }): RequestAgent<I, R, Facts, C>;
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+        transcript: object;
+    }>>): RequestAgent<I, R, Facts, C>;
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+        transcript?: never;
+    }>>): RequestAgent<I, R, Facts, C>;
 }
 
 // request/transcript.d.ts
@@ -2750,7 +2708,7 @@ export declare function createJevClassifier(decide: JevDecision, options?: {
 }): (question: string, hasPriorContext: boolean) => Promise<{
     metadata: Record<string, string | undefined>;
     tokens: number;
-    choice?: "routine" | "reasoning" | "advanced" | undefined;
+    choice?: "advanced" | "routine" | "reasoning" | undefined;
     confidence?: number | undefined;
 } | undefined>;
 
@@ -2793,8 +2751,7 @@ import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/sp
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export { createStructuredAgent } from './agent/response.js';
-export type { StructuredAgent, StructuredResult, RequestPlan } from './agent/response.js';
+export type { StructuredResult, RequestPlan } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export { type ToolDefinition, type ToolDeclaration, type ReadTool } from './tools/terminal.js';
 export { screenReply, localizedConstraints } from './tools/controls.js';
@@ -3358,7 +3315,7 @@ export declare function bindTools<T extends PortableTools>(tools: T, options?: B
 export declare function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
 declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
     name: string;
-    kind: "proposal" | "read" | "action";
+    kind: "action" | "proposal" | "read";
     title: string | undefined;
     description: string;
     parameters: object;

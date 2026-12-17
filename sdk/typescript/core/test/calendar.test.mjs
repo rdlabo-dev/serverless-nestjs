@@ -1,9 +1,10 @@
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgentHandler } from '../dist/request/register.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
@@ -92,7 +93,7 @@ test('an approved date cannot drift across midnight', async (t) => {
     },
   });
   const agent = createAgent({
-    provider: actionSdk([], { date: 'tomorrow' }),
+    model: aiSdk(actionSdk([], { date: 'tomorrow' })),
     tools: { reserve },
     timeZone: 'Asia/Tokyo',
     execution: { interrupts: true, version: 'v1', ttlMs: 172800000 },

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { reviewQuestion } from '../../sdk/typescript/core/dist/loop/repair.js';
@@ -135,7 +136,7 @@ async function run(scenario, workers, direct) {
       totalTokens: usage.totalTokens, cost: usage.cost, finishReason: errorCode ?? 'completed', text: text ?? null,
     };
   }
-  const turn = await createAgent({ provider, tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
+  const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
   checkEvidence();
   assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
   assert.deepEqual(calls, scenario.calls);

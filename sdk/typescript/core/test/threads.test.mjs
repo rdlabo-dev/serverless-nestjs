@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStructuredAgent, ReplyTool, StructuredThreadError } from '@agent-inside/core/structured';
+import { createStructuredAgent } from '../dist/agent/response.js';
+import { ReplyTool, StructuredThreadError } from '@agent-inside/core/structured';
 import { createStructuredAssistant } from '../dist/agent/structured.js';
 import { defineAction, defineProposal, defineRead } from '../dist/tools/terminal.js';
 import { transcriptFormat } from '@agent-inside/core/context';
@@ -417,7 +418,7 @@ test('thread HTTP observes lock release failures after a successful write', asyn
 });
 
 test('custom admission denials share the same code across turn and observer without rewriting HTTP', async () => {
-  const { createAgent } = await import('@agent-inside/core/ai-sdk');
+  const { createAgent } = await import('./runtime-fixture.mjs');
   for (const [status, code] of [
     [403, 'forbidden'],
     [429, 'budget_exceeded'],

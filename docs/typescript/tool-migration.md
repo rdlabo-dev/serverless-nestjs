@@ -39,9 +39,7 @@ deprecation period, compatibility adapter or intermediate package release.
 
 Import `tool`, `ToolKind`, `createToolCatalog`, permissions and shared types
 from `@agent-inside/core`. Keep `bindTools`, `guardReads` and `previewOf` in
-`@agent-inside/core/tools`. Import `createStructuredAgent` from
-`@agent-inside/core/structured` and its shared budget, event, thread and
-usage types from the root. Handle `null` when the provider omits token counts.
+`@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
 Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
 Upgrade Auth and Core together. Auth uses the same Rust permission checks.
@@ -108,7 +106,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | Previous API or pattern | Migration |
 | --- | --- |
 | AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core`. Do not spread an SDK object into the definition. |
-| `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createStructuredAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
+| `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
 | `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
 | Implicit kind or handler-free write | Specify `kind: 'read'`, `'action'` or `'proposal'`. Proposals have no handler and never execute. |
 | `ServerTool`, SDK `ToolExecutionOptions` | Infer the registered tool type. Use `ToolContext<Services>` for reads, policy and preview, and `ActionContext<Services>` for writes. |

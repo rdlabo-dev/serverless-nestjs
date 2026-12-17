@@ -71,7 +71,7 @@ once, apply shared input guards, then format the same reads for the screen.
 Keep screen-only tools such as `previousCount` in the screen map.
 
 ```ts
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
 import { createToolCatalog, formatReply, formatToolError } from '@agent-inside/core';
 import { guardReads } from '@agent-inside/core/tools';
 import { screenReply } from '@agent-inside/core/structured';
@@ -80,15 +80,18 @@ import { createMcpServer } from '@agent-inside/mcp';
 const shared = guardReads(shopGuard, createToolCatalog({
   inventory: { tool: inventory, permissions: ['inventory.read'] },
 }));
-const agent = createAgentHandler({
-  provider, schema, prepare,
+const agent = createAgent({
+  model: provider,
   tools: {
     inventory: formatReply(shared.inventory, value =>
       screenReply(typeof value === 'string' ? value : value.sku + ' has ' + value.count + ' bottles left.')),
     previousCount,
   },
-  policies: { previousCount: { enabled: ctx => !!ctx.previous } },
-  onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
+  request: {
+    schema, prepare,
+    policies: { previousCount: { enabled: ctx => !!ctx.previous } },
+    onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
+  },
 });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
 ```
@@ -153,8 +156,8 @@ with `resolveChoices`. Use `nextCalendarDay` from `@agent-inside/core/tools`
 for a civil day increment. The application determines opening days.
 
 Use `createAgent({ model, tools })` from the root entry for text and managed threads. For an
-app with its own authorized transcript, register `schema` and `prepare` on
-`createAgentHandler`. Core uses `screenReply` by default. Supply `reply` when your
+app with its own authorized transcript, pass `request: { schema, prepare, transcript }` to
+`createAgent`. Core uses `screenReply` by default. Supply `reply` when your
 response requires additional fields. This mode uses a structured
 provider. It accepts a typed request object, and the host owns authorization
 and history. Do not supply `auth`, server thread storage or durable execution
@@ -202,7 +205,7 @@ transport. The structured entry loads no AI SDK and needs no Workers binding.
 
 ```ts
 import { tool } from '@agent-inside/core';
-import { createStructuredAgent } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core';
 
 const lookup = tool({
   kind: 'read',
@@ -211,13 +214,14 @@ const lookup = tool({
   execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
 });
 
-const assistant = createStructuredAgent({
-  provider,
+const assistant = createAgent({
+  model: provider,
   models,
+  replies: {},
   tools: { lookup },
   instructions: 'Check inventory using the requested SKU and report the exact count.',
 });
-const { reply, usage } = await assistant.ask('How many bottles of R12 are left?');
+const { reply, usage } = await assistant.run('How many bottles of R12 are left?');
 ```
 
 The read supplies evidence for the structured reply. Keep application-specific

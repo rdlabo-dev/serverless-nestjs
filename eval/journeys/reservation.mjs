@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { createAgent as directAgent } from '@agent-inside/core';
-import { createAgent as sdkAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAuth } from '@agent-inside/auth';
 import { tool, createToolCatalog } from '@agent-inside/core';
 import { previewOf } from '@agent-inside/core/tools';
@@ -121,7 +121,6 @@ async function journey(row, live) {
   const controller = new AbortController();
   const tools = business(row, controller);
   const connection = live ?? { [channel === 'workers' ? 'model' : 'provider']: offline(id, channel) };
-  const createAgent = connection.model ? directAgent : sdkAgent;
   // Render only the authorized fields from the current booking view.
   const directory = () => Object.entries(row.bookings).map(([booking, record]) => {
     const [, month, day] = record.date.split('-');
@@ -135,7 +134,7 @@ async function journey(row, live) {
     return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
   const build = () => createAgent({
-    ...connection, tools, storage: { conversations }, execution: { interrupts: true, version: '1' },
+    model: connection.model ?? aiSdk(connection.provider), tools, storage: { conversations }, execution: { interrupts: true, version: '1' },
     auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }) }),
     instructions: view(),
     ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),

@@ -1,6 +1,7 @@
 // Opt-in paid evaluation. Supply a configured AI SDK model and synthetic inputs only.
 import assert from 'node:assert/strict';
-import { createAgent, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
@@ -24,7 +25,7 @@ export async function checkLabels(model, images, decide = aiSdkDecisions(model))
     },
   });
   const agent = createAgent({
-    provider, tools: { stock },
+    model: aiSdk(provider), tools: { stock },
     instructions: 'The images show one item. Call stock once. Return only the integer returned by stock.',
     limits: { maxSteps: 2, maxRetries: 0, maxOutputTokens: 128 },
   });

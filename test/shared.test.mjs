@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
@@ -72,7 +73,7 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
     },
   });
   const agent = createAgent({
-    provider: actionSdk(log),
+    model: aiSdk(actionSdk(log)),
     onEvent,
     tools,
     auth,
@@ -198,7 +199,7 @@ test('a tool outside the configured vocabulary fails at registration on both pat
   });
   assert.equal([tools, tools].map(bindTools).length, 2);
   assert.throws(() => bindTools(tools, { auth }), /Unknown permission/);
-  assert.throws(() => createAgent({ provider: actionSdk([]), tools, auth }), /Unknown permission/);
+  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools, auth }), /Unknown permission/);
   assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
 });
 

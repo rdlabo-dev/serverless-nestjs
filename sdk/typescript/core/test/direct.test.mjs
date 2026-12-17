@@ -473,7 +473,7 @@ test('one agent offers only enabled tools for each run and respects the manual l
 });
 
 test('structured turns hide disabled reads and proposals before classification and generation', async () => {
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   let open = false;
   const { provider, requests } = workers([['private_draft', { sku: 'red' }], answer, answer]);
   const agent = createStructuredAgent({ provider, tools: {

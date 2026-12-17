@@ -2,7 +2,7 @@ import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../../examples/typescript/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { tool } from '@agent-inside/core';

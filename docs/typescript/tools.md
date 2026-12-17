@@ -62,9 +62,9 @@ If the same tools expose different records, change the permission version in
 `scope` too. Authenticated agents partition history by the effective tool list.
 
 For a [custom screen](screen.md), pass
-the same host context to `prepare`. The standalone `createStructuredAgent`
-has no per-request service context. Use a boolean or a context-free predicate
-there. Availability is checked on each turn before classification and generation.
+the same host context to `prepare`. For a reply plan, supply the same
+`context` on each call to `run` or `handle`. Scope the history to the same
+authorized user. Availability is checked before classification and generation.
 
 ## Ask what would change
 
@@ -196,7 +196,7 @@ These are unpermissioned reads. Keep private history in chat and use
 Define shared operations with `tool` from `@agent-inside/core`. Import
 `bindTools` from `@agent-inside/core/tools` only when an adapter needs to
 invoke them directly. This helper entry point loads Zod.
-Use the same tools map with `createStructuredAgent`. The map key supplies the name.
+Use the same tools map with `createAgent`. The map key supplies the name.
 Both use the same schema and confirmation checks.
 
 ```ts
@@ -402,7 +402,7 @@ For an app that already owns its chat transcript, load authorized rows in chrono
 
 ```ts
 const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core
-const agent = createAgent({ provider, tools, storage: { conversations: history.conversations } })
+const agent = createAgent({ model, tools, storage: { conversations: history.conversations } })
 const turn = await agent.run(message, { threadId: history.threadId, scope: [session.tenantId, session.userId] })
 if (turn.finishReason === 'completed') {
   await appendPair(message, turn.text, history.checkpoint())
@@ -507,7 +507,7 @@ For a normal conversation with the protected `stock` tool below, pass `auth` to
 `createAgent` and a trusted `principal` to `run`. See [in-app conversations](../../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
 import { createToolCatalog, draftReply, definePermissions, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
@@ -533,20 +533,22 @@ const { stock } = createToolCatalog({
 type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
 
 export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
-  return createAgentHandler({
-    provider: workersProvider(ai, gateway),
-    schema: z.object({ message: z.string().trim().min(1) }),
+  return createAgent({
+    model: workersProvider(ai, gateway),
     tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
-    async prepare({ message }) {
-      const access = await currentAccess();
-      if (!access) return new Response('Forbidden', { status: 403 });
-      return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
-    },
-    reply: (message, details) => ({ message, fields: [], action: null, ...details }),
-    guard: {
-      fields: { shop: z.string().nullable() },
-      check: ({ shop: requested }, current: Shop) => {
-        if (requested !== null && requested !== current.name) return 'Select that shop first.';
+    request: {
+      schema: z.object({ message: z.string().trim().min(1) }),
+      async prepare({ message }) {
+        const access = await currentAccess();
+        if (!access) return new Response('Forbidden', { status: 403 });
+        return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
+      },
+      reply: (message, details) => ({ message, fields: [], action: null, ...details }),
+      guard: {
+        fields: { shop: z.string().nullable() },
+        check: ({ shop: requested }, current: Shop) => {
+          if (requested !== null && requested !== current.name) return 'Select that shop first.';
+        },
       },
     },
   });

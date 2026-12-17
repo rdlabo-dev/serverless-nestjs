@@ -41,7 +41,7 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
 });
 
 import { memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])

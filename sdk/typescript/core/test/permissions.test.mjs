@@ -1,11 +1,11 @@
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgentHandler } from '../dist/request/register.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { definePermissions, createToolCatalog } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
@@ -211,7 +211,7 @@ test('permission catalogs check registration and preserve the runtime grant inte
 
 test('only createAgent accepts an auth policy, including inherited configuration', async () => {
   const { bindRequestHandler } = await import('../dist/request/index.js');
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const auth = createAuth({ authorize: async () => null });
   for (const create of [
     createStructuredAgent,
@@ -232,7 +232,7 @@ test('only createAgent accepts an auth policy, including inherited configuration
 });
 
 test('delivery options cannot silently supply access to structured or screen requests', async () => {
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const { bindRequestHandler } = await import('../dist/request/index.js');
   const { structuredResponse } = await import('../dist/agent/response.js');
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
@@ -268,7 +268,7 @@ test('screen factories reject misplaced policies before preparing any reads', as
 
 test('structured plans and screen preparation reject unsupported ceilings before inference', async () => {
   const { bindRequestHandler } = await import('../dist/request/index.js');
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   let calls = 0;
   const provider = {
     models: { routine: 'a', reasoning: 'b', advanced: 'c' },
@@ -303,7 +303,7 @@ test('structured plans and screen preparation reject unsupported ceilings before
 });
 
 test('structured threads and HTTP delivery cannot silently drop ceilings', async () => {
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const { bindRequestHandler } = await import('../dist/request/index.js');
   const provider = {
     models: { routine: 'a', reasoning: 'b', advanced: 'c' },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lockedStore } from './action-fixture.mjs';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent as createSdkAgent } from './runtime-fixture.mjs';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 import { defineProvider } from '@agent-inside/core/provider';

@@ -28,7 +28,7 @@ for follow-ups. Use `turn.text` for display. Configure an [Action reply](../conv
 to format a successful write.
 
 To skip the AI SDK dependency entirely, use the [direct Worker handler](../../../examples/typescript/worker.mjs)
-with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
+with `createAgent` and Zod 4. The restaurant app uses a [custom request
 schema and scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 
@@ -103,7 +103,8 @@ storage and a trusted session. Keep the returned
 `threadId` in that session after a successful turn.
 
 ```js
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
@@ -114,12 +115,11 @@ export function ask(env, question, storage, session, tools) {
     apiKey: env.AI_TOKEN,
   });
   const agent = createAgent({
-    provider: { model: chat, jev: workersJev(env.AI, env.GATEWAY_ID) },
-    models: {
+    model: aiSdk({ model: chat, jev: workersJev(env.AI, env.GATEWAY_ID) }, {
       routine: env.ROUTINE_MODEL,
       reasoning: env.REASONING_MODEL,
       advanced: env.ADVANCED_MODEL,
-    },
+    }),
     tools,
     storage,
   });

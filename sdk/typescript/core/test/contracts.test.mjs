@@ -1,10 +1,10 @@
 import { bindOperation } from '../dist/tools/define.js';
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgentHandler } from '../dist/request/register.js';
 import { immediateReply } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { modelHistory } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -469,7 +469,7 @@ test('screen admission runs before prepare for class and plain configurations', 
 });
 
 test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const options = Object.assign(Object.create({ budget: { limitTokens: 0 } }), { provider: workers() });
   assert.equal((await createStructuredAgent(options).ask('red')).reply.status, 429);
   assert.throws(() => createStructuredAgent(Object.create({ ...options, allow: () => false })), TypeError);
@@ -962,7 +962,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
   });
   for (const phase of ['pending', 'claimed']) {
     test(name + ' protects ' + phase + ' commands from another API sharing the same store', async () => {
-      const { createStructuredAgent } = await import('@agent-inside/core/structured');
+      const { createStructuredAgent } = await import('../dist/agent/response.js');
       const { thread, conversations } = interruptFixture();
       await thread.run('reserve');
       const command = conversations.rows.values().next().value.interrupt;

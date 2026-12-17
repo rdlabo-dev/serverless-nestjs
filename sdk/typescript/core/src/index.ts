@@ -6,6 +6,8 @@ export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/conf
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/event-types.js';
+export type { RequestContext, ToolPolicies } from './request/options.js';
+export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { tool as sdkTool } from 'ai';
 import { z } from 'zod';
 import { ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';

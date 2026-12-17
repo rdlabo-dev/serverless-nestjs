@@ -169,9 +169,9 @@ type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & Ex
 
 // Both entry points infer capabilities and ownership through the same two signatures.
 export interface AgentFactory<Options, Scoped> {
-  <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
+  <const O extends Options | Scoped>(options: { request?: never; replies?: never } & Registration<O, Options>): AgentOf<O>;
   <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(
-    options: ProtectedOptions<Scoped, T, P> & { execution?: E } & Registration<O, Options>,
+    options: { request?: never; replies?: never } & ProtectedOptions<Scoped, T, P> & { execution?: E } & Registration<O, Options>,
   ): AuthenticatedAgent<P, E>;
 }
 

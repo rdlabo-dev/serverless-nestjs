@@ -38,7 +38,8 @@ test('overlapping runs isolate parents and close every span despite telemetry fa
   assert.deepEqual(times, [12, 7, 40, 50]);
 });
 
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 test('exporter failures cannot alter a real run or expose its message', async () => {
@@ -52,7 +53,7 @@ test('exporter failures cannot alter a real run or expose its message', async ()
     };
   } };
   const meter = { createCounter() { throw Error('offline'); }, createHistogram() { throw Error('offline'); } };
-  const agent = createAgent({ provider: localProvider, onEvent: openTelemetry({ tracer, meter }) });
+  const agent = createAgent({ model: aiSdk(localProvider), onEvent: openTelemetry({ tracer, meter }) });
   const result = await agent.run('private question');
   assert.equal(result.finishReason, 'completed');
   assert.ok(ended > 1);

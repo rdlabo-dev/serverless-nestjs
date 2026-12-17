@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBudget, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -69,7 +70,7 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
   const stock = tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({ sku: z.string() }),
     execute() { calls++; return { count: 12 }; } });
   const run = scope => createAgent({
-    provider: localProvider, tools: { stock },
+    model: aiSdk(localProvider), tools: { stock },
     budget: createBudget({ store, scope, limits: [
       { metric: 'tool.dispatch', tool: 'stock', limit: 1, reserve: 1, period: 'day' },
     ] }),
@@ -89,7 +90,7 @@ test('a second read cannot enable interrupts without an approval budget', () => 
     execute: assert.fail,
   });
   assert.throws(() => createAgent({
-    provider: actionSdk([]), tools: { reserve },
+    model: aiSdk(actionSdk([])), tools: { reserve },
     storage: { conversations: lockedStore() },
     execution: {
       version: 'v1',
@@ -113,7 +114,7 @@ for (const limit of [1, 2]) {
     const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit, reserve: 1 }] });
     const storage = { conversations: lockedStore() };
     const agent = budget => createAgent({
-      provider: actionSdk([]), tools: { reserve }, budget, storage,
+      model: aiSdk(actionSdk([])), tools: { reserve }, budget, storage,
       execution: { version: 'v1', interrupts: true },
     });
     const scope = ['one'];
@@ -167,7 +168,7 @@ test('missing settlement data never acts like an explicit release', async () => 
 test('invalid dispatch grants settle unused holds before returning an error', async () => {
   const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }] });
   const agent = createAgent({
-    provider: actionSdk([]),
+    model: aiSdk(actionSdk([])),
     budget: {
       ...budget,
       async reserve(n) {

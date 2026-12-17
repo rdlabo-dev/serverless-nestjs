@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FinishReason, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { localProvider as provider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -29,7 +30,7 @@ test('all four execution paths serialize through the same scoped history', async
       },
     },
   };
-  const agent = createAgent({ provider, tools, storage });
+  const agent = createAgent({ model: aiSdk(provider), tools, storage });
   assert.deepEqual(Object.keys(agent).sort(), ['handle', 'resumeThread', 'run', 'runStreamed', 'startThread']);
   const scope = ['tenant', 'owner'];
   const thread = agent.startThread({ scope });
@@ -73,7 +74,7 @@ test('a handle binds identity only, never permissions, services or a balance', a
     inputSchema: z.strictObject({ sku: z.string() }),
     execute: ({ sku }, { context }) => ({ sku, count: context.count }),
   });
-  const agent = createAgent({ provider, tools: { stock } });
+  const agent = createAgent({ model: aiSdk(provider), tools: { stock } });
   const thread = agent.startThread();
   const budget = { accountId: 'shop', limitTokens: 50000, usedTokens: 2 };
   const first = await thread.run('red', { budget, context: { count: 9 }, allowedTools: ['stock'] });
@@ -98,7 +99,7 @@ test('cancellation during a read preserves billed work and never saves', async (
       return { count: 4 };
     },
   });
-  const agent = createAgent({ provider, tools: { stock } });
+  const agent = createAgent({ model: aiSdk(provider), tools: { stock } });
   const turn = await consume(agent.runStreamed('red', { signal: controller.signal }));
   assert.equal(turn.finishReason, FinishReason.Cancelled);
   assert.equal('output' in turn, false);
@@ -107,7 +108,7 @@ test('cancellation during a read preserves billed work and never saves', async (
 });
 
 test('a step limit is distinguishable from a provider failure', async () => {
-  const turn = await createAgent({ provider, tools, limits: { maxSteps: 1 } }).run('red');
+  const turn = await createAgent({ model: aiSdk(provider), tools, limits: { maxSteps: 1 } }).run('red');
   assert.equal(turn.finishReason, FinishReason.MaxSteps);
   assert.equal(turn.toResponse().status, 422);
 });
@@ -115,7 +116,7 @@ test('a step limit is distinguishable from a provider failure', async () => {
 test('bounded memory evicts by last successful save and never silently restarts a thread', async () => {
   const { memoryThreadStore } = await import('@agent-inside/core');
   assert.throws(() => memoryThreadStore(0), RangeError);
-  const agent = createAgent({ provider, tools, storage: { conversations: memoryThreadStore(2) } });
+  const agent = createAgent({ model: aiSdk(provider), tools, storage: { conversations: memoryThreadStore(2) } });
   const first = await agent.run('red', { scope: ['local'] });
   const second = await agent.run('blue', { scope: ['local'] });
   await agent.run('blue', { scope: ['local'], threadId: first.threadId });
@@ -133,7 +134,7 @@ test('a fresh agent restores the file store only for the original owner and tool
   const { join } = await import('node:path');
   const directory = await mkdtemp(join(tmpdir(), 'agent-inside-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const open = async () => createAgent({ provider, tools, storage: { conversations: await fileThreads(directory) } });
+  const open = async () => createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(directory) } });
   const options = { scope: ['venue', 'staff'], allowedTools: ['stock'] };
   const first = await (await open()).run('red', options);
   const agent = await open();
@@ -180,7 +181,7 @@ test('separate store instances lock the entire turn under the opaque conversatio
         rows.set(key, state);
       },
     };
-    return createAgent({ provider, tools, storage: { conversations } });
+    return createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
   }
   const a = connect(),
     b = connect(),
@@ -207,7 +208,7 @@ test('a lock failure cannot replay tools or discard billed usage', async () => {
       return run();
     },
   };
-  const agent = createAgent({ provider, tools, storage: { conversations } });
+  const agent = createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
   const turn = await agent.run('red', { scope: ['local'] });
   assert.equal(turn.errorCode, 'internal_error');
   assert.ok(turn.usage.totalTokens > 0);
@@ -217,7 +218,7 @@ test('a lock failure cannot replay tools or discard billed usage', async () => {
 test('a JSON-shaped explicit account cannot consume an owner balance, but named budgets share across handles', async () => {
   const { memoryBudgetStore } = await import('@agent-inside/core');
   const storage = { usage: memoryBudgetStore() };
-  const agent = createAgent({ provider, tools, storage });
+  const agent = createAgent({ model: aiSdk(provider), tools, storage });
   const limitTokens = 17;
   const scope = ['shop'];
   const budget = { limitTokens, accountId: JSON.stringify(scope) };
@@ -225,14 +226,14 @@ test('a JSON-shaped explicit account cannot consume an owner balance, but named 
   assert.equal(owner.budget.remainingTokens, 0);
   const named = await agent.run('red', { scope: ['other'], budget });
   assert.equal(named.finishReason, 'completed');
-  const fixed = createAgent({ provider, tools, storage, budget });
+  const fixed = createAgent({ model: aiSdk(provider), tools, storage, budget });
   assert.equal((await fixed.run('red')).finishReason, 'budget_exceeded');
   for (const accountId of ['', null, 17])
     await assert.rejects(agent.run('red', { budget: { limitTokens, accountId } }), TypeError);
 });
 
 test('each direction requires complete metering across generation and decision calls', async () => {
-  const partial = await createAgent({ provider, tools }).run('red');
+  const partial = await createAgent({ model: aiSdk(provider), tools }).run('red');
   assert.equal(partial.usage.inputTokens, null);
   assert.equal(partial.usage.outputTokens, null);
   const metered = {
@@ -241,7 +242,7 @@ test('each direction requires complete metering across generation and decision c
       return { ...(await provider.jev(request)), inputTokens: 1, outputTokens: 0 };
     },
   };
-  const { usage } = await createAgent({ provider: metered, tools }).run('red');
+  const { usage } = await createAgent({ model: aiSdk(metered), tools }).run('red');
   assert.ok(usage.inputTokens > 0 && usage.outputTokens > 0);
   assert.equal(usage.inputTokens + usage.outputTokens, usage.totalTokens);
 });
@@ -252,7 +253,7 @@ test('an explicit conversation store requires ownership before any read or write
     async load() { touched++; },
     async save() { touched++; },
   };
-  const agent = createAgent({ provider, tools, storage: { conversations } });
+  const agent = createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
   assert.throws(() => agent.startThread(), /scope/);
   assert.throws(() => agent.resumeThread('other'), /scope/);
   await assert.rejects(async () => agent.run('red'), /scope/);

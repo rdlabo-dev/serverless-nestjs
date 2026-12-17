@@ -45,8 +45,7 @@ Use `createAgent({ model, reviewer })` to connect two direct models. Each may
 use its own API root, model identifier and credentials. Only choose a trusted
 review endpoint that may receive the question, conversation and evidence.
 For the root entry, migrate `createAgent({ provider })` to `createAgent({ model: provider })`.
-The old key is rejected. Keep `provider` for `@agent-inside/core/ai-sdk` and
-the lower-level structured APIs. For a tiered connection, use
+The old key is rejected. For a tiered connection, use
 `createAgent({ model, models: { routine: 'small', reasoning: 'medium', advanced: 'large' } })`
 with IDs declared by that connection.
 

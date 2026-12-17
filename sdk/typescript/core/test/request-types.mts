@@ -12,7 +12,8 @@ packWithMemory(body, { maxBytes: 128, trimTail: 'point' });
 // @ts-expect-error A variadic tuple can still require its first element.
 packWithMemory(body, { maxBytes: 128, trimTail: 'required' });
 
-import { createStructuredAgent, ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/core/structured';
+import { createStructuredAgent, type StructuredAgent } from '../dist/agent/response.js';
+import { ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
 const assistant = createStructuredAgent({
   provider,
@@ -99,7 +100,7 @@ turn.reply.message.toUpperCase();
 // @ts-expect-error StructuredThread replies do not expose the server-side conversation.
 turn.state;
 
-import type { RequestPlan, StructuredAgent, StructuredResult } from '@agent-inside/core/structured';
+import type { RequestPlan, StructuredResult } from '@agent-inside/core/structured';
 import type { AssistantHandlerOptions } from '../dist/agent/response.js';
 
 type ScreenReply = { message: string; fields: { id: number; value: string }[]; action: number | null };

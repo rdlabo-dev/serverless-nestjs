@@ -1,6 +1,7 @@
 import { readChoice } from '../sdk/typescript/core/dist/routing/jev.js';
 import { modelHistory } from '@agent-inside/core/structured';
-import { aiSdkUsage, createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk, aiSdkUsage } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { generateText, stepCountIs, tool, wrapLanguageModel } from 'ai';
 import { parseArgs } from 'node:util';
@@ -91,11 +92,10 @@ for (const [index, task] of tasks.entries()) {
     };
     const tools = fixture(task, calls, mode === 'sdk' ? tool : undefined);
     const assistant = mode === 'sdk' ? null : createAgent({
-      provider,
+      model: aiSdk(provider, models),
       onEvent(event) {
         if (event.type === 'tool.rejected') rejections.push({ generation: proposals.length, reason: event.reason });
       },
-      models,
       rates: offline?.rates,
       tools,
       limits,

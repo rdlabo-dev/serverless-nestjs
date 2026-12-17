@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBudget, asTool, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
@@ -24,9 +25,9 @@ function fixture(budget) {
       },
       reply: ({ sku }) => 'Reserved ' + sku + '.',
     });
-    const child = createAgent({ provider: actionSdk(calls), tools: { reserve } });
+    const child = createAgent({ model: aiSdk(actionSdk(calls)), tools: { reserve } });
     return createAgent({
-      ...(budget && { budget }), provider: actionSdk(calls, { message: 'Reserve red' }),
+      ...(budget && { budget }), model: aiSdk(actionSdk(calls, { message: 'Reserve red' })),
       ...(auth && { auth }),
       tools: { reserve: local ? reserve : asTool(child, {
         action: 'reserve', description: 'Reserve inventory', ...(auth && { permissions: ['write'] }),

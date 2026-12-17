@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { tools } from '../../../../examples/typescript/support/inventory.mjs';
 
@@ -36,9 +37,8 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
     });
   });
   const agent = createAgent({
-    provider: vercelGateway('test-key'),
+    model: aiSdk(vercelGateway('test-key'), { reasoning: 'openai/gpt-4.1-nano' }),
     tools,
-    models: { reasoning: 'openai/gpt-4.1-nano' },
   });
   const result = await agent.startThread().run('red stock?');
   assert.equal(result.text, '12 bottles');
@@ -152,7 +152,7 @@ test('a refused review cannot authorize an action even with a valid classificati
       warnings: [],
     });
   });
-  const result = await createAgent({ provider: vercelGateway('test'), tools: { reserve } }).run('reserve');
+  const result = await createAgent({ model: aiSdk(vercelGateway('test')), tools: { reserve } }).run('reserve');
   assert.ok(refused > 0);
   assert.equal(approved, 0);
   assert.equal(writes, 0);

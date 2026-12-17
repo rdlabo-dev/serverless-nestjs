@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import prompts from '../sdk/typescript/core/dist/loop/prompts.js';
 import { recallTurns } from '@agent-inside/core/context';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { lookup } from '../examples/typescript/support/inventory.mjs';
 import { skuProvider, formatStock } from '../examples/typescript/support/local-provider.mjs';
@@ -42,7 +43,7 @@ for (const [size, selected] of [
       tool({ ...lookup, execute: ({ sku }) => ({ sku, count: 12 }) }),
     ]),
   );
-  const agent = createAgent({ provider, tools });
+  const agent = createAgent({ model: aiSdk(provider), tools });
   const result = await agent.run('red');
   assert.equal(result.text, 'red: 12 bottles');
   const generations = stages.filter((s) => s.stage === 'generate');

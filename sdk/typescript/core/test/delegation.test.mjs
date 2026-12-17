@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { asTool, ToolKind, createBudget } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { z } from 'zod';
@@ -15,7 +16,7 @@ const stock = tool({
     return { sku, count: 12 };
   },
 });
-const child = createAgent({ provider: localProvider, tools: { stock } });
+const child = createAgent({ model: aiSdk(localProvider), tools: { stock } });
 function parent(options = {}, delegate = child) {
   const provider = skuProvider('inventory', value => value.text);
   const model = provider.models.routine;
@@ -26,7 +27,7 @@ function parent(options = {}, delegate = child) {
     if (part.type === 'tool-call') part.input = JSON.stringify({ message: 'red' });
     return result;
   };
-  return createAgent({ provider, tools: { inventory: asTool(delegate, task) }, ...options });
+  return createAgent({ model: aiSdk(provider), tools: { inventory: asTool(delegate, task) }, ...options });
 }
 
 test('delegate a public question with isolated history, private context and one settlement', async () => {
@@ -53,7 +54,7 @@ test('delegate a public question with isolated history, private context and one 
 test('cannot expose a delegation as a standalone read or delegate transitively', () => {
   assert.throws(() => bindTools({ inventory: asTool(child, task) }), /parent run/);
   assert.throws(() => asTool(parent(), task), /stateless/);
-  assert.throws(() => asTool(createAgent({ provider: localProvider, tools: { stock }, budget: { limitTokens: 100 } }), task), /stateless/);
+  assert.throws(() => asTool(createAgent({ model: aiSdk(localProvider), tools: { stock }, budget: { limitTokens: 100 } }), task), /stateless/);
   assert.throws(() => asTool({ run: child.run }, task), /stateless/);
 });
 
@@ -68,7 +69,7 @@ test('a child cannot spend a second dispatch reserved only once by the parent', 
 test('a read marker cannot disguise a bound write', () => {
   const update = tool({ kind: ToolKind.Action, description: 'Save', inputSchema: z.object({ sku: z.string() }),
     approval: 'not_required', execute: () => assert.fail() });
-  const mixed = createAgent({ provider: localProvider, tools: { stock: { ...stock, ...update } } });
+  const mixed = createAgent({ model: aiSdk(localProvider), tools: { stock: { ...stock, ...update } } });
   assert.throws(() => asTool(mixed, task), /stateless/);
 });
 
@@ -104,7 +105,7 @@ test('a child provider failure is distinct from a rejected parent tool', async (
   const provider = skuProvider('stock', () => 'answer');
   provider.models.routine.doGenerate = async () => { throw new Error('private'); };
   const events = [];
-  const result = await parent({ onEvent: e => events.push(e) }, createAgent({ provider, tools: { stock } })).run('red');
+  const result = await parent({ onEvent: e => events.push(e) }, createAgent({ model: aiSdk(provider), tools: { stock } })).run('red');
   assert.equal(result.finishReason, 'error');
   assert.deepEqual(events.filter(e => e.type === 'tool.completed').map(e => e.status), ['failed']);
   assert.equal(events.find(e => e.type === 'run.completed' && e.parentRunId).status, 'error');

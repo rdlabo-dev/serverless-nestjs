@@ -30,10 +30,6 @@ test('shared exports retain their identity across entry points', async () => {
     const specifier = pkg.name + path.slice(1);
     const exports = Object.entries(await import(specifier));
     for (const [name, value] of exports) {
-      if (name === 'createAgent' && path === './ai-sdk') {
-        assert.notEqual(value, (await import('@agent-inside/core'))[name]);
-        continue;
-      }
       if (values.has(name))
         assert.equal(value, values.get(name), specifier + ' must share the implementation of ' + name);
       values.set(name, value);
@@ -211,8 +207,15 @@ test('portable tools require a kind and have no public low-level builders', asyn
   }
 });
 
-test('the SDK adapter exposes only model and agent integration', async () => {
+test('only the root entry constructs agents', async () => {
   const sdk = await import('@agent-inside/core/ai-sdk');
+  const root = await import('@agent-inside/core');
+  assert.equal(typeof root.createAgent, 'function');
+  for (const entry of [root, sdk, await import('@agent-inside/core/structured')]) {
+    assert.equal('createAgentHandler' in entry, false);
+    assert.equal('createStructuredAgent' in entry, false);
+    if (entry !== root) assert.equal('createAgent' in entry, false);
+  }
   for (const key of ['tool', 'fromAiSdkTool', 'toAiSdkTools', 'toolContext', 'toolProgress'])
     assert.equal(key in sdk, false, key);
 });

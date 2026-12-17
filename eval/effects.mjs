@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { fixture } from './effect-fixture.mjs';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '@agent-inside/mcp';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import * as core from '@agent-inside/core/tools';
 import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { offlineProvider } from '../examples/typescript/support/local-provider.mjs';
@@ -39,7 +40,7 @@ async function run(channel, id) {
     });
     const jev = provider.jev;
     provider.jev = input => { decisions++; return jev(input); };
-    const thread = createAgent({ provider, tools, ...(['stock', 'preview'].includes(name) ? {} : { execution: { interrupts: true, version: '1' } }),
+    const thread = createAgent({ model: aiSdk(provider), tools, ...(['stock', 'preview'].includes(name) ? {} : { execution: { interrupts: true, version: '1' } }),
       storage: { conversations: lockedStore() } }).startThread({ scope: ['shop', 'member'] });
     let first = await thread.run(id === 'correct' ? scenarios.update : scenarios[id]);
     if (!question && id !== 'stock') {

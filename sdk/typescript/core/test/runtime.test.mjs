@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { monthlyBudget, memoryBudgetStore } from '@agent-inside/core';
+import { createStructuredAgent } from '../dist/agent/response.js';
 import {
-  createStructuredAgent,
   modelHistory,
   encryptedConversation,
   ReplyTool,
