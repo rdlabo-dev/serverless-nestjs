@@ -1,7 +1,8 @@
 import { threadSnapshot } from '../../context/snapshot.js';
 import { threadKey } from '../../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { createAgent } from '../../ai-sdk.js';
+import { agentFactory, type Config } from '../../agent/create.js';
+import type { ManagedEntry } from './registry.js';
 import { tool } from '../../index.js';
 import { tool as sdkTool } from 'ai';
 
@@ -12,6 +13,10 @@ import { defineProvider } from '../../provider.js';
 import { createAgent as createDirectAgent, memoryBudgetStore, reservedTokens } from '../../index.js';
 import { openRouterJev, openRouterProvider } from '../openrouter/decisions.js';
 import type { JevDecision } from '../contract.js';
+
+// Exercise the managed runtime directly with scripted tier and decision fixtures.
+type Settings<C extends object> = Config<AssistantOptions, C, string, ManagedEntry<C>>;
+const createAgent = agentFactory<Settings<object>, Settings<never>, AssistantOptions>(managedRuntime);
 
 // The engine also accepts explicit snapshots for compaction and accounting tests.
 function managedFixture(options: AssistantOptions) {

@@ -85,7 +85,7 @@ Keep the same catalog, authorization and approval storage. Direct `reviewer`
 and `models` overrides apply only to direct connections.
 
 For hosted tools, custom tiers or the OpenRouter and Vercel presets, use
-`createAgent({ provider, tools })` from `@agent-inside/core/ai-sdk`.
+`createAgent({ model: aiSdk(provider), tools })`.
 For example, the provider can supply
 `{ models: { routine, reasoning, advanced }, jev: aiSdkDecisions(reviewer) }`.
 Choose models by capability and your actual rates. Place the cheapest
@@ -143,11 +143,11 @@ Use the model ID reported by the SDK. Keep IDs unique across providers.
 
 ```ts
 const agent = createAgent({
-  provider: {
+  model: aiSdk({
     models: { routine: small, reasoning: vision, advanced: vision },
     jev,
     media: { [vision.modelId]: { mediaTypes: ['image/png'], maxBytes: 500_000 } },
-  },
+  }),
 });
 
 const result = await agent.run({
@@ -180,10 +180,11 @@ the original input, opt in to a separate trusted reviewer. Declare its
 accepted MIME types and total byte limit independently of generation.
 
 ```ts
-import { aiSdkDecisions, createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 
 const agent = createAgent({
-  provider: {
+  model: aiSdk({
     models: { routine: vision, reasoning: vision, advanced: vision },
     jev,
     media: { [vision.modelId]: { mediaTypes: ['image/png'], maxBytes: 500_000 } },
@@ -192,7 +193,7 @@ const agent = createAgent({
       maxBytes: 500_000,
       decide: aiSdkDecisions(trustedReviewer),
     },
-  },
+  }),
 });
 ```
 

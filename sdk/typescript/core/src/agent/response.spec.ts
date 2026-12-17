@@ -2,7 +2,7 @@ import { createToolCatalog } from '../tools/permissions.js';
 import { defineRead } from '../tools/terminal.js';
 import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
-import { structuredResponse } from './response.js';
+import { createStructuredAgent, structuredResponse } from './response.js';
 import type { StructuredProvider } from '../structured.js';
 import type { StructuredTransport, JevDecision } from '../providers/contract.js';
 
@@ -114,7 +114,6 @@ it.each([
   ['text/event-stream;q=0', false],
   ['*/*', false],
 ])('negotiates structured responses for %s', async (accept, stream) => {
-  const { createStructuredAgent } = await import('../structured.js');
   const { config } = plan();
   const response = await createStructuredAgent(config).handle(
     new Request('https://example.test', {
@@ -159,7 +158,6 @@ it('keeps provider methods bound to the connection for both provider forms', asy
 });
 
 it('supports HTTP and ask with a direct transport', async () => {
-  const { createStructuredAgent } = await import('../structured.js');
   const { config, settle, execute } = plan();
   const assistant = createStructuredAgent(config);
   const request = () =>
@@ -183,7 +181,7 @@ it('supports HTTP and ask with a direct transport', async () => {
 });
 
 it('provides reviewed text replies and choices on the structured entry point', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const transport: StructuredTransport = async ({ tools, input }) => {
     expect(JSON.stringify(input)).toContain('Use the requested language');
     expect(tools.map((t) => t.name)).toEqual(['answer_question', 'explain_blocker', 'ask_user']);
@@ -200,7 +198,7 @@ it('provides reviewed text replies and choices on the structured entry point', a
 });
 
 it.each([true, false])('applies language guidance only to actual built-in tools (built-in: %s)', async (builtin) => {
-  const { createStructuredAgent, replyTools } = await import('../structured.js');
+  const { replyTools } = await import('../structured.js');
   const { ask } = replyTools();
   const transport = vi.fn<StructuredTransport>().mockResolvedValue({
     status: 'calls',
@@ -221,7 +219,7 @@ it.each([true, false])('applies language guidance only to actual built-in tools 
 });
 
 it('keeps explicit tool lists closed and rejects invented reply fields', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const transport: StructuredTransport = async () => ({
     status: 'calls',
     tokens: 1,
@@ -258,7 +256,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
 });
 
 it('turns a single read into a reviewed reply, never returns the evidence or repeats a completed lookup', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const lookup = vi.fn(async () => ({ count: 12, source: 'ledger' }));
   const stock = defineRead('stock', 'Stock', z.strictObject({}), lookup);
@@ -290,7 +288,7 @@ it('turns a single read into a reviewed reply, never returns the evidence or rep
 });
 
 it('keeps conversation memory private, and serializes streamed follow-ups with automatic clarification', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const lookup = vi.fn(() => 1);
   let saved: import('../context/conversation.js').Conversation | undefined = {
@@ -337,7 +335,7 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
 });
 
 it('advances reviewed memory separately from the six most recent messages and does not persist denials', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const messages = Array.from({ length: 18 }, (_, i) => 'message-' + i);
   let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
   const save = vi.fn(async (next: typeof state) => {
@@ -410,7 +408,6 @@ it('offers only visible controls and validates field ids before dispatch', async
 });
 
 it('allows a previously rejected read after new evidence justifies it', async () => {
-  const { createStructuredAgent } = await import('../structured.js');
   const { z } = await import('zod');
   const seen: string[] = [];
   const stock = defineRead('stock', 'Stock', z.object({ sku: z.string() }), ({ sku }) => {
@@ -437,7 +434,6 @@ it('allows a previously rejected read after new evidence justifies it', async ()
 });
 
 it('keeps the complete oversized turn until every summary fragment passes review', async () => {
-  const { createStructuredAgent } = await import('../structured.js');
   const long = '🍎★'.repeat(3100);
   const messages = [long, 'answer', 'q1', 'a1', 'q2', 'a2', 'q3', 'a3'];
   let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
@@ -483,8 +479,7 @@ it('keeps the complete oversized turn until every summary fragment passes review
 it.each([-5, NaN, Infinity, 0.5])(
   'stops on invalid classifier usage %s and blocks a new reservation',
   async (tokens) => {
-    const { createStructuredAgent } = await import('../structured.js');
-    const transport = vi.fn<StructuredTransport>(async () => ({
+      const transport = vi.fn<StructuredTransport>(async () => ({
       status: 'calls',
       tokens: 1,
       calls: [{ name: 'answer_question', args: { message: 'ok' } }],
@@ -520,7 +515,7 @@ it('settles already metered calls when a later provider returns a negative count
 });
 
 it('defers stored dialogue compaction when the configured threshold is higher than the default', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const messages = Array.from({ length: 18 }, (_, i) => String(i));
   const memory = { load: async () => ({ history: { messages }, recent: messages.slice(-6) }), save: vi.fn() };
   const transport: StructuredTransport = async () => ({
@@ -535,14 +530,13 @@ it('defers stored dialogue compaction when the configured threshold is higher th
 });
 
 it('rejects an invalid byte threshold when creating a response assistant', async () => {
-  const { createStructuredAgent } = await import('../structured.js');
   expect(() => createStructuredAgent({ provider: { jev, transport: run }, models, compaction: { bytes: -1 } })).toThrow(
     'compaction.bytes',
   );
 });
 
 it('bounds live evidence for generation and review but saves the complete observation', async () => {
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const data = 'x'.repeat(256 * 1024);
   const lookup = vi.fn(() => ({ data }));
@@ -579,7 +573,6 @@ it('bounds live evidence for generation and review but saves the complete observ
 });
 
 it('uses only portable, host-authorized operations in a structured map', async () => {
-  const { createStructuredAgent } = await import('../structured.js');
   const { z } = await import('zod');
   const plan = { models, provider: { jev, transport: run } };
   const base = { description: 'Stock', inputSchema: z.object({}) };
@@ -612,7 +605,7 @@ it.each([false, true])('keeps incomplete totals null in structured replies and c
 
 it.each(['stock', 'other'])('drafts after a repeated completed lookup with route %s', async route => {
   const routed = route === 'stock';
-  const { createStructuredAgent, ReplyTool } = await import('../structured.js');
+  const { ReplyTool } = await import('../structured.js');
   const { z } = await import('zod');
   const lookup = vi.fn(() => ({ count: 17 }));
   const stock = defineRead('stock', 'Stock', z.strictObject({}), lookup);

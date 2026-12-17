@@ -1,6 +1,7 @@
 import { printEvent } from './support/trace.mjs';
 import { createInterface } from 'node:readline';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tools } from './support/inventory.mjs';
 
 async function connect(mode) {
@@ -35,8 +36,8 @@ const staff = shared ? await import('./support/staff.mjs') : undefined;
 const name = positional[0] ?? 'stock';
 const provider = staff && !mode ? staff.offlineRead(name).provider : await connect(mode);
 const agent = staff
-  ? createAgent({ provider, tools: staff.tools, auth: staff.auth, onEvent: printEvent })
-  : createAgent({ provider, tools, onEvent: printEvent, instructions: 'Use stock for inventory questions.' });
+  ? createAgent({ model: aiSdk(provider), tools: staff.tools, auth: staff.auth, onEvent: printEvent })
+  : createAgent({ model: aiSdk(provider), tools, onEvent: printEvent, instructions: 'Use stock for inventory questions.' });
 const start = () => staff ? agent.startThread({ principal: staff.principal }) : agent.startThread();
 let thread = start();
 if (staff) console.log('Shared reads', mode ? Object.keys(staff.tools).join(', ') : name);

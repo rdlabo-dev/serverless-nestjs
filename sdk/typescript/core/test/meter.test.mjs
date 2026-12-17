@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
@@ -29,7 +30,7 @@ test('resume retains logical run ID and never reuses a charge ID', async () => {
     approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'v1', changes: {} }), execute: () => ({ secret: true }),
   });
   const thread = createAgent({
-    provider: actionSdk([]), tools: { reserve }, onEvent() { throw Error('offline'); },
+    model: aiSdk(actionSdk([])), tools: { reserve }, onEvent() { throw Error('offline'); },
     storage: { conversations: lockedStore() },
     execution: { checkpoints: true, interrupts: true, version: 'v1' },
   }).startThread({ scope: ['owner'] });

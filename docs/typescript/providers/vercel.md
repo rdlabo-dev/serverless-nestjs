@@ -12,14 +12,15 @@ The provider can be shared across
 requests. Create the tools and thread for the authorized conversation.
 
 ```js
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { vercelGateway } from '@agent-inside/core/vercel';
 
 const key = process.env.AI_GATEWAY_API_KEY;
 if (!key) throw new Error('Set AI_GATEWAY_API_KEY');
 const provider = vercelGateway(key);
 
-const agent = createAgent({ provider, tools });
+const agent = createAgent({ model: aiSdk(provider), tools });
 const thread = agent.startThread();
 const turn = await thread.run('A table for four tonight?');
 console.log(turn.text, turn.usage.totalTokens, turn.usage.cost);
@@ -33,7 +34,7 @@ The preset sends classification and review to `typesafe-ai/jev` through
 [Vercel's Decisions API](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions).
 AI SDK 6 handles generation and tool calls. The default tiers are
 `openai/gpt-4.1-mini`, `openai/gpt-4.1` and `openai/gpt-5`. Override a
-tier with `createAgent({ provider, tools, models: { routine: 'openai/gpt-4.1' } })`.
+tier with `aiSdk(provider, { routine: 'openai/gpt-4.1' })`.
 
 Reported Gateway charges include decisions and generations. If any charge
 is unavailable and no matching [rates](../usage.md#usage-and-cost)

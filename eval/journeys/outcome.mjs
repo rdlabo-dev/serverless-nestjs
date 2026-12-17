@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
-import { createAgent as createWorkersAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { tool, createToolCatalog } from '@agent-inside/core';
 import { z } from 'zod';
@@ -118,9 +118,8 @@ export async function run(id, channel, live) {
     const connection = live ?? { [workers ? 'model' : 'provider']: replay({
       next: () => ({ name: step++ ? 'reserve' : 'preview_reserve', args: { date: '来週金曜', guests: 4 } }),
     }, workers) };
-    const createAgent = connection.model ? createWorkersAgent : createSdkAgent;
     const thread = createAgent({
-      ...connection,
+      model: connection.model ?? aiSdk(connection.provider),
       tools: createToolCatalog({
         reserve: { tool: reserve, permissions: ['write'], preview: { permissions: ['view'] } },
       }),

@@ -2,7 +2,7 @@ import { createAgentClient } from '@agent-inside/core/client';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 function setup(configure = () => {}) {

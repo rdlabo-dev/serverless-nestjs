@@ -1,6 +1,7 @@
 import { Module, Injectable } from '@nestjs/common';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
@@ -30,7 +31,7 @@ function register(inventory: Inventory) {
     }),
   };
   return {
-    agent: createAgent({ provider, tools }),
+    agent: createAgent({ model: aiSdk(provider), tools }),
     mcp: createMcpServer({ name: 'inventory', version: '1.0.0', tools }),
   };
 }

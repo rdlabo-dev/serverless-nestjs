@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 
@@ -26,7 +27,7 @@ for (const phase of ['immediate', 'proposal', 'resume']) {
       },
     });
     const agent = createAgent({
-      provider: actionSdk([]),
+      model: aiSdk(actionSdk([])),
       tools: { reserve },
       storage: { conversations: lockedStore() },
       execution: { interrupts: true, version: '1' },

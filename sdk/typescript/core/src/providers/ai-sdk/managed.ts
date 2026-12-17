@@ -331,7 +331,7 @@ export type AssistantOptions = ConnectedOptions | ManagedOptions;
 export function managedRuntime(options: AssistantOptions): Runtime {
   if ('model' in options || 'routing' in options || 'infer' in options)
     throw new TypeError(
-      'Pass a provider (or models and jev) to createAgent from @agent-inside/core/ai-sdk, or use createAgent({ model }) from @agent-inside/core.',
+      'Use the agent model connection aiSdk(model) with createAgent({ model }).',
     );
   if (options.provider === undefined) {
     if (!options.models || typeof options.jev !== 'function')

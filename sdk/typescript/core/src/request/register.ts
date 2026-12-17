@@ -173,12 +173,12 @@ function bindRequestAgent(
 type Preset = import('../agent/structured.js').StructuredPreset;
 type Connection = import('../agent/structured.js').StructuredProvider | undefined;
 type Registration<I extends object, C extends object, R extends object, F extends object, S,
-  T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection> =
+  T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection, Source> =
   Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
     model: M;
     request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
       schema: { safeParse(value: unknown): { success: false } | { success: true; data: I } };
-    } & Screen<I, C, R, F, S, T, Fields, Q>;
+    } & Screen<I, C, R, F, S, T, Fields, Q> & Source;
   } & ([M] extends [Preset | undefined] ? { models?: Partial<Preset['models']> } : { models: Preset['models'] });
 
 export interface RequestFactory {
@@ -194,9 +194,8 @@ export interface RequestFactory {
     Fields extends GuardFields = {},
     Q extends ConversationInput = ConversationInput,
   >(
-    options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
-      request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>
-    },
+    options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M,
+      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>>,
   ): RequestAgent<I, R, Facts, C>;
   <
     M extends Connection,
@@ -208,9 +207,8 @@ export interface RequestFactory {
     T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
     Fields extends GuardFields = {},
     Q extends ConversationInput = ConversationInput,
-  >(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M> & {
-      request: Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>
-    }): RequestAgent<I, R, Facts, C>;
+  >(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M,
+      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>>): RequestAgent<I, R, Facts, C>;
 }
 
 export function registerRequest(input: object) {

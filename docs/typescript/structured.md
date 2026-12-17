@@ -7,10 +7,11 @@ For injection, use `typeof agent` or `ReturnType<typeof buildAgent>` on your
 own factory. `AgentOptions` and `AgentOf` describe ordinary conversations.
 
 
-If your booking screen needs a list of times to render as buttons, give it
-a typed result. The interface can use each time directly without parsing prose.
-
-Import `createStructuredAgent` from `@agent-inside/core/structured` and define your operations with `tool` from `@agent-inside/core`.
+For a typed list of booking times, pass [`output` to `run`](invocation.md#get-a-typed-result).
+Use `replies` with a direct model when the app also controls how the agent asks
+for missing details, routes a read or ends the turn. Put these options inside
+`replies`. Keep `model`, `models`, `instructions` and `tools` at the top level.
+Pass private services in `{ context }` on each call, including thread turns.
 
 Authorize tools in your host before building the plan. Structured plans and custom request schemas reject agent-level `auth` settings. With a custom request,
 return the current grants from `prepare` for permissioned reads.
@@ -23,7 +24,7 @@ by the host. These shortcuts reject additional arguments.
 The returned handle is a `StructuredThread`. Its
 `run()` returns a `StructuredTurn` with a typed `reply` and display `text`.
 `runStreamed()` emits `StructuredTurnEvent` values. Handle rejected runs
-with `StructuredThreadError`. The `usage` on `ask()`, thread results and
+with `StructuredThreadError`. The `usage` on `run()`, thread results and
 metered errors uses the same `Usage` type as `agent.run()`. Import it from
 `@agent-inside/core`. An incomplete total is `null`. Input and output counts
 are independent. Detailed calls and entries stay on the server.
@@ -52,9 +53,9 @@ classifies the request, chooses a model, validates the reply and asks
 Jev to review it before returning it.
 
 ```ts
-import { createStructuredAgent } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core';
 
-const assistant = createStructuredAgent({ provider, models, instructions });
+const assistant = createAgent({ model: provider, models, instructions, replies: {} });
 return assistant.handle(request);
 ```
 
@@ -97,7 +98,7 @@ serializes the raw result as the HTTP reply.
 
 ```ts
 import { tool } from '@agent-inside/core';
-import { createStructuredAgent } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core';
 import { z } from 'zod';
 
 const stock = tool({
@@ -106,7 +107,7 @@ const stock = tool({
   execute: ({ sku }) => inventory.count(sku),
 });
 
-const assistant = createStructuredAgent({ provider, models, tools: { stock }, memory: conversation });
+const assistant = createAgent({ model: provider, models, tools: { stock }, replies: { memory: conversation } });
 return assistant.handle(request);
 ```
 
@@ -121,14 +122,16 @@ To customize the built-in replies, supply an explicit list of reply tools.
 This list stays closed, including an explicit empty list.
 
 ```ts
-import { createStructuredAgent, replyTools, ReplyTool } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core';
+import { replyTools, ReplyTool } from '@agent-inside/core/structured';
 
 const replies = replyTools({
   descriptions: { [ReplyTool.Answer]: 'Answer using verified inventory data.' },
 });
-const assistant = createStructuredAgent({
-  provider,
+const assistant = createAgent({
+  model: provider,
   models,
+  replies: {},
   tools: replies.tools,
 });
 ```

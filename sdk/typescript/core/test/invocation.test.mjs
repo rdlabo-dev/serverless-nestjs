@@ -4,7 +4,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { MockLanguageModelV3 } from 'ai/test';
 import { ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 

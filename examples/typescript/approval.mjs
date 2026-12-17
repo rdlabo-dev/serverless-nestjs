@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { createToolCatalog, definePermissions, tool } from '@agent-inside/core';
-import { createAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { createAgentClient } from '@agent-inside/core/client';
 import { immediateReply, readAgentRequest } from '@agent-inside/core';
@@ -88,18 +89,21 @@ async function openAgent() {
   return createAgent({
     tools, auth, storage: { conversations },
     execution: { interrupts: true, version: 'booking-v1' },
-    provider: offlineProvider('update', () => ({
+    model: aiSdk(offlineProvider('update', () => ({
       type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: 'update', input: '{"guests":3}',
-    })),
+    }))),
   });
 }
 
 async function requestChange() {
   const agent = await openAgent();
-  const selection = createAgentHandler({
-    provider: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
-    reply: message => ({ message }), schema: z.object({ message: z.string() }), tools: {},
-    prepare: () => immediateReply({ message: 'Select a booking first.' }),
+  const selection = createAgent({
+    model: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
+    tools: {},
+    request: {
+      reply: message => ({ message }), schema: z.object({ message: z.string() }),
+      prepare: () => immediateReply({ message: 'Select a booking first.' }),
+    },
   });
   let selected = false;
   const client = createAgentClient({

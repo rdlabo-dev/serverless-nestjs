@@ -21,7 +21,7 @@ thread when you need a conversation without prior context.
 [Compaction](../../sdk/typescript/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of
 serialized older text, whichever comes first. To change either threshold,
-set `compaction` on `createAgent` or on `createStructuredAgent` for
+set `compaction` on `createAgent` or `replies.compaction` for
 stored conversations and threads.
 
 ```ts
@@ -203,7 +203,7 @@ failures stop recovery. Cancellation interrupts the wait. Reported usage
 from failed attempts stays in `usage.calls`, with the normalized reason
 in `failure`. An unreported charge remains unknown.
 
-Use `limits.maxTokens` with `createAgent` or `run`. The lower-level `createStructuredAgent` accepts `maxTurnTokens`.
+Use `limits.maxTokens` with `createAgent` or `run`. Use `replies.maxTurnTokens` for a custom reply plan.
 At or above the threshold, the runtime stops starting further inference or
 local actions. Zero disables work. A final answer already approved can return.
 Check `turn.finishReason === 'budget_exceeded'` on Agent turns. Structured results expose `usage.budgetStopped`.
@@ -266,7 +266,7 @@ Keep the archive separate from scroll pagination.
 
 ### Follow up on a numbered list
 
-For typed requests, set `transcript: format` on `createAgentHandler` from `@agent-inside/core/ai-sdk`. Core reads the
+For typed requests, set `request.transcript` to `format` on `createAgent`. Core reads the
 validated input once, rejects a blank or missing final user message before
 `prepare(input, question)`, and supplies the message and history automatically.
 Return authorized tool context from `prepare` and omit `message` and `history`.

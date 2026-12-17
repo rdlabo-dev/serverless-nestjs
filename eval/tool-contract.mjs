@@ -2,7 +2,8 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { createToolCatalog, definePermissions, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
 import { replay } from './replay.mjs';
@@ -65,7 +66,7 @@ async function measure(workers, size, policy, target, restricted = false) {
       return mock.jev(input, signal);
     },
   };
-  const agent = createAgent({ provider, tools: createToolCatalog(entries), auth });
+  const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: createToolCatalog(entries), auth });
   const turn = await agent.run('Check inventory', { principal });
   assert.equal(turn.finishReason, 'completed');
   const read = target === 'stock_0';

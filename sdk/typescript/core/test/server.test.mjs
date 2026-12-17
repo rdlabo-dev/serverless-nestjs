@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -22,7 +23,7 @@ const session = (user, count, usedTokens = 0) => ({
 });
 function server(options = {}) {
   const stock = tool(lookup);
-  return createAgent({ provider: localProvider, tools: { stock }, ...options });
+  return createAgent({ model: aiSdk(localProvider), tools: { stock }, ...options });
 }
 
 test('the HTTP adapter rejects invalid and cancelled requests before dispatch', async () => {
@@ -201,7 +202,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
   };
   const options = { description: 'Hidden service', inputSchema: z.object({}), execute: () => ++calls };
   const assistant = createAgent({
-    provider,
+    model: aiSdk(provider),
     tools: {
       secretRead: tool({ ...options, kind: ToolKind.Read }),
       secretAction: tool({ ...options, kind: ToolKind.Action, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) }),
@@ -322,7 +323,7 @@ test('queued turns capture the ceiling at admission', async () => {
 });
 
 test('HTTP translates unsupported attachments and preserves unrelated host errors', async () => {
-  const agent = createAgent({ provider: localProvider });
+  const agent = createAgent({ model: aiSdk(localProvider) });
   const client = createAgentClient({
     endpoint: 'https://example.test/chat',
     fetch: async (url, init) => (await agent.run(new Request(url, init))).toResponse(),

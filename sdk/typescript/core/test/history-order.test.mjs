@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { messageHistory } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { actionSdk } from './action-fixture.mjs';
 
 async function render(turns, question, checkpoint, contextBytes, recall) {
@@ -19,7 +20,7 @@ async function render(turns, question, checkpoint, contextBytes, recall) {
     };
   };
   const agent = createAgent({
-    provider,
+    model: aiSdk(provider),
     contextBytes,
     recall,
     tools: {},

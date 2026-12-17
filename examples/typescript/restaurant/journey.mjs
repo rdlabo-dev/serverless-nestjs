@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { memoryThreadStore, tool, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { inventory, lookup } from '../support/inventory.mjs';
 import { offlineProvider } from '../support/local-provider.mjs';
 
@@ -68,7 +69,7 @@ async function journey(redCount, expected) {
   };
   let accepted;
   const agent = createAgent({
-    provider,
+    model: aiSdk(provider),
     tools: { stock: tool(lookup), order },
     storage: { conversations },
     execution: { interrupts: true, version: 'dinner-v1' },

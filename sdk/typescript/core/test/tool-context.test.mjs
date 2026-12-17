@@ -3,7 +3,8 @@ import test from 'node:test';
 import { z } from 'zod';
 import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 
 const inputSchema = z.object({ sku: z.string() });
@@ -46,7 +47,7 @@ for (const interrupt of [false, true]) {
       },
     });
     const thread = createAgent({
-      provider: actionSdk([]),
+      model: aiSdk(actionSdk([])),
       tools: { reserve },
       storage: { conversations: lockedStore() },
       execution: { interrupts: true, checkpoints: true, version: '1' },
@@ -89,7 +90,7 @@ for (const approval of ['required', 'not_required']) {
       },
     });
     const thread = createAgent({
-      provider: actionSdk([]),
+      model: aiSdk(actionSdk([])),
       tools: { reserve },
       storage: { conversations: lockedStore() },
       execution: { interrupts: true, checkpoints: true, version: '1' },

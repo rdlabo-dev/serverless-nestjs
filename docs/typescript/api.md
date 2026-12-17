@@ -9,14 +9,15 @@ Import `createAgent` from `@agent-inside/core` for direct connections,
 including [Chat Completions](providers/chat-completions.md), custom transports
 and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOptions`
 and `Provider` types. For a single [AI SDK model](providers/README.md#ai-sdk),
-keep the root factory and pass `model: aiSdk(languageModel)`. Use the
-`@agent-inside/core/ai-sdk` factory for hosted tools, custom tiers and the
-SDK-based OpenRouter and Vercel presets.
-Both factories use the same registration checks and run contracts.
+keep the root factory and pass `model: aiSdk(languageModel)`. For hosted tools or tiered routing, pass `model: aiSdk(provider, models)`. Presets include default tiers.
 
-For a concrete configuration, use `type InventoryAgent = AgentOf<typeof options>`
+For a conversation without `request` or `replies`, use `type InventoryAgent = AgentOf<typeof options>`
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
+For custom requests and controlled replies, infer the type directly with
+`typeof agent` or `ReturnType<typeof buildAgent>` on your own factory.
+For a custom reply formatter, supply its result type to `createAgent<Reply>`.
+
 `AgentInput` accepts text or [ordered content parts](client-input.md). Each call starts a run. A thread binds runs to
 one owner and conversation. A `RunResult` reports the outcome of a run.
 
@@ -34,8 +35,7 @@ the services at execution time or supply them through authorization. See the
 [typed approval example](invocation.mts).
 
 Both methods also accept an authenticated [Fetch Request](http.md) as the first argument.
-For a [typed screen request](screen.md), import `createAgentHandler` from
-`@agent-inside/core/ai-sdk`. It owns validation, preparation and reply delivery.
+For a [typed screen request](screen.md), supply `request: { schema, prepare }` to `createAgent`. It owns validation, preparation and reply delivery.
 Ordinary text agents can return `turn.toResponse()` directly. A completed
 [structured result](invocation.md#get-a-typed-result) requires a serializer.
 
@@ -260,7 +260,7 @@ Never forward the full final event to the browser because it includes server dia
 
 ## Observing a run
 
-Pass `onEvent(event)` to `createAgent` or `createStructuredAgent`. Import the readonly discriminated union `AgentEvent`
+Pass `onEvent(event)` to `createAgent` with `replies.onEvent` for custom reply plans. Import the readonly discriminated union `AgentEvent`
 from the same entry point. Each accepted run has a random `runId`. Concurrent
 runs on a shared agent can interleave. Use the pair `(runId, stepId)` to
 correlate progress with `turn.trace`. IDs are diagnostic, never credentials.
@@ -308,8 +308,8 @@ An unknown count makes only that sum null. This report never modifies
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | [`run(request)` and `runStreamed(request)`](http.md) | Serve JSON or SSE | Authenticate and limit request size first |
-| `createAgentHandler` from `/ai-sdk` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
-| `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
+| `createAgent({ model, tools, request })` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgent({ model, tools, replies })` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 
 SDK adapters accept tools created with the root `tool` builder. For a
 structured endpoint, authenticate and authorize the request before calling

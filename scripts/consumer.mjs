@@ -21,10 +21,10 @@ function compile(cwd, ...flags) {
 function checkToolContract(cwd, sdk) {
   const entries = ['', '/tools', '/structured', ...(sdk ? ['/ai-sdk'] : [])];
   const removed = ['defineTool', 'defineTerminalTool', 'defineReads', 'fromAiSdkTool', 'toAiSdkTools',
-    'toolContext', 'toolProgress', 'ServerTool', 'ToolExecutionOptions'];
+    'createStructuredAgent', 'createAgentHandler', 'toolContext', 'toolProgress', 'ServerTool', 'ToolExecutionOptions'];
   const checks = entries.map((entry, index) => {
     const path = '@agent-inside/core' + entry;
-    const names = entry === '/ai-sdk' ? [...removed, 'tool'] : removed;
+    const names = entry === '/ai-sdk' ? [...removed, 'tool', 'createAgent'] : removed;
     return [
       `import * as entry${index} from '${path}';`,
       ...names.map(name => `// @ts-expect-error Removed from ${path}\nimport type { ${name} as removed${index}_${name} } from '${path}';`),

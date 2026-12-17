@@ -5,7 +5,7 @@ several model calls. Set an allowance for the whole turn and account for
 review as well as generation. To measure the overhead for the same task,
 [compare model calls and latency with AI SDK](../../eval/README.md#compare-with-ai-sdk).
 
-Both managed `createAgent` and structured `createStructuredAgent` accept
+Set the budget on `createAgent` or inside `replies` for a custom reply plan. Both accept
 `budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to
 12,000 tokens or the remaining balance, whichever is smaller.
 Set `maxTurnTokens` inside the budget to change this ceiling. Each new call

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { repairs, reviewQuestion } from '../dist/loop/repair.js';
 import { replay } from '../../../../eval/replay.mjs';
-import { createAgent as direct, tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
 
 // Script a plausible but incorrect first proposal. Only the reviewed
@@ -75,7 +76,7 @@ for (const [question, mistake, expected, value] of [
         executed.push('write');
       },
     });
-    const result = await createAgent({ provider, tools: write ? { lookup, change } : { lookup } }).run(question);
+    const result = await createAgent({ model: aiSdk(provider), tools: write ? { lookup, change } : { lookup } }).run(question);
     assert.deepEqual(executed, [expected]);
     assert.equal(result.text, String(value));
     for (const { messages } of reviews) assert.ok(!JSON.stringify(messages).includes(question));
@@ -118,8 +119,8 @@ for (const workers of [true, false]) {
       preview() { effects.push('preview'); return { revision: '1', summary: 'Reserve', changes: {} }; },
       execute() { effects.push('write'); },
     });
-    const agent = (workers ? direct : createAgent)({
-      [workers ? 'model' : 'provider']: connection, tools: { reserve },
+    const agent = createAgent({
+      model: workers ? connection : aiSdk(connection), tools: { reserve },
     });
     const result = await agent.run('Go ahead', workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } });
     assert.deepEqual(effects, []);
@@ -148,7 +149,7 @@ test('corrected arguments do not turn an ordinary SDK reply retry into another c
     inputSchema: z.strictObject({ sku: z.string() }),
     preview: assert.fail, execute: assert.fail,
   });
-  const result = await createAgent({ provider, tools: { reserve } }).run('Reserve blue');
+  const result = await createAgent({ model: aiSdk(provider), tools: { reserve } }).run('Reserve blue');
   assert.equal(result.text, 'Which size?');
   assert.ok(prompts[3].includes(repairs.retry));
 });

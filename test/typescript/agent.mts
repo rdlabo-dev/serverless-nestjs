@@ -244,7 +244,7 @@ const adapter = {
     return { reply: new Response() };
   },
 };
-import { aiSdk, createAgent as createSdkAgent } from '@agent-inside/core/ai-sdk';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 export const sdkModel = aiSdk('example/model');
 declare const useSdk: boolean;
 const scopedSdk = createAgent({ ...options, model: useSdk ? sdkModel : provider });
@@ -255,13 +255,13 @@ scopedSdk.run('stock?');
 createAgent({ model: sdkModel, models: { routine: 'another' } });
 // @ts-expect-error A direct reviewer cannot be silently discarded.
 createAgent({ model: sdkModel, reviewer: provider });
-createSdkAgent({ provider: (await import('@agent-inside/core/vercel')).vercelGateway('test'), budget: adapter });
+createAgent({ model: aiSdk((await import('@agent-inside/core/vercel')).vercelGateway('test')), budget: adapter });
 const reserved = { ...adapter, maxTokens: 0 };
 const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test');
 // @ts-expect-error A reservation must not shadow per-invocation limits.
-createSdkAgent({ provider: preset, budget: reserved });
+createAgent({ model: aiSdk(preset), budget: reserved });
 // @ts-expect-error Nested limits are misplaced even with a custom reserve callback.
-createSdkAgent({ provider: preset, budget: { ...adapter, limits: { maxSteps: 2 } } });
+createAgent({ model: aiSdk(preset), budget: { ...adapter, limits: { maxSteps: 2 } } });
 
 export function forwarded(options: import('@agent-inside/core').AgentOptions) {
   const agent = createAgent(options);

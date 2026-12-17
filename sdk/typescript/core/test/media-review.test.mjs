@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
-import { aiSdkDecisions, createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
+import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk } from './action-fixture.mjs';
@@ -25,7 +27,7 @@ function setup(reviewMedia) {
     preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
     execute: () => { actions.push('write'); return { ok: true }; },
   });
-  const agent = createAgent({ provider, tools: { reserve }, onEvent: event => events.push(event) });
+  const agent = createAgent({ model: aiSdk(provider), tools: { reserve }, onEvent: event => events.push(event) });
   return { agent, actions, log, events };
 }
 

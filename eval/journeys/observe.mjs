@@ -1,3 +1,4 @@
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 // Observe each model input before dispatch, even on failed calls and retries.
 export function observe(connection, check) {
   const inspect = (fn, stage) => function (input, ...args) {
@@ -20,7 +21,7 @@ export function observe(connection, check) {
       },
     });
   }
-  return { provider: { ...provider, jev: inspect(provider.jev), ...(provider.model
+  return { model: aiSdk({ ...provider, jev: inspect(provider.jev), ...(provider.model
     ? { model: id => wrap(provider.model(id)) }
-    : { models: Object.fromEntries(Object.entries(provider.models).map(([key, model]) => [key, wrap(model)])) }) } };
+    : { models: Object.fromEntries(Object.entries(provider.models).map(([key, model]) => [key, wrap(model)])) }) }) };
 }

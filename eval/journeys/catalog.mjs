@@ -1,7 +1,6 @@
 // One inventory screen per warehouse. A clerk can access every warehouse,
 // but the app knows which one is open before it sees the question.
-import { createAgent as sdkAgent } from '@agent-inside/core/ai-sdk';
-import { createAgent as workersAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog, tool } from '@agent-inside/core';
 import { z } from 'zod';
@@ -66,7 +65,6 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     ['stock_', 'preview_order_', 'order_'].map(prefix => prefix + warehouse));
   let scoped = true;
   const connection = live ?? (channel === 'workers' ? { model: provider } : { provider });
-  const createAgent = connection.model ? workersAgent : sdkAgent;
   const agent = createAgent({
     ...observe(connection, (stage, input) => {
       if (stage !== 'generation') return;

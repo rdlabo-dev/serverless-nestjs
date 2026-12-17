@@ -2,7 +2,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core';
-import { createAgent as createSdkAgent, createAgentHandler } from '@agent-inside/core/ai-sdk';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog } from '@agent-inside/core';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
@@ -88,15 +87,17 @@ export async function run(id, channel, live) {
   try {
     // Request handlers support scoped reads. Pass only their public selection to
     // a durable thread, which can interrupt for approval and resume from the UI.
-    const plan = await createAgentHandler({
-      schema: z.object({ message: z.string() }), provider: replay({}, true),
-      tools: { pairing },
-      policies: { pairing: { enabled: ctx => ctx.allowed && !ambiguous, lookup: { key: 'food', data: {} } } },
-      prepare: () => ({
-        message, context: current, sharedData: { screen: 'ワイン詳細' },
-        ...(ambiguous ? { data: { candidates: ['月丘 赤', '月丘 白'] } } :
-          { selection: { kind: 'wine', load: async ctx => ctx.allowed ? { wine } : undefined } }),
-      }),
+    const plan = await createAgent({
+      model: replay({}, true), tools: { pairing },
+      request: {
+        schema: z.object({ message: z.string() }),
+        policies: { pairing: { enabled: ctx => ctx.allowed && !ambiguous, lookup: { key: 'food', data: {} } } },
+        prepare: () => ({
+          message, context: current, sharedData: { screen: 'ワイン詳細' },
+          ...(ambiguous ? { data: { candidates: ['月丘 赤', '月丘 白'] } } :
+            { selection: { kind: 'wine', load: async ctx => ctx.allowed ? { wine } : undefined } }),
+        }),
+      },
     }).plan({ message });
     check('screen', plan);
     if (plan instanceof Response) return row;
@@ -105,7 +106,6 @@ export async function run(id, channel, live) {
       plan.classification.context?.selectedRecord !== 'wine' ||
       !isDeepStrictEqual(lookup?.data, { screen: 'ワイン詳細' }) || !isDeepStrictEqual(plan.data.wine, wine)) return row;
     const data = ambiguous ? { candidates: plan.data.candidates } : { wine: plan.data.wine };
-    const connect = workers ? createAgent : createSdkAgent;
     const provider = live ? live.model ?? live.provider : replay(script(id, workers), workers);
     const auth = createAuth({ authorize: async () => {
       if (!isDeepStrictEqual(current, initial)) {
@@ -114,7 +114,7 @@ export async function run(id, channel, live) {
       }
       return { context: current, accessVersion: current.revision, permissions: ambiguous ? [] : ['selected'] };
     } });
-    const agent = connect({
+    const agent = createAgent({
       ...observe(workers ? { model: provider } : { provider }, check),
       instructions: plan.data.screen + ' ' + JSON.stringify(data),
       auth, tools: createToolCatalog({

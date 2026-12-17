@@ -70,7 +70,7 @@ test('model decisions keep usage for both valid and invalid choices', async () =
 });
 
 import { ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
 import { tool } from '@agent-inside/core';
 import { pageToolResult } from '@agent-inside/core/tools';
 import { z } from 'zod';
@@ -96,7 +96,7 @@ test('steering before the first generation invalidates the original read selecti
   });
   const read = description => tool({ kind: ToolKind.Read, description, inputSchema: z.object({}), execute: () => 1 });
   const agent = createAgent({
-    provider: { models: { routine: model, reasoning: model, advanced: model }, jev: localProvider.jev },
+    model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev: localProvider.jev }),
     tools: { stock: read('Check stock'), sales: read('Check sales') },
   });
   const stream = agent.runStreamed('Check stock');
@@ -175,7 +175,7 @@ test('routing honors confidence and allows a selected read to finish paging with
       },
     });
     const agent = createAgent({
-      provider: { models: { routine: model('cheap'), reasoning: model('mid'), advanced: model('top') }, jev },
+      model: aiSdk({ models: { routine: model('cheap'), reasoning: model('mid'), advanced: model('top') }, jev }),
       tools: { stock },
     });
     const turn = await agent.run('list stock');
@@ -202,7 +202,7 @@ test('aborting a turn cancels the decision request before any generation', async
     },
   }));
   const model = new MockLanguageModelV3({ doGenerate: async () => { generated++; throw new Error(); } });
-  const agent = createAgent({ provider: { models: { routine: model, reasoning: model, advanced: model }, jev } });
+  const agent = createAgent({ model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }) });
   await agent.run('hello', { signal: controller.signal });
   assert.equal(cancelled, true);
   assert.equal(generated, 0);
@@ -243,7 +243,7 @@ test('a comparison uses all three current pages and no superseded records', asyn
       }]),
     ) });
     const agent = createAgent({
-      provider: { models: { routine: model, reasoning: model, advanced: model }, jev }, tools: { stock },
+      model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }), tools: { stock },
       ...(changed && { limits: { maxSteps: 5 } }),
     });
     const turn = await agent.run('Compare the first and last prices');

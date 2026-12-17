@@ -1,7 +1,9 @@
 // Exercise real provider serializers. The injected transport never contacts a model.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent, aiSdkDecisions } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
+import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -149,7 +151,7 @@ for (const [name, build, protocol] of cases) {
           return { receipt: 'order-123' };
         },
       });
-      const result = await createAgent({ provider, tools: { reserve } }).run({ content });
+      const result = await createAgent({ model: aiSdk(provider), tools: { reserve } }).run({ content });
       assert.ok(routing.length);
       for (const input of routing) assert.equal(input.media, undefined);
       for (const bytes of [jpeg, png, wav]) assert.ok(!JSON.stringify(routing).includes(bytes));

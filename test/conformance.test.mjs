@@ -3,7 +3,8 @@ import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createBudget, memoryBudgetStore, createToolCatalog, definePermissions, ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -142,7 +143,7 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
       check((await client.listTools()).tools[0].inputSchema);
     }
     const provider = channel === 'workers' ? workers : channel === 'openrouter' ? openRouter('offline') : sdk;
-    const agent = client ? undefined : createAgent({ provider, tools, auth, limits: { maxSteps: 2 } });
+    const agent = client ? undefined : createAgent({ model: channel === 'workers' ? provider : aiSdk(provider), tools, auth, limits: { maxSteps: 2 } });
     for (const scenario of contract.cases) {
       input = scenario.input;
       calls.length = 0;
@@ -210,7 +211,7 @@ for (const channel of ['sdk', 'workers']) describe(channel + ' reservation', () 
         },
       });
       const agent = budget => createAgent({
-        provider: reservationProvider(log), storage, budget, tools: { [approval.tool]: action },
+        model: channel === 'workers' ? reservationProvider(log) : aiSdk(reservationProvider(log)), storage, budget, tools: { [approval.tool]: action },
         execution: { interrupts: true, version: '1' },
       });
       const limits = [{ metric: 'tool.dispatch', period: 'day', limit: 2, reserve: 1 }];
@@ -276,7 +277,7 @@ for (const channel of ['sdk', 'workers']) describe(channel + ' reservation', () 
         },
       });
       const agent = createAgent({
-        provider,
+        model: channel === 'workers' ? provider : aiSdk(provider),
         tools: { [approval.tool]: action },
         storage: { conversations: lockedStore() },
         execution: { interrupts: true, version: '1', checkpoints: true },
@@ -329,7 +330,7 @@ for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
     const controller = new AbortController();
     let writes = 0;
     const agent = createAgent({
-      provider: actionSdk([], approval.input, approval.tool),
+      model: aiSdk(actionSdk([], approval.input, approval.tool)),
       tools: { [approval.tool]: tool({
         kind: 'action', description: 'Update reservation',
         inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
@@ -368,7 +369,7 @@ for (const mode of ['stop', 'conflict', 'failed_refresh']) {
     let revision = '1';
     const seen = [], calls = [];
     const agent = createAgent({
-      provider: actionSdk([], approval.input, approval.tool),
+      model: aiSdk(actionSdk([], approval.input, approval.tool)),
       tools: { [approval.tool]: tool({
         kind: 'action', description: 'Update reservation',
         inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),

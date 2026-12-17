@@ -360,7 +360,7 @@ test('host reads share validation, scope and live authorization with protocol ca
 });
 
 test('catalog chat binds history to the tenant, user and membership before loading it', async () => {
-  const { createAgent } = await import('@agent-inside/core/ai-sdk');
+  const { createAgent } = await import('./runtime-fixture.mjs');
   const { localProvider } = await import('../../../../examples/typescript/support/local-provider.mjs');
   const stock = tool({
     kind: 'read',
@@ -399,7 +399,7 @@ test('catalog chat binds history to the tenant, user and membership before loadi
 });
 
 test('a catalog still requires an owner when all registrations are disabled', async () => {
-  const { createAgent } = await import('@agent-inside/core/ai-sdk');
+  const { createAgent } = await import('./runtime-fixture.mjs');
   const { localProvider } = await import('../../../../examples/typescript/support/local-provider.mjs');
   const empty = createToolCatalog({}, {
     visible: () => true,
@@ -748,7 +748,7 @@ test('action projections cannot flatten private nested objects or evaluate gette
 });
 
 test('structured plans reject owned maps and extracted entries before discovery', async () => {
-  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const options = { visible: () => false, authorize: assert.fail };
   const empty = createToolCatalog({}, options);
   const secret = tool({
@@ -789,7 +789,7 @@ test('an owner-bound catalog rejects a second receipt consumer at registration',
 
 for (const decision of ['stop', 'continue', 'revoke']) {
   test('owner-bound preview review precedes receipt consumption: ' + decision, async () => {
-    const { createAgent } = await import('@agent-inside/core/ai-sdk');
+    const { createAgent } = await import('./runtime-fixture.mjs');
     const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
     const steps = [];
     let active = true;

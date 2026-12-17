@@ -1,4 +1,4 @@
-import { createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { createAgentHandler } from '../dist/request/register.js';
 import { immediateReply } from '@agent-inside/core';
 import test from 'node:test';
 import assert from 'node:assert/strict';

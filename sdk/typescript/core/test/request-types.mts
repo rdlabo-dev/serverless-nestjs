@@ -12,14 +12,15 @@ packWithMemory(body, { maxBytes: 128, trimTail: 'point' });
 // @ts-expect-error A variadic tuple can still require its first element.
 packWithMemory(body, { maxBytes: 128, trimTail: 'required' });
 
-import { createStructuredAgent, ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/core/structured';
+import { createAgent } from '@agent-inside/core';
+import { ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
-const assistant = createStructuredAgent({
-  provider,
-  compaction,
+const assistant = createAgent({
+  model: provider,
+  replies: { compaction },
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
 });
-const { reply } = await assistant.ask('Hello');
+const { reply } = await assistant.run('Hello');
 if (!(reply instanceof Response)) reply.message.toUpperCase();
 const ask: 'ask_user' = replyTools().ask.name;
 const valid: ReplyTool = ReplyTool.Answer;
@@ -43,12 +44,12 @@ const lookup = tool({
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: ({ sku }) => ({ sku, count: 12 }),
 });
-const shop = createStructuredAgent({
-  provider,
+const shop = createAgent({
+  model: provider, replies: {},
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
   tools: { stock: lookup },
 });
-const stock = (await shop.ask('stock?')).reply;
+const stock = (await shop.run('stock?')).reply;
 if (!(stock instanceof Response)) {
   stock.message.toUpperCase();
   // @ts-expect-error The HTTP reply is composed from the evidence.
@@ -65,20 +66,20 @@ const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), (
   action: null,
   fields: [],
 }));
-createStructuredAgent({ provider, models, ...requestPlan({}) });
-const metered = createStructuredAgent({
-  provider,
-  models,
-  ...requestPlan({ reads: [count] }),
-  budget: { limitTokens: 500_000, usedTokens: 120_000 },
+const { tools, instructions, ...replies } = requestPlan({ reads: [count] });
+const metered = createAgent<ScreenReply>({
+  model: provider, models, tools, ...(instructions && { instructions }),
+  replies: { ...replies, budget: { limitTokens: 500_000, usedTokens: 120_000 } },
 });
 const meteredTurn = await metered.startThread().run('Stock?');
 meteredTurn.budget?.remainingTokens.toFixed();
 meteredTurn.budget?.usedTokens.toFixed();
 meteredTurn.budget?.limitTokens.toFixed();
 // @ts-expect-error Choose a single reset policy.
-createStructuredAgent({ provider, models, budget: { limitTokens: 500_000, monthlyTokens: 100 } });
-createStructuredAgent({ provider, models, ...requestPlan({ lookup: { tools: [count] } }) });
+createAgent({ model: provider, models, replies: { budget: { limitTokens: 500_000, monthlyTokens: 100 } } });
+const custom = createAgent<{ text: string }>({ model: provider, models, tools: formatted.tools, replies: {} });
+const customReply = (await custom.run('Hello')).reply;
+if (!(customReply instanceof Response)) customReply.text.toUpperCase();
 declare const request: Request;
 handleAssistant(request, {
   provider,
@@ -99,7 +100,7 @@ turn.reply.message.toUpperCase();
 // @ts-expect-error StructuredThread replies do not expose the server-side conversation.
 turn.state;
 
-import type { RequestPlan, StructuredAgent, StructuredResult } from '@agent-inside/core/structured';
+import type { RequestPlan, StructuredResult } from '@agent-inside/core/structured';
 import type { AssistantHandlerOptions } from '../dist/agent/response.js';
 
 type ScreenReply = { message: string; fields: { id: number; value: string }[]; action: number | null };
@@ -112,12 +113,7 @@ const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
   },
 };
 const delivered: Response = await handleAssistant(request, handler);
-const screen: StructuredAgent<ScreenReply> = createStructuredAgent<ScreenReply>({
-  provider,
-  models,
-  ...requestPlan({ reads: [count] }),
-});
-const screenResult: StructuredResult<ScreenReply> = await screen.ask('stock?');
+const screenResult: StructuredResult<ScreenReply> = await metered.run('stock?');
 if (!(screenResult.reply instanceof Response)) screenResult.reply.fields.map((field) => field.id);
 // @ts-expect-error The provider is supplied by the handler, not the per-request plan.
 const invalidPlan: RequestPlan<ScreenReply> = { message: 'stock?', models, provider, ...requestPlan({}) };
@@ -125,10 +121,10 @@ const invalidPlan: RequestPlan<ScreenReply> = { message: 'stock?', models, provi
 import { workersProvider, type JevBinding, type ResponsesBinding } from '@agent-inside/core/cloudflare';
 declare const binding: JevBinding & ResponsesBinding;
 const preset = workersProvider(binding, 'gw');
-createStructuredAgent({ provider: preset, tools: [count] }).startThread();
-createStructuredAgent({ provider: preset, models: { advanced: 'other' } }).ask('hello');
+createAgent({ model: preset, replies: {}, tools: [count] }).startThread();
+createAgent({ model: preset, replies: {}, models: { advanced: 'other' } }).run('hello');
 // @ts-expect-error A bare connection does not know its tier names.
-createStructuredAgent({ provider, tools: [count] });
+createAgent({ model: provider, replies: {}, tools: [count] });
 const endpoint = bindRequestHandler({
   provider: preset,
   schema: z.object({ message: z.string() }),
@@ -165,12 +161,12 @@ defineTerminalTool({ ...actionOptions, name: 'reserve' });
 const withAuth = { provider: preset, auth: {}, schema: z.object({ message: z.string() }), tools: () => new Response() };
 // @ts-expect-error Auth belongs to createAgent, even when supplied via a variable.
 bindRequestHandler(withAuth);
-const structuredAccess = { provider: preset, auth: {} };
+const structuredAccess = { model: preset, replies: {}, auth: {} };
 // @ts-expect-error A structured agent cannot enforce an agent session policy.
-createStructuredAgent(structuredAccess);
-const structuredGrants = { provider: preset, allowedTools: [] };
+createAgent(structuredAccess);
+const structuredGrants = { model: preset, replies: {}, allowedTools: [] };
 // @ts-expect-error Supply already authorized operations.
-createStructuredAgent(structuredGrants);
+createAgent(structuredGrants);
 
 const misplacedDelivery = { message: 'red', stream: false, auth: {}, allowedTools: [] };
 // @ts-expect-error Delivery cannot change the authorized tools.

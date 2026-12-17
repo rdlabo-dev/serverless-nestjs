@@ -3,11 +3,11 @@ import { tool as sdkTool } from 'ai';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { createModelAssistant } from '../dist/providers/ai-sdk/model-session.js';
 import { runTurn } from '../dist/loop/turn.js';
-import { createStructuredAgent } from '@agent-inside/core/structured';
+import { createStructuredAgent } from '../dist/agent/response.js';
 import { handleAssistant } from '../dist/agent/response.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };

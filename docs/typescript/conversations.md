@@ -79,14 +79,15 @@ It creates a private temporary directory and removes it after the demo.
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { fileThreads } from './examples/typescript/file-threads.mjs';
 import { tools } from './examples/typescript/support/inventory.mjs';
 import { localProvider as provider } from './examples/typescript/support/local-provider.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'stock-'));
 async function connect() {
-  return createAgent({ provider, tools, storage: { conversations: await fileThreads(dir) } });
+  return createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(dir) } });
 }
 try {
   const first = await (await connect()).run('red', { scope: ['local'] });

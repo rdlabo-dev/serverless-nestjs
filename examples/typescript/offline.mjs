@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { scriptedProvider } from './support/scripted-provider.mjs';
 import { z } from 'zod';
 import { ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 
 const reads = [];
 const script = scriptedProvider();
@@ -37,7 +38,7 @@ const tools = {
 };
 
 console.log('Offline demo • scripted model and reviewer • no API calls');
-const thread = createAgent({ provider, tools, onEvent: printEvent }).startThread();
+const thread = createAgent({ model: aiSdk(provider), tools, onEvent: printEvent }).startThread();
 async function ask(question) {
   const turn = await thread.run(question);
   const steps = turn.trace.flatMap((entry) => {
@@ -69,7 +70,7 @@ assert.equal(prompts.length, 6);
 assert.equal(writes, 0);
 console.log('Writes before confirmation:', writes);
 
-const empty = createAgent({ provider, tools, budget: { limitTokens: 10, usedTokens: 10 } });
+const empty = createAgent({ model: aiSdk(provider), tools, budget: { limitTokens: 10, usedTokens: 10 } });
 const before = prompts.length;
 const decisionsBefore = script.decisions;
 assert.equal((await empty.run('Check stock.')).toResponse().status, 429);

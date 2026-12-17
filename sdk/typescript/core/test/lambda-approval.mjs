@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { fileThreads } from '../../../../examples/typescript/file-threads.mjs';
 import { actionSdk } from './action-fixture.mjs';
@@ -44,7 +45,7 @@ const reserve = tool({
   },
 });
 const agent = createAgent({
-  auth, provider: actionSdk([]),
+  auth, model: aiSdk(actionSdk([])),
   tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }),
   storage: { conversations }, execution: { interrupts: true, version: '1' },
 });

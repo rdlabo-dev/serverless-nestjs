@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { MockLanguageModelV3 } from 'ai/test';
 import { threadSnapshot } from '../sdk/typescript/core/dist/context/snapshot.js';
-import { createAgent } from '@agent-inside/core/ai-sdk';
+import { createAgent } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { localProvider } from '../examples/typescript/support/local-provider.mjs';
 import { lookup } from '../examples/typescript/support/inventory.mjs';
@@ -29,7 +30,7 @@ const conversations = {
     wire = state;
   },
 };
-const build = () => createAgent({ provider, tools, storage: { conversations } });
+const build = () => createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
 let thread = build().startThread({ scope: ['local'] });
 const rows = [];
 for (let turns = 1; turns <= 100; turns++) {
