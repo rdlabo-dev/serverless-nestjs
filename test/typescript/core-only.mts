@@ -1,7 +1,6 @@
 import { modelHistory } from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { handleAgent } from '@agent-inside/core/http';
 import { defineProvider } from '@agent-inside/core/provider';
 
 const history = modelHistory();
@@ -69,7 +68,7 @@ const request = new Request('https://example.test/chat', {
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ message: 'Repeat the count.' }),
 });
-const response = await handleAgent(request, (input, signal) => agent.run(input, { signal, threadId: null }));
+const response = (await agent.run(request, { threadId: null })).toResponse();
 const body = await response.json();
 if (!response.ok || body.data.text !== '12 bottles' || body.meta.threadId !== null)
   throw new Error('HTTP failed without peers');

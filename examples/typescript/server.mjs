@@ -1,7 +1,6 @@
 import { lookup } from './support/inventory.mjs';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
-import { handleAgent as handlePost } from '@agent-inside/core/http';
 
 // Define once. No user, credentials or inventory instance is captured.
 const stock = tool(lookup);
@@ -23,8 +22,8 @@ function snapshot(value, name) {
 export async function handleAgent(agent, request, options = {}) {
   return dispatch(agent, request, requestOptions(options));
 }
-function dispatch(agent, request, runOptions) {
-  return handlePost(request, (input, signal) => agent.run(input, { ...runOptions, signal }));
+async function dispatch(agent, request, runOptions) {
+  return (await agent.run(request, runOptions)).toResponse();
 }
 
 function requestOptions(options) {

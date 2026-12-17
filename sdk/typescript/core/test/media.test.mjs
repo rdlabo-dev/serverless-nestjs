@@ -1,3 +1,4 @@
+import { createAgentClient } from '@agent-inside/core/client';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -311,3 +312,20 @@ for (const [Model, warning, write] of [
     assert.deepEqual({ calls, approvals, writes }, { calls: 1, approvals: 0, writes: 0 });
   });
 }
+
+test('multipart requests preserve part order and reject untrusted options before inference', async () => {
+  const { agent, calls } = setup();
+  const client = createAgentClient({
+    endpoint: 'https://example.test/chat',
+    fetch: (url, init) => agent.runStreamed(new Request(url, init), { scope: ['owner'] }).toResponse(),
+  });
+  const input = { content: [{ type: 'text', text: 'Inspect' }, image()] };
+  await assert.rejects(client.send(input, { context: { allowedTools: ['write'] } }), { status: 400 });
+  await assert.rejects(client.send({ content: [{ ...image(), mediaType: 'image/gif' }] }), { status: 415 });
+  assert.equal(calls.length, 0);
+  assert.equal((await client.send(input)).data.text, 'Accepted.');
+  assert.equal(calls.length, 1);
+  const parts = calls[0].prompt.at(-1).content;
+  assert.deepEqual(parts.map(p => p.text ?? p.mediaType), ['Inspect', 'image/png']);
+  assert.deepEqual([...Buffer.from(parts[1].data, 'base64')], [...image().data]);
+});

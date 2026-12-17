@@ -36,7 +36,12 @@ for (const workers of [false, true]) for (const approved of [true, false]) {
     });
     const options = { scope: ['tenant', 'member'] };
     let thread = build().startThread(options);
-    const { interrupt: { interruptId } } = await thread.run('Update it');
+    const pending = thread.runStreamed('Update it');
+    const body = await (await pending.toResponse()).text();
+    const { interrupt: { interruptId } } = await pending.result;
+    assert.ok(body.includes(interruptId));
+    assert.doesNotMatch(body, /private-sku|private-version/);
+    assert.equal(writes, 0);
     const decision = await thread.resume({ interruptId, approved }, { signal: controller.signal });
     assert.equal(decision.finishReason, approved ? 'cancelled' : 'completed');
     assert.equal(writes, Number(approved));

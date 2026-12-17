@@ -31,7 +31,7 @@ The agent infers the required context and tool names from the registry. Pass
 the services at execution time or supply them through authorization. See the
 [typed approval example](invocation.mts).
 
-Use [`handleAgent`](http.md) from `@agent-inside/core/http` to serve an existing agent.
+Both methods also accept an authenticated [Fetch Request](http.md) as the first argument.
 For a [typed screen request](screen.md), import `createAgentHandler` from
 `@agent-inside/core/ai-sdk`. It owns validation, preparation and reply delivery.
 Ordinary text agents can return `turn.toResponse()` directly. A completed
@@ -185,16 +185,45 @@ from a failed RunResult. A well-formed ID under the wrong scope returns
 
 ## Streaming
 
-The returned handle offers [steer and cancel](execution.md) for the active turn.
+Pass the incoming POST directly to your agent after authenticating the caller
+and limiting the request size. Choose how your route responds.
+
+```ts
+// JSON
+return (await agent.run(request)).toResponse();
+```
+
+```ts
+// Server-sent events
+return agent.runStreamed(request).toResponse();
+```
+
+On the client, show progress while the agent works. The final reply arrives
+after review. The stream contains no draft text or token deltas.
+
+```ts
+import { createAgentClient } from '@agent-inside/core/client';
+
+const client = createAgentClient({ endpoint: '/api/chat' });
+const result = await client.send(message, { onProgress: setProgress });
+```
+
+See [HTTP](http.md) for authorization, session storage and migration.
+For structured output, pass the same explicit `serialize` function to
+`toResponse({ serialize })` as for a completed turn.
+
+### Observe events on the server
+
+Use `events` for custom delivery or [steer and cancel](execution.md).
+Choose one consumer per run, either `events` or `toResponse()`. Both
+leave `result` available without starting a second execution.
 
 ```js
 const { events, result } = agent.runStreamed(message, options);
 for await (const event of events) {
   if (event.type === 'stage.started') console.log(event.stage);
-  if (event.type === 'tool.started') console.log(event.name);
 }
 const turn = await result;
-return turn.toResponse();
 ```
 
 Each event carries an attempt ID (`runId`), a root execution ID (`rootRunId`), a one-based `sequence` and a Unix timestamp in milliseconds (`timestamp`). Use the sequence for ordering within an attempt. The stream preserves these numbers, so a gap can mean a server-only event. A recovery starts a new attempt. Use `usage.recorded.entry.runId` to group charges across attempts of the same checkpointed run. Deduplicate by `entry.id`. Accounting uses the internal ledger even when the observer fails or nobody reads the stream.
@@ -205,8 +234,6 @@ Execution starts immediately. Consuming `events` is optional. A valid run emits
 `run.started`, progress and finally `run.completed` with the same RunResult as
 `result`. Inspect its finish reason even on completion. If execution rejects,
 the iterator and result both report the failure. Pass a signal to cancel.
-These are progress events, without token deltas. The example returns JSON
-after completion. For HTTP SSE use the [structured endpoint](http.md#return-an-http-response).
 Never forward the full final event to the browser because it includes server diagnostics.
 
 ## Observing a run
@@ -258,7 +285,7 @@ An unknown count makes only that sum null. This report never modifies
 | Entry point               | Tool registration                                       | Admission                                                                         |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
-| `handleAgent` from `/http` | Run a registered agent with a validated message | Authenticate and limit request size before calling the handler |
+| [`run(request)` and `runStreamed(request)`](http.md) | Serve JSON or SSE | Authenticate and limit request size first |
 | `createAgentHandler` from `/ai-sdk` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
 | `createStructuredAgent` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 | `createModelAssistant`    | Core operations or provider-hosted tools   | Host owns request admission and billing                                           |

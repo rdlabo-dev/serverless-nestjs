@@ -200,6 +200,10 @@ for (const kind of ['sdk', 'workers']) {
     assert.deepEqual(await wire.json(), { data: { available: true }, meta: { threadId: result.threadId, usage: { totalTokens: 14 } } });
     assert.equal(wire.headers.get('cache-control'), 'no-store');
     assert.equal(wire.headers.get('x-thread-id'), result.threadId);
+    const sse = await stream.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
+    const body = await sse.text();
+    assert.match(body, /"available":true/);
+    assert.doesNotMatch(body, /remaining|invalid/);
     const next = await thread.run('regular');
     assert.equal(next.text, 'Done');
     assert.ok(!('output' in next));

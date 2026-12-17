@@ -6,7 +6,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { handleAgent } from '@agent-inside/core/http';
 import { z } from 'zod';
 import { fileThreads } from '../../../../examples/typescript/file-threads.mjs';
 import { actionSdk } from './action-fixture.mjs';
@@ -60,7 +59,7 @@ async function handler(event) {
     const { threadId, ...decision } = await request.json();
     response = (await agent.resumeThread(threadId, { principal }).resume(decision)).toResponse();
   } else {
-    response = await handleAgent(request, (message, signal) => agent.run(message, { principal, signal }));
+    response = (await agent.run(request, { principal })).toResponse();
   }
   return { statusCode: response.status, body: await response.text() };
 }

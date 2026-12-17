@@ -5,24 +5,32 @@ the caller can access.
 
 ## Serve an existing agent
 
-`handleAgent` works with a custom provider using Core alone. The same route
-accepts agents registered through `@agent-inside/core/ai-sdk`. For example,
-serve a single question after authenticating the caller and limiting body size.
+After authentication and request size checks, pass the Fetch request to
+your existing agent. Both Core and AI SDK agents support these methods.
 
 ```js
-import { handleAgent } from '@agent-inside/core/http';
-
-export function post(request, agent) {
-  return handleAgent(request, (input, signal) =>
-    agent.run(input, { signal, threadId: null }));
+// Send progress and a final reply for a single question.
+export function POST(request) {
+  return agent.runStreamed(request, { threadId: null }).toResponse();
 }
 ```
+
+For JSON, use `return (await agent.run(request, options)).toResponse()`.
+The method selects the format regardless of `Accept`. A stream opens on
+the first public progress event. An earlier refusal keeps its HTTP status
+and JSON body. After opening, the stream ends with one `reply` or `error`
+unless the client disconnects. Cancelling the response body signals the
+active run. Both methods also honor `request.signal` and any caller signal.
+
+Migrating from `handleAgent`? Remove its import and callback. Pass the
+request as the first argument and keep server-owned settings in the second.
+If the callback updated a session, keep that update after the turn completes.
 
 Send a JSON POST with `{ "message": "How many bottles?" }`. The handler also
 accepts multipart attachments sent by `createAgentClient`. Verify file contents
 and MIME types before passing binary input to the agent. Extra body fields
 are rejected. If the app needs its own fields, use `readAgentRequest(request)`
-from the same entry and validate its `context` before use. Keep permissions,
+from `@agent-inside/core/http` and validate its `context` before use. Keep permissions,
 scope, budget and thread ownership under server control.
 
 ## Share one agent
@@ -38,7 +46,6 @@ resolve their permissions before passing a private context to `run`.
 
 ```ts
 import { createAgent } from '@agent-inside/core/ai-sdk';
-import { handleAgent } from '@agent-inside/core/http';
 import { tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-inside/core';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
@@ -65,19 +72,16 @@ export async function handle(
   usedTokens: number,
 ) {
   const { tenantId, userId, threadId, canReadStock } = session;
-  return handleAgent(request, async (input, signal) => {
-    const turn = await agent.run(input, {
-      signal,
-      scope: [tenantId, userId],
-      threadId,
-      allowedTools: canReadStock ? ['stock'] : [],
-      context,
-      budget: { limitTokens, usedTokens },
-    });
-    if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
-    if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
-    return turn;
+  const turn = await agent.run(request, {
+    scope: [tenantId, userId],
+    threadId,
+    allowedTools: canReadStock ? ['stock'] : [],
+    context,
+    budget: { limitTokens, usedTokens },
   });
+  if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
+  if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
+  return turn.toResponse();
 }
 ```
 
@@ -91,8 +95,15 @@ in tool results. Recheck access on every request and start a new scope when
 the user loses access to prior history. Keep one session entry per chat.
 
 Wrap the handler above in a session lock. The linked route example queues turns sharing one session object in one process. Across workers, lock the shared session from reading the chat ID through saving it, including the first request. A thread lock alone cannot protect allocation of a new ID. See the [route example](../../examples/typescript/server.mjs).
+
+For streaming, return `run.toResponse()` as soon as the first progress event
+is ready. Keep the session lock until `run.result` settles and session updates
+finish, including on cancellation. An HTTP 200 only means the stream opened.
+Use the final turn to save the thread ID. The browser receives it in
+`meta.threadId` on the terminal reply.
+
 Completed text replies include `data.text`, `data.finishReason`, `meta.threadId`,
-`meta.usage.totalTokens` and an optional `meta.budget`. Conversations also
+`meta.usage.totalTokens` and an optional `meta.budget`. JSON conversation responses also
 return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt`. Keep traces and service context private.
 
 ## Per-user tool permissions
@@ -222,8 +233,9 @@ if (result.finishReason === 'interrupted') {
 }
 ```
 
-Only SSE endpoints send progress to the browser. [Agent progress](api.md#streaming)
-is available to the caller on the server.
+Pass `{ onProgress: setProgress }` to `send` to display the current stage
+from a streaming route. The full [event stream](api.md#streaming) stays
+on the server.
 
 The client handles JSON, streaming UTF-8 events, cancellation via `signal`
 and server error codes on `AgentClientError`. For an encrypted timeline,

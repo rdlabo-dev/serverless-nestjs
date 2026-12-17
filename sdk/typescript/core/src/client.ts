@@ -1,3 +1,4 @@
+import { withSignal } from './transport/abort.js';
 import { start, type AgentInput } from './agent/input.js';
 import { requestBody } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -132,22 +133,6 @@ function decoderFor({ onProgress: progress, replySchema }: DecoderOptions = {}) 
   };
 }
 
-// A validator may outlive the request. Race its result, keeping late failures handled.
-async function finishReply<T>(validate: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return validate();
-  signal.throwIfAborted();
-  let abort: () => void;
-  const cancelled = new Promise<never>((_, reject) => {
-    abort = () => reject(signal.reason);
-    signal.addEventListener('abort', abort, { once: true });
-  });
-  try {
-    return await Promise.race([cancelled, validate()]);
-  } finally {
-    signal.removeEventListener('abort', abort!);
-  }
-}
-
 interface ClientOptions {
   /** The assistant endpoint accepting JSON or multipart POST bodies. */
   endpoint: string | URL;
@@ -213,7 +198,7 @@ export function createAgentClient(options: ClientOptions & { replySchema?: Stand
         }
       } else json = await response.text();
       signal?.throwIfAborted();
-      const result = await finishReply(() => decoder.finish(json), signal);
+      const result = await withSignal(() => decoder.finish(json), signal);
       signal?.throwIfAborted();
       if (transcript && result.finishReason === 'completed') {
         const checkpoint = transcript.advance(result.meta.checkpoint);

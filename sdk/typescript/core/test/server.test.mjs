@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
-import { handleAgent as handlePost } from '@agent-inside/core/http';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
@@ -28,37 +27,21 @@ function server(options = {}) {
 
 test('the HTTP adapter rejects invalid and cancelled requests before dispatch', async () => {
   const endpoint = 'https://example.test/chat';
-  const run = () => assert.fail('Rejected input must not run the agent');
-  const method = await handlePost(new Request(endpoint), run);
-  assert.equal(method.status, 405);
-  assert.equal(method.headers.get('Allow'), 'POST');
-  assert.equal((await handlePost(new Request(endpoint, { method: 'POST', body: 'text' }), run)).status, 415);
-  assert.equal((await handlePost(post({ message: '  ' }), run)).status, 400);
-  const cancelled = new Request(post(), { signal: AbortSignal.abort() });
-  assert.equal((await handlePost(cancelled, run)).status, 499);
-});
-
-test('the HTTP adapter passes ordered attachments and the request signal, never client-supplied options', async () => {
-  const input = { content: [
-    { type: 'text', text: 'Inspect' },
-    { type: 'image', mediaType: 'image/png', data: new Uint8Array([1, 2]) },
-  ] };
-  let runs = 0;
-  const client = createAgentClient({
-    endpoint: 'https://example.test/chat',
-    fetch(url, init) {
-      const request = new Request(url, init);
-      return handlePost(request, async (message, signal) => {
-        runs++;
-        assert.deepEqual(message, input);
-        assert.equal(signal, request.signal);
-        return { toResponse: () => new Response(null, { status: 403 }) };
-      });
-    },
-  });
-  await assert.rejects(client.send(input), { status: 403 });
-  await assert.rejects(client.send(input, { context: { allowedTools: ['write'] } }), { status: 400 });
-  assert.equal(runs, 1);
+  const events = [];
+  const agent = server({ onEvent: event => events.push(event) });
+  for (const send of [
+    async request => (await agent.run(request)).toResponse(),
+    request => agent.runStreamed(request).toResponse(),
+  ]) {
+    const method = await send(new Request(endpoint));
+    assert.equal(method.status, 405);
+    assert.equal(method.headers.get('Allow'), 'POST');
+    assert.equal((await send(new Request(endpoint, { method: 'POST', body: 'text' }))).status, 415);
+    assert.equal((await send(post({ message: '  ' }))).status, 400);
+    assert.equal((await send(post({ message: 'red', principal: 'other' }))).status, 400);
+    assert.equal((await send(new Request(post(), { signal: AbortSignal.abort() }))).status, 499);
+  }
+  assert.deepEqual(events, []);
 });
 
 test('parallel requests isolate tools, storage and spending even when callbacks interleave', async () => {
@@ -342,10 +325,10 @@ test('HTTP translates unsupported attachments and preserves unrelated host error
   const agent = createAgent({ provider: localProvider });
   const client = createAgentClient({
     endpoint: 'https://example.test/chat',
-    fetch: (url, init) => handlePost(new Request(url, init), (message, signal) => agent.run(message, { signal })),
+    fetch: async (url, init) => (await agent.run(new Request(url, init))).toResponse(),
   });
   await assert.rejects(client.send({ content: [
     { type: 'image', mediaType: 'image/png', data: Uint8Array.of(1) },
   ] }), { status: 415, code: 'unsupported_media_type' });
-  await assert.rejects(handlePost(post(), () => { throw new Error('host'); }), /host/);
+  await assert.rejects(agent.run(post(), { get context() { throw new Error('host'); } }), /host/);
 });

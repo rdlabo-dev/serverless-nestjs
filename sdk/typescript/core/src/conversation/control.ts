@@ -1,3 +1,5 @@
+import type { RunResult } from '../agent/turn.js';
+import { streamResponse } from '../transport/delivery.js';
 import { streamTurn, type StreamSignal } from './events.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 
@@ -64,8 +66,28 @@ export function reviewHistory<T>(messages: T[], current: unknown, control?: Cont
   return skip.size ? messages.filter(message => !skip.has(message)) : messages;
 }
 
-export function controlled<T>(start: (emit: (event: StreamSignal) => void, control: Control) => Promise<T>) {
+export function controlled(start: (emit: (event: StreamSignal) => void, control: Control) => Promise<RunResult>) {
   const control = new Control();
-  const run = streamTurn<T>((emit) => start(emit, control).finally(control.close));
-  return { ...run, steer: control.steer, cancel: control.cancel };
+  const run = streamTurn((emit) => start(emit, control).finally(control.close));
+  let consumed = false;
+  const events = {
+    [Symbol.asyncIterator]() {
+      if (consumed) throw new TypeError('Run events already consumed');
+      consumed = true;
+      return run.events;
+    },
+  };
+  function toResponse(options?: { serialize: (output: unknown) => unknown }) {
+    return streamResponse(async (signal, progress) => {
+      signal.addEventListener('abort', control.cancel, { once: true });
+      for await (const event of events) {
+        if (event.type === 'stage.started') await progress(event.stage);
+        if (event.type === 'tool.started') await progress('tool');
+      }
+      const turn = await run.result;
+      const respond: (projection?: typeof options) => Response = turn.toResponse;
+      return respond(options);
+    });
+  }
+  return { events, result: run.result, toResponse, steer: control.steer, cancel: control.cancel };
 }
