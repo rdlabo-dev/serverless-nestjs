@@ -49,6 +49,15 @@ impl Reads {
         if field.ambiguous { None } else { field.source }
     }
 
+    // Hints only. A question may carry an ID even when the host supplied none.
+    pub fn rank(&self, slot: usize) -> u32 {
+        match self.source(slot) {
+            Some((_, true)) => 0,
+            None => 1,
+            Some((_, false)) => 2,
+        }
+    }
+
     pub fn finish(&mut self) {
         self.completed.fill(false);
         for field in &self.fields {

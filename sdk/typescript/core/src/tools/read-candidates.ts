@@ -12,6 +12,7 @@ function load(
   core: Runtime,
   tools: readonly Read[],
   results: readonly Result[],
+  visibleFields?: Record<string, unknown>,
 ) {
   if (!tools.some(t => publicOutput in t)) return;
   const fields = new Map<string, number>();
@@ -39,7 +40,7 @@ function load(
     if (!record(schema)) continue;
     const shape = schema.type === 'array' ? schema.items : schema;
     if (!record(shape) || !record(shape.properties)) continue;
-    const result = observed.get(tool.name);
+    const result = visibleFields ?? observed.get(tool.name);
     if (Array.isArray(result) && result.length !== 1) return;
     const row = Array.isArray(result) ? result[0] : result;
     for (const [name, field] of Object.entries(shape.properties)) {
@@ -58,6 +59,19 @@ export function linkedReads(tools: readonly Read[]) {
   if (!tools.some(t => publicOutput in t)) return false;
   const { core } = runtime();
   return !!load(core, tools, []) && tools.some((_, index) => core.read_parent(index) !== 0);
+}
+
+// Reorder read slots only. Never force a call or remove a possible entry point.
+export function orderReads<T>(
+  core: Runtime, reads: readonly Read[], visibleFields: Record<string, unknown> | undefined,
+  offered: readonly T[], name: (tool: T) => string,
+) {
+  if (reads.length < 2 || !load(core, reads, [], visibleFields)) return offered;
+  const ranks = new Map(reads.map((t, i) => [t.name, core.read_rank(i)]));
+  const ranked = offered.filter(t => ranks.has(name(t)));
+  ranked.sort((a, b) => ranks.get(name(a))! - ranks.get(name(b))!);
+  let i = 0;
+  return offered.map(t => ranks.has(name(t)) ? ranked[i++]! : t);
 }
 
 export function omittedReads(core: Runtime, tools: readonly Read[], results: readonly Result[]) {

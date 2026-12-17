@@ -414,3 +414,12 @@ success rate or justifies removing existing routing controls.
 If a screen can render a card in one branch and fetch evidence under
 the same name in another, the evidence selection must not announce an
 answer. Selecting the actual card should signal the answer once.
+
+## Start at the available read
+
+Register detail before its prerequisites. On the first generation prefer
+the root, or the matching consumer of a public ID supplied for this turn.
+Keep every authorized alternative available for corrections and explicit
+IDs in the question. A private context key, a mismatched type or a prior
+turn must not change the starting point. Do not infer a selected store
+from a list or dispatch a read because of its position.

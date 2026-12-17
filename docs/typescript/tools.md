@@ -586,6 +586,13 @@ The hint uses matching scalar names and types on simple reads with zero
 inputs or one required input. It never fills arguments, authorizes a call
 or chooses between rows. New turns start with the usual authorized catalog.
 When reads are linked, the classifier does not force a single first lookup.
+On the first generation, reads that can consume a matching top-level
+field in the existing public `ephemeral` data come first, followed by
+independent reads and then reads with missing prerequisites. For example,
+`agent.run(question, { ephemeral: { storeId } })` can put store lookups
+first. Send only fields the model may see. A question can still supply an
+ID directly or request a different group. Reads sharing a store ID retain
+their relative order. A store ID alone cannot distinguish stock from sales.
 The reviewer can see possible field links between authorized reads. These
 links carry no field values. Private context and previous conversations do
 not establish an identifier for this optimization.

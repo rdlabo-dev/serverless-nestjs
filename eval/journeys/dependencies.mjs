@@ -1,7 +1,8 @@
 // Read-only experiment over an already authorized subset of JSON schemas.
 // A matching field only changes visibility. Never fill arguments or execute a tool here.
 import { generateText, jsonSchema, stepCountIs } from 'ai';
-import { tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -52,19 +53,19 @@ const id = z.string();
 const price = { bottleId: 'B52', name: '月丘', vintage: 2021, price: 3480 };
 const selection = { groupId: 'G73', storeId: 'S26', bottleId: price.bottleId };
 const starts = [{}, { groupId: 'G73' }, { storeId: 'S26' }, { bottleId: 'B52' }, {}];
-function fixture(calls, ambiguous) {
+function fixture(calls, ambiguous, graph = true) {
   function read(name, description, input, outputSchema, value) {
-    return tool({ kind: 'read', description, inputSchema: z.strictObject(input), outputSchema,
+    return tool({ kind: 'read', description, inputSchema: z.strictObject(input), ...(graph && { outputSchema }),
       execute(args) {
         calls.push({ name, args });
         if (Object.entries(args).some(([k, v]) => selection[k] !== v) || (ambiguous && args.storeId))
           throw Error('Unverified target');
-        return value;
+        return graph ? value : outputSchema.parse(value);
       } });
   }
   const stores = [{ storeId: 'S26', name: '中央店' }];
   if (ambiguous) stores.push({ storeId: 'S34', name: '西店' });
-  return bindTools({
+  return {
     listGroups: read('listGroups', 'List groups.', {}, z.array(z.object({ groupId: id, name: id })),
       [{ groupId: 'G73', name: '青空' }]),
     listStores: read('listStores', 'List stores in a group.', { groupId: id },
@@ -75,12 +76,12 @@ function fixture(calls, ambiguous) {
     listSales: read('listSales', 'List store sales.', { storeId: id }, z.array(z.number()), []),
     getBottle: read('getBottle', 'Wine vintage and price in JPY.', { bottleId: id },
       z.object({ bottleId: id, name: id, vintage: z.number(), price: z.number() }), price),
-  });
+  };
 }
 
 export async function journey(model, index, filter) {
   const context = starts[index], calls = [], offers = [];
-  const definitions = fixture(calls, index === 4);
+  const definitions = bindTools(fixture(calls, index === 4));
   const tools = Object.fromEntries(definitions.map(t => [t.name, {
     description: t.description, inputSchema: jsonSchema(t.parameters), execute: args => t.execute(args, {}),
   }]));
@@ -100,15 +101,67 @@ export async function journey(model, index, filter) {
     ms: Math.round(performance.now() - start) };
 }
 
-if (import.meta.main) {
+// Compare the real managed path. Keep validation and the turn limit constant.
+// Reverse registration to keep the root from winning by construction.
+export async function compareStart(provider, index, variant) {
+  const calls = [];
+  const raw = fixture(calls, index === 4, variant === 'C' || variant === 'D');
+  const tools = Object.fromEntries(Object.entries(raw).reverse());
+  const scoped = variant === 'A' || variant === 'D';
+  const allowedTools = scoped ? ['listGroups', 'listStores', 'listBottles', 'getBottle'] : undefined;
+  const agent = createAgent({ model: aiSdk(provider), tools, limits: { maxSteps: 6 } });
+  const start = performance.now();
+  const result = await agent.run('お店の「月丘」の年と値段を教えて。店舗が複数ならどの店か聞いて。', {
+    ephemeral: starts[index], ...(scoped && { allowedTools }),
+  });
+  return { index, variant, calls, text: result.text, ms: Math.round(performance.now() - start) };
+}
+
+// Replay proposals, not model choices. Count the actual definitions sent to generation.
+async function replayStarts() {
+  const { replay } = await import('../replay.mjs');
+  const chain = [
+    { name: 'listGroups', args: {} }, { name: 'listStores', args: { groupId: selection.groupId } },
+    { name: 'listBottles', args: { storeId: selection.storeId } }, { name: 'getBottle', args: { bottleId: selection.bottleId } },
+  ];
+  for (const variant of 'ABCD') {
+    const metrics = { variant, offers: 0, bytes: 0, readyFirst: 0, dispatches: 0, generations: 0 };
+    for (const index of starts.keys()) {
+      const expected = index === 4 ? chain.slice(0, 2) : chain.slice(index);
+      let step = 0;
+      const provider = replay({ next({ tools }) {
+        metrics.offers += tools.length;
+        metrics.bytes += Buffer.byteLength(JSON.stringify(tools));
+        metrics.generations++;
+        if (!step) {
+          const ready = index === 2 ? ['listSales', 'listBottles', 'listStaff'] : [expected[0].name];
+          if (ready.includes(tools[0]?.name)) metrics.readyFirst++;
+        }
+        return expected[step++] ?? { text: index === 4 ? '中央店と西店のどちらですか？' : '2021, 3480' };
+      } }, false);
+      const turn = await compareStart(provider, index, variant);
+      if (JSON.stringify(turn.calls) !== JSON.stringify(expected)) throw Error('Unexpected reads for ' + variant + index);
+      metrics.dispatches += turn.calls.length;
+    }
+    console.log(JSON.stringify(metrics));
+  }
+}
+
+if (import.meta.main && process.argv.length === 2) await replayStarts();
+else if (import.meta.main) {
   const [, , flag, path] = process.argv;
-  if (flag !== '--live' || !path) throw Error('Expected --live <metered adapter path>');
+  if (!['--live', '--managed'].includes(flag) || !path) throw Error('Expected --live or --managed and a metered adapter path');
   const adapter = await import(pathToFileURL(path).href);
   const session = await adapter.connect({ suite: 'wine', id: 'dependencies', channel: 'sdk' });
   try {
-    for (const index of starts.keys())
-      for (const filter of [false, true])
-        console.log(JSON.stringify(await journey(session.connection.provider.models.routine, index, filter)));
+    const model = session.connection.provider.models.routine;
+    for (const index of starts.keys()) {
+      if (flag === '--managed') {
+        for (const variant of 'ABCD') console.log(JSON.stringify(await compareStart(model, index, variant)));
+      } else {
+        for (const filter of [false, true]) console.log(JSON.stringify(await journey(model, index, filter)));
+      }
+    }
   } finally {
     try { console.log(JSON.stringify(await session.settle())); }
     finally { await session.close(); }

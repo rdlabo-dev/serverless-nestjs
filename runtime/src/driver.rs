@@ -44,6 +44,9 @@ impl State {
             .source(index)
             .map_or(0, |(slot, _)| slot as u32 + 1)
     }
+    pub fn read_rank(&self, index: usize) -> u32 {
+        self.reads.rank(index)
+    }
     pub fn read_finish(&mut self) {
         self.reads.finish();
     }

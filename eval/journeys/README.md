@@ -392,3 +392,91 @@ necessary. The screen already compiles branches and direct reads from the
 policies above. A custom terminal tool without a declared kind cannot be
 assumed safe for a read retry. Keep explicit plans until equivalent
 constraints can be derived without asking the host to reimplement them.
+
+### Starting reads in a managed agent
+
+Run `node eval/journeys/dependencies.mjs --managed /path/to/metered-adapter.mjs`
+to exercise the AI SDK agent on the same five synthetic starting states.
+The adapter supplies a metered model in `connection.provider.models.routine`.
+The agent receives the selection as public `ephemeral` data. Tools are
+registered in reverse order, with detail first and groups last. The
+six-step limit, validation, records and question are identical. In the
+controls without graph metadata the fixture validates each output itself.
+
+| Variant | Host offer | Output schema visible to Core |
+| --- | --- | --- |
+| A | Four wine reads via allowedTools | No |
+| B | All six reads | No |
+| C | All six reads | Yes |
+| D | Four wine reads via allowedTools | Yes |
+
+This compares a host restriction with a graph hint. No variant asks the
+app to classify natural language. A and D assume a wine-only surface, so
+they cannot measure how well an app chooses that surface. C and D use
+the full linked-read behavior, including first-offer ordering, bypassing
+the single-read shortcut, reviewer links and subsequent narrowing.
+
+**Wrong-source replay.** After listGroups and listStores, inject listSales
+with the correct store ID and an accepting reviewer. B still offers six
+reads. C narrows them to listSales, listStaff and listBottles. Both execute
+listSales. A and D reject it. D offers only listBottles. A matching scalar
+is sufficient to propose a candidate but cannot authorize access.
+
+**Explicit reply plans.** In a separate two-step Direct replay, stores
+returns storeId and both stock and guide require it. With guide registered
+first, the graph offers stores first and then guide and stock together.
+Adding the generated directReads gives the same successful stores → stock
+sequence. Requiring stores throughout the turn blocks even the legitimate
+second read. For a fixed live-stock view, a route, a branch and simply
+registering the two relevant reads all prevent a deliberately proposed
+guide call. Hence the fixed view needs no branch, route or forced first
+call. This comparison only scores dispatch. Neither read path proves a
+final answer in two steps. A dynamic topic-specific projection or a
+reference excluded only from fallback still carries separate information.
+
+**Scripted counts.** Run `node eval/journeys/dependencies.mjs` after
+building. Replay proposes the shortest valid sequence and accepts every
+review. All four variants dispatch the same 12 reads over 17 generations.
+
+| Variant | Ready first / 5 | Total tool declarations | JSON bytes of declarations |
+| --- | ---: | ---: | ---: |
+| A | 1 | 68 | 18,020 |
+| B | 1 | 102 | 27,302 |
+| C | 5 | 75 | 20,089 |
+| D | 5 | 45 | 11,899 |
+
+Ready first means the first read can use the available ID, including
+any store-ID consumer. It need not be the right business choice.
+First-offer ordering retains every option. Subsequent narrowing saves
+the bytes. These are serialized tool definitions, not billed tokens.
+
+**Live spot check.** One run per state per model (gpt-6-luna and
+gpt-5.4-mini, low reasoning, 1,200 output tokens per call). E used C
+with the first generation's tool array restored to reverse registration
+order at the provider boundary. Score the requested vintage and price
+after a valid detail read, or a question naming both stores after listing
+them without choosing either. Count unavailability as failure. Shortest
+requires both a correct result and the expected read sequence.
+
+| Variant | Correct first dispatch | Requested result | Shortest | Tool calls | Model calls | Input / output tokens | USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 5/10 | 5/10 | 5/10 | 13 | 83 | 46,220 / 11,222 | 0.0421 |
+| B | 4/10 | 4/10 | 4/10 | 9 | 69 | 36,164 / 14,806 | 0.0481 |
+| C | 8/10 | 6/10 | 6/10 | 22 | 95 | 53,976 / 11,455 | 0.0519 |
+| D | 7/10 | 8/10 | 5/10 | 28 | 101 | 57,708 / 10,111 | 0.0505 |
+| E | 7/10 | 6/10 | 6/10 | 21 | 84 | 47,313 / 11,303 | 0.0421 |
+
+A and B each included one otherwise correct answer that reported a
+quantity from a single listing. The fixture cannot establish stock count.
+Excluding those claims gives 4/10 and 3/10 respectively. Some failed
+runs guessed IDs from the wine name. The fixture rejected them. D sometimes
+repeated the entire chain despite an available ID. More completed lookups
+can raise total cost even when each offer is smaller.
+
+Network stalls forced resuming unfinished cases. The table excludes
+interrupted attempts. Summed elapsed times for A through E were 280, 271,
+380, 189 and 371 seconds respectively, including stalls and parallel runs.
+These samples cannot establish latency or reliability improvements.
+In particular, C and E tied on completed tasks. First-offer ordering is
+experimental. This run supports keeping access and source restrictions
+independent of graph hints and gives no basis for blanket API removal.

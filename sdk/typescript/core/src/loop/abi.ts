@@ -72,6 +72,7 @@ export interface Runtime {
   read_input(index: number, field: number): void;
   read_output(index: number, field: number, seen: boolean): void;
   read_parent(index: number): number;
+  read_rank(index: number): number;
   read_finish(): void;
   read_omit(index: number): 0 | 1;
   complete_tokens(known: number, missing: boolean): number;

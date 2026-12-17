@@ -1,4 +1,4 @@
-import { omittedReads, readLinks } from '../tools/read-candidates.js';
+import { omittedReads, orderReads, readLinks } from '../tools/read-candidates.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -56,10 +56,14 @@ export function structuredTools<Context extends object, Reply>(options: {
     const input = [...prepared.input];
     const facts = options.observation.journal?.restored;
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
+    const unrestricted = !required && !repair && progress.selection.all && !facts?.length &&
+      !options.observation.control?.instructions.length;
+    if (!step && unrestricted)
+      tools = orderReads(progress.core, reviewReads, options.observation.visibleFields, tools, t => t.name);
     if (combined.length) {
       const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);
       const visible = combined.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
-      if (!required && !repair && progress.selection.all && !facts?.length && !options.observation.control?.instructions.length) {
+      if (unrestricted) {
         const omit = omittedReads(progress.core, reviewReads, visible);
         if (omit) tools = tools.filter(t => !omit.has(t.name));
       }

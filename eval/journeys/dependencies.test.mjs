@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replay } from '../replay.mjs';
-import { candidates, journey } from './dependencies.mjs';
+import { candidates, compareStart, journey } from './dependencies.mjs';
 import { createAgent, tool } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
@@ -88,4 +88,44 @@ for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' follo
   assert.deepEqual(offers[2], ['bottles']);
   assert.deepEqual(offers[3], ['detail']);
   assert.deepEqual(offers[5], offers[0]);
+});
+
+for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' prefers available inputs on the first generation', async () => {
+  const offers = [];
+  const provider = replay({ next({ tools }) {
+    offers.push(tools.map(t => t.name).filter(name => Object.hasOwn(reads, name)));
+    return { text: 'Which wine?' };
+  } }, direct);
+  const read = (input, output) => tool({
+    kind: 'read', description: 'Read a record', inputSchema: z.strictObject(input),
+    outputSchema: z.array(z.strictObject(output)), execute: () => assert.fail('unexpected read'),
+  });
+  const reads = {
+    detail: read({ bottleId: z.string() }, { price: z.number() }),
+    bottles: read({ storeId: z.string() }, { bottleId: z.string() }),
+    stores: read({ groupId: z.string() }, { storeId: z.string() }),
+    groups: read({}, { groupId: z.string() }),
+  };
+  const agent = createAgent({ model: direct ? provider : aiSdk(provider), tools: reads });
+  for (const ephemeral of [{}, { groupId: 'G' }, { storeId: 'S' }, { bottleId: 'B' }, { storeId: 1 }])
+    await agent.run('Which wine?', { ephemeral, context: { bottleId: 'private' } });
+  assert.deepEqual(offers.map(names => names[0]), ['groups', 'stores', 'bottles', 'detail', 'groups']);
+  for (const names of offers) assert.deepEqual(names.sort(), Object.keys(reads).sort());
+});
+
+test('a store ID connects sibling reads but cannot override the host scope', async () => {
+  for (const variant of ['C', 'D']) {
+    const offers = [];
+    const steps = [
+      { name: 'listGroups', args: {} }, { name: 'listStores', args: { groupId: 'G73' } },
+      { name: 'listSales', args: { storeId: 'S26' } },
+    ];
+    const provider = replay({ read: 'other', next({ tools }) {
+      offers.push(tools.map(t => t.name));
+      return steps.shift() ?? { text: 'Stop' };
+    } }, false);
+    const turn = await compareStart(provider, 0, variant);
+    assert.deepEqual(offers[2].sort(), variant === 'D' ? ['listBottles'] : ['listBottles', 'listSales', 'listStaff']);
+    assert.equal(turn.calls.some(c => c.name === 'listSales'), variant === 'C');
+  }
 });

@@ -25,7 +25,8 @@ export class RunContext {
     this.request = { ...request, signal: request.signal ?? new AbortController().signal };
     observation.limits = request.limits;
     observation.control = control;
-    observation.ephemeral = request.ephemeral;
+    observation.ephemeral = request.ephemeral?.message;
+    observation.visibleFields = request.ephemeral?.fields;
     observation.maxParallelReads = request.limits?.maxParallelReads;
   }
 

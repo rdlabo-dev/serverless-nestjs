@@ -1,4 +1,4 @@
-import { omittedReads } from '../../tools/read-candidates.js';
+import { omittedReads, orderReads } from '../../tools/read-candidates.js';
 import { reviewHistory } from '../../conversation/control.js';
 import { turnProgress } from '../../loop/progress.js';
 import { attach } from './media.js';
@@ -307,12 +307,19 @@ export function modelAssistant<T extends object>(
                 }
                 if (control) messages.push(...control.instructions);
                 offered = sdkTools;
-                if (results.length && progress?.selection.all && !progress.repair &&
+                if (progress?.selection.all && !progress.repair &&
                     !control?.instructions.length && !observation?.journal?.restored.length) {
-                  const omit = omittedReads(progress.core, options.tools.filter(isRead), results);
-                  if (omit) {
-                    offered = Object.fromEntries(Object.entries(sdkTools).filter(([name]) => !omit.has(name)));
-                    return { tools: turnTools.filter(t => !omit.has(t.name)), messages };
+                  const reads = options.tools.filter(isRead);
+                  if (!step) {
+                    const entries = Object.entries(sdkTools);
+                    const ordered = orderReads(progress.core, reads, observation?.visibleFields, entries, t => t[0]);
+                    if (ordered !== entries) offered = Object.fromEntries(ordered);
+                  } else {
+                    const omit = omittedReads(progress.core, reads, results);
+                    if (omit) {
+                      offered = Object.fromEntries(Object.entries(sdkTools).filter(([name]) => !omit.has(name)));
+                      return { tools: turnTools.filter(t => !omit.has(t.name)), messages };
+                    }
                   }
                 }
                 return { tools: boundary.replyOnly ? [] : turnTools, messages };
