@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 import inspect
 import json
 import uuid
-from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
 from ._turn import Turn
@@ -25,12 +24,8 @@ class Usage:
 class Result:
     text: str | None
     finish_reason: str
-    total_tokens: int | None
-    cost: float | None = None
+    usage: Usage
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()), compare=False)
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-
     error_code: str | None = None
     retry_after_ms: int | None = None
 
@@ -41,10 +36,6 @@ class Result:
         if self.finish_reason in ("completed", "max_steps", "budget_exceeded", "cancelled"):
             return self.finish_reason
         return "error"
-
-    @property
-    def usage(self) -> Usage:
-        return Usage(self.input_tokens, self.output_tokens, self.total_tokens, self.cost)
 
 
 @dataclass(frozen=True)
@@ -91,7 +82,7 @@ def _schema(hint, parents=()):
         return {"type": "array", "items": _schema(args[0], parents)}
     if origin is Literal and args and type(args[0]) in _TYPES and all(type(v) is type(args[0]) for v in args):
         return {"type": _TYPES[type(args[0])], "enum": list(args)}
-    if origin in (Union, UnionType) and len(args) == 2 and type(None) in args:
+    if origin is Union and len(args) == 2 and type(None) in args:
         inner = next(arg for arg in args if arg is not type(None))
         return {"anyOf": [_schema(inner, parents), {"type": "null"}]}
     if is_typeddict(hint) and hint not in parents:
@@ -258,7 +249,7 @@ class Agent:
             key = str(uuid.uuid4())
             reservation = await update(policy=budget.policy)
             if not reservation["granted"]:
-                return Result(None, "budget_exceeded", 0, 0, run_id=run_id, error_code="budget_exceeded")
+                return Result(None, "budget_exceeded", Usage(None, None, 0, 0), run_id=run_id, error_code="budget_exceeded")
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
             return await self._drive(turn, publish, question, routing, journal, saved, prior,
@@ -304,8 +295,8 @@ class Agent:
             code = None if reason in ("completed", "confirmation_required") else reason
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
-            return Result(request.get("complete"), reason, request["totalTokens"], request["cost"],
-                          run_id=run_id, input_tokens=counts["inputTokens"], output_tokens=counts["outputTokens"],
+            usage = Usage(counts["inputTokens"], counts["outputTokens"], request["totalTokens"], request["cost"])
+            return Result(request.get("complete"), reason, usage, run_id=run_id,
                           error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
 
         classify = callable(routing)

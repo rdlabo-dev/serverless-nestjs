@@ -105,7 +105,7 @@
     "!src/**/*.spec.ts"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.19.0"
   },
   "dependencies": {
     "@standard-schema/spec": "^1.1.0",
@@ -120,7 +120,7 @@
     "@cloudflare/workers-types": "4.20260702.1",
     "@openrouter/ai-sdk-provider": "2.9.1",
     "@openrouter/sdk": "1.4.25",
-    "@types/node": "^20.19.43",
+    "@types/node": "^22.19.0",
     "@valibot/to-json-schema": "^1.8.1",
     "ai": "6.0.220",
     "typescript": "^5.9.3",

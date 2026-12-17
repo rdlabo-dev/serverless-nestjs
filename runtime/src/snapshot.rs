@@ -1,7 +1,7 @@
 // Stable dispatch indices let bindings retain native argument order and keep
 // the audit log intact while projecting only current facts into model input.
-use super::{evidence::compact, Call};
-use serde_json::{json, Value};
+use super::{Call, evidence::compact};
+use serde_json::{Value, json};
 
 struct Snapshot {
     page: Option<Call>,

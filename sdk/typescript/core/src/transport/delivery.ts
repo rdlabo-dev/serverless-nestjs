@@ -65,10 +65,7 @@ export async function deliver(
   const signal = delivery.signal ? AbortSignal.any([delivery.signal, abort.signal]) : abort.signal;
   const encoder = new TextEncoder();
   let output: ReadableStreamDefaultController<Uint8Array> | undefined;
-  let open!: (response: Response) => void;
-  const started = new Promise<Response>((resolve) => {
-    open = resolve;
-  });
+  const { promise: started, resolve: open } = Promise.withResolvers<Response>();
   function event(name: string, value: string) {
     if (abort.signal.aborted) return;
     const lines = value.replace(/\r\n|\r|\n/g, '\ndata: ');

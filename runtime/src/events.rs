@@ -1,7 +1,7 @@
 // Private metadata stream. The host owns timestamps, tracing IDs and delivery.
 // A stage or read batch completes before the next starts, in dispatch order.
 use super::{Kind, Phase, Turn};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Default)]
 pub struct Events {

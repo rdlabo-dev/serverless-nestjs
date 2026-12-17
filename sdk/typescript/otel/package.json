@@ -3,6 +3,9 @@
   "version": "0.2.0",
   "private": false,
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "license": "MIT",
   "description": "Trace Agent Inside runs with OpenTelemetry.",
   "repository": {

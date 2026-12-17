@@ -40,7 +40,7 @@
     "README.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.19.0"
   },
   "peerDependencies": {
     "@agent-inside/core": "0.2.0",

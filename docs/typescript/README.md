@@ -12,7 +12,7 @@ If you have a [model connection](providers/README.md), keep it and replace
 the sample `venue` with your own service. For an AI SDK model, use
 [the AI SDK adapter](providers/README.md#ai-sdk) when creating the agent.
 
-To try the whole conversation in one file, use Node.js 20+ and save the
+To try the whole conversation in one file, use Node.js 22.19+ and save the
 following as `first.mjs`. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
 on the server. Pick a [Chat Completions model](providers/chat-completions.md)
 with forced function selection and `parallel_tool_calls` support.

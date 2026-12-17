@@ -7,7 +7,7 @@ with the party size the model supplies.
 
 ## First lookup with OpenRouter
 
-Use Node.js 20 or newer on the server. This example uses the direct
+Use Node.js 22.19 or newer on the server. This example uses the direct
 Chat Completions adapter and Zod to validate the lookup input.
 
 ```sh

@@ -87,7 +87,7 @@ impl TryFrom<Definition> for Tool {
         match &def.contract_version {
             Some(version) if version.trim().is_empty() => return Err("empty contract version"),
             None if preview || def.normalized_parameters.is_some() => {
-                return Err("missing contract version")
+                return Err("missing contract version");
             }
             _ => {}
         }
@@ -241,9 +241,11 @@ mod tests {
             assert!(from_value::<Tool>(def.clone()).is_err());
         }
         def["contractVersion"] = json!("v1");
-        assert!(from_value::<Tool>(def.clone())
-            .unwrap()
-            .needs_normalization());
+        assert!(
+            from_value::<Tool>(def.clone())
+                .unwrap()
+                .needs_normalization()
+        );
         for invalid in [
             Value::Null,
             json!({"type":"integer"}),

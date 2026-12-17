@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 
 export function pendingWheels(version, local, urls) {
-  const prefix = 'agent_inside-' + version + '-cp312-cp312-';
+  const prefix = 'agent_inside-' + version + '-cp314-abi3-';
   const names = [...local.keys()];
   const platforms = names.map(name => name.startsWith(prefix) ? name.slice(prefix.length) : '');
   if (names.length !== 2 ||

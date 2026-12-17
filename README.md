@@ -109,7 +109,7 @@ def tables(guests: int) -> list[str]:
 agent = Agent(model=model, tools=[tables])
 ```
 
-[Run a lookup in Python](docs/python/README.md) on CPython 3.12 for Linux x86_64
+[Run a lookup in Python](docs/python/README.md) on CPython 3.14+ for Linux x86_64
 or macOS arm64. The MCP server is part of the TypeScript SDK.
 
 ## Try it offline

@@ -51,7 +51,7 @@ After `npm ci` at the root, the reference check only needs Node:
 node eval/turn/baseline.mjs
 ```
 
-For the comparison use Linux, Node 22.23.3 or newer, Python 3.12 with venv,
+For the comparison use Linux, Node 22.23.3 or newer, Python 3.14 with venv,
 and stable Rust with rustfmt. Install the build tools in a disposable environment.
 
 ```sh
@@ -92,7 +92,7 @@ cover mobile packaging, UI, lifecycle or device-specific behavior.
 ## Inspect a local bundle
 
 After both build scripts, run `python3 eval/turn/bundle.py` with
-Python 3.12 on Linux or macOS. Use a clean checkout with one wheel in
+Python 3.14 on Linux or macOS. Use a clean checkout with one wheel in
 `eval/turn/dist/python`. The command packages a private host-specific archive in
 `eval/turn/dist` with a separate SHA-256 manifest. It checks every
 extracted file, checks the Rust source offline, runs the installed wheel example
@@ -114,8 +114,8 @@ Its `connect()` returns a Workers AI session with `run` and `close`. Authenticat
 and enforce spending limits in that module. A session may implement
 `startTurn({ id, engine, maxParallelReads })` to label its local usage ledger.
 The runner awaits this hook once before each turn and never sends the labels
-to the model. For a TypeScript module, use Node
-24 or a Node version with type stripping enabled. From the repo root:
+to the model. For a TypeScript module, use Node.js
+22.19+ with type stripping enabled. From the repo root:
 
 ```sh
 node eval/turn/workers.mjs --live "$QA_MODULE" "$GATEWAY" "$MODEL" > serial.json
@@ -231,7 +231,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   before an answer can be reviewed.
 - A provider may return `Metered(value, tokens)` for generation, review
   or a prior routing result. Counts come from the host, outside the proposal.
-  Without complete reports, `result.total_tokens` is unknown. An optional
+  Without complete reports, `result.usage.total_tokens` is unknown. An optional
   `max_tokens` requires counts on all model calls. Rust charges the full
   response before admitting more work, including approval. Accepted final
   text needs no further work.
@@ -239,7 +239,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   Rust uses reported USD `cost` first, then estimates from `inputTokens`,
   `cachedInputTokens`, `outputTokens` and the actual model's `rate` per
   million tokens. Selection success rates never change the bill. One
-  unpriced model call makes `result.cost` unknown. Decimal arithmetic
+  unpriced model call makes `result.usage.cost` unknown. Decimal arithmetic
   precedes conversion to a numeric total. An optional private account can settle these charges.
 - A transport adapter can return `ProviderFailure(reason, retry_after_ms,
   replay_safe=True)` on a failed generation or review, optionally inside `Metered`.

@@ -155,7 +155,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - uses: actions/setup-node@v5
         with:
           node-version: 22.23.3

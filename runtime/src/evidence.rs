@@ -1,5 +1,5 @@
 use crate::engine;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 // Project only the portable JSON representation of the completed output.
 pub fn compact(value: &Value, bytes: usize) -> Option<Value> {

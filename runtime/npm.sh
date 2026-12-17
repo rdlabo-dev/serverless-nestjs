@@ -2,11 +2,11 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p target
-rustfmt --edition 2021 --check npm.rs
-rustc --edition=2021 --test npm.rs -o target/npm-tests
+rustfmt --edition 2024 --check npm.rs
+rustc --edition=2024 --test npm.rs -o target/npm-tests
 target/npm-tests
-rustc --edition=2021 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C strip=symbols -C link-arg=-zstack-size=32768 npm.rs -o target/turn.wasm
-rustc --edition=2021 --cfg bindings npm.rs -o target/bindings
+rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C strip=symbols -C link-arg=-zstack-size=32768 npm.rs -o target/turn.wasm
+rustc --edition=2024 --cfg bindings npm.rs -o target/bindings
 target/bindings > target/abi.ts
 if [ "${1:-}" = --check ]; then
   cmp target/abi.ts ../sdk/typescript/core/src/loop/abi.ts

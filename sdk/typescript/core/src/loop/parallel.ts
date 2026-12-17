@@ -15,8 +15,7 @@ export async function readBatch(
   // Do not publish evidence or checkpoint a read until every sibling has
   // returned or failed. Failed and skipped calls also release the barrier.
   let remaining = calls.length;
-  let release!: () => void;
-  const ready = new Promise<void>(resolve => { release = resolve; });
+  const { promise: ready, resolve: release } = Promise.withResolvers<void>();
   let tail = Promise.resolve();
   const pending = calls.map((call) => {
     const before = tail;

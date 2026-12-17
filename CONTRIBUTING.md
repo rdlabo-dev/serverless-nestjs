@@ -44,7 +44,7 @@ for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release
 
-One tag covers five npm archives, two CPython 3.12 wheels and one
+One tag covers five npm archives, two CPython 3.14+ stable ABI wheels and one
 GitHub Release. Core embeds the shared Rust runtime as Wasm. Keep the
 Rust crate, native replay bundle and desktop examples internal.
 
@@ -80,7 +80,7 @@ Check the tested npm archives, both wheels and shared runtime checks before
 approving publication to PyPI. Confirm all five npm `latest` tags and
 install the released packages in a fresh project. On Linux x86_64
 (manylinux) and macOS arm64, install the exact wheel version from PyPI in
-a clean CPython 3.12 environment and run `python -I examples/python/inventory.py`.
+a clean CPython 3.14 environment and run `python -I examples/python/inventory.py`.
 Verify that the public GitHub Release targets the same commit, has the
 exact tag as its title and includes the changelog section and migration links.
 
