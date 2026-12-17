@@ -454,3 +454,38 @@ test('direct async read validation is reused for execution and zero recent does 
   assert.deepEqual(JSON.parse(saved).state.recent, []);
   assert.equal(JSON.parse(saved).state.history.messages.length, 2);
 });
+
+test('one agent offers only enabled tools for each run and respects the manual list', async () => {
+  const { provider, requests } = workers([answer, answer, answer]);
+  const tools = {
+    stock: tool({ ...stock, kind: 'read', enabled: ({ staff }) => staff, execute: () => 12 }),
+    hidden: tool({ ...stock, kind: 'read', enabled: false, execute: () => 0 }),
+  };
+  const agent = createAgent({ model: provider, tools });
+  for (const [staff, allowedTools, expected] of [[false, undefined, false], [true, undefined, true], [true, [], false]]) {
+    requests.length = 0;
+    await agent.run('hello', { context: { staff }, ...(allowedTools && { allowedTools }) });
+    const offered = requests.find(({ body }) => body.tools)?.body.tools;
+    assert.ok(offered);
+    assert.equal(offered.some(t => t.name === 'stock'), expected);
+    assert.equal(offered.some(t => t.name === 'hidden'), false);
+  }
+});
+
+test('structured turns hide disabled reads and proposals before classification and generation', async () => {
+  const { createStructuredAgent } = await import('@agent-inside/core/structured');
+  let open = false;
+  const { provider, requests } = workers([['private_draft', { sku: 'red' }], answer, answer]);
+  const agent = createStructuredAgent({ provider, tools: {
+    private_stock: tool({ ...stock, kind: 'read', enabled: () => open, execute: assert.fail }),
+    private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
+  } });
+  const result = await agent.ask('hello');
+  assert.doesNotMatch(JSON.stringify(requests), /private_stock|private_draft|Check stock/);
+  assert.equal(result.reply.message, '12 bottles');
+  requests.length = 0;
+  open = true;
+  await agent.ask('again');
+  assert.match(JSON.stringify(requests), /private_stock/);
+  assert.doesNotMatch(JSON.stringify(requests), /private_draft/);
+});

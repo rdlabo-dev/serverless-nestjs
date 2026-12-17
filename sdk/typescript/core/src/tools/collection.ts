@@ -1,5 +1,5 @@
 import { runtime } from '../wasm.js';
-import { requiresOwner } from './contract.js';
+import { available, type Availability, requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
@@ -82,6 +82,7 @@ export function ownedCatalog<C extends object>(
     throw new TypeError('Supply visibility and authorization for a scoped catalog');
   const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
   const rules: Rule[] = [];
+  const availability = new Map<string, Availability>();
   const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
   const { grantedScopes, defaultScopes } = options;
   if (defaultScopes !== undefined && typeof grantedScopes !== 'function')
@@ -93,7 +94,8 @@ export function ownedCatalog<C extends object>(
     for (const key of scopes ?? []) core.granted_scope(id(key));
     return (rule: Rule) => {
       const approvalUnavailable = Boolean(core.approval_unavailable(rule.kind === 'action', canApprove === true));
-      const visible = (!approvalUnavailable || grantedScopes !== undefined) && options.visible(rule, services) === true;
+      const visible = (!approvalUnavailable || grantedScopes !== undefined) && options.visible(rule, services) === true &&
+        available(availability.get(rule.name), services);
       const missingScopes = scopes === null ? [] : rule.scopes?.filter(key => !core.in_scope(id(key))) ?? null;
       const allowed = Boolean(core.catalog_access(visible, approvalUnavailable, scopes !== null,
         rule.scopes !== undefined, Boolean(missingScopes?.length)));
@@ -106,6 +108,9 @@ export function ownedCatalog<C extends object>(
     toolEntries({ [name]: source }, 'input');
     const definition = definitions.get(source)!;
     const { kind, title, description, inputSchema, paginate } = definition;
+    const enabled = definition.enabled === undefined ? undefined
+      : ({ services }: CatalogRequest<C>) => available(definition.enabled, services);
+    if (definition.enabled !== undefined) availability.set(name, definition.enabled);
     if (kind === 'proposal') throw new TypeError('Scoped catalogs require reads or actions');
     if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
     if ('prepare' in definition) throw new TypeError('Use authorize to check the target');
@@ -130,9 +135,9 @@ export function ownedCatalog<C extends object>(
           await check(input, request);
           return (await lookup(input, { ...request, context: request.context.services })) ?? null;
         });
-      const read = tool({ kind: 'read', title, description, inputSchema, execute, [previewRead]: definition[previewRead] });
+      const read = tool({ kind: 'read', title, description, inputSchema, enabled, execute, [previewRead]: definition[previewRead] });
       tools[name] = paginate
-        ? tool({ kind: 'read', title, description, inputSchema, execute, paginate: true })
+        ? tool({ kind: 'read', title, description, inputSchema, enabled, execute, paginate: true })
         : read;
       // Trusted composition uses the original schema and the same authorization boundary.
       const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: read })[0]!;
@@ -191,6 +196,7 @@ export function ownedCatalog<C extends object>(
       const { toModelOutput: project, reconcile } = definition;
       tools[name] = tool({
         kind: 'action',
+        enabled,
         title,
         description,
         inputSchema,

@@ -1,4 +1,4 @@
-import { tool, createToolCatalog, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createAgent, type Provider, type Tools, tool, createToolCatalog, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -134,3 +134,32 @@ catalogMcp.handle(request, context);
 catalogMcp.handle(request, {});
 // @ts-expect-error The catalog computes the permitted names.
 catalogMcp.handle(request, context, ['lookup']);
+
+// One context for chat and MCP, preserving the map keys and transformed input.
+type Staff = { member: { canRead: boolean }; shop: string };
+const shared = {
+  wines: tool({
+    kind: 'read', description: 'Count bottles',
+    enabled: ({ member }) => member.canRead,
+    inputSchema: z.object({ qty: z.string().transform(Number) }),
+    execute: ({ qty }, { context }) => context.shop + qty.toFixed(),
+  }),
+} satisfies Tools<Staff>;
+declare const model: Provider;
+declare const staff: Staff;
+const agent = createAgent({ model, tools: shared });
+const server = createMcpServer({ name: 'shop', version: '1', tools: shared });
+agent.run('stock', { context: staff, allowedTools: ['wines'] });
+server.handle(request, { context: staff, allowedTools: ['wines'] });
+// @ts-expect-error The model and MCP use the same host context.
+agent.run('stock', { context });
+// @ts-expect-error The server needs the same staff context.
+server.handle(request, { context, allowedTools: ['wines'] });
+// @ts-expect-error Tool names remain literal.
+agent.run('stock', { context: staff, allowedTools: ['wine'] });
+// @ts-expect-error Server annotations retain exact tool names.
+createMcpServer({ name: 'shop', version: '1', tools: shared, annotations: { wine: {} } });
+// @ts-expect-error A different host cannot supply this tool's required services.
+shared satisfies Tools<Services>;
+// @ts-expect-error Availability must be synchronous.
+tool({ kind: 'read', description: 'Invalid', inputSchema, enabled: async () => true, execute: () => 1 });

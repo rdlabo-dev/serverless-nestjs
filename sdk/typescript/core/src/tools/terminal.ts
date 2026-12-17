@@ -8,7 +8,7 @@ import { delegatedProposals, approvalKey, reconcilers, writeBoundary, RenewAppro
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { hasUndeclaredFields, toolSchema, type SchemaView } from './schema.js';
-import { checkNoPermissions, type BoundOptions } from './contract.js';
+import { available, type Availability, checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments } from './arguments.js';
 import type { ToolCall } from './arguments.js';
 
@@ -271,6 +271,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   description: string,
   schema: S,
   options: ActionPolicy<ArgumentsOf<S>, unknown> & {
+    enabled?: Availability;
     permissions?: never;
     reconcile?: import('./confirmation.js').Reconcile<unknown>;
     reply?: (result: Result) => string;
@@ -362,6 +363,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       if (preview) Object.assign(invocation, { expectedVersion: preview.revision });
       // The scoped executor consumes its receipt before reporting dispatch.
       const businessKey = key ?? receiptKeys.get(request);
+      if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
       const notify = () => (ctx as DispatchObserver | undefined)?.[actionStart]?.(businessKey);
       const deferred = deferredStart.get(request);
       if (deferred) deferred.notify = notify;
@@ -446,6 +448,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     if (!previewMatches(previous, preview)) throw new RenewApproval(preview);
     await claim();
     if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
+    if (!available(options.enabled, request.context)) return false;
     start();
     const result = await options.execute(structuredClone(args), {
       ...request,

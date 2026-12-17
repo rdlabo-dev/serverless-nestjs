@@ -1,3 +1,4 @@
+import { available, type Availability } from './contract.js';
 import { encode, record } from '../json.js';
 import type { ToolContext } from './terminal.js';
 
@@ -95,7 +96,8 @@ export function actionInput<T>(value: T): T {
   return JSON.parse(encode(value));
 }
 
-export async function inspectAction<I, C>(options: ActionPolicy<I, C>, args: I, request: ToolContext<C>) {
+export async function inspectAction<I, C>(options: ActionPolicy<I, C> & { enabled?: Availability<C> }, args: I, request: ToolContext<C>) {
+  if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
   const requirement = typeof options.approval === 'function'
     ? await options.approval(structuredClone(args), { ...request })
     : options.approval;

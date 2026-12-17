@@ -23,7 +23,7 @@ export interface AgentAuth<P, C extends object> {
 export function bindIdentity(
   identity: { scope?: readonly string[]; principal?: unknown },
   auth: AgentAuth<unknown, object> | undefined,
-  select: (permissions: readonly string[]) => string[],
+  select: (permissions: readonly string[], context: object) => string[],
 ) {
   if (!auth) {
     if ('principal' in identity) throw new TypeError('A principal requires auth');
@@ -54,7 +54,7 @@ export function bindIdentity(
       )
         throw new TypeError('Invalid authorization result');
       const granted = [...new Set<string>(permissions)].sort();
-      const allowedTools = select(granted).sort();
+      const allowedTools = select(granted, context).sort();
       // Membership changes can restart a local access counter. Billing stays independent.
       const key = JSON.stringify({
         lock,

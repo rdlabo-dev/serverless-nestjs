@@ -233,7 +233,7 @@ it('derives reads, screen actions, models and accounting from a validated reques
     meta: { usage: { totalTokens: 9 }, budget: { usedTokens: 13, remainingTokens: 87 } },
   });
   expect(transport.mock.calls[0]?.[0]).toMatchObject({ model: 'override', required: 'stock' });
-  expect(tools).toHaveBeenCalledWith({ message: 'Stock?' });
+  expect(tools).toHaveBeenCalledWith({ message: 'Stock?' }, null);
 });
 
 it('keeps lookup fallback restricted and isolates history on a selected record', async () => {

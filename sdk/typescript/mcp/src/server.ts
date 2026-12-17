@@ -132,7 +132,7 @@ function buildServer<T extends PortableTools>(
   let oldest = 0;
   const origins = new Set(options.allowedOrigins);
   const catalog = bindTools(options.tools, { auth }).map(
-    ({ name, title, description, describe, kind, parameters, outputSchema, execute, permits }) => {
+    ({ name, title, description, describe, kind, parameters, outputSchema, execute, permits, enabled }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
       if (annotations === null) throw new TypeError('Invalid MCP annotations: ' + name);
@@ -173,7 +173,7 @@ function buildServer<T extends PortableTools>(
       // Core owns argument validation and transforms. The SDK needs the wire
       // shape for its HTTP header checks before it invokes the callback.
       const input = headers.size ? z.unknown().meta(inputSchema) : undefined;
-      return { tool, describe, input, execute, permits, action, validate: outputValidator(schema) };
+      return { tool, describe, input, execute, permits, enabled, action, validate: outputValidator(schema) };
     },
   );
 
@@ -189,8 +189,8 @@ function buildServer<T extends PortableTools>(
     const names = 'allowedTools' in access ? access.allowedTools : undefined;
     const grants = permissions && [...permissions];
     const permitted = catalog.filter(
-      ({ tool, permits }) =>
-        permits(grants) && (!names || names.some((name: string) => name === tool.name)),
+      ({ tool, permits, enabled }) =>
+        permits(grants) && (!names || names.some((name: string) => name === tool.name)) && enabled(context),
     );
     const offered = new Set(permitted.map(entry => entry.tool.name));
     const visible = permitted.map(entry => entry.describe
@@ -215,7 +215,7 @@ function buildServer<T extends PortableTools>(
       if (batch) batch.operations++;
       const operation = visible.find(({ tool }) => tool.name === name);
       if (!operation) {
-        if (batch && typeof name === 'string' && catalog.some(entry => entry.tool.name === name)) batch.denied = name;
+        if (batch && typeof name === 'string' && catalog.some(entry => entry.tool.name === name && entry.enabled(context))) batch.denied = name;
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
       }
       return operation;
@@ -246,7 +246,7 @@ function buildServer<T extends PortableTools>(
           consumeApproval,
           reauthorize: auth && request && (async () => {
             const current = await auth.authenticate(request);
-            if (current instanceof Response || !validAccess(current, true) || !operation.permits(current.permissions))
+            if (current instanceof Response || !validAccess(current, true) || !operation.permits(current.permissions) || !operation.enabled(current.context))
               throw new Error('Tool permission revoked');
           }),
           abortSignal,

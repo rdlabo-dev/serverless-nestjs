@@ -48,6 +48,44 @@ for (const transcript of [undefined, { read: () => ({ latest: 'hello', history: 
   });
 }
 
+test('host context stays request-local and separate from transcript input and public facts', async () => {
+  const staff = { canRead: true, secret: 'server-only' };
+  const canRead = context => context.canRead;
+  const stock = tool({
+    kind: 'read', description: 'Check stock', inputSchema: z.object({}), enabled: canRead,
+    execute(_, { context }) {
+      assert.equal(context, staff);
+      return { message: '12 bottles' };
+    },
+  });
+  const handler = createAgentHandler({
+    ...base, tools: { stock },
+    guard: { fields: {}, check(_, context) { assert.equal(context, staff); } },
+    prepare: (_, context) => ({ context, message: 'stock' }),
+  });
+  const [allowed, denied] = await Promise.all([
+    handler.plan({}, { context: staff }),
+    handler.plan({ context: staff }, { context: { canRead: false } }),
+  ]);
+  assert.deepEqual(await allowed.read('stock', {}), { message: '12 bottles' });
+  assert.doesNotMatch(JSON.stringify(allowed.classification), /server-only/);
+  await assert.rejects(denied.read('stock', {}), /Unavailable read/);
+
+  const screen = createAgentHandler({
+    ...base,
+    schema: z.object({ context: z.unknown() }),
+    transcript: { read: () => ({ latest: 'stock', history: [] }) },
+    prepare(_, question, context) {
+      assert.equal(question.latest, 'stock');
+      return context === staff ? immediateReply({ message: 'ok' }) : new Response(null, { status: 403 });
+    },
+  });
+  const post = () => new Request('https://app.test', { method: 'POST', body: JSON.stringify({ context: staff }) });
+  assert.equal((await screen.run({ context: {} }, { context: staff })).status, 200);
+  assert.equal((await screen.handle(post(), { context: staff })).status, 200);
+  assert.equal((await screen.handle(post())).status, 403);
+});
+
 test('immediate replies reject non-JSON data', async () => {
   const invalid = { optional: undefined, message: Promise.reject(Error('first')), extra: [Promise.reject(Error('second'))] };
   invalid.loop = invalid;

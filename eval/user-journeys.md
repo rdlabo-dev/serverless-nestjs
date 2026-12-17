@@ -8,6 +8,15 @@ This is an implementation plan. The existing [offline checks](README.md#offline-
 and [conformance tests](../test/README.md) are the baseline. The new cases
 below are proposed, not measured results.
 
+## Share a shop guard across requests
+
+A staff member and a guest ask about stock concurrently. Use one handler
+and the same guard as the app. Only the staff request may reach the lookup.
+A shop role sent in the HTTP body grants nothing. Inspect the model requests
+for disabled names and descriptions, including classification and proposal
+tools, and the host log for unexpected calls. Change availability between
+turns on the same agent and verify the next request uses the new decision.
+
 ## Reuse one operation across connections
 
 | Journey | Work for the host and observable check |

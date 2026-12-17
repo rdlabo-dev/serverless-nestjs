@@ -16,14 +16,16 @@ const publicEvents = z.array(z.object({ turn: z.number().int().nonnegative(), ev
 type Awaitable<T> = T | Promise<T>;
 
 /** A transcript owns both fields, so inference cannot use a different message than the one the host approved. */
-export type RequestSource<I, Q extends ConversationInput, Turn, Reply extends object> =
+export type RequestSource<I, Q extends ConversationInput, Turn extends { context: object | null }, Reply extends object> =
   | {
       transcript?: never;
-      prepare: (input: I) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message: string })>;
+      prepare: (input: I, context: NoInfer<Turn['context']>) =>
+        Awaitable<Response | ImmediateReply<Reply> | (Turn & { message: string })>;
     }
   | {
       transcript: { shareEvents?: boolean; read: (input: NoInfer<I>) => Q };
-      prepare: (input: I, question: Q) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message?: never; history?: never })>;
+      prepare: (input: I, question: Q, context: NoInfer<Turn['context']>) =>
+        Awaitable<Response | ImmediateReply<Reply> | (Turn & { message?: never; history?: never })>;
     };
 
 export type PreparedTurn = {
@@ -33,11 +35,11 @@ export type PreparedTurn = {
 
 export function bindSource(
   options: RequestSource<object, ConversationInput, RuntimeTurn, object>,
-): (input: object) => Promise<Response | ImmediateReply<object> | PreparedTurn> {
+): (input: object, context: object | null) => Promise<Response | ImmediateReply<object> | PreparedTurn> {
   if (options.transcript === undefined) {
     const prepare = options.prepare.bind(options);
-    return async (input) => {
-      const request = await prepare(input);
+    return async (input, context) => {
+      const request = await prepare(input, context);
       return request instanceof Response || immediate in request ? request : { request };
     };
   }
@@ -45,7 +47,7 @@ export function bindSource(
   const shareEvents = options.transcript.shareEvents === true;
   const read = options.transcript.read.bind(options.transcript);
   const prepare = options.prepare.bind(options);
-  return async (input) => {
+  return async (input, context) => {
     let question: ConversationInput;
     try {
       question = read(input);
@@ -55,7 +57,7 @@ export function bindSource(
     }
     const { latest, history } = question;
     if (typeof latest !== 'string' || !latest.trim()) return agentError('invalid_request');
-    const request = await prepare(input, question);
+    const request = await prepare(input, question, context);
     if (request instanceof Response || immediate in request) return request;
     if ('message' in request || 'history' in request)
       throw new TypeError('The transcript supplies message and history');

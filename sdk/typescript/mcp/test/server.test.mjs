@@ -1450,3 +1450,33 @@ test('catalog previews have independent grants even for immediate writes', async
   assert.equal((await writer.listTools()).tools.find(x => x.name === 'reserve').description, 'Reserve');
   assert.equal(writes, 0);
 });
+
+test('availability is request-local and never widens MCP grants', async t => {
+  let calls = 0;
+  const stock = tool({ kind: 'read', description: 'Stock', inputSchema,
+    enabled: ({ staff }) => staff, execute: () => ++calls });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { stock } });
+  const client = (staff, allowedTools = ['stock']) => connect(t, server, { context: { staff }, allowedTools });
+  const [guest, member, restricted] = await Promise.all([client(false), client(true), client(true, [])]);
+  for (const denied of [guest, restricted]) {
+    assert.deepEqual((await denied.listTools()).tools, []);
+    await assert.rejects(call(denied, 'stock'), /Unknown tool/);
+  }
+  assert.deepEqual((await member.listTools()).tools.map(t => t.name), ['stock']);
+  await call(member, 'stock');
+  assert.equal(calls, 1);
+});
+
+test('an unavailable action and its derived preview stay hidden despite matching grants', async t => {
+  const tools = createToolCatalog({
+    reserve: {
+      tool: tool({ kind: 'action', description: 'Reserve', inputSchema, enabled: false,
+        approval: 'required', preview, execute: () => assert.fail('disabled') }),
+      permissions: ['write'], preview: { permissions: ['read'] },
+    },
+  });
+  const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }),
+    { context: {}, permissions: ['read', 'write'] });
+  assert.deepEqual((await client.listTools()).tools, []);
+  await assert.rejects(call(client, 'preview_reserve'), /Unknown tool/);
+});
