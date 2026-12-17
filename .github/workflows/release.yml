@@ -100,7 +100,7 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           pending=()
-          for package in core auth mcp otel nestjs; do
+          for package in core auth mcp otel; do
             file="./agent-inside-$package-$VERSION.tgz"
             tar -xOf "$file" package/package.json | jq -e --arg name "@agent-inside/$package" \
               '.name == $name and .version == env.VERSION and .private == false'
@@ -177,11 +177,11 @@ jobs:
         if: runner.os == 'Linux'
         with:
           name: packages
-      - name: Verify npm latest and install all five packages
+      - name: Verify npm latest and install all four packages
         if: runner.os == 'Linux'
         run: |
           specs=()
-          for package in core auth mcp otel nestjs; do
+          for package in core auth mcp otel; do
             name="@agent-inside/$package"
             test "$(npm view "$name" dist-tags.latest)" = "$VERSION"
             integrity="sha512-$(openssl dgst -sha512 -binary "agent-inside-$package-$VERSION.tgz" | openssl base64 -A)"

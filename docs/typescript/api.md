@@ -349,7 +349,6 @@ version as Core.
 | --- | --- | --- |
 | MCP over HTTP | [`@agent-inside/mcp`](mcp.md) | `zod@^4.5.4` |
 | Personal tokens or OAuth | [`@agent-inside/auth`](../../sdk/typescript/auth/) | `@cloudflare/workers-oauth-provider@^1.4.2` for Workers OAuth |
-| NestJS injection | [`@agent-inside/nestjs`](../../sdk/typescript/nestjs/) | `@nestjs/common@^12.0.0` and provider peers |
 | OpenTelemetry | [`@agent-inside/otel`](../../sdk/typescript/otel/) | `@opentelemetry/api@^1.10.0` |
 
 For a direct Chat Completions connection, Core alone is enough.

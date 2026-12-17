@@ -18,6 +18,24 @@ deprecation period, compatibility adapter or intermediate package release.
 
 **Before deployment**, inventory pending approvals and unsettled writes. A legacy confirmation stores a summary and a version. It cannot establish which changes and warnings a person reviewed. Follow the [cutover steps](#cut-over-persisted-operations) before starting new workers.
 
+## NestJS
+
+Uninstall `@agent-inside/nestjs` when upgrading Core. Replace
+`AgentInsideModule.forRoot(services)` with a NestJS provider using
+`{ provide: INVENTORY_AGENT, useValue: services }`. For `forRootAsync`,
+keep your existing factory and dependencies in the module's `providers` array:
+
+```ts
+{ provide: INVENTORY_AGENT, inject: [Inventory], useFactory: register }
+```
+
+Define `INVENTORY_AGENT` once with `Symbol('INVENTORY_AGENT')` and use
+`@Inject(INVENTORY_AGENT)` in the controller. If you used `@InjectAgent()`
+or `@InjectMcpServer()`, inject the services object and use its `agent`
+or `mcp` property. Use a separate token for each named registration.
+See the [inventory module](../../examples/typescript/serverless-nestjs/src/assistant/inventory.module.ts)
+and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inventory.controller.ts).
+
 ## Upgrade order from 0.1.0
 
 1. Upgrade Core clients and event decoders **before enabling the new
@@ -32,7 +50,7 @@ deprecation period, compatibility adapter or intermediate package release.
    `previewVersion: 1` and the budget scope of pending operations and claims.
    Follow [the cutover](#cut-over-persisted-operations) before changing tools.
 3. Upgrade the npm packages together. Auth now needs the matching Core peer.
-   NestJS and OpenTelemetry keep their existing APIs. Check any custom
+   OpenTelemetry keeps its existing API. Check any custom
    auth store and delegation code. Preserve resource restrictions, validate
    them against current membership and reject grants you cannot enforce.
    See [Auth](../../sdk/typescript/auth/README.md) for consent and OAuth step-up.

@@ -3,9 +3,8 @@ import { ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
-import { AgentInsideModule } from '@agent-inside/nestjs';
 import { z } from 'zod';
-import { InventoryController } from './inventory.controller.js';
+import { INVENTORY_AGENT, InventoryController } from './inventory.controller.js';
 import { provider } from './offline.js';
 
 @Injectable()
@@ -38,12 +37,8 @@ function register(inventory: Inventory) {
 export type Services = ReturnType<typeof register>;
 
 @Module({
-  imports: [AgentInsideModule.forRootAsync({
-    provides: ['agent', 'mcp'],
-    imports: [StockModule],
-    inject: [Inventory],
-    useFactory: register,
-  })],
+  imports: [StockModule],
+  providers: [{ provide: INVENTORY_AGENT, inject: [Inventory], useFactory: register }],
   controllers: [InventoryController],
 })
 export class InventoryModule {}

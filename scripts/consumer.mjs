@@ -87,7 +87,6 @@ const consumers = {
   agent: { entries: ['/openrouter'], packages: ['core'], peers: ['valibot', '@valibot/to-json-schema', 'zod', '@types/node', 'ai', '@openrouter/ai-sdk-provider', '@openrouter/sdk'] },
   shared: { packages: ['core', 'mcp', 'auth'], peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'] },
   otel: { packages: ['core', 'otel'], peers: ['@opentelemetry/api', '@types/node', 'ai', 'zod'] },
-  nest: { packages: ['core', 'nestjs'], peers: ['@types/node', '@nestjs/common', '@nestjs/core', 'ai', 'zod'] },
 };
 
 try {
@@ -96,7 +95,7 @@ try {
   const workspace = name => byName.get('@agent-inside/' + name);
   // Check before npm can resolve an incompatible peer from the registry.
   const version = workspace('core').version;
-  for (const name of ['auth', 'mcp', 'nestjs', 'otel']) {
+  for (const name of ['auth', 'mcp', 'otel']) {
     const manifest = JSON.parse(readFileSync('sdk/typescript/' + name + '/package.json', 'utf8'));
     assert.equal(manifest.peerDependencies['@agent-inside/core'], version, name + ' must target the packed Core');
   }
@@ -143,29 +142,6 @@ try {
         "const listener: (event: import('@agent-inside/core').AgentEvent) => void = observe;");
       compile(cwd, '--noEmit', 'observer.mts');
       execFileSync(process.execPath, ['--input-type=module', '-e', observer], { cwd });
-      continue;
-    }
-    if (name === 'nest') {
-      copyFileSync('test/typescript/nest.mts', join(cwd, 'nest.mts'));
-      compile(cwd, '--skipLibCheck', '--noEmit', 'nest.mts');
-      execFileSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `
-        import assert from 'node:assert/strict';
-        import {NestFactory} from '@nestjs/core';
-        import {AGENT_INSIDE, AgentInsideModule} from '@agent-inside/nestjs';
-        assert.throws(()=>import.meta.resolve('@agent-inside/mcp'),{code:'ERR_MODULE_NOT_FOUND'});
-        const agent = { async run() {} };
-        const app=await NestFactory.createApplicationContext(AgentInsideModule.forRoot({agent}),{logger:false,abortOnError:false});
-        assert.equal(app.get(AGENT_INSIDE).agent,agent);
-        await app.close();
-      `,
-        ],
-        { cwd },
-      );
       continue;
     }
     if (name === 'client') {
