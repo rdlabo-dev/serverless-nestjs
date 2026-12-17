@@ -1,10 +1,18 @@
 import { modelHistory, type StructuredResult, type StructuredTurn, type StructuredThreadError } from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import {
-  createAgent, tool, ToolKind, readAgentRequest, immediateReply, agentError, errorMessage,
+  createAgent, tool, ToolKind, scopeGrant, readAgentRequest, immediateReply, agentError, errorMessage,
   AgentErrorCode, type ImmediateReply, type Usage,
 } from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
+
+const grant = scopeGrant({
+  current: ['stock.read', 'stock.write'],
+  scopes: ['stock.read', 'tokens.issue'],
+  requested: ['stock.write'],
+});
+if (grant.permissions.join() !== 'stock.read' || grant.allowsRequested || grant.canIssue)
+  throw Error('Scope grant exceeded the intersection of current permissions and token scopes');
 
 const history = modelHistory();
 if (Object.keys(history.snapshot()).length) throw Error('Expected empty model history');
