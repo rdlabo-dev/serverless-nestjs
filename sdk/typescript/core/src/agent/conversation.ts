@@ -117,7 +117,11 @@ export function bindAgent(
       const lock = id === null ? undefined : threadKey(id, scope, request.allowedTools);
       // Reserve the local queue before reading a POST. Take the storage lock only after validation.
       const run = () => dispatch(input, request, lock, emit, control, parent);
-      return input.kind === 'http' && lock ? enqueue(store, lock, run) : run();
+      if (input.kind !== 'http' || !lock) return run();
+      return enqueue(store, lock, run, {
+        signal: request.signal ?? input.request.signal,
+        cancelled: () => finishTurn(id, undefined, { errorCode: 'cancelled' }),
+      });
     }
 
     async function dispatch(

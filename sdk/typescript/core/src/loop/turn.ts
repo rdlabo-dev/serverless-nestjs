@@ -1,7 +1,9 @@
 import { Command, Verdict, Reason } from './abi.js';
 import { binding, runtime } from './runtime.js';
-import type { Inference } from '../providers/contract.js';
+import { discardedCalls, type Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
+import { hasUndeclaredFields } from '../tools/schema.js';
+import { isOperation } from '../tools/terminal.js';
 import { signature } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
@@ -176,6 +178,14 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         if (!canceled()) throw error;
       }
     }));
+    // Batch restrictions may skip validation. Inspect only the rejected inputs,
+    // without running application validators or transforms on discarded calls.
+    const discarded = discardedCalls.get(result);
+    return (discarded ?? calls).some((call, i) => {
+      if (call.providerExecuted || (!discarded && host.verdict(i) !== Verdict.Invalid)) return false;
+      const tool = offered(call);
+      return tool?.parameters && isOperation(tool) && hasUndeclaredFields(tool.parameters, call.args);
+    });
   }
 
   // Only Rust advances the cursor, chooses the review unit or starts another inference.
@@ -230,8 +240,8 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         return canceled() ? aborted() : options.exhausted();
       case Command.Validate: {
         calls = calls.map(call => dispatchCall(call, 'agent', options.calendar));
-        await validate();
-        command = host.validated(canceled(), stale(), !!options.review);
+        const undeclaredOperation = await validate();
+        command = host.validated(canceled(), stale(), !!options.review, undeclaredOperation);
         if (!canceled() && !stale()) {
           const reasons = { [Reason.None]: undefined, [Reason.Multiple]: 'multiple_calls',
             [Reason.Unavailable]: 'unavailable', [Reason.Invalid]: 'invalid_arguments' } as const;

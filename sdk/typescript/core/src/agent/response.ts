@@ -185,6 +185,7 @@ export function textPlan(
     if (!execute || !isOperation(tool)) throw new TypeError('Expected a declared action or proposal: ' + tool.name);
     // Writes end the turn. Never expose private handler results in HTTP or history.
     operations.push({
+      ...('confirmation' in tool ? { confirmation: true } : { presentation: true }),
       name: tool.name,
       description: tool.description,
       ...(pairedDescription in tool && { [pairedDescription]: descriptionOf(tool) }),

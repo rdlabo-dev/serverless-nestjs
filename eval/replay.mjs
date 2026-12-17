@@ -36,7 +36,7 @@ export function replay({ next, difficulty = 'routine', read = 'other', review = 
         return { result: { answers: answers(body), usage: { input_tokens: 1, output_tokens: 1 } } };
       }
       const proposal = next(body);
-      const output = (proposal.calls ?? [proposal]).map(({ name = 'answer_question', args, text }) => {
+      const output = proposal.output ?? (proposal.calls ?? [proposal]).map(({ name = 'answer_question', args, text }) => {
         assert.ok(body.tools.some(t => t.name === name), 'Unavailable tool: ' + name);
         return { type: 'function_call', name, arguments: JSON.stringify(args ?? { message: text }) };
       });

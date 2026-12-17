@@ -4,6 +4,7 @@ import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
+import { discardedCalls } from '../providers/contract.js';
 import type { Inference } from './turn.js';
 
 // An explicit cap always includes retries and drafts. The structured
@@ -25,7 +26,9 @@ export function restrictInference(core: Runtime, result: Inference, allowed: rea
   if (restriction === Restriction.Allow) return result as Extract<Inference, { status: 'calls' }>;
   const rejection = restriction === Restriction.Multiple ? 'multiple_calls' as const :
     restriction === Restriction.Unavailable ? 'unavailable' as const : undefined;
-  return { status: 'calls' as const, calls: [], tokens: result.tokens, ...(rejection && { rejection }) };
+  const rejected = { status: 'calls' as const, calls: [], tokens: result.tokens, ...(rejection && { rejection }) };
+  if (calls.length) discardedCalls.set(rejected, calls);
+  return rejected;
 }
 
 // A single generation policy for managed turns, structured proposals and

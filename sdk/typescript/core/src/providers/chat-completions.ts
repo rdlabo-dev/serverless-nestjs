@@ -1,4 +1,4 @@
-import type { StructuredTransport } from './contract.js';
+import { rejectBatch, type StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
 
 function object(value: unknown): Record<string, unknown> {
@@ -56,8 +56,9 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
     const raw = object(choice.message).tool_calls;
     if (choice.finish_reason !== 'tool_calls' || !Array.isArray(raw) || !raw.length)
       return { status: 'unavailable', reason: 'invalid_response', ...usage };
-    if (raw.length > maxParallelReads)
-      return { status: 'calls', ...usage, calls: [], rejection: 'multiple_calls' };
+    const reject = (rejection: 'multiple_calls' | 'invalid_arguments') =>
+      rejectBatch({ status: 'calls', ...usage, calls: [], rejection }, raw.map(item => object(object(item).function)));
+    if (raw.length > maxParallelReads) return reject('multiple_calls');
     try {
       const calls = raw.map(item => {
         const { type, id, function: fn } = object(item);
@@ -71,7 +72,7 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
       for (const call of calls) await selected?.(call.name).catch(() => undefined);
       return { status: 'calls', ...usage, calls };
     } catch {
-      return { status: 'calls', ...usage, calls: [], rejection: 'invalid_arguments' };
+      return reject('invalid_arguments');
     }
   };
 

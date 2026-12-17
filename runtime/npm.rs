@@ -101,7 +101,7 @@ binding! {
     fn parallel() -> bool;
     fn restrict(answer: bool, count: usize, limit: f64, offered: bool) -> Restriction;
     fn checked(i: usize, valid: bool, key: u32) -> ();
-    fn validated(aborted: bool, stale: bool, review: bool) -> Command;
+    fn validated(aborted: bool, stale: bool, review: bool, undeclared_operation: bool) -> Command;
     fn reason() -> Reason;
     fn reviewed(accepted: bool, aborted: bool, stale: bool) -> Command;
     fn cursor() -> u32;
