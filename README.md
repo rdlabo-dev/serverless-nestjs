@@ -8,6 +8,52 @@ mean defining them twice.
 Build in-app chat with TypeScript or Python. The TypeScript SDK can
 also serve the same tools over MCP.
 
+## From questions to actions
+
+A guest has a booking for two. Their external assistant has read-only access.
+The guest requests and confirms changes in the app.
+
+| Guest request | What happens |
+| --- | --- |
+| “What’s my current total?” | The booking service reports ¥11,500 for two. |
+| “What would four cost?” | The external assistant quotes ¥19,500. The booking stays at two. |
+| “Put three on the form.” | The app drafts a change to three guests. Nothing is saved. |
+| “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
+| Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the booking service checks the version and saves the change. |
+
+To prevent duplicate writes on retry, have your service [enforce a unique operation ID and store the receipt with the update](docs/typescript/examples.md#take-the-booking-example-to-production) in the same transaction.
+
+[TypeScript previews](docs/typescript/tools.md#ask-what-would-change) · [TypeScript forms](docs/typescript/screen.md) · [Python approvals](docs/python/confirmation.md)
+
+## Try it offline
+
+Both examples use scripted responses and a temporary SQLite database. No API key is required.
+
+```sh
+git clone https://github.com/rdlabo-dev/agent-inside.git
+cd agent-inside
+```
+
+**TypeScript** · Node.js 22.19+ and npm
+
+```sh
+npm ci
+node examples/typescript/approval.mjs
+```
+
+The [approval example](examples/typescript/approval.mjs) blocks a write from a view-only token.
+It prints `Approval retried. One change saved for three guests.`
+
+**Python** · CPython 3.12 on Linux x86_64 or macOS arm64
+
+```sh
+python -m pip install --only-binary=agent-inside 'agent-inside==0.2.0'
+python -I examples/python/recovery.py
+```
+
+The [recovery example](examples/python/recovery.py) verifies that a lost response
+didn’t cause a second reservation. It prints `Reserved red.`
+
 ## Share your first tool
 
 Use the availability lookup behind your booking screen. Pass in your
@@ -102,49 +148,6 @@ Agent Inside follows the MCP specifications for [tools](https://modelcontextprot
 and [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 We adopt ideas from [proposals](https://modelcontextprotocol.io/community/sep-guidelines)
 early when they improve the experience and work with existing clients.
-
-## From questions to actions
-
-A guest has a booking for two. Their external assistant has read-only access.
-The guest requests and confirms changes in the app.
-
-| Guest request | What happens |
-| --- | --- |
-| “What’s my current total?” | The booking service reports ¥11,500 for two. |
-| “What would four cost?” | The external assistant quotes ¥19,500. The booking stays at two. |
-| “Put three on the form.” | The app drafts a change to three guests. Nothing is saved. |
-| “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
-| Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the service saves the approved change once. |
-
-[TypeScript previews](docs/typescript/tools.md#ask-what-would-change) · [TypeScript forms](docs/typescript/screen.md) · [Python approvals](docs/python/confirmation.md)
-
-## Try it offline
-
-Both examples use scripted responses and a temporary SQLite database.
-
-```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-```
-
-**TypeScript** · Node.js 22.19+ and npm
-
-```sh
-npm ci
-node examples/typescript/approval.mjs
-```
-
-The [approval example](examples/typescript/approval.mjs) blocks a write from a view-only token.
-It prints `Approval retried. One change saved for three guests.`
-
-**Python** · Use the environment where you installed `agent-inside`.
-
-```sh
-python -I examples/python/recovery.py
-```
-
-The [recovery example](examples/python/recovery.py) verifies that a lost response
-didn’t cause a second reservation. It prints `Reserved red.`
 
 ## Documentation
 

@@ -40,9 +40,11 @@ a scope prevents approval and reconciliation of an existing operation.
 
 - `journal.preview(name, args)` reads the current revision, summary and changes.
 - `approve(pending)` checks consent for that exact record. Return `False` to
-  defer and let `journal.pending(record)` persist the request. On approval,
+  defer. On approval,
   return the record under `approved` with current `authorized`, `valid` and
   `revision` facts. A changed preview requires new consent.
+- `journal.pending(record)` stores a deferred request or verifies an identical pending record.
+  Return literal `True` on success. Any other result, including `None`, stops the run with `thread_conflict`. Never overwrite a claim.
 - `journal.claim(record)` rechecks permission and expiry, atomically claims
   the operation and returns the acquired record under `claimed` with those
   same facts. Return `False` if the claim fails.
@@ -53,5 +55,5 @@ a scope prevents approval and reconciliation of an existing operation.
   `journal.reconcile(call)` can look up the receipt without another write.
 
 Run the [offline recovery example](examples.md) to see a lost response reconciled.
-For versioned writes, see the [journal protocol](../../runtime/README.md#resume-a-pending-approval)
-and the [SQLite reservation tests](../../sdk/python/tests/test_agent.py).
+See the [SQLite reservation tests](../../sdk/python/tests/test_agent.py) for versioned writes.
+The [unversioned journal](../../runtime/README.md#resume-a-pending-approval) uses a different `claim` callback that returns `True` on success.
