@@ -10,8 +10,15 @@ export function hasMultipleReadsWithPublicOutput(reads: readonly Read[]) {
 
 function fields(schema: unknown) {
   if (!record(schema)) return;
-  const shape = schema.type === 'array' ? schema.items : schema;
-  if (record(shape) && record(shape.properties)) return Object.keys(shape.properties).join(', ');
+  const array = schema.type === 'array';
+  const shape = array ? schema.items : schema;
+  if (!record(shape)) return;
+  if (record(shape.properties)) {
+    const names = Object.keys(shape.properties).join(', ');
+    return array ? '{ ' + names + ' }[]' : names;
+  }
+  if (typeof shape.type === 'string' && ['string', 'number', 'integer', 'boolean', 'null'].includes(shape.type))
+    return shape.type + (array ? '[]' : '');
 }
 
 // Only the current offer is eligible. Never include examples, defaults or records.

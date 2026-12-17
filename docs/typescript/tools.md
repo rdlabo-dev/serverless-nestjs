@@ -25,6 +25,20 @@ Pass `tools: { tables }` to `createAgent` or [serve the same lookup over MCP](mc
 For a shared server, resolve the venue from the authenticated caller on every
 request. Return only the times the caller may see.
 
+If the function takes no arguments, omit `inputSchema`. Core supplies an
+empty object schema and rejects extra arguments before calling the function.
+This lookup needs no schema library.
+
+```ts
+import { ToolKind, tool } from '@agent-inside/core';
+
+const listGroups = tool({
+  kind: ToolKind.Read,
+  description: 'List accessible groups.',
+  execute: () => getGroups(),
+});
+```
+
 ## Offer a tool only when it is available
 
 Build the tools once. Load the current membership and venue once per request
@@ -593,13 +607,15 @@ what the tools do and declare their inputs and public outputs. For example,
 the reviewer can see these signatures for the reads offered in a step.
 
 ```text
-listGroups() -> groupId, name
-listStores(groupId) -> storeId, name
+listGroups() -> { groupId, name }[]
+listStores(groupId) -> { storeId, name }[]
+getStock(storeId) -> number
+listTags() -> string[]
 ```
 
 Direct and AI SDK agents derive this context when multiple reads are
 available and at least one declares a public output schema. The summary
-includes top-level field names and omits record values. A read-only catalog
+shows field names, primitive types and arrays. It omits record values. A read-only catalog
 meeting these conditions leaves the first choice to generation, so the
 model can start with a prerequisite. Mixed catalogs keep their usual
 classification.

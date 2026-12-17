@@ -5,6 +5,12 @@ import {
   AgentErrorCode, type ImmediateReply, type Usage,
 } from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
+import { bindTools } from '@agent-inside/core/tools';
+
+const groups = tool({ kind: ToolKind.Read, description: 'List accessible groups.', execute: () => ['east'] });
+const [list] = bindTools({ groups });
+const names = await list!.execute({}, { context: {} });
+if (!Array.isArray(names) || names[0] !== 'east') throw Error('Expected a schema-free lookup');
 
 const grant = scopeGrant({
   current: ['stock.read', 'stock.write'],

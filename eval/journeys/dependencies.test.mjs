@@ -81,7 +81,7 @@ for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' shows
   assert.equal((await thread.run('List wines', { context })).text, '2021');
   assert.equal((await thread.run('List groups instead', { context })).text, '青空');
   assert.deepEqual(reviews[0], [
-    'groups() -> groupId', 'stores(groupId) -> storeId', 'bottles(storeId) -> bottleId', 'detail(bottleId) -> vintage',
+    'groups() -> { groupId }[]', 'stores(groupId) -> { storeId }[]', 'bottles(storeId) -> { bottleId }[]', 'detail(bottleId) -> { vintage }[]',
   ]);
   assert.deepEqual(offers[0], ['bottles', 'detail', 'groups', 'stores']);
   for (const offer of offers.slice(1)) assert.deepEqual(offer, offers[0]);
@@ -172,15 +172,17 @@ for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' summari
   const read = input => tool({ kind: 'read', description: 'Search', inputSchema: z.strictObject(input),
     execute: () => assert.fail('unexpected read') });
   const tools = {
-    stores: tool({ kind: 'read', description: 'List stores', inputSchema: z.strictObject({}),
+    stores: tool({ kind: 'read', description: 'List stores',
       outputSchema: z.array(z.object({ storeId: field, name: field, id: field })),
       execute: () => [{ storeId: 'S', name: '中央店', id: '1' }] }),
+    stock: tool({ kind: 'read', description: 'Stock', outputSchema: z.number(), execute: () => 1 }),
+    tags: tool({ kind: 'read', description: 'Tags', outputSchema: z.array(field), execute: () => [] }),
     wines: read({ keyword: field, storeId: field, limit: z.number().optional() }),
     search: read({ name: field }), lookup: read({ id: field }),
   };
   await createAgent({ model: direct ? provider : aiSdk(provider), tools }).run('Search for a wine');
-  assert.deepEqual(summaries[0], ['stores() -> storeId, name, id', 'wines(keyword, storeId, limit)', 'search(name)', 'lookup(id)']);
-  assert.deepEqual(offers[1].filter(t => Object.hasOwn(tools, t)).sort(), ['lookup', 'search', 'stores', 'wines']);
+  assert.deepEqual(summaries[0], ['stores() -> { storeId, name, id }[]', 'stock() -> number', 'tags() -> string[]', 'wines(keyword, storeId, limit)', 'search(name)', 'lookup(id)']);
+  assert.deepEqual(offers[1].filter(t => Object.hasOwn(tools, t)).sort(), Object.keys(tools).sort());
 });
 
 for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' can repeat a filtered search for a comparison', async () => {
