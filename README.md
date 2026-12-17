@@ -5,25 +5,22 @@
 Your app already has business logic and permissions. Adding AI shouldn't
 mean defining them twice.
 
-Build in-app chat with [TypeScript](#typescript) or [Python](#python).
-The TypeScript SDK also serves your tools over MCP.
+Build in-app chat with TypeScript or Python. The TypeScript SDK can
+also serve the same tools over MCP.
 
 ## Share your first tool
 
-Answer “A table for four tonight?” with the lookup behind your booking
-screen. Both examples use your `model` and a `venue` the caller can access.
+Use the availability lookup behind your booking screen. Pass in your
+`model` and a `venue` the caller can access. Live model calls may incur charges.
 
 ### TypeScript
 
-For chat alone, skip `@agent-inside/mcp` and both `createMcpServer` lines.
-
 ```sh
-npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
+npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
 ```js
 import { createAgent, tool } from '@agent-inside/core';
-import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
 const tools = {
@@ -36,30 +33,56 @@ const tools = {
 };
 
 const agent = createAgent({ model, tools });
-const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
+const result = await agent.run('A table for four tonight?');
+if (result.finishReason !== 'completed') throw new Error(result.finishReason);
+console.log(result.text);
 ```
 
-[Run the lookup in chat](docs/typescript/README.md#ask-about-a-table) · [Connect an MCP route](sdk/typescript/mcp/README.md#connect-a-route)
+[Complete TypeScript example](docs/typescript/README.md#ask-about-a-table)
 
 ### Python
 
-Use CPython 3.12 on Linux x86_64 or macOS arm64 for the [PyPI release](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md#choose-an-installation).
+Use CPython 3.12 on Linux x86_64 or macOS arm64 for the PyPI release.
 
 ```sh
 python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
 ```
 
 ```python
+import asyncio
 from agent_inside import Agent
 
 def tables(guests: int) -> list[str]:
-    """Find tables for tonight."""
+    """Find tables tonight"""
+    if guests < 1:
+        raise ValueError("Expected at least one guest")
     return venue.find_tables(guests)
 
 agent = Agent(model=model, tools=[tables])
+result = asyncio.run(agent.run("A table for four tonight?"))
+if result.finish_reason != "completed":
+    raise RuntimeError(result.finish_reason)
+print(result.text)
 ```
 
-[Run the lookup in chat](docs/python/README.md#ask-about-a-table) · [Build from source for CPython 3.14+](docs/python/README.md#install-from-source)
+[Complete Python example](docs/python/README.md#ask-about-a-table)
+
+### Serve the same tool over MCP (TypeScript)
+
+Reuse the TypeScript `tools` above. The external assistant supplies the model.
+
+```sh
+npm install @agent-inside/mcp
+```
+
+```js
+import { createMcpServer } from '@agent-inside/mcp';
+
+const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
+```
+
+[Connect an authenticated route](sdk/typescript/mcp/README.md#connect-a-route)
+and grant access to `tables` only for the caller’s restaurant.
 
 ## Why Agent Inside?
 
@@ -82,7 +105,7 @@ early when they improve the experience and work with existing clients.
 
 ## From questions to actions
 
-A guest has a booking for two. An external assistant can check prices.
+A guest has a booking for two. Their external assistant has read-only access.
 The guest requests and confirms changes in the app.
 
 | Guest request | What happens |
@@ -91,8 +114,7 @@ The guest requests and confirms changes in the app.
 | “What would four cost?” | The external assistant quotes ¥19,500. The booking stays at two. |
 | “Put three on the form.” | The app drafts a change to three guests. Nothing is saved. |
 | “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
-| Confirm with the same quote | The agent rechecks the preview. The booking service saves the approved change once. |
-| Confirm after a price change | The app shows the new total and asks again. The booking stays at two until the guest approves. |
+| Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the service saves the approved change once. |
 
 [TypeScript previews](docs/typescript/tools.md#ask-what-would-change) · [TypeScript forms](docs/typescript/screen.md) · [Python approvals](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md#versioned-writes)
 
@@ -105,29 +127,30 @@ git clone https://github.com/rdlabo-dev/agent-inside.git
 cd agent-inside
 ```
 
-**[TypeScript](examples/typescript/approval.mjs)** · Node.js 22.19+ and npm
+**TypeScript** · Node.js 22.19+ and npm
 
 ```sh
 npm ci
 node examples/typescript/approval.mjs
 ```
 
-The external assistant can quote a price but cannot change the booking.
-The app reports `Approval retried. One change saved for three guests.`
+The [approval example](examples/typescript/approval.mjs) blocks a write from a view-only token.
+It prints `Approval retried. One change saved for three guests.`
 
-**[Python](examples/python/recovery.py)** · [Install the Python package](#python) first.
+**Python** · Use the environment where you installed `agent-inside`.
 
 ```sh
 python -I examples/python/recovery.py
 ```
 
-The app recovers a reservation after a lost response. It prints `Reserved red.` and verifies that only one reservation exists.
+The [recovery example](examples/python/recovery.py) verifies that a lost response
+didn’t cause a second reservation. It prints `Reserved red.`
 
 ## Documentation
 
 - **TypeScript** · [Guide](docs/typescript/README.md) · [API](docs/typescript/api.md) · [MCP](sdk/typescript/mcp/README.md) · [AI SDK models](docs/typescript/providers/README.md#ai-sdk) · [Migration](docs/typescript/tool-migration.md)
-- **Python** · [Released SDK](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md) · [Development version](docs/python/README.md) · [Language differences](docs/python/README.md#moving-between-typescript-and-python)
+- **Python** · [Released SDK](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md) · [Source build for CPython 3.14+](docs/python/README.md#install-from-source) · [Language differences](docs/python/README.md#moving-between-typescript-and-python)
 - **Architecture** · [How a turn works](docs/architecture.md) · [Shared tool contract](docs/tool-contract.md)
-- **Production** · [TypeScript deployment checks](docs/typescript/examples.md#take-the-booking-example-to-production) · [Python write recovery](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md#versioned-writes) · [Compare TypeScript model calls and costs](eval/README.md#compare-with-ai-sdk)
+- **Production** · [TypeScript deployment checks](docs/typescript/examples.md#take-the-booking-example-to-production) · [Compare TypeScript model calls and costs](eval/README.md#compare-with-ai-sdk)
 
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

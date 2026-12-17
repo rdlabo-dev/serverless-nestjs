@@ -192,7 +192,9 @@ try {
       continue;
     }
     if (name === 'mcp') {
-      const intro = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      const snippets = readFileSync('README.md', 'utf8').matchAll(/^```js\r?\n([\s\S]*?)^```/gm);
+      const [intro, mcp] = Array.from(snippets, match => match[1]);
+      assert.ok(mcp, 'Document how to serve the chat tools over MCP');
       const lookup = intro?.match(/const tools = \{[\s\S]*?^\};/m)?.[0];
       assert.ok(lookup && readFileSync('docs/typescript/README.md', 'utf8').includes(lookup),
         'Use the same lookup in the README and the runnable guide');
@@ -200,6 +202,7 @@ try {
         declare const model: import('@agent-inside/core').Provider;
         declare const venue: { findTables(guests: number): string[] };
         ${intro}
+        ${mcp}
       `);
       compile(cwd, '--noEmit', 'intro.mts');
     }

@@ -6,14 +6,18 @@ tells the model when to call it.
 
 ## Choose an installation
 
-Use standard CPython 3.14 or later on Linux x86_64 (manylinux) or macOS arm64.
-One stable ABI wheel per platform serves both 3.14 and 3.15. Free-threaded
-builds use a different ABI.
+For the example below, install the [PyPI release](https://pypi.org/project/agent-inside/0.2.0/)
+in a CPython 3.12 environment on Linux x86_64 or macOS arm64.
 
-For this branch, [build from source](#install-from-source). The
-[published 0.2.0 release](https://pypi.org/project/agent-inside/0.2.0/)
-requires CPython 3.12. When upgrading, create a fresh environment and
-move token counts and cost under `result.usage`.
+```sh
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
+```
+
+See the [0.2.0 guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
+for the released API. For this branch, [build from source](#install-from-source)
+in a fresh environment with standard CPython 3.14 or later. The stable ABI
+wheel supports 3.14 and 3.15 on each platform. Free-threaded builds use a
+different ABI. When upgrading, read token counts and cost from `result.usage`.
 
 ## Ask about a table
 
@@ -28,8 +32,10 @@ from agent_inside import Agent
 from agent_inside.providers import openai_compatible
 
 def tables(guests: int) -> list[str]:
-    """Find tables for tonight."""
-    if guests < 1 or guests > 6:
+    """Find tables tonight"""
+    if guests < 1:
+        raise ValueError("Expected at least one guest")
+    if guests > 6:
         return []
     return ["7 pm", "8 pm"] if guests <= 4 else ["8 pm"]
 
