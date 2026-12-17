@@ -60,7 +60,9 @@ await testBudgetStore(() => createMyBudgetStore());
 ```
 
 Use an isolated test store. These checks write synthetic records and exercise
-one store instance. Test coordination across workers separately.
+one store instance. Test coordination across workers separately. See
+[Store recipes](store-recipes.md) for copy-paste PostgreSQL, SQLite, Cloudflare
+D1, and Redis implementations.
 
 The optional lock covers loading, inference, tool calls and saving. Use the
 entire opaque key. Hold exclusivity until the callback settles, return its

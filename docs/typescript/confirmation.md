@@ -5,6 +5,8 @@ before saving. If the price changes during approval, ask again. The booking
 service must check the caller’s permissions and the version in the same transaction.
 
 Use a [form proposal](screen.md) if the guest only wants to edit the form.
+For a framework-neutral browser state controller built on `@agent-inside/core/client`,
+see [Headless approval UI recipe](headless-ui.md).
 
 ## Define the action
 
