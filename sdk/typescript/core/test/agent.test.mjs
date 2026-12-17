@@ -30,7 +30,7 @@ test('all four execution paths serialize through the same scoped history', async
     },
   };
   const agent = createAgent({ provider, tools, storage });
-  assert.deepEqual(Object.keys(agent).sort(), ['resumeThread', 'run', 'runStreamed', 'startThread']);
+  assert.deepEqual(Object.keys(agent).sort(), ['handle', 'resumeThread', 'run', 'runStreamed', 'startThread']);
   const scope = ['tenant', 'owner'];
   const thread = agent.startThread({ scope });
   const threadId = thread.id;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, immediateReply, tool } from '@agent-inside/core';
-import { aiSdk, createAgentHandler } from '@agent-inside/core/ai-sdk';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { ReplyTool } from '@agent-inside/core/structured';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
@@ -56,12 +56,14 @@ test('typed clarification keeps choices and review across direct and HTTP calls'
 
 test('validated screen input cannot supply authority or force a model call', async () => {
   let preparations = 0;
-  const agent = createAgentHandler({
-    provider: { jev: assert.fail, transport: assert.fail }, models, tools: {},
-    schema: z.object({ shop: z.string() }),
-    prepare(input, context) {
-      preparations++;
-      return context?.shop === input.shop ? immediateReply({ message: 'Selected' }) : new Response(null, { status: 403 });
+  const agent = createAgent({
+    model: { jev: assert.fail, transport: assert.fail, models }, tools: {},
+    request: {
+      schema: z.object({ shop: z.string() }),
+      prepare(input, context) {
+        preparations++;
+        return context?.shop === input.shop ? immediateReply({ message: 'Selected' }) : new Response(null, { status: 403 });
+      },
     },
   });
   const context = { shop: 'a' };
@@ -130,4 +132,30 @@ test('reply configuration keeps inherited budget and rejects misplaced grants', 
     assert.throws(() => createAgent(Object.assign(Object.create(invalid), { model, replies: {} })), TypeError);
   }
   assert.throws(() => createAgent({ model, replies: Object.create({ permissions: ['read'] }) }), TypeError);
+});
+
+test('handle negotiates JSON and SSE through the same conversation runtime', async () => {
+  const stock = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }),
+    execute: ({ sku }) => ({ sku, count: 12 }) });
+  const agent = createAgent({ model: aiSdk(localProvider), tools: { stock } });
+  for (const accept of ['application/json', 'text/event-stream']) {
+    const response = await agent.handle(post({ message: 'red' }, accept));
+    assert.equal(response.status, 200);
+    assert.ok(response.headers.get('content-type').startsWith(accept));
+    assert.match(await response.text(), /12 bottles/);
+  }
+});
+
+test('class-based admission keeps its receiver and stops denied requests before prepare', async () => {
+  class Screen {
+    schema = z.object({});
+    get denied() { return true; }
+    async allow() { return !this.denied; }
+    prepare() { return immediateReply({ message: 'unexpected' }); }
+  }
+  const model = { models, jev: assert.fail, transport: assert.fail };
+  const agent = createAgent({ model, tools: {}, request: new Screen() });
+  assert.equal((await agent.handle(post({}))).status, 429);
+  class Invalid extends Screen { get limits() { return { maxTokens: 0 }; } }
+  assert.throws(() => createAgent({ model, tools: {}, request: new Invalid() }), TypeError);
 });

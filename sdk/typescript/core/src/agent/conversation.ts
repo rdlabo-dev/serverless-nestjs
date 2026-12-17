@@ -1,3 +1,4 @@
+import { acceptsEvents } from '../transport/delivery.js';
 import { readTurn } from '../transport/input.js';
 import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
@@ -367,6 +368,12 @@ export function bindAgent(
     return submit(commandFor(message), settings, emit, control);
   }
   const agent = {
+    async handle(request: Request, settings: RunOptions = {}) {
+      if ('output' in settings) throw new TypeError('Use run with an explicit output projection');
+      if (acceptsEvents(request))
+        return controlled((emit, control) => run(request, settings, emit, control)).toResponse();
+      return (await run(request, settings)).toResponse();
+    },
     startThread: (options: ThreadOptions = {}) => thread(crypto.randomUUID(), true, options),
     resumeThread: (id: string, options: ThreadOptions = {}) => thread(id, false, options),
     run: (message: AgentInput | Request, settings?: RunOptions) => run(message, settings),
