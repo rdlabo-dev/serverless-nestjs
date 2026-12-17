@@ -73,9 +73,9 @@ See the [API reference](api.md) for individual options.
 | “Put four on the form.” | [Propose a draft](screen.md) |
 | “Change it to four.” | [Pause for approval](confirmation.md) |
 
-Before going live, [restrict tools per user](http.md#per-user-tool-permissions),
-[set a budget](usage.md) and [test recovery](execution.md).
-The [repository examples](examples.md) use scripted responses for local checks.
+[Try a booking change offline](examples.md) and [check the production requirements](examples.md#take-the-booking-example-to-production).
+For chat, [compare model calls and latency](../../eval/README.md#compare-with-ai-sdk)
+before you [set a budget](usage.md).
 
 ## Choose your packages
 

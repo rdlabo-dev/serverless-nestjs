@@ -10,6 +10,8 @@ on:
       - 'package.json'
       - 'LICENSE'
       - 'scripts/version.mjs'
+      - 'scripts/package-docs.mjs'
+      - 'scripts/wheels.mjs'
       - '.github/workflows/wheels.yml'
       - '.github/workflows/release.yml'
 permissions:
@@ -33,6 +35,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          package-manager-cache: false
+      - run: node scripts/package-docs.mjs
       - name: Build a portable CPython wheel
         run: |
           rustup toolchain install 1.100.1 --profile minimal
@@ -49,6 +56,7 @@ jobs:
           cd sdk/python
           maturin build --release --locked \
             --interpreter python --out ../../wheels "$@"
+      - run: node scripts/wheels.mjs --check-docs
       # Exercise the same stable-ABI wheel on the next Python minor.
       - uses: actions/setup-python@v6
         with:

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { checkDocs, pinDocs } from './package-docs.mjs';
 import { join, posix } from 'node:path';
 
 // Check the installed manifest and the files npm actually included.
@@ -17,6 +18,9 @@ export function checkPackage(pkg, cwd, coreVersion) {
   const requireFile = path => assert.ok(files.has(posix.normalize(path)), pkg.name + ' missing ' + path);
   requireFile('LICENSE');
   requireFile('README.md');
+  const readme = readFileSync(join(base, 'README.md'), 'utf8');
+  // Local previews simulate tag substitution. Tagged builds must already be pinned.
+  checkDocs(process.env.GITHUB_REF_TYPE === 'tag' ? readme : pinDocs(readme, coreVersion), coreVersion);
   for (const entry of Object.values(manifest.exports)) {
     requireFile(entry.types);
     requireFile(entry.default);

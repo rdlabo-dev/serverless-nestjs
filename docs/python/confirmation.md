@@ -1,0 +1,59 @@
+# Pause and resume an action
+
+A guest wants to change a reservation from two to three. Show the new total
+before saving. If the price changes during approval, ask again. The booking
+service must check the caller’s permissions and the version in the same transaction.
+
+## Define the action
+
+Register writes in `actions`. Your app owns persistence and idempotency.
+For [unversioned actions](api.md#agent), only a literal `True` from
+`approve(name, args)` permits execution.
+
+Set `contract_version` to bind every action on this agent to the preview
+the user approved. In this mode, `approve(pending)` receives the full preview.
+Each action accepts a keyword-only `expected_version`
+from the runtime. The model supplies only the business arguments.
+
+Bind `reservations` and `journal` to the authenticated caller. Inside your async handler,
+use the same `operation_id` for the write and the journal.
+
+```python
+from agent_inside import Agent
+
+async def change_booking(model, question, reservations, operation_id, journal, approve):
+    async def update_reservation(reservation_id: str, guests: int, *, expected_version: str):
+        return await reservations.update_if_current(
+            reservation_id, guests, expected_version, operation_id
+        )
+
+    agent = Agent(model, actions=[update_reservation], contract_version="1", approve=approve)
+    return await agent.run(question, operation=operation_id, journal=journal)
+```
+
+## Resume the operation
+
+Run again with the same question, ID and journal to resume.
+If you supply a budget, give it a stable, nonempty `scope` string that
+identifies the account and billing policy. Changing, removing or adding
+a scope prevents approval and reconciliation of an existing operation.
+
+- `journal.preview(name, args)` reads the current revision, summary and changes.
+- `approve(pending)` checks consent for that exact record. Return `False` to
+  defer. On approval,
+  return the record under `approved` with current `authorized`, `valid` and
+  `revision` facts. A changed preview requires new consent.
+- `journal.pending(record)` stores a deferred request or verifies an identical pending record.
+  Return literal `True` on success. Any other result, including `None`, stops the run with `thread_conflict`. Never overwrite a claim.
+- `journal.claim(record)` rechecks permission and expiry, atomically claims
+  the operation and returns the acquired record under `claimed` with those
+  same facts. Return `False` if the claim fails.
+- Recheck permission at commit. Store the receipt with the update. Return
+  a string on success or `{"status": "version_conflict"}` if the conditional
+  update failed. Start a new operation for a confirmed conflict. If the
+  response is lost, `journal.load()` must return the saved claim so
+  `journal.reconcile(call)` can look up the receipt without another write.
+
+Run the [offline recovery example](examples.md) to see a lost response reconciled.
+See the [SQLite reservation tests](../../sdk/python/tests/test_agent.py) for versioned writes.
+The [unversioned journal](../../runtime/README.md#resume-a-pending-approval) uses a different `claim` callback that returns `True` on success.

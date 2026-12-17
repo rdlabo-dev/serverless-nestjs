@@ -3,7 +3,7 @@
 Use your booking service in a tool, then inject the agent or MCP server
 into the controller that serves your guests.
 
-Register an existing [agent](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#first-conversation), MCP server or both in your NestJS 12 application. Import the module where the controller lives.
+Register an existing [agent](https://github.com/rdlabo-dev/agent-inside/blob/main/README.md#share-your-first-tool), MCP server or both in your NestJS 12 application. Import the module where the controller lives.
 
 ```sh
 npm install @agent-inside/core @agent-inside/nestjs '@nestjs/common@^12.0.0'

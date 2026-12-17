@@ -15,6 +15,7 @@ wheel=$(python3 -c 'from bundle import built_wheel; print(built_wheel())')
 .venv/bin/python -m pip install --force-reinstall --no-index "$wheel"
 .venv/bin/python -I ../../sdk/python/tests/test_agent.py
 .venv/bin/python -I ../../sdk/python/tests/test_openai_compatible.py
+.venv/bin/python -I intent_sources.py
 .venv/bin/python -I ../../examples/python/recovery.py
 node compare.mjs
 node --test assessment.test.mjs budget.test.mjs grading.test.mjs rejection.test.mjs workers.test.mjs worker-schema.test.mjs stream.test.mjs access.test.mjs

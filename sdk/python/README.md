@@ -5,23 +5,24 @@ available times. Your application supplies the model,
 authorizes each operation and controls access to data. A Rust extension
 handles shared turn decisions.
 
-Install the wheel for CPython 3.14+ on Linux x86-64 or Apple silicon macOS.
-The wheel includes the native runtime. No Rust compiler or Node.js is
-required.
+On Linux x86_64 or macOS arm64, use CPython 3.12 for the published
+0.2.0 wheel. It includes the native runtime.
 
 ```sh
-python -m pip install --only-binary=agent-inside agent-inside
+python -m pip install --only-binary=agent-inside 'agent-inside[chat]==0.2.0'
 ```
 
-For the optional HTTPX Chat Completions adapter, install
-`agent-inside[chat]`.
+The `chat` extra includes HTTPX. Omit it for a custom provider.
+For this checkout on CPython 3.14+, [build from source](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/README.md#install-from-source).
 
 ```python
 from agent_inside import Agent
 
 def tables(guests: int) -> list[str]:
-    """Find tables for tonight."""
-    if guests < 1 or guests > 6:
+    """Find tables tonight"""
+    if guests < 1:
+        raise ValueError("Expected at least one guest")
+    if guests > 6:
         return []
     return ["7 pm", "8 pm"] if guests <= 4 else ["8 pm"]
 
