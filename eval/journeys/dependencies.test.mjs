@@ -45,7 +45,7 @@ test('an offered read still rejects a foreign ID with the same name and type', a
   assert.equal(turn.text, 'Which store?');
 });
 
-for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' follows visible read results only within a turn', async () => {
+for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' shows authorized links to review without restricting the next read', async () => {
   const offers = [];
   const steps = [
     { name: 'groups', args: {} }, { name: 'stores', args: { groupId: 'G' } },
@@ -84,13 +84,10 @@ for (const workers of [true, false]) test((workers ? 'direct' : 'SDK') + ' follo
     ['groups', 'groupId', 'stores'], ['stores', 'storeId', 'bottles'], ['bottles', 'bottleId', 'detail'],
   ]);
   assert.deepEqual(offers[0], ['bottles', 'detail', 'groups', 'stores']);
-  assert.deepEqual(offers[1], ['stores']);
-  assert.deepEqual(offers[2], ['bottles']);
-  assert.deepEqual(offers[3], ['detail']);
-  assert.deepEqual(offers[5], offers[0]);
+  for (const offer of offers.slice(1)) assert.deepEqual(offer, offers[0]);
 });
 
-for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' prefers available inputs on the first generation', async () => {
+for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' keeps the original offer without a confident goal', async () => {
   const offers = [];
   const provider = replay({ next({ tools }) {
     offers.push(tools.map(t => t.name).filter(name => Object.hasOwn(reads, name)));
@@ -109,8 +106,7 @@ for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' prefers
   const agent = createAgent({ model: direct ? provider : aiSdk(provider), tools: reads });
   for (const ephemeral of [{}, { groupId: 'G' }, { storeId: 'S' }, { bottleId: 'B' }, { storeId: 1 }])
     await agent.run('Which wine?', { ephemeral, context: { bottleId: 'private' } });
-  assert.deepEqual(offers.map(names => names[0]), ['groups', 'stores', 'bottles', 'detail', 'groups']);
-  for (const names of offers) assert.deepEqual(names.sort(), Object.keys(reads).sort());
+  assert.deepEqual(offers, Array(5).fill(Object.keys(reads)));
 });
 
 test('a store ID connects sibling reads but cannot override the host scope', async () => {
@@ -125,7 +121,7 @@ test('a store ID connects sibling reads but cannot override the host scope', asy
       return steps.shift() ?? { text: 'Stop' };
     } }, false);
     const turn = await compareStart(provider, 0, variant);
-    assert.deepEqual(offers[2].sort(), variant === 'D' ? ['listBottles'] : ['listBottles', 'listSales', 'listStaff']);
+    assert.deepEqual(offers[2].sort(), offers[0].sort());
     assert.equal(turn.calls.some(c => c.name === 'listSales'), variant === 'C');
   }
 });
@@ -161,4 +157,48 @@ test('a hidden producer cannot increase the SDK generation budget', async () => 
   };
   await createAgent({ model: aiSdk(provider), tools }).run('Read records');
   assert.equal(count, 4);
+});
+
+for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' links only the qualified input of a multi-field read', async () => {
+  const offers = [], links = [];
+  const provider = replay({
+    next({ tools }) {
+      offers.push(tools.map(t => t.name));
+      return offers.length === 1 ? { name: 'stores', args: {} } : { text: 'Which wine?' };
+    },
+    review(_, { state }) { links.push(state.links); return 'accept'; },
+  }, direct);
+  const field = z.string();
+  const read = input => tool({ kind: 'read', description: 'Search', inputSchema: z.strictObject(input),
+    execute: () => assert.fail('the graph must not supply arguments') });
+  const tools = {
+    stores: tool({ kind: 'read', description: 'List stores', inputSchema: z.strictObject({}),
+      outputSchema: z.array(z.object({ storeId: field, name: field, id: field })),
+      execute: () => [{ storeId: 'S', name: '中央店', id: '1' }] }),
+    wines: read({ keyword: field, storeId: field, limit: z.number().optional() }),
+    search: read({ name: field }), lookup: read({ id: field }),
+  };
+  await createAgent({ model: direct ? provider : aiSdk(provider), tools }).run('Search for a wine');
+  assert.deepEqual(links[0], [['stores', 'storeId', 'wines']]);
+  assert.deepEqual(offers[1].filter(t => Object.hasOwn(tools, t)).sort(), ['lookup', 'search', 'stores', 'wines']);
+});
+
+for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' can repeat a filtered search for a comparison', async () => {
+  const calls = [];
+  const provider = replay({
+    next({ tools }) {
+      if (calls.length === 2 || !tools.some(t => t.name === 'search')) return { text: 'Done' };
+      return { name: 'search', args: { storeId: 'S', keyword: calls.length ? 'second' : 'first' } };
+    },
+  }, direct);
+  const tools = {
+    search: tool({ kind: 'read', description: 'Search', inputSchema: z.strictObject({
+      storeId: z.string(), keyword: z.string().optional(),
+    }), outputSchema: z.array(z.object({ bottleId: z.string() })),
+    execute({ keyword }) { calls.push(keyword); return [{ bottleId: String(calls.length) }]; } }),
+    detail: tool({ kind: 'read', description: 'Detail', inputSchema: z.strictObject({ bottleId: z.string() }),
+      execute: () => assert.fail() }),
+  };
+  await createAgent({ model: direct ? provider : aiSdk(provider), tools }).run('Compare first and second');
+  assert.deepEqual(calls, ['first', 'second']);
 });

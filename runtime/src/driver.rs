@@ -36,22 +36,11 @@ impl State {
     pub fn read_input(&mut self, index: usize, field: usize) {
         self.reads.input(index, field);
     }
-    pub fn read_output(&mut self, index: usize, field: usize, seen: bool) {
-        self.reads.output(index, field, seen);
+    pub fn read_output(&mut self, index: usize, field: usize) {
+        self.reads.output(index, field);
     }
     pub fn read_parent(&self, index: usize) -> u32 {
-        self.reads
-            .source(index)
-            .map_or(0, |(slot, _)| slot as u32 + 1)
-    }
-    pub fn read_rank(&self, index: usize) -> u32 {
-        self.reads.rank(index)
-    }
-    pub fn read_finish(&mut self) {
-        self.reads.finish();
-    }
-    pub fn read_omit(&self, index: usize) -> bool {
-        self.reads.omit(index)
+        self.reads.source(index).map_or(0, |slot| slot as u32 + 1)
     }
     pub fn complete_tokens(&self, known: f64, missing: bool) -> f64 {
         count(known)

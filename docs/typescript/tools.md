@@ -579,22 +579,16 @@ Only register read-only server tools with validated inputs here. Provider tools 
 In a TypeScript agent, a group list can return a single `groupId` that a
 store lookup requires. A store can in turn supply the `storeId` for a wine
 lookup. Declare these fields in the existing input and output schemas.
-Direct and AI SDK turns can then omit completed reads and defer later
-lookups while the next read is available. No priority or route is required.
+Direct and AI SDK agents use these links to leave the first choice open
+for a read-only catalog and explain possible prerequisites to the reviewer.
+The model can use an ID from the question directly or search twice with
+different filters for a comparison. The graph never changes the order of
+the offer, removes a tool, fills arguments, chooses a row or grants access.
 
-The hint uses matching scalar names and types on simple reads with zero
-inputs or one required input. It never fills arguments, authorizes a call
-or chooses between rows. New turns start with the usual authorized catalog.
-For a read-only set with links, the classifier leaves the first lookup
-open. Mixed sets keep the usual classification and offer rules.
-On the first generation, reads that can consume a matching top-level
-field in the existing public `ephemeral` data come first, followed by
-independent reads and then reads with missing prerequisites. For example,
-`agent.run(question, { ephemeral: { storeId } })` can put store lookups
-first. Send only fields the model may see. A question can still supply an
-ID directly or request a different group. Reads sharing a store ID retain
-their relative order. A store ID alone cannot distinguish stock from sales.
-The reviewer can see possible field links between authorized reads. These
-links carry no field values. Private context and previous conversations do
-not establish an identifier for this optimization.
+A hint requires one qualified required identifier (for example `storeId`,
+`storeID`, `store_id` or `store-id`) with the same scalar type and field
+name in a single producer. Other inputs such as a keyword or optional
+limit remain independent. Generic `id` and `name` fields do not establish
+a link. A reviewer sees tool and field names in these hints, without
+record values. Mixed read/write catalogs keep their usual classification.
 Keep checking the requested record against current permissions in the app.

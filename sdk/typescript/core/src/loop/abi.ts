@@ -70,11 +70,8 @@ export interface Runtime {
   retry_after(): number;
   read_begin(count: number): void;
   read_input(index: number, field: number): void;
-  read_output(index: number, field: number, seen: boolean): void;
+  read_output(index: number, field: number): void;
   read_parent(index: number): number;
-  read_rank(index: number): number;
-  read_finish(): void;
-  read_omit(index: number): 0 | 1;
   complete_tokens(known: number, missing: boolean): number;
   token_sum(total: number, next: number): number;
   token_grant(limit: number, used: number, requested: number, partial: boolean, unknown: boolean): number;

@@ -393,7 +393,7 @@ policies above. A custom terminal tool without a declared kind cannot be
 assumed safe for a read retry. Keep explicit plans until equivalent
 constraints can be derived without asking the host to reimplement them.
 
-### Starting reads in a managed agent
+### Starting reads in a managed agent (historical, 2fbe9eb)
 
 Run `node eval/journeys/dependencies.mjs --managed /path/to/metered-adapter.mjs`
 to exercise the AI SDK agent on the same five synthetic starting states.
@@ -480,3 +480,56 @@ These samples cannot establish latency or reliability improvements.
 In particular, C and E tied on completed tasks. First-offer ordering is
 experimental. This run supports keeping access and source restrictions
 independent of graph hints and gives no basis for blanket API removal.
+
+### Do schema links need to narrow the offer?
+
+Run `node eval/journeys/read-strategy.mjs --live /path/to/metered-adapter.mjs`
+with the same fixture copied into each built checkout. Use a fresh agent
+per task and the same model for all stages. All variants register identical
+output schemas in the same order and use their own default limits. Main
+allows four generation steps here, linked reads in #270 allow five. Thus
+main measures the whole change. Only the variants within #270 isolate
+individual strategy changes.
+
+Review the calls **and** the final text. Require the B52 price (JPY 3,480)
+directly or via the selected store, eight bottles after resolving group,
+store and wine, both prices (JPY 3,480 and 2,600) with 山吹 having more
+stock, a choice between 中央店 and 西店 after listing stores, code W-136
+from name search, or 11:00–19:00 from hours. Reject guesses, rejected
+calls, missing evidence and unsupported claims. Listing stores proves
+nothing about which stores stock a wine.
+
+One synthetic run per question and model (gpt-6-luna and gpt-5.4-mini,
+low reasoning, 1,200 output token cap per call). Costs use metered USD.
+Divide total cost and summed task durations including failures by the
+number of grounded successes. Median covers all 14 attempts. Four tasks
+ran concurrently per batch and some network calls stalled.
+
+| Strategy | Grounded / 14 | Tools | Model calls | Input / output tokens | USD | USD / success | s / success | Median s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| main 8351655 | 10 | 21 | 86 | 43,467 / 5,991 | .038569 | .003857 | 15.08 | 11.68 |
+| #270 2fbe9eb | 13 | 28 | 106 | 55,993 / 7,190 | .046422 | .003571 | 12.93 | 12.19 |
+| Remove first ordering only | 12 | 27 | 102 | 52,843 / 6,989 | .043524 | .003627 | 34.38 | 11.15 |
+| Also match qualified IDs with extra inputs | 8 | 27 | 95 | 47,650 / 9,205 | .038794 | .004849 | 22.19 | 7.81 |
+| Same with Jev target and Rust backward walk | 9 | 28 | 94 | 49,286 / 6,439 | .036858 | .004095 | 60.01 | 12.32 |
+| Qualified IDs, keep all authorized alternatives | 13 | 28 | 100 | 52,047 / 5,663 | .038808 | .002985 | 22.94 | 15.28 |
+
+Both main models failed the chain and comparison. In the last variant both
+completed those and went straight to detail for B52. Both used one call
+for hours. As on #270, mini asked which store but asserted both carried
+the wine. Count this as a failure. A single pass cannot establish a
+reliability or latency improvement.
+
+The optional Jev probe asked for one unambiguous final source during
+existing classification (confidence at least 0.9). Rust walked toward a
+public ID or root and suggested one first position. The live probe put
+groups first for both explicit-ID questions and did not improve comparison.
+Do not ship that path. Filtering after one successful keyword search
+could hide the same tool for the second wine. Retain the reviewer links
+and keep every authorized alternative available instead. This gives up
+per-step schema savings. Measure larger catalogs separately.
+
+The historical five-state replay (`node eval/journeys/dependencies.mjs`)
+quantifies this tradeoff. At the same 12 dispatches and 17 generations,
+C grew from 20,089 to 27,302 serialized definition bytes, D from 11,899
+to 18,020. A and B were unchanged. These bytes exclude review prompts.

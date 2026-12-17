@@ -3,54 +3,42 @@ import type { Runtime } from '../loop/abi.js';
 import { record } from '../json.js';
 import { publicOutput } from './registry.js';
 
-// Pass only interned field signatures and presence bits to the turn core.
+// Pass only interned field signatures to the turn core.
 // Neither private context nor model text can supply a field.
 type Read = { name: string; parameters: object };
-type Result = { name: string; result: unknown };
 
-function load(
-  core: Runtime,
-  tools: readonly Read[],
-  results: readonly Result[],
-  visibleFields?: Record<string, unknown>,
-) {
-  if (!tools.some(t => publicOutput in t)) return;
+// Use a positive identifier convention. Generic labels such as "name"
+// and unqualified IDs convey no relationship between domains.
+function requiredId(input: object) {
+  if (!record(input) || !Array.isArray(input.required)) return;
+  const keys = input.required.filter(k => typeof k === 'string' && /.+(?:Id|ID|_id|-id)$/.test(k));
+  return keys.length === 1 ? keys[0] as string : undefined;
+}
+
+function load(core: Runtime, tools: readonly Read[]) {
   const fields = new Map<string, number>();
   const id = (name: string, type: unknown) => {
     const key = JSON.stringify([name, type]);
     if (!fields.has(key)) fields.set(key, fields.size);
     return fields.get(key)!;
   };
-  const observed = new Map(results.map(r => [r.name, r.result]));
-  if (observed.size !== results.length) return;
   core.read_begin(tools.length);
   for (const [index, tool] of tools.entries()) {
     const input = tool.parameters;
     if (!record(input) || !record(input.properties)) continue;
-    const keys = Object.keys(input.properties);
-    if (keys.length) {
-      const name = keys[0]!;
-      const field = input.properties[name];
-      if (keys.length !== 1 || !Array.isArray(input.required) || !input.required.includes(name) || !record(field))
-        continue;
-      core.read_input(index, id(name, field.type));
-    }
+    const name = requiredId(input);
+    const prop = name && input.properties[name];
+    if (name && record(prop)) core.read_input(index, id(name, prop.type));
     if (!(publicOutput in tool)) continue;
     const schema = tool[publicOutput];
     if (!record(schema)) continue;
     const shape = schema.type === 'array' ? schema.items : schema;
     if (!record(shape) || !record(shape.properties)) continue;
-    const result = visibleFields ?? observed.get(tool.name);
-    if (Array.isArray(result) && result.length !== 1) return;
-    const row = Array.isArray(result) ? result[0] : result;
     for (const [name, field] of Object.entries(shape.properties)) {
       if (!record(field) || (field.type !== 'string' && field.type !== 'number' && field.type !== 'integer')) continue;
-      const value = record(row) && Object.hasOwn(row, name) ? row[name] : undefined;
-      const seen = field.type === 'integer' ? Number.isSafeInteger(value) : typeof value === field.type;
-      core.read_output(index, id(name, field.type), seen);
+      core.read_output(index, id(name, field.type));
     }
   }
-  return true;
 }
 
 // A single forced call cannot express a chain. Leave its first step to
@@ -58,34 +46,16 @@ function load(
 export function linkedReads(tools: readonly Read[]) {
   if (!tools.some(t => publicOutput in t)) return false;
   const { core } = runtime();
-  return !!load(core, tools, []) && tools.some((_, index) => core.read_parent(index) !== 0);
-}
-
-// Reorder read slots only. Never force a call or remove a possible entry point.
-export function orderReads<T>(
-  core: Runtime, reads: readonly Read[], visibleFields: Record<string, unknown> | undefined,
-  offered: readonly T[], name: (tool: T) => string,
-) {
-  if (reads.length < 2 || !load(core, reads, [], visibleFields)) return offered;
-  const ranks = new Map(reads.map((t, i) => [t.name, core.read_rank(i)]));
-  const ranked = offered.filter(t => ranks.has(name(t)));
-  ranked.sort((a, b) => ranks.get(name(a))! - ranks.get(name(b))!);
-  let i = 0;
-  return offered.map(t => ranks.has(name(t)) ? ranked[i++]! : t);
-}
-
-export function omittedReads(core: Runtime, tools: readonly Read[], results: readonly Result[]) {
-  if (!results.length || !load(core, tools, results)) return;
-  core.read_finish();
-  const omitted = new Set(tools.filter((_, i) => core.read_omit(i)).map(t => t.name));
-  return omitted.size && omitted.size < tools.length ? omitted : undefined;
+  load(core, tools);
+  return tools.some((_, index) => core.read_parent(index) !== 0);
 }
 
 // The reviewer sees one proposed call at a time. Give it the downstream
 // context for prerequisite reads, without including records or example IDs.
 export function readLinks(core: Runtime, tools: readonly Read[], name: string) {
   const start = tools.findIndex(t => t.name === name && publicOutput in t);
-  if (start < 0 || !load(core, tools, [])) return;
+  if (start < 0) return;
+  load(core, tools);
   const children = new Map<number, number[]>();
   for (const index of tools.keys()) {
     const parent = core.read_parent(index) - 1;
@@ -99,7 +69,7 @@ export function readLinks(core: Runtime, tools: readonly Read[], name: string) {
     for (const child of children.get(parent) ?? []) {
       if (queue.has(child)) continue;
       const next = tools[child]!;
-      const field = (next.parameters as { required: string[] }).required[0];
+      const field = requiredId(next.parameters);
       links.push([tools[parent]!.name, field!, next.name]);
       if (JSON.stringify(links).length > 512) return;
       queue.add(child);

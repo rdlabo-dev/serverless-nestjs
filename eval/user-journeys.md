@@ -417,8 +417,8 @@ answer. Selecting the actual card should signal the answer once.
 
 ## Start at the available read
 
-Register detail before its prerequisites. On the first generation prefer
-the root, or the matching consumer of a public ID supplied for this turn.
+Register detail before its prerequisites. Preserve registration order.
+An explicit ID should permit a direct lookup without fetching its parents.
 Keep every authorized alternative available for corrections and explicit
 IDs in the question. A private context key, a mismatched type or a prior
 turn must not change the starting point. Do not infer a selected store
@@ -429,3 +429,11 @@ from a list or dispatch a read because of its position.
 Asking to list groups while explicitly refusing removal must keep a
 classified read isolated even if generation and review would accept a
 write. Adding a disabled producer must not extend a turn's step budget.
+
+## Use a link only when it helps
+
+A store name is not a wine search term. Even after listing groups, keep
+wine search available. For a read requiring a keyword and a store ID,
+recognize the store ID link without inventing the keyword. Do not force
+a target for comparisons or add a classification turn to a direct ID
+lookup. Compare identical tool declarations with default turn limits.
