@@ -186,7 +186,6 @@ early when they improve the experience and work with existing clients.
 | Examples | [Run locally](docs/typescript/examples.md) | [Run locally](docs/python/examples.md) |
 | API reference | [Agent API](docs/typescript/api.md) | [Agent API](docs/python/api.md) |
 
----
-
-[How a turn works](docs/architecture.md) · [Shared tool contract](docs/tool-contract.md) · [SDK differences](docs/sdk-differences.md)<br>
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+- [How a turn works](docs/architecture.md)
+- [Shared tool contract](docs/tool-contract.md)
+- [SDK differences](docs/sdk-differences.md)
