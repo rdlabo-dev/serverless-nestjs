@@ -7,10 +7,10 @@ lookup and let the [screen](screen.md) decide how to display it.
 ## Try the integration locally
 
 Run `npm ci` and `npm run example:shared` in this repository.
-The [chat and MCP example](../examples/typescript/shared.mjs) uses one [permissioned inventory tool](../examples/typescript/support/staff-tools.mjs)
+The [chat and MCP example](../../examples/typescript/shared.mjs) uses one [permissioned inventory tool](../../examples/typescript/support/staff-tools.mjs)
 for both entry points. Both clients return the count for the same SKU.
 
-For a custom screen, [inventoryScreen](../examples/typescript/screen.mjs) uses the same lookup.
+For a custom screen, [inventoryScreen](../../examples/typescript/screen.mjs) uses the same lookup.
 `draftReply` supplies drafting instructions without changing the data returned to MCP.
 Use a structured provider such as [Workers AI](providers/cloudflare.md).
 The offline chat fixture uses AI SDK models and cannot run this screen handler.
@@ -60,7 +60,7 @@ count as orders.
 The restaurant app uses [custom requests](screen.md#custom-requests)
 because a selected booking and an action card carry application-specific
 meaning. For a chat that needs only text and conversation history, start
-with the [inventory server](../examples/typescript/server.mjs).
+with the [inventory server](../../examples/typescript/server.mjs).
 
 This example describes the code paths. The [offline demo](examples.md#inspect-a-correction)
 shows a scripted correction and cannot predict live review accuracy.

@@ -192,13 +192,13 @@ try {
       continue;
     }
     if (name === 'agent') {
-      const first = readFileSync('docs/install.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
+      const first = readFileSync('docs/typescript/README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(first, 'Document the first conversation in a JavaScript block');
       const intro = readFileSync('README.md', 'utf8').match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(intro && first.includes(intro), 'Keep the README conversation in the runnable guide');
       assert.doesNotMatch(first, /from ['"]\./, 'The first conversation must work outside the checkout');
       writeFileSync(join(cwd, 'first.mts'), first);
-      const action = readFileSync('docs/conversations.md', 'utf8').split('### Actions and existing tools')[1]
+      const action = readFileSync('docs/typescript/conversations.md', 'utf8').split('### Actions and existing tools')[1]
         .match(/^```js\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'actions.mts'), `
         import { createAgent, tool, ToolKind, type Provider } from '@agent-inside/core';
@@ -218,17 +218,17 @@ try {
         ${action}
         export { stock, reserve };
       `);
-      const screen = readFileSync('docs/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
+      const screen = readFileSync('docs/typescript/tools.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)[1];
       writeFileSync(join(cwd, 'screen.mts'), screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });");
       copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(lookup, 'Include a standalone lookup in the installed Core README');
       writeFileSync(join(cwd, 'lookup.mts'), lookup);
-      writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
+      writeFileSync(join(cwd, 'http.mts'), readFileSync('docs/typescript/http.md', 'utf8').split('```ts\n')[1].split('```')[0]);
       // Compile the invocation examples against the shipped API.
-      copyFileSync('docs/invocation.mts', join(cwd, 'invocation.mts'));
-      const snippet = readFileSync('docs/providers/README.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
+      copyFileSync('docs/typescript/invocation.mts', join(cwd, 'invocation.mts'));
+      const snippet = readFileSync('docs/typescript/providers/README.md', 'utf8').match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
       assert.ok(snippet, 'Document the AI SDK provider in a TypeScript block');
       writeFileSync(join(cwd, 'provider.mts'), snippet);
     }

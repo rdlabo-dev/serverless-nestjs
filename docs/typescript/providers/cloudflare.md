@@ -1,6 +1,6 @@
 # Cloudflare AI
 
-Use your Worker’s AI binding with the `tools` from the [table lookup](../install.md#ask-about-a-table).
+Use your Worker’s AI binding with the `tools` from the [table lookup](../README.md#ask-about-a-table).
 
 ## Direct binding
 
@@ -27,7 +27,7 @@ service and [scope the store](../conversations.md#continue-a-thread)
 for follow-ups. Use `turn.text` for display. Configure an [Action reply](../conversations.md#actions-and-existing-tools)
 to format a successful write.
 
-To skip the AI SDK dependency entirely, use the [direct Worker handler](../../examples/typescript/worker.mjs)
+To skip the AI SDK dependency entirely, use the [direct Worker handler](../../../examples/typescript/worker.mjs)
 with `createStructuredAgent` and Zod 4. The restaurant app uses a [custom request
 schema and scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
@@ -48,7 +48,7 @@ and any summary update.
 
 ## Use the handler with Hono
 
-In an existing Hono Worker, copy [worker.mjs](../../examples/typescript/worker.mjs)
+In an existing Hono Worker, copy [worker.mjs](../../../examples/typescript/worker.mjs)
 beside your entry point. Install Core and `zod@^4.5.4` and configure the direct
 binding above. Register this route after your authentication middleware.
 The middleware must set `readStock` to a function scoped to the current

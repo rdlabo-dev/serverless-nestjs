@@ -1,0 +1,167 @@
+# Migrate to the unified tool contract
+
+If you have conversations or pending approvals from 0.1.0, start with
+the [upgrade order](#upgrade-order-from-010) before deploying new tools.
+
+## Breaking changes
+
+Chat, structured plans and MCP now share one [tool contract](../tool-contract.md).
+Import `tool` from `@agent-inside/core`, declare the kind and choose an
+explicit approval policy for each action.
+
+For direct registration, change `createAgent({ provider, tools })` to
+`createAgent({ model: provider, tools })`. The existing provider instance
+can be reused. See the [Python upgrade notes](../python/README.md#moving-between-typescript-and-python)
+if you also run the Python binding.
+
+Upgrade the affected packages and application code together. There is no
+deprecation period, compatibility adapter or intermediate package release.
+
+**Before deployment**, inventory pending approvals and unsettled writes. A legacy confirmation stores a summary and a version. It cannot establish which changes and warnings a person reviewed. Follow the [cutover steps](#cut-over-persisted-operations) before starting new workers.
+
+## Upgrade order from 0.1.0
+
+1. Upgrade Core clients and event decoders **before enabling the new
+   approval flow**, even if no action has a title. The 0.1.0 client keeps
+   only the summary, interrupt ID and expiry. It silently discards
+   `changes`, `warnings` and `title`. Verify the approval screen with a
+   changed fee and a warning. Show both before enabling the decision
+   buttons. Display `title` when present and use the tool name for calls
+   and permissions. Keep old clients on the old route or disable approvals
+   for them until they can show all material effects.
+2. Update storage readers before new writers. They must understand
+   `previewVersion: 1` and the budget scope of pending operations and claims.
+   Follow [the cutover](#cut-over-persisted-operations) before changing tools.
+3. Upgrade the npm packages together. Auth now needs the matching Core peer.
+   NestJS and OpenTelemetry keep their existing APIs. Check any custom
+   auth store and delegation code. Preserve resource restrictions, validate
+   them against current membership and reject grants you cannot enforce.
+   See [Auth](../../sdk/typescript/auth/README.md) for consent and OAuth step-up.
+4. Check every MCP key against `^[A-Za-z0-9._-]{1,128}$`. Names are
+   case-sensitive. Rename invalid keys in client calls, tool annotations
+   and allowlists together. Include the eight characters of `preview_` in
+   the limit. Keep old names on workers draining older operations.
+   Reuse the MCP server across requests. Review the default limit of 100
+   calls per second and [wire behavior](../../sdk/typescript/mcp/README.md#wire-behavior).
+5. Verify where routing data may go. An independent reviewer now handles
+   review only. Classification uses the primary connection. Move explicit
+   classification to `defineProvider({ ...options, decide })` if a wrapper
+   previously forced it. See [reviewer routing](providers/chat-completions.md#migrating-independent-reviewers).
+
+## Replace the old APIs
+
+| Previous API or pattern | Migration |
+| --- | --- |
+| AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core` or `@agent-inside/core/tools`. Do not spread an SDK object into the definition. |
+| `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createStructuredAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
+| `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
+| Implicit kind or handler-free write | Specify `kind: 'read'`, `'action'` or `'proposal'`. Proposals have no handler and never execute. |
+| `ServerTool`, SDK `ToolExecutionOptions` | Infer the registered tool type. Use `ToolContext<Services>` for reads, policy and preview, and `ActionContext<Services>` for writes. |
+| `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context` and `await options.progress?.(stage, detail)`. Forward `options.abortSignal`. Use `options.toolCallId` for tracing. |
+| SDK `messages` | Pass only the trusted facts the operation needs through application context. |
+| `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
+| `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
+| `definePermissions(...).tool()`, `PermissionedTool`, `RegisterTool`, catalog `register` callback | Use `createToolCatalog(entries)`. Keep `definePermissions` for validating permission names. Use `ToolRegistration`, inferred catalog types or `ScopedCatalog` for the owner-bound API. |
+| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share a map of reads. Apply `guardReads` for shared input checks. Put `formatReply`, `draftReply`, `policies` and `formatToolError` on the screen side. |
+
+Keep the AI SDK model connection through `@agent-inside/core/ai-sdk`. Its provider-hosted tools cannot require SDK approval. Use a local action for operations that need runtime enforcement. Core tool definitions work without installing `ai`.
+
+## Define each operation once
+
+The inventory service below is bound to the authenticated tenant. Its write method checks the version and records the result under the supplied key atomically.
+
+```ts
+import {
+  createToolCatalog, tool, type ActionContext, type ToolContext,
+} from '@agent-inside/core';
+import { z } from 'zod';
+
+type Services = {
+  inventory: {
+    get(sku: string): Promise<{ quantity: number; version: string }>;
+    updateOnce(sku: string, quantity: number, version: string, key: string):
+      Promise<{ quantity: number } | { status: 'version_conflict' }>;
+  };
+};
+
+const item = z.strictObject({ sku: z.string().trim().min(1) });
+const getStock = tool({
+  kind: 'read',
+  description: 'Look up current stock.',
+  inputSchema: item,
+  async execute({ sku }, { context }: ToolContext<Services>) {
+    const { quantity } = await context.inventory.get(sku);
+    return { quantity };
+  },
+});
+
+const updateStock = tool({
+  kind: 'action',
+  description: 'Set stock for one item.',
+  inputSchema: item.extend({ quantity: z.number().int().nonnegative() }),
+  approval: 'required',
+  async preview({ sku, quantity }, { context }: ToolContext<Services>) {
+    const current = await context.inventory.get(sku);
+    return {
+      revision: current.version,
+      summary: `Set ${sku} stock from ${current.quantity} to ${quantity}?`,
+      changes: { quantity: { before: current.quantity, after: quantity } },
+    };
+  },
+  execute({ sku, quantity }, { context, expectedVersion, idempotencyKey }: ActionContext<Services>) {
+    if (!expectedVersion || !idempotencyKey) throw new Error('Missing write preconditions');
+    return context.inventory.updateOnce(sku, quantity, expectedVersion, idempotencyKey);
+  },
+});
+
+export const tools = createToolCatalog({
+  getStock: { tool: getStock, permissions: ['inventory:read'] },
+  updateStock: {
+    tool: updateStock,
+    permissions: ['inventory:read', 'inventory:write'],
+    preview: { permissions: ['inventory:read'] },
+  },
+});
+```
+
+Use `{ getStock, updateStock }` directly only when catalog permissions are unnecessary. Every catalog entry requires a nonempty permission list. All listed permissions must be granted. Use the protected map with [agent authentication](../../sdk/typescript/auth/README.md) or [MCP authentication](../../sdk/typescript/mcp/README.md). Check target ownership in the service on every call.
+
+For an owner-bound catalog use `createToolCatalog(entries, { visible, authorize })`. Update callbacks to read `rule.permissions`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
+
+### Choose who may explore a change
+
+This example shares a forecast with inventory readers through
+`preview_updateStock`. Remove the registration's `preview` grant if they
+must not see the entire display. Keep the action's preview callback for approval.
+Keep the write grants separate. Check ownership for both operations.
+The framework supplements the descriptions when both are available.
+No extra instruction or call to the preview is required before a change.
+
+For a standalone read, a custom name or a read passed to `catalog.read`,
+use `quote: previewOf(updateStock)` from `@agent-inside/core/tools` before
+registration. Choose one approach per operation. A preview callback alone
+keeps the forecast inside the approval flow.
+
+Keep `paginate` on reads. For streamed results the final yield becomes the result, and an empty stream produces `undefined`. Validate the final read value with `outputSchema`. For actions, use `toModelOutput` to project public fields before output validation and `reply` for a public chat receipt.
+
+## Review every old approval callback
+
+- Review what `approve: () => true` actually meant. Choose `'not_required'` only when immediate execution is safe or a trusted layer enforces the decision. Preserve denial rules in authorization. Returning `'required'` requests confirmation and does not deny access.
+- Both `'required'` and a function such as `approval: ({ quantity }) => quantity > 100 ? 'required' : 'not_required'` require a preview. A host can tighten policy with `execution.requireApproval`. Supply a preview for every action subject to that policy.
+- If the model needs to review the proposed changes, set `execution.reviewPreview` to an async callback returning `'continue'` or `'stop'`. It receives display fields without the revision. Continuing still requires any human approval specified by policy.
+- Keep previews side-effect free. Return at most 16 KiB of plain JSON with nonblank `revision` and `summary`, a `changes` object and optional string `warnings`. Each change contains `before`, `after` or both. Include fees, targets and other material facts. Never put secrets in display fields.
+- Use the normalized arguments in `execute`. Enforce authorization and `expectedVersion` in the write transaction. Return `{ status: 'version_conflict' }` only when the operation had **no effect**. Persist the idempotency key and result in the business service. The runtime alone cannot guarantee exactly-once delivery to another system.
+
+## Cut over persisted operations
+
+1. Stop accepting new writes on the old deployment. Finish, decline or expire pending confirmations there. Reconcile claimed or uncertain writes against the business ledger with their original keys before retiring the old handlers. Preserve receipts and opaque storage records. Keep the original principal, tenant, budget account and business key. If a legacy claim key differs from the business key, reconcile manually.
+2. Drain old workers. Change `execution.version` for this incompatible deployment. Never upgrade a pending record by inventing a preview or reusing its decision. If an old approval remains, request a fresh operation and decision after establishing that no write occurred.
+3. Enable `execution: { interrupts: true, version: 'inventory-v2' }` with durable `storage.conversations` and a shared `withLock` across workers. Bind each request to the authenticated principal or trusted tenant and user scope. Refresh grants and services on resume.
+4. Display the current summary, changes, warnings and expiry. Forward only `{ interruptId, approved }` from an explicit human decision. A changed preview can return another interruption with a new ID and the original expiry. Display it again. A model response cannot approve the operation.
+5. Treat a disconnect after dispatch as an uncertain outcome. Check the ledger with `reconcile` and return `'completed'`, `'not_executed'` or `'unknown'`. Keep uncertain claims blocked. Never repeat a write to repair a missing receipt or output formatting failure.
+
+During rollback, route unfinished operations to the runtime that created them.
+If that worker is unavailable, retain the record and check the business ledger.
+Never treat a failed lookup as a new request. See [rolling upgrades](execution.md#rolling-upgrades).
+
+See the [confirmation and recovery guide](confirmation.md) and [offline approval example](../../examples/typescript/approval.mjs) for the full request and resume flow.

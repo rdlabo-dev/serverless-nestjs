@@ -31,7 +31,7 @@ async def ask(model):
 ```
 
 Expect 7 or 8 pm for four guests. Try six and only 8 pm is available.
-See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python.md)
+See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/README.md)
 for model configuration and approval handling. Try the
 [offline SQLite example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/python/inventory.py)
 without model credentials.

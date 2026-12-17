@@ -34,10 +34,10 @@ npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
 Import `createAgent` and `tool` from `@agent-inside/core` and `z` from `zod`.
-Use your [model connection](docs/providers/README.md) and the service for
+Use your [model connection](docs/typescript/providers/README.md) and the service for
 the restaurant the caller can access. Start a separate thread for each conversation.
 
-[Run the complete example](docs/install.md#ask-about-a-table) with a live
+[Run the complete example](docs/typescript/README.md#ask-about-a-table) with a live
 model, then change the available times to see the answers follow your data.
 
 ## Use the same tool over MCP
@@ -78,7 +78,7 @@ const bookingTools = createToolCatalog({
 });
 ```
 
-With [approval required](docs/confirmation.md), the same person can compare
+With [approval required](docs/typescript/confirmation.md), the same person can compare
 options before deciding.
 
 | They ask | What happens |
@@ -88,7 +88,7 @@ options before deciding.
 | “Change it to three.” | Your app shows the change from two to three and ¥11,500 to ¥15,500. |
 | They tap **Confirm** | Your app resumes the saved request. The service checks the approved version and commits once. |
 
-[Expose a preview](docs/tools.md#ask-what-would-change) only when its contents
+[Expose a preview](docs/typescript/tools.md#ask-what-would-change) only when its contents
 are safe to share. Your app owns the confirmation screen, authorization and
 atomic write.
 
@@ -106,13 +106,13 @@ def tables(guests: int) -> list[str]:
 agent = Agent(model=model, tools=[tables])
 ```
 
-[Run a lookup in Python](docs/python.md) on CPython 3.12 for Linux x86_64
+[Run a lookup in Python](docs/python/README.md) on CPython 3.12 for Linux x86_64
 or macOS arm64. The MCP server is part of the TypeScript SDK.
 
 ## Try it offline
 
 To test permissions and approval without paying for model calls, run the
-[examples](docs/examples.md) with Node.js 22.19+ and npm. They use scripted
+[examples](docs/typescript/examples.md) with Node.js 22.19+ and npm. They use scripted
 model responses and real local tools.
 
 ```sh
@@ -130,14 +130,14 @@ after a simulated confirmation click.
 ## What we didn't build
 
 Keep your login, your UI and your existing server. Use the function behind
-a button as a tool, [limit access per user](docs/http.md#per-user-tool-permissions)
-and [show a draft in your own form](docs/screen.md). You can run the agent
-inside your [HTTP handler](docs/http.md#serve-an-existing-agent).
+a button as a tool, [limit access per user](docs/typescript/http.md#per-user-tool-permissions)
+and [show a draft in your own form](docs/typescript/screen.md). You can run the agent
+inside your [HTTP handler](docs/typescript/http.md#serve-an-existing-agent).
 
 ## Build your integration
 
 The [developer guide](docs/README.md) covers serving users, protecting data
 and recovering interrupted work. Upgrading from 0.1.0? [Upgrade clients
-and drain pending writes](docs/tool-migration.md) before switching servers.
+and drain pending writes](docs/typescript/tool-migration.md) before switching servers.
 
-[API reference](docs/api.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[API reference](docs/typescript/api.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

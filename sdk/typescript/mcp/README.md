@@ -11,7 +11,7 @@ npm install @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 
 ## Connect a route
 
-Already have the [table lookup](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/install.md#ask-about-a-table)?
+Already have the [table lookup](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/README.md#ask-about-a-table)?
 Keep its `tools` in scope. For a single restaurant with public availability,
 expose only that lookup to authorized callers.
 
@@ -114,7 +114,7 @@ The client is a development dependency used for examples and tests.
 ## Share a read with a screen
 
 Return only fields the external client may see, for example `{ stock: 12 }`.
-Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tools.md) in
+Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tools.md) in
 the screen configuration to draft a reply from those fields. Returning
 `fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
 
@@ -398,7 +398,7 @@ outcome. Check the operation status before retrying.
 ## Upgrading tools
 
 Use the same portable tool definitions as chat. A host can consume an exact approval on the authenticated request.
-See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md).
 
 ### Explore a change
 

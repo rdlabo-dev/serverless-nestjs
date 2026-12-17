@@ -1,6 +1,6 @@
 # Vercel AI Gateway
 
-Keep the `tools` from the [table lookup](../install.md#ask-about-a-table).
+Keep the `tools` from the [table lookup](../README.md#ask-about-a-table).
 Use the AI SDK entry point to send the conversation through your gateway.
 
 Install core with `ai@^6.0.191` and `zod@^4.5.4`. Set `AI_GATEWAY_API_KEY` on

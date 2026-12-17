@@ -468,4 +468,4 @@ an OAuth challenge. Existing credentials retain their original selection.
 ## Upgrading tools
 
 Keep identity and tenant scope stable on resume. Refresh all grants before dispatch.
-See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md).

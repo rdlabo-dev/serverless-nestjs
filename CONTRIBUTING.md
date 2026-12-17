@@ -39,7 +39,7 @@ or billing behavior explicitly.
 Run `npm run preview` after `npm ci`. It checks the packed exports, declaration
 files, source maps and examples in fresh projects. Only after they pass does
 it print a temporary directory containing the five tested tarballs. Follow
-the [installation table](docs/install.md) to select files
+the [installation table](docs/typescript/README.md#choose-your-packages) to select files
 for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release
@@ -58,7 +58,7 @@ Rust crate, native replay bundle and desktop examples internal.
   workflow `release.yml`, environment `pypi`). Verify the existing publisher
   on later releases. A missing project page does not guarantee the name is
   available. Resolve naming and ownership before tagging.
-- Review the [public API](test/api/) and [Python guide](docs/python.md).
+- Review the [public API](test/api/) and [Python guide](docs/python/README.md).
   Add a nonempty `## X.Y.Z` section to the [changelog](CHANGELOG.md) in
   a PR. Include upgrade steps for persistent records and identify any
   differences between bindings.

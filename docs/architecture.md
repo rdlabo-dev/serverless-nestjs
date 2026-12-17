@@ -12,7 +12,7 @@ availability and the manager's current permissions.
 “Book it” adds another decision. If a table was taken while the manager
 read the preview, the service must reject the stale write. The confirmation
 records what the user agreed to. It cannot hold the table on its own.
-See [how to confirm a versioned action](confirmation.md).
+See [how to confirm a versioned action](typescript/confirmation.md).
 
 [AI SDK's ToolLoopAgent](https://ai-sdk.dev/docs/reference/ai-sdk-core/tool-loop-agent)
 provides per-step controls. [Deep Agents](https://docs.langchain.com/oss/javascript/deepagents/overview)
@@ -48,10 +48,10 @@ observation ID and accounts only for new work. Recovery rechecks ownership,
 execution version and billing scope. Reconcile uncertain writes before continuing.
 The lifetime includes persistence and lock release even after HTTP headers are sent.
 
-See [recovery](execution.md), [usage](usage.md) and [distribution tests](../test/README.md).
+See [recovery](typescript/execution.md), [usage](typescript/usage.md) and [distribution tests](../test/README.md).
 The runtime should depend on operation and provider contracts. SDK bindings,
 schema conversion and telemetry export belong at the edges. The current
-[peer matrix](README.md#compatibility-before-10) describes installed dependencies.
+[peer matrix](typescript/api.md#compatibility-before-10) describes installed dependencies.
 
 ## A booking across turns
 
@@ -73,7 +73,7 @@ For direct connections, the main connection handles classification.
 An independent `reviewer` checks proposals when configured. Otherwise the
 main connection also handles review. With one effective model, no explicit
 classifier and no extra routing questions, the
-[built-in direct connection](providers/chat-completions.md#choose-a-reviewer)
+[built-in direct connection](typescript/providers/chat-completions.md#choose-a-reviewer)
 can skip difficulty classification. It still reviews the proposed answer.
 Model-based checks consume tokens without using generation steps.
 
@@ -121,7 +121,7 @@ flowchart TD
   tier. An optional `reasoningSignal(question, hasPriorContext)` can impose
   an application-specific minimum.
 - **Check before executing.** The default is one local call. With
-  [parallel reads](execution.md#parallel-reads), the runtime validates the
+  [parallel reads](typescript/execution.md#parallel-reads), the runtime validates the
   entire batch and reviews each read separately before starting any.
   Mixed read/write batches are rejected. The provider
   may already have run server-side tools. Their results are replayed.

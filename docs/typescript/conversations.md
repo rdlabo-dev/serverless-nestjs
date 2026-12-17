@@ -1,6 +1,6 @@
 # Conversations
 
-“For six?” makes sense after [the first availability check](install.md#ask-about-a-table).
+“For six?” makes sense after [the first availability check](README.md#ask-about-a-table).
 Keep those turns together even if they arrive in separate HTTP requests.
 
 ### Continue a thread
@@ -58,7 +58,7 @@ have written to another service. Without a shared lock, distinct workers
 can overwrite each other's updates. Enforce retention in the store.
 
 Try a restart locally. Save this as `resume.mjs` in the package directory
-and run `node resume.mjs` after the [offline setup](../README.md#try-it-offline).
+and run `node resume.mjs` after the [offline setup](../../README.md#try-it-offline).
 It creates a private temporary directory and removes it after the demo.
 
 ```js
@@ -84,7 +84,7 @@ try {
 }
 ```
 
-Expect `completed true`. The [Node file store](../examples/typescript/file-threads.mjs)
+Expect `completed true`. The [Node file store](../../examples/typescript/file-threads.mjs)
 uses atomic file replacement with one writer and a versioned snapshot string.
 It stores plaintext. For production, control retention, protect stored data
 and coordinate writers across processes. Persist [usage](usage.md) separately.

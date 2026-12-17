@@ -66,14 +66,14 @@ Expect **7 or 8 pm** for four and **only 8 pm** for six. Change the times in
 
 ## Next steps
 
-- [Scope a lookup to the current user](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/http.md#pass-private-context-to-a-read) before replacing the sample times with real data.
-- [Continue the conversation](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/conversations.md#continue-a-thread) across requests.
-- [Choose a provider](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/providers/README.md). Custom providers can use the root entry with Core alone.
+- [Scope a lookup to the current user](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/http.md#pass-private-context-to-a-read) before replacing the sample times with real data.
+- [Continue the conversation](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/conversations.md#continue-a-thread) across requests.
+- [Choose a provider](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/providers/README.md). Custom providers can use the root entry with Core alone.
 - [Share tools and permissions](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) across chat and MCP.
 
-[Public API](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/api.md) · [Peer dependencies](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/README.md#compatibility-before-10) · [Source map](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/core/src/README.md)
+[Public API](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/api.md) · [Peer dependencies](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/api.md#compatibility-before-10) · [Source map](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/core/src/README.md)
 
 ## Upgrading tools
 
 Define operations with Core and supply them to the model adapter. Actions declare an approval policy.
-See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/tool-migration.md).
+See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md).

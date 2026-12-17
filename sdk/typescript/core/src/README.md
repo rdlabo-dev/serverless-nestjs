@@ -1,7 +1,7 @@
 # Runtime source map
 
 To follow a question from the app to a tool and back, start with the
-[table lookup](../../../../docs/install.md#ask-about-a-table) and trace one turn below.
+[table lookup](../../../../docs/typescript/README.md#ask-about-a-table) and trace one turn below.
 
 Start at [createAgent](agent/create.ts). The [conversation interface](agent/conversation.ts) binds run and runStreamed to shared thread storage for both text transports. AI SDK connections use the [managed assistant](agent/managed.ts). A [direct preset](agent/direct.ts) binds the same operations to the [response plan](agent/response.ts). [Request registration](request/register.ts) binds validated, host-authorized inputs to the same response runner. Only [control proposals](tools/controls.ts) depend on the available fields and buttons.
 

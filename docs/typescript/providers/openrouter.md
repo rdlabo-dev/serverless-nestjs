@@ -1,6 +1,6 @@
 # OpenRouter
 
-For the [table lookup](../install.md#ask-about-a-table), the direct adapter
+For the [table lookup](../README.md#ask-about-a-table), the direct adapter
 can handle generation and review. Use the setup below to route decisions
 to a separate model.
 

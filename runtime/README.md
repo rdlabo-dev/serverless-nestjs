@@ -8,7 +8,7 @@ next step, checks proposed calls, projects evidence, handles approval and
 recovery, and accounts for usage. Bindings supply native types and I/O.
 See [who owns each decision](BOUNDARIES.md) before moving a rule.
 
-[Install the Python binding without Node.js](../docs/python.md) to use
+[Install the Python binding without Node.js](../docs/python/README.md) to use
 typed tools with your own provider.
 
 ## Next release migration
@@ -179,7 +179,7 @@ tests for actual permissions, writes, recovery and field performance.
 
 ## Use the installed Python wheel
 
-For a Python-only install, follow the [source installation and provider guide](../docs/python.md).
+For a Python-only install, follow the [source installation and provider guide](../docs/python/README.md).
 If you ran the full comparison build, use its installed wheel with
 `eval/turn/.venv/bin/python -I examples/python/inventory.py` from the
 repository root. The [SQLite example](../examples/python/inventory.py) uses a scripted provider
