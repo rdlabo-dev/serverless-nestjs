@@ -60,58 +60,22 @@ and run again. Both parties should now have the same choice.
 ## Use it in your app
 
 Replace the sample times with [a lookup scoped to the caller](tools.md).
-Keep [conversation history](conversations.md) private. A lookup never holds a table.
+Keep [each guest’s conversation](conversations.md) private. To let an external
+assistant check the same times, [serve the lookup over MCP](mcp.md) from a source build.
 
-| Task | Next step |
-| --- | --- |
-| Connect your own model | [Choose a connection](providers/README.md) |
-| Share the lookup with an external assistant | [Serve reads over MCP](mcp.md) |
-| Change a reservation | [Pause for approval](confirmation.md) |
-| Check a lost response | [Run the offline examples](examples.md) |
-| Look up options and return values | [Agent API](api.md) |
+A lookup never holds a table. To change a booking, [ask for approval](confirmation.md).
 
 ## Install from source
 
-On macOS or Linux, use standard CPython 3.14 or later, `venv`,
-stable Rust and a system linker. The [prompt catalog](../../runtime/src/prompts.json) ships with the Rust crate.
-The stable ABI wheel supports 3.14 and 3.15. Free-threaded builds use a different ABI.
-Building the wheel requires no Node.js or Wasm toolchain.
+Use standard CPython 3.14+ on Linux or macOS with stable Rust and a system
+linker. The stable ABI wheel supports 3.14 and 3.15. Free-threaded builds use
+a different ABI. In a fresh virtual environment, run these commands from
+the repository root.
 
 ```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-work=$(mktemp -d)
-python3.14 -m venv "$work/env"
-. "$work/env/bin/activate"
-python -m pip install maturin==1.16.0
-cd sdk/python
-maturin build --release --locked \
-  --interpreter "$work/env/bin/python" --out "$work/wheels"
-cd ../..
-python -m pip install --no-index "$work"/wheels/*.whl
-python -I examples/python/inventory.py
+python -m pip install './sdk/python[chat,mcp]'
+python -I examples/python/shared.py
 ```
 
-The last command prints `赤は12本、白は4本です。` (12 red bottles and 4 white).
-The [SQLite example](../../examples/python/inventory.py) scripts the provider
-and reads actual rows from an in-memory database. It makes no model calls.
-For chat and MCP together, install the same wheel with both extras. Use `[chat]` or `[mcp]` for just one.
-
-```sh
-set -- "$work"/wheels/*.whl
-python -m pip install "$1[chat,mcp]"
-```
-
-## Upgrading
-
-See the [0.2.0 guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.2.0/docs/python.md)
-for release details. Read token counts and cost from [`result.usage`](api.md#result)
-on both versions. The source build removes the old top-level usage fields.
-
-If you used the private `agent-inside-turn-probe` wheel, use a clean environment.
-Both distributions provide the same `agent_inside` import.
-
-For a source checkout that used `Agent(provider=connection)`, use `Agent(model=connection)`.
-A positional model still works. Supply the model argument even when
-reopening a journal. `Agent(None)` can recover without inference but
-cannot generate a new model response.
+Chat and MCP both print `7 pm or 8 pm` without a model call. For chat alone,
+install `./sdk/python[chat]`. See the [API reference](api.md) for upgrade notes.

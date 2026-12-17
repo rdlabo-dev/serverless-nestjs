@@ -61,6 +61,7 @@ work. If neither workflow changes, a one-line reason suffices.
 - Implement portable decisions once in the [shared Rust turn core](runtime/BOUNDARIES.md). Keep native I/O in the bindings. During the next release migration, test each consumer against the published TypeScript behavior before switching it over.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
+- Keep each guide focused on one task. Link where readers need to act or verify a claim. When moving instructions, remove duplicate pointers.
 
 ### Agent behavior
 

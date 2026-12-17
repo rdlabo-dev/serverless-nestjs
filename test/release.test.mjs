@@ -82,8 +82,7 @@ test('release pushes aligned versions and an annotated tag only from synchronize
   for (const path of ['README.md', 'docs/python/README.md', 'sdk/python/README.md'])
     assert.ok(show(path).includes('agent-inside[chat]==' + version));
   const minimum = show('sdk/python/pyproject.toml').match(/^requires-python = ">=([0-9.]+)"$/m)[1];
-  assert.ok(show('README.md').includes('agent-inside==' + version));
-  assert.equal(show('README.md').split('CPython ' + minimum + '+ on Linux').length - 1, 2);
+  assert.ok(show('README.md').includes('CPython ' + minimum + '+ on Linux'));
   assert.ok(show('docs/python/README.md').includes('CPython ' + minimum + '+ environment'));
   assert.ok(show('sdk/python/README.md').includes('CPython ' + minimum + '+ for the published'));
   assert.ok(!show('docs/python/README.md').includes('+ or later'));

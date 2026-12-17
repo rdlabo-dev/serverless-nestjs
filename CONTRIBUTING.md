@@ -39,7 +39,7 @@ or billing behavior explicitly.
 Run `npm run preview` after `npm ci`. It checks the packed exports, declaration
 files, source maps and examples in fresh projects. Only after they pass does
 it print a temporary directory containing the five tested tarballs. Follow
-the [installation table](docs/typescript/README.md#choose-your-packages) to select files
+the [installation table](docs/typescript/api.md#choose-your-packages) to select files
 for your app. The workspace and npm registry are unchanged.
 
 ## Publish a stable release

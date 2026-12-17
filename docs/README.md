@@ -2,8 +2,9 @@
 
 Use the lookup behind your booking screen to answer “A table for four tonight?”
 
-- [JavaScript and TypeScript](typescript/README.md) · Ask “For six?” in the same thread or share the lookup with an MCP client.
-- [Python](python/README.md) · Pass the previous exchange for “For six?” or [serve the lookup over MCP](python/mcp.md).
+Choose [TypeScript](typescript/README.md) or [Python](python/README.md).
+Ask “For six?” in the same conversation, then share the lookup with
+an external assistant over MCP.
 
 ## When the guest wants a change
 

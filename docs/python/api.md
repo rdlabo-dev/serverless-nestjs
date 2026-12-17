@@ -68,3 +68,16 @@ Use `run_id` to correlate the result with progress events.
 
 Read `input_tokens`, `output_tokens`, `total_tokens` and `cost` from
 `result.usage`. A missing value (`None`) means the amount is unknown.
+
+## Upgrading
+
+The source build removes the old top-level usage fields. Switch to
+`result.usage` before upgrading from 0.2.0.
+
+If you used the private `agent-inside-turn-probe` wheel, use a clean environment.
+Both distributions provide the same `agent_inside` import.
+
+For a source checkout that used `Agent(provider=connection)`, use `Agent(model=connection)`.
+A positional model still works. Supply the model argument even when
+reopening a journal. `Agent(None)` can recover without inference but
+cannot generate a new model response.

@@ -22,7 +22,6 @@ for (const file of pythonGuides) {
   if (!source.includes(command)) throw new Error('Check the Python installation command in ' + file);
   writeFileSync(file, source.replace(command, 'agent-inside[chat]==' + version)
     .replace('https://pypi.org/project/agent-inside/' + previous + '/', 'https://pypi.org/project/agent-inside/' + version + '/')
-    .replaceAll('agent-inside==' + previous, 'agent-inside==' + version)
     .replace(/CPython \d+\.\d+\+?(?= (?:on Linux|environment|for the published))/g, 'CPython ' + minimum + '+')
     .replace(previous + ' wheel', version + ' wheel'));
 }
