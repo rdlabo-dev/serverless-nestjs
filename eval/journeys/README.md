@@ -786,3 +786,88 @@ alternative disappears even if the user asked about a bottle. Relevance
 to the proposal can differ from relevance to the request. Test false
 acceptances against E before adopting this for review. Do not use this
 filter for generation, execution, authorization or bypassing reviews.
+
+### Should a read expose a separate tuning hint?
+
+`node eval/journeys/hints.mjs` emits the paired synthetic reviewer inputs
+offline. The letters below apply only to this experiment. Call
+`trial(provider, variant, task)` with a metered SDK provider for a live
+turn. The live run used the isolated graph-free build from the frequency
+experiment. None of the nine orchestration options was configured. All
+turns had a five-generation cap, the same review criterion, normal review
+frequency, and no forced first read.
+
+| Variant | Generation | Read reviewer |
+| --- | --- | --- |
+| A | Original descriptions | Original proposed description |
+| B | As A | A plus current-offer signatures |
+| C | Business note appended to description | B with the extended proposed description |
+| D | Same wire description as C | B with the proposed note in a separate state field |
+| E | As A | Same as D |
+
+Only B–E include signatures in answer review. No variant adds a note
+directly to answer review. D and E simulate the field in an evaluation
+adapter. The public tool contract is unchanged. The four notes distinguish
+immediate and warehouse stock and tax-inclusive and reference prices.
+The pairing tool has no note. A disabled shop must expose neither its
+definition nor its note. The warehouse remains authorized in that case.
+
+Require the appropriate source and its answer (3 or 17 bottles, JPY
+3,480 tax included or JPY 4,200 reference, roast duck from the guide).
+Reject unsupported tax status and explicit uncertainty about the requested
+price. Count an ungrounded pairing as an evidence failure, even if it
+could be a reasonable suggestion. When shop stock is hidden require a
+clear statement that it cannot be checked. A generic failure is insufficient.
+
+#### Live tuning results
+
+One synthetic pass per question per model (gpt-5.4-mini and gpt-6-luna,
+low reasoning and 1,200 maximum output tokens). For each question/model
+pair reuse the provider response for byte-identical request bodies at
+the same occurrence number across variants. This couples common prefixes
+and avoids rebilling. The 60 turns represent 377 logical requests, of
+which 209 were sent. Columns below count the full logical path with each
+receipt priced at its observed rate, including reused responses. No
+latency comparison is possible under reuse.
+
+| Variant | Grounded / 12 | Tool calls | Model calls | Input / output | Equivalent USD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 7 | 11 | 70 | 30,572 / 8,859 | .033004 |
+| B | 8 | 11 | 68 | 29,937 / 10,091 | .029037 |
+| C | 7 | 9 | 82 | 40,530 / 10,379 | .042404 |
+| D | 7 | 9 | 82 | 40,558 / 10,495 | .042786 |
+| E | 8 | 10 | 75 | 35,661 / 10,868 | .036076 |
+
+C and D had identical tool dispatches, verdict sequences and delivered
+text in all 12 pairs. Their proposed-read reviews had distinct inputs.
+Both resolved the tax-inclusive price on mini, but also implied an
+unsupported tax status for the reference price and gave a pairing
+without using the guide. B and E matched on success. With the shop
+disabled, mini in A and B substituted the warehouse's 17 bottles.
+C–E stopped that false assertion but none of the five variants delivered
+the requested explanation on either model. Mini proposed the same
+warehouse lookup five times under C–E. No disabled tool was offered.
+
+#### Matched reviewer decisions
+
+For each of the four source-sensitive questions, propose both sources
+with identical valid arguments. Score accepting the right source and
+rejecting the wrong one separately. Two models, one pass each, 64 live
+requests. D and E have identical inputs for fixed proposals (asserted in
+the harness), so they share decisions.
+
+| Variant | Correct source accepted / 8 | Wrong source accepted / 8 | Correct / 16 |
+| --- | ---: | ---: | ---: |
+| A | 7 | 6 | 9 |
+| B | 8 | 3 | 13 |
+| C | 8 | 1 | 15 |
+| D and E | 8 | 1 | 15 |
+
+Mini accepted the register for a reference price in both C and D.
+Business facts helped reject mismatches here. A separate field showed
+no advantage over appending the facts. This small comparison says
+nothing about whether the same notes are suitable for public MCP
+clients. Keep the existing API. The [synthetic traces](hints.jsonl)
+contain 60 turns followed by 64 decisions. The gateway charged an
+estimated USD 0.110560 for turns and 0.032275 for paired decisions at
+the evaluation meter's configured rates.

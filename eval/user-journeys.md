@@ -471,3 +471,12 @@ For a proposed bottle list, retain group, store and detail signatures.
 For a store list, retain every visible downstream branch. Never send a
 hidden signature or assume an unrelated staff lookup serves a wine goal.
 Measure the complete four-read conversation including the answer.
+
+## Does a tuning hint earn a separate field?
+
+Compare default descriptions, reviewer signatures, appending business
+facts to descriptions, supplying the same facts separately to generation
+and review, and supplying them only to review. Distinguish shop from
+warehouse stock, reference price from checkout price, and preserve a
+simple pairing lookup. Withhold a disabled source even when its advice
+would help. Never let the unavailable shop be replaced by warehouse stock.
