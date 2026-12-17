@@ -157,8 +157,7 @@ didn’t cause a second reservation. It prints `Reserved red.`
 | Examples | [Run locally](docs/typescript/examples.md) | [Run locally](docs/python/README.md#try-the-examples-locally) |
 | API reference | [Agent API](docs/typescript/api.md) | [Agent API](docs/python/api.md) |
 
-[How a turn works](docs/architecture.md) · [Shared tool contract](docs/tool-contract.md) · [SDK differences](docs/python/README.md#moving-between-typescript-and-python)
+---
 
-**TypeScript** · [MCP server](sdk/typescript/mcp/README.md) · [Deployment checklist](docs/typescript/examples.md#take-the-booking-example-to-production) · [Compare costs with AI SDK](eval/README.md#compare-with-ai-sdk) · [Migration](docs/typescript/tool-migration.md)
-
+[How a turn works](docs/architecture.md) · [Shared tool contract](docs/tool-contract.md) · [SDK differences](docs/python/README.md#moving-between-typescript-and-python)<br>
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
