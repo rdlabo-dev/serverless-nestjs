@@ -17,6 +17,7 @@
     "typescript"
   ],
   "type": "module",
+  "sideEffects": false,
   "imports": {
     "#turn-wasm": {
       "types": "./src/loop/wasm-module.d.ts",
@@ -52,10 +53,6 @@
     "./structured": {
       "types": "./dist/structured.d.ts",
       "default": "./dist/structured.js"
-    },
-    "./access": {
-      "types": "./dist/access.d.ts",
-      "default": "./dist/access.js"
     },
     "./tools": {
       "types": "./dist/tools.d.ts",

@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors
-  and `Usage` from `@agent-inside/core`. Structured calls also report
+- **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,
+  `scopeGrant` and `Usage` from `@agent-inside/core`. Structured calls also report
   incomplete token totals as `null`. The experimental entry points and
   `/presentation` are removed. See the [import guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md#core-imports).
 

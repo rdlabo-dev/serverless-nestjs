@@ -334,7 +334,7 @@ a model, and `/testing` to check application stores.
 | Bind a tool map, derive a preview or guard reads | `/tools` |
 | Return typed application data | [`/structured`](structured.md) |
 | Store transcripts or validate checkpoints | [`/context`, `/context/schema`](context.md) |
-| Check scopes against a verified snapshot | `/access` |
+| Check a verified permission snapshot with `scopeGrant` | `@agent-inside/core` |
 | Connect a specific model SDK | `/cloudflare`, `/openrouter`, `/vercel`, `/ai-sdk` |
 
 ## Compatibility before 1.0
@@ -364,7 +364,7 @@ Check the imports you use for additional dependencies.
 
 | Core import | Install alongside Core |
 | --- | --- |
-| Root, `/access`, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
+| Root, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
 | `/tools`, `/context/schema`, `/cloudflare` | `zod@^4.5.4` |
 | `/ai-sdk`, `/vercel` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |

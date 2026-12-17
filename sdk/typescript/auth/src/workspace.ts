@@ -1,4 +1,4 @@
-import { scopeGrant } from '@agent-inside/core/access';
+import { scopeGrant } from '@agent-inside/core';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './cloudflare.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
