@@ -57,6 +57,18 @@ jobs:
           maturin build --release --locked \
             --interpreter python --out ../../wheels "$@"
       - run: node scripts/wheels.mjs --check-docs
+      - name: Test the installed wheel on the minimum supported Python
+        if: runner.os == 'Linux'
+        run: |
+          python -m venv "$RUNNER_TEMP/minimum"
+          source "$RUNNER_TEMP/minimum/bin/activate"
+          set -- wheels/*.whl
+          test "$#" -eq 1
+          python -m pip install "$1[chat,mcp]"
+          python -m pip check
+          python -I sdk/python/tests/test_agent.py
+          python -I sdk/python/tests/test_openai_compatible.py
+          python -I sdk/python/tests/test_mcp.py
       # Exercise the same stable-ABI wheel on the latest Python minor.
       - uses: actions/setup-python@v6
         with:
