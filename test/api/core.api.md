@@ -2508,15 +2508,16 @@ export type PreparedRequest<Reply extends object, Context extends object> = Requ
         }) | undefined;
     };
 };
-export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized & NoRunLimits & {
-    onEvent?: import('../conversation/event-types.js').Observer;
-} & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> & ({
+export type RequestModel = {
     provider: StructuredPreset | undefined;
     models?: Partial<Record<Tier, string>>;
 } | {
     provider: StructuredProvider;
     models: Record<Tier, string>;
-}) & {
+};
+export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized & NoRunLimits & {
+    onEvent?: import('../conversation/event-types.js').Observer;
+} & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> & RequestModel & {
     rates?: Rates;
     maxToolOutputBytes?: number;
     modelInputBytes?: Readonly<Record<string, number>>;
@@ -2594,7 +2595,6 @@ export type RequestPlanOptions<Read extends ScreenDefinition, Lookup extends Scr
     instructions?: string;
     readInstructions?: string;
     reads?: readonly ScreenRead<Read>[];
-    lookup?: LookupGroup<Lookup>;
     lookups?: readonly LookupGroup<Lookup>[];
     closing?: Lookup;
     tools?: readonly Extra[];

@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { createStructuredAssistant, estimateStructuredTokens } from './structured.js';
+import { structuredRuntime, estimateStructuredTokens } from './structured.js';
 import { planCompaction, resumeMemory } from '../context/index.js';
 import type { StructuredStep } from './structured.js';
 import type { StructuredTransport, JevDecision } from '../providers/contract.js';
@@ -33,7 +33,7 @@ async function draftTurn({
     };
   };
   const settle = vi.fn();
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     models,
     maxTurnTokens,
     maxSteps,

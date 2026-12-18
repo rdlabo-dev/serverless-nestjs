@@ -35,8 +35,6 @@ export type RequestPlanOptions<
   readInstructions?: string;
   /** Authorized side-effect-free reads offered to the model. */
   reads?: readonly ScreenRead<Read>[];
-  /** A single selectable read group (topic key, guidance, tools). */
-  lookup?: LookupGroup<Lookup>;
   /** Multiple lookup groups; the classifier chooses one key or `other`. */
   lookups?: readonly LookupGroup<Lookup>[];
   /** Tool that closes the exchange on a thank-you (returns its fixed reply). */
@@ -99,7 +97,7 @@ export function requestPlan<
       );
   }
   const { instructions } = options;
-  const lookups = [...(options.lookup ? [options.lookup] : []), ...(options.lookups ?? [])];
+  const lookups = options.lookups ?? [];
   const lookupTools = lookups.flatMap(group => group.tools);
   const closing = options.closing && lookups.length ? [options.closing] : [];
   return {

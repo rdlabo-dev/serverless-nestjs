@@ -10,8 +10,9 @@ from mcp.server import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from . import Agent, _invoke, _wire
+from . import Agent
 from ._mcp_tools import tool_fields
+from ._tools import Operations, _invoke, _wire
 from ._turn import Turn, accepts_arguments
 
 _ACTION_OUTPUT = {
@@ -71,9 +72,9 @@ def _error(message):
     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=message)])
 
 
-async def _direct(agent, name, args, context, operation, journal):
+async def _direct(operations, name, args, context, operation, journal):
     """MCP supplies a validated call directly. Only the host can grant approval."""
-    catalog = _wire([agent._catalog[name]])
+    catalog = _wire([operations.catalog[name]])
     call = _wire({"name": name, "args": args})
 
     async def begin():
@@ -95,7 +96,7 @@ async def _direct(agent, name, args, context, operation, journal):
         reconciling = "reconcile" in request
         dispatched = dispatched or "execute" in request or reconciling
         try:
-            reply = await agent._action_step(request, journal, operation, None, context)
+            reply = await operations.action_step(request, journal, operation, None, context)
             request = json.loads(turn.step(_wire({"value": reply})))
         except Exception:
             if not dispatched:
@@ -152,26 +153,26 @@ def create_mcp_server(
         try:
             private = await _invoke(context, ctx.request) if context else None
             source = tools if isinstance(tools, Agent) else await _invoke(tools, ctx.request)
-            agent = source if isinstance(source, Agent) else Agent(None, tools=source)
-            for key, spec in agent._tools.items():
+            operations = source._operations if isinstance(source, Agent) else Operations(source)
+            for key, spec in operations.specs.items():
                 if selected is not None and key != selected:
                     continue
-                if spec["kind"] == "action" and (operation is None or not agent._versioned):
+                if spec["kind"] == "action" and (operation is None or not operations.versioned):
                     continue
-                if not await agent._allowed(key, private):
+                if not await operations.allowed(key, private):
                     continue
                 if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", key):
                     raise ValueError("Invalid MCP tool name")
-                entries[key] = (agent, private, spec)
+                entries[key] = (operations, private, spec)
         except Exception:
             raise MCPError(types.INTERNAL_ERROR, "Tool catalog unavailable") from None
         return entries
 
     async def list_tools(ctx, params):
         offered = []
-        for key, (agent, _, spec) in (await catalog(ctx)).items():
+        for key, (operations, _, spec) in (await catalog(ctx)).items():
             read = spec["kind"] != "action"
-            fields = tool_fields(agent, key)
+            fields = tool_fields(operations, key)
             output = fields["outputSchema"] if read else _ACTION_OUTPUT
             offered.append(
                 types.Tool(
@@ -197,11 +198,10 @@ def create_mcp_server(
         calls.append(now)
         try:
             args = params.arguments or {}
-            agent, private, spec = entry
+            operations, private, spec = entry
             if not accepts_arguments(_wire(spec["parameters"]), _wire(args)):
                 return _error("Invalid arguments")
-            for key in spec["parameters"]["properties"].keys() - set(spec["parameters"]["required"]):
-                args.setdefault(key, None)
+            args = operations.arguments(params.name, args)
             failed = False
             if spec["kind"] == "action":
                 responses = params.input_responses
@@ -214,7 +214,7 @@ def create_mcp_server(
                     ):
                         return _error("Approval check cancelled")
                 op, journal = await _invoke(operation, ctx.request, params.name, json.loads(_wire(args)))
-                status = await _direct(agent, params.name, args, private, op, journal)
+                status = await _direct(operations, params.name, args, private, op, journal)
                 caps = ctx.session.client_capabilities
                 if (
                     status == "confirmation_required"
@@ -228,10 +228,10 @@ def create_mcp_server(
                 data = {"status": status}
                 failed = status not in ("completed", "confirmation_required")
             elif spec["kind"] == "proposal":
-                await agent._require(params.name, private)
+                await operations.require(params.name, private)
                 data = {"proposal": {"name": params.name, "args": args}}
             else:
-                data = await agent._read(params.name, args, private)
+                data = await operations.read(params.name, args, private)
             if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS and not isinstance(data, dict):
                 data = {"result": data}
             text = _wire(data)

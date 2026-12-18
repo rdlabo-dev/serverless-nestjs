@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStructuredAgent } from '../dist/agent/response.js';
 import { ReplyTool, StructuredThreadError } from '@agent-inside/core/structured';
-import { createStructuredAssistant } from '../dist/agent/structured.js';
+import { structuredRuntime } from '../dist/agent/structured.js';
 import { defineAction, defineProposal, defineRead } from '../dist/tools/terminal.js';
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
@@ -339,7 +339,7 @@ for (const stage of ['classify', 'generate', 'review', 'tool']) {
   test('aborting on ' + stage + ' prevents that operation', async () => {
     const controller = new AbortController();
     const started = [];
-    const assistant = createStructuredAssistant({
+    const assistant = structuredRuntime({
       models,
       jev: async ({ questions }) => {
         started.push(questions.difficulty ? 'classify' : 'review');

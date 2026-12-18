@@ -130,19 +130,13 @@ export function createSession(id, provider) {
   return {
     /** @returns {Promise<import('./src/trace').Trace | null>} */
     async ask(question) {
-      const args = provider ? undefined : demo.parse(question);
-      if (!provider && (!args || (guide && question === 'Use six' && !hasStock))) return null;
-      const name =
-        guide && question === 'Reserve'
-          ? 'reserve'
-          : id === 'shared' && /^shortage /i.test(question)
-            ? 'shortage'
-            : Object.keys(demo.tools)[0];
+      const call = provider ? null : demo.parse(question);
+      if (!provider && !call) return null;
+      if (guide && question === 'Use six' && !hasStock) return null;
       const trace = { model: [], reviews: [], events: [] };
       turn = {
         trace,
-        name,
-        args,
+        ...call,
         question,
         attempt: 0,
         direct: guide && ['Cases', 'Use six'].includes(question),

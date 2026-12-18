@@ -81,14 +81,15 @@ export type PreparedRequest<Reply extends object, Context extends object> = Requ
 };
 
 /** Wire schema, admission gate and provider for a custom request. */
+export type RequestModel =
+  | { provider: StructuredPreset | undefined; models?: Partial<Record<Tier, string>> }
+  | { provider: StructuredProvider; models: Record<Tier, string> };
+
 export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized &
   NoRunLimits & {
     onEvent?: import('../conversation/event-types.js').Observer;
   } & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> &
-  (
-    | { provider: StructuredPreset | undefined; models?: Partial<Record<Tier, string>> }
-    | { provider: StructuredProvider; models: Record<Tier, string> }
-  ) & {
+  RequestModel & {
     /** Per-model prices for cost-aware routing. */
     rates?: Rates;
     maxToolOutputBytes?: number;

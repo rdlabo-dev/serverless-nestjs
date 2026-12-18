@@ -94,13 +94,3 @@ export function openSession<T extends object, Reply>(
     send,
   };
 }
-
-// An assistant is the durable config: persistence shapes and the pack policy.
-// Everything that varies per utterance is a send option.
-export function createAssistant<T extends object, Reply>(options: AssistantOptions<T, Reply>) {
-  return {
-    open(state?: PackedTurns<T> | readonly Entry<T>[]): Session<T, Reply> {
-      return openSession(options, state);
-    },
-  };
-}

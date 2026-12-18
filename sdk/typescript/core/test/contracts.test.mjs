@@ -1,5 +1,5 @@
 import { bindOperation } from '../dist/tools/define.js';
-import { createAgentHandler } from '../dist/request/register.js';
+import { createAgent as createScreen } from '@agent-inside/core';
 import { immediateReply } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -479,18 +479,18 @@ test('screen admission runs before prepare for class and plain configurations', 
   }
   for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
     let prepared = 0;
-    const screen = createAgentHandler(
-      Object.assign(policy, {
-        provider: workers(),
+    const screen = createScreen({
+      model: workers(),
+      tools: {},
+      request: Object.assign(policy, {
         schema: z.object({}),
-        tools: {},
         reply: message => ({ message }),
         prepare() {
           prepared++;
           return immediateReply({ message: 'prepared' });
         },
       }),
-    );
+    });
     const send = () => screen.handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
     assert.equal((await send()).status, 429);
     assert.equal(prepared, 0);
@@ -548,16 +548,18 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
 test('screen isolation survives a class-based turn and reads the gate only once', async () => {
   let reads = 0;
-  const screen = createAgentHandler({
-    provider: workers(),
-    schema: z.object({}),
+  const screen = createScreen({
+    model: workers(),
     tools: {},
-    reply: message => ({ message }),
-    get allow() {
-      reads++;
-      return async () => true;
+    request: {
+      schema: z.object({}),
+      reply: message => ({ message }),
+      get allow() {
+        reads++;
+        return async () => true;
+      },
+      prepare: async () => Object.assign(Object.create({ isolated: true }), { message: 'stock', context: {} }),
     },
-    prepare: async () => Object.assign(Object.create({ isolated: true }), { message: 'stock', context: {} }),
   });
   const plan = await screen.plan({ memory: { checkpoint: 'private' } });
   assert.equal(plan.memory, undefined);
@@ -623,12 +625,14 @@ test('screen plans filter portable reads on every request', async () => {
     },
   });
   let permissions;
-  const screen = createAgentHandler({
-    provider: workers(),
-    schema: z.object({}),
+  const screen = createScreen({
+    model: workers(),
     tools: { stock },
-    reply: message => ({ message }),
-    prepare: () => ({ context: {}, message: 'stock', permissions }),
+    request: {
+      schema: z.object({}),
+      reply: message => ({ message }),
+      prepare: () => ({ context: {}, message: 'stock', permissions }),
+    },
   });
   for (const grants of [undefined, ['stock.read'], []]) {
     permissions = grants;
@@ -835,13 +839,15 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 test('screen observes execution only after HTTP admission', async () => {
   const events = [];
-  const screen = createAgentHandler({
-    provider: workers(),
-    schema: z.object({}),
+  const screen = createScreen({
+    model: workers(),
     tools: {},
-    reply: message => ({ message }),
-    prepare: () => ({ message: 'private', context: {} }),
-    onEvent: e => events.push(e),
+    request: {
+      schema: z.object({}),
+      reply: message => ({ message }),
+      prepare: () => ({ message: 'private', context: {} }),
+      onEvent: e => events.push(e),
+    },
   });
   assert.throws(() => screen.handle(new Request('https://app.test/'), { onEvent() {} }), /onEvent/);
   await screen.handle(new Request('https://app.test/'));
@@ -1302,17 +1308,19 @@ test('custom requests share validation, admission, execution and safe delivery',
   const events = [];
   let calls = 0;
   let allowed = false;
-  const agent = createAgentHandler({
-    provider: workers(),
+  const agent = createScreen({
+    model: workers(),
     tools: {},
-    schema: z.strictObject({ message: z.string().trim().min(1) }),
-    allow: async () => allowed,
-    reply: message => ({ message }),
-    prepare({ message }) {
-      calls++;
-      return { message, context: { secret: 'hidden' }, budget: { limitTokens: 1000, usedTokens: 2 } };
+    request: {
+      schema: z.strictObject({ message: z.string().trim().min(1) }),
+      allow: async () => allowed,
+      reply: message => ({ message }),
+      prepare({ message }) {
+        calls++;
+        return { message, context: { secret: 'hidden' }, budget: { limitTokens: 1000, usedTokens: 2 } };
+      },
+      onEvent: event => events.push(event),
     },
-    onEvent: event => events.push(event),
   });
   const input = { message: 'hello' };
   const post = body =>
@@ -1336,14 +1344,16 @@ test('custom requests share validation, admission, execution and safe delivery',
 
 test('run rejects misplaced authorization and limits before preparing a request', async () => {
   let prepared = 0;
-  const agent = createAgentHandler({
-    provider: workers(),
-    schema: z.object({}),
+  const agent = createScreen({
+    model: workers(),
     tools: {},
-    reply: message => ({ message }),
-    prepare: () => {
-      prepared++;
-      return { message: '  ', context: {} };
+    request: {
+      schema: z.object({}),
+      reply: message => ({ message }),
+      prepare: () => {
+        prepared++;
+        return { message: '  ', context: {} };
+      },
     },
   });
   for (const bad of [
@@ -1361,12 +1371,14 @@ test('run rejects misplaced authorization and limits before preparing a request'
   assert.equal((await agent.handle(new Request('https://test', { method: 'POST', body: '{}' }))).status, 400);
 });
 test('built-in replies use the host formatter and preserve verified proposals', async () => {
-  const agent = createAgentHandler({
-    provider: workers(),
-    schema: z.object({}),
+  const agent = createScreen({
+    model: workers(),
     tools: {},
-    reply: message => ({ custom: message }),
-    prepare: () => ({ message: 'hello', context: {} }),
+    request: {
+      schema: z.object({}),
+      reply: message => ({ custom: message }),
+      prepare: () => ({ message: 'hello', context: {} }),
+    },
   });
   const turn = await agent.run({});
   assert.deepEqual(turn.output, { custom: 'done' });
@@ -1380,12 +1392,14 @@ test('built-in replies use the host formatter and preserve verified proposals', 
 });
 
 test('host replies retain validated edits and clarification choices', async () => {
-  const agent = createAgentHandler({
-    provider: workers(),
-    schema: z.object({}),
+  const agent = createScreen({
+    model: workers(),
     tools: {},
-    reply: (message, details) => ({ message, ...details }),
-    prepare: () => ({ message: 'hello', context: {} }),
+    request: {
+      schema: z.object({}),
+      reply: (message, details) => ({ message, ...details }),
+      prepare: () => ({ message: 'hello', context: {} }),
+    },
   });
   const plan = await agent.plan({ controls: [{ id: 1, kind: 'input' }] });
   const execute = (name, args) => plan.tools.find(t => t.name === name).execute({ name, args }, {});

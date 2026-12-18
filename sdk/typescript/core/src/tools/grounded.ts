@@ -40,12 +40,11 @@ export function groundedTools<T extends NamedTool>(options: {
   tools: readonly T[];
   reads: readonly NoInfer<T>[];
   instructions?: (name: string) => string;
-  lookup?: Lookup<NoInfer<T>>;
   lookups?: readonly Lookup<NoInfer<T>>[];
   closing?: readonly NoInfer<T>[];
 }): GroundedCatalog<T> {
   const { tools, reads, closing = [] } = options;
-  const groups = [...(options.lookup ? [options.lookup] : []), ...(options.lookups ?? [])];
+  const groups = options.lookups ?? [];
   const names = new Set(tools.map(t => t.name));
   if (names.size !== tools.length || tools.some(t => !t.name.trim())) throw new TypeError('Expected unique tool names');
   const replies = new Set<string>(Object.values(ReplyTool));

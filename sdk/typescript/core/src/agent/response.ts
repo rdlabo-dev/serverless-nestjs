@@ -55,10 +55,9 @@ export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'
 };
 
 // Resolve storage and the shared allowance here. Each turn reserves and settles its own usage.
-function bindBudget<R extends object>(plan: ResponsePlan<R>, perRequest = false): BoundPlan<R> {
+function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
   const { budget, storage, ...rest } = plan;
-  if (perRequest) checkRequestBudget({ budget, storage });
-  else checkBudget(budget);
+  checkBudget(budget);
   return {
     ...rest,
     threads: rest.threads ?? storage?.conversations,
@@ -385,26 +384,6 @@ function connect<Reply extends object>(
 
 // Send only the application reply and checkpoint. Model traffic and metering
 // stay server-side. A denial before the first progress event keeps its status.
-/** Run a `ResponsePlan`/`TextPlan` once: classify, infer, review and return the typed reply or an error `Response`. */
-export async function structuredResponse<Reply extends object>(
-  question: string,
-  plan: ResponsePlan<Reply>,
-  delivery: Delivery = {},
-): Promise<Response> {
-  checkDelivery(delivery);
-  plan = snapshotPlan(plan);
-  checkNoRequest(plan);
-  const bound = bindBudget(plan, true);
-  return deliver(
-    (signal, progress) =>
-      observeRun(plan.onEvent, signal, obs =>
-        connect(bound, prepareStructured(bound), progress).ask(question, signal, undefined, obs),
-      ).catch(rethrowCause),
-    delivery,
-    false,
-  );
-}
-
 // The host owns the authenticated turn. handleAssistant supplies the provider.
 /** A `ResponsePlan` built per request by `configure` — the user message plus the authorized turn. */
 export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & { message: string };

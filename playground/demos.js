@@ -7,6 +7,7 @@ import { partySize } from './guests.js';
 export const demos = {
   restaurant: {
     tools: restaurant,
+    source: 'tables',
     question: 'A table for four tonight?',
     placeholder: 'Ask for a table for 4…',
     prompt: 'How many guests are joining us tonight?',
@@ -15,7 +16,7 @@ export const demos = {
     icon: 'guests',
     parse(text) {
       const guests = partySize(text);
-      return guests ? { guests } : null;
+      return guests ? { name: this.source, args: { guests } } : null;
     },
     answer({ guests }, times) {
       return times.length
@@ -25,6 +26,7 @@ export const demos = {
   },
   inventory: {
     tools: inventory,
+    source: 'stock',
     question: 'How many bottles of red?',
     placeholder: 'Check red, blue or another SKU…',
     prompt: 'Which wine should I check?',
@@ -33,7 +35,7 @@ export const demos = {
     icon: 'wine',
     parse(text) {
       const match = /^(?:how many bottles of |check )?([a-z0-9é_-]+)(?: wine)?[?？.!]?$/i.exec(text.trim());
-      return match ? { sku: match[1].toLowerCase().replace('é', 'e') } : null;
+      return match && { name: this.source, args: { sku: match[1].toLowerCase().replace('é', 'e') } };
     },
     answer({ sku }, { count }) {
       const wine = sku === 'rose' ? 'rosé' : sku;
@@ -52,7 +54,7 @@ export const demos = {
     icon: 'wine',
     parse(text) {
       const m = /^(?:(stock|shortage) )?([a-z0-9_-]+)$/i.exec(text.trim());
-      return m && { sku: m[2].toLowerCase() };
+      return m && { name: m[1]?.toLowerCase() ?? 'stock', args: { sku: m[2].toLowerCase() } };
     },
     answer(_, result) {
       return (
@@ -71,7 +73,8 @@ export const demos = {
     suggestions: ['Check red', 'Use six', 'Cases', 'Reserve', 'Budget'],
     icon: 'wine',
     parse(text) {
-      return this.suggestions.includes(text) || text === this.question ? { sku: 'red' } : null;
+      if (!this.suggestions.includes(text) && text !== this.question) return null;
+      return { name: text === 'Reserve' ? 'reserve' : 'stock', args: { sku: 'red' } };
     },
     answer(_, result) {
       return result.count + ' red bottles in stock.';
