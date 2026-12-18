@@ -1,10 +1,6 @@
 import { configure as serverlessExpress } from '@codegenie/serverless-express';
 import { NestFactory } from '@nestjs/core';
-import type {
-  APIGatewayProxyEvent,
-  APIGatewayProxyResult,
-  Context,
-} from 'aws-lambda';
+import type { APIGatewayProxyEvent, APIGatewayProxyResult, Context } from 'aws-lambda';
 import { applicationModule } from './app.module.js';
 
 async function bootstrap() {
@@ -21,12 +17,9 @@ async function bootstrap() {
 
 let server: ReturnType<typeof bootstrap> | undefined;
 
-export async function handler(
-  event: APIGatewayProxyEvent,
-  context: Context,
-): Promise<APIGatewayProxyResult> {
+export async function handler(event: APIGatewayProxyEvent, context: Context): Promise<APIGatewayProxyResult> {
   // Share initialization across warm invocations, but allow a failed bootstrap to retry.
-  server ??= bootstrap().catch((error) => {
+  server ??= bootstrap().catch(error => {
     server = undefined;
     throw error;
   });

@@ -14,7 +14,7 @@ function workers(steps, verdict = 'accept') {
       async run(model, body) {
         requests.push({ model, body });
         if (body.questions) {
-          const choice = (value) => ({ type: 'choice', choice: value, confidence: 1 });
+          const choice = value => ({ type: 'choice', choice: value, confidence: 1 });
           const answers = body.questions.difficulty
             ? { difficulty: choice('routine'), read: choice('other') }
             : { review: choice(Array.isArray(verdict) ? verdict.shift() : verdict) };
@@ -46,7 +46,12 @@ test('direct preset runs a declared read and resumes with its own history and ac
       },
     }),
   };
-  const assistant = createAgent({ model: provider, tools, models: { routine: 'small' }, budget: { limitTokens: 50000 } });
+  const assistant = createAgent({
+    model: provider,
+    tools,
+    models: { routine: 'small' },
+    budget: { limitTokens: 50000 },
+  });
   const thread = assistant.startThread();
   const first = await thread.run('How many red bottles?');
   assert.equal(first.text, '12 bottles');
@@ -67,8 +72,14 @@ test('direct review receives the current question once and retains identical his
   await thread.run(question);
   await thread.run(question);
   const reviews = requests.filter(({ body }) => body.questions?.review).map(({ body }) => body.state);
-  assert.deepEqual(reviews.map(state => state.question), [question, question, question]);
-  assert.deepEqual(reviews.map(state => state.messages.filter(m => m.content === question).length), [0, 1, 1]);
+  assert.deepEqual(
+    reviews.map(state => state.question),
+    [question, question, question],
+  );
+  assert.deepEqual(
+    reviews.map(state => state.messages.filter(m => m.content === question).length),
+    [0, 1, 1],
+  );
   assert.match(JSON.stringify(reviews.at(-1).messages), /count/);
 });
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
@@ -395,7 +406,7 @@ test('direct connection and limits are resolved once at registration', async () 
   const { provider } = workers([answer, answer]);
   let calls = 0;
   const factory = Object.assign(
-    (models) => {
+    models => {
       calls++;
       return provider(models);
     },
@@ -406,9 +417,9 @@ test('direct connection and limits are resolved once at registration', async () 
   assert.equal(calls, 0);
   const agent = createAgent({ model: factory });
   assert.equal(calls, 1);
-  const turns = await Promise.all(['a', 'b'].map((user) => agent.run('red', { scope: [user] })));
+  const turns = await Promise.all(['a', 'b'].map(user => agent.run('red', { scope: [user] })));
   assert.deepEqual(
-    turns.map((turn) => turn.text),
+    turns.map(turn => turn.text),
     ['12 bottles', '12 bottles'],
   );
   assert.equal(calls, 1);
@@ -436,7 +447,7 @@ test('direct async read validation is reused for execution and zero recent does 
         ...stock,
         kind: ToolKind.Read,
         inputSchema: z.object({
-          sku: z.string().refine(async (value) => {
+          sku: z.string().refine(async value => {
             checks++;
             return value === 'red';
           }),
@@ -462,13 +473,23 @@ test('one agent offers only enabled tools for each run and respects the manual l
     hidden: tool({ ...stock, kind: 'read', enabled: false, execute: () => 0 }),
   };
   const agent = createAgent({ model: provider, tools });
-  for (const [staff, allowedTools, expected] of [[false, undefined, false], [true, undefined, true], [true, [], false]]) {
+  for (const [staff, allowedTools, expected] of [
+    [false, undefined, false],
+    [true, undefined, true],
+    [true, [], false],
+  ]) {
     requests.length = 0;
     await agent.run('hello', { context: { staff }, ...(allowedTools && { allowedTools }) });
     const offered = requests.find(({ body }) => body.tools)?.body.tools;
     assert.ok(offered);
-    assert.equal(offered.some(t => t.name === 'stock'), expected);
-    assert.equal(offered.some(t => t.name === 'hidden'), false);
+    assert.equal(
+      offered.some(t => t.name === 'stock'),
+      expected,
+    );
+    assert.equal(
+      offered.some(t => t.name === 'hidden'),
+      false,
+    );
   }
 });
 
@@ -476,10 +497,13 @@ test('structured turns hide disabled reads and proposals before classification a
   const { createStructuredAgent } = await import('../dist/agent/response.js');
   let open = false;
   const { provider, requests } = workers([['private_draft', { sku: 'red' }], answer, answer]);
-  const agent = createStructuredAgent({ provider, tools: {
-    private_stock: tool({ ...stock, kind: 'read', enabled: () => open, execute: assert.fail }),
-    private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
-  } });
+  const agent = createStructuredAgent({
+    provider,
+    tools: {
+      private_stock: tool({ ...stock, kind: 'read', enabled: () => open, execute: assert.fail }),
+      private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
+    },
+  });
   const result = await agent.ask('hello');
   assert.doesNotMatch(JSON.stringify(requests), /private_stock|private_draft|Check stock/);
   assert.equal(result.reply.message, '12 bottles');

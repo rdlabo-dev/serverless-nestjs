@@ -51,7 +51,7 @@ export interface TokenStore {
 
 async function digest(secret: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 const issuePermission = 'tokens.issue';
@@ -106,7 +106,10 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       };
       if (!validRequest(input)) throw new TypeError('Invalid personal token');
       const access = await session(policy, input.principal).authorize();
-      if (!access || !scopeGrant({ current: access.permissions, scopes: access.permissions, requested: input.scopes }).canIssue)
+      if (
+        !access ||
+        !scopeGrant({ current: access.permissions, scopes: access.permissions, requested: input.scopes }).canIssue
+      )
         throw new TypeError('Invalid token permissions');
       if (!validSelection(policy.restrictions, access.context, restriction, input.scopes))
         throw new TypeError('Invalid token restriction');
@@ -114,7 +117,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
     },
     async list(principal: Principal) {
       const owner = snapshot(principal);
-      return (await storage.list(owner)).filter((t) => ownsToken(t, owner, resource));
+      return (await storage.list(owner)).filter(t => ownsToken(t, owner, resource));
     },
     async revoke(principal: Principal, id: string) {
       const owner = snapshot(principal);
@@ -146,11 +149,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       };
     },
     /** A separate, opt-in credential management operation. Never registered as a model tool. */
-    async delegate(
-      request: Request,
-      identity: Identity,
-      required: readonly string[] = [],
-    ): Promise<Response> {
+    async delegate(request: Request, identity: Identity, required: readonly string[] = []): Promise<Response> {
       const denied = () => new Response('Forbidden', { status: 403 });
       if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
       const { clientId, grantId, expiresAt, scopes } = identity;
@@ -169,7 +168,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const body = (await request.json().catch(() => null)) as Partial<TokenInput> | null;
       if (
         !body ||
-        Object.keys(body).some((k) => !['label', 'scopes', 'expiresAt', 'restriction'].includes(k)) ||
+        Object.keys(body).some(k => !['label', 'scopes', 'expiresAt', 'restriction'].includes(k)) ||
         (body.restriction !== undefined && !validId(body.restriction)) ||
         !validScopes(body.scopes) ||
         !validId(body.label) ||
@@ -190,8 +189,15 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const activeScopes = await options.activeScopes(parent);
       if (!validScopes(activeScopes)) return denied();
       const grant = scopeGrant({
-        current: access.permissions, scopes, requested: input.scopes,
-        delegation: { active: activeScopes, required, expiresAt: input.expiresAt, parentExpiresAt: expiresAt },
+        current: access.permissions,
+        scopes,
+        requested: input.scopes,
+        delegation: {
+          active: activeScopes,
+          required,
+          expiresAt: input.expiresAt,
+          parentExpiresAt: expiresAt,
+        },
       });
       if (!grant.canDelegate) return denied();
       const parentScopes = grant.permissions;

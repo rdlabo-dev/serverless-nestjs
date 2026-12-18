@@ -17,7 +17,12 @@ const linux = 'agent_inside-0.2.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17
 const linuxArm = 'agent_inside-0.2.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl';
 const mac = 'agent_inside-0.2.0-cp312-abi3-macosx_11_0_arm64.whl';
 const win = 'agent_inside-0.2.0-cp312-abi3-win_amd64.whl';
-const local = new Map([[linux, 'first'], [linuxArm, 'second'], [mac, 'third'], [win, 'fourth']]);
+const local = new Map([
+  [linux, 'first'],
+  [linuxArm, 'second'],
+  [mac, 'third'],
+  [win, 'fourth'],
+]);
 const uploaded = (filename, sha256) => ({ filename, digests: { sha256 } });
 
 test('resume only missing wheels after a partial upload', () => {
@@ -25,7 +30,12 @@ test('resume only missing wheels after a partial upload', () => {
   const urls = [uploaded(mac, 'third')];
   assert.deepEqual(pendingWheels('0.2.0', local, urls), [linux, linuxArm, win]);
   assert.deepEqual(
-    pendingWheels('0.2.0', local, [...urls, uploaded(linux, 'first'), uploaded(linuxArm, 'second'), uploaded(win, 'fourth')]),
+    pendingWheels('0.2.0', local, [
+      ...urls,
+      uploaded(linux, 'first'),
+      uploaded(linuxArm, 'second'),
+      uploaded(win, 'fourth'),
+    ]),
     [],
   );
 });
@@ -35,7 +45,7 @@ test('stop on wrong versions, missing platforms or conflicting registry files', 
   assert.throws(() => pendingWheels('0.2.0', new Map([[linux, 'first']]), []));
   assert.throws(() => pendingWheels('0.2.0', local, [uploaded(mac, 'changed')]));
   assert.throws(() => pendingWheels('0.2.0', local, [uploaded('other', 'first')]));
-  assert.throws(() => pendingWheels('0.2.0', local, [{...uploaded(mac, 'third'), yanked: true}]));
+  assert.throws(() => pendingWheels('0.2.0', local, [{ ...uploaded(mac, 'third'), yanked: true }]));
 });
 
 test('release pushes aligned versions and an annotated tag only from synchronized main', t => {
@@ -43,14 +53,29 @@ test('release pushes aligned versions and an annotated tag only from synchronize
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cwd = join(dir, 'checkout');
   const remote = join(dir, 'origin.git');
-  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_GLOBAL: join(dir, 'gitconfig'),
-    GIT_CONFIG_NOSYSTEM: '1', npm_config_offline: 'true' };
+  const env = {
+    ...process.env,
+    GIT_ALLOW_PROTOCOL: 'file',
+    GIT_CONFIG_GLOBAL: join(dir, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    npm_config_offline: 'true',
+  };
   const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim();
   const git = (...args) => run('git', ...args);
   const release = () => run(process.execPath, 'scripts/release.mjs', 'minor');
   const manifests = globSync('sdk/typescript/*/package.json');
-  for (const path of ['package.json', 'package-lock.json', 'scripts/version.mjs', 'scripts/release.mjs',
-    'README.md', 'docs/python/README.md', 'docs/python/mcp.md', 'sdk/python/README.md', 'sdk/python/pyproject.toml', ...manifests])
+  for (const path of [
+    'package.json',
+    'package-lock.json',
+    'scripts/version.mjs',
+    'scripts/release.mjs',
+    'README.md',
+    'docs/python/README.md',
+    'docs/python/mcp.md',
+    'sdk/python/README.md',
+    'sdk/python/pyproject.toml',
+    ...manifests,
+  ])
     cpSync(path, join(cwd, path));
   const [major, minor] = JSON.parse(readFileSync('package.json')).version.split('.');
   const version = major + '.' + (Number(minor) + 1) + '.0';
@@ -94,7 +119,10 @@ test('release pushes aligned versions and an annotated tag only from synchronize
     const guide = show(path);
     assert.ok(!guide.includes('./sdk/python['), path);
     for (const extra of extras)
-      assert.ok(guide.includes(`python -m pip install --only-binary=agent-inside 'agent-inside[${extra}]==${version}'`), path);
+      assert.ok(
+        guide.includes(`python -m pip install --only-binary=agent-inside 'agent-inside[${extra}]==${version}'`),
+        path,
+      );
     assert.ok(guide.includes('CPython ' + minimum + '+ on Linux'), path);
   }
   assert.equal(git('status', '--porcelain'), '');

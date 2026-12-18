@@ -5,47 +5,75 @@ import { z } from 'zod';
 
 // A personal session already has its own data. No selection or delegation.
 const notes = tool({
-  kind: ToolKind.Read, description: 'List my notes', inputSchema: z.strictObject({}),
+  kind: ToolKind.Read,
+  description: 'List my notes',
+  inputSchema: z.strictObject({}),
   outputSchema: z.array(z.string()),
-  async execute(_, { context }) { return context.notes; },
-});
-const personal = createToolCatalog({ notes: { tool: notes, permissions: ['read'] } }, {
-  visible: (_, session) => session.signedIn,
-  async authorize(_, input, session) {
-    if (!session.signedIn) throw new Error('Sign in');
+  async execute(_, { context }) {
+    return context.notes;
   },
 });
+const personal = createToolCatalog(
+  { notes: { tool: notes, permissions: ['read'] } },
+  {
+    visible: (_, session) => session.signedIn,
+    async authorize(_, input, session) {
+      if (!session.signedIn) throw new Error('Sign in');
+    },
+  },
+);
 console.log(await personal.read(notes, {}, { signedIn: true, notes: ['Remember the demo'] }));
 
 // This app can share projects. The host provides current membership and scopes.
 const expense = tool({
-  kind: ToolKind.Action, approval: 'not_required', description: 'Submit an expense for approval',
+  kind: ToolKind.Action,
+  approval: 'not_required',
+  description: 'Submit an expense for approval',
   inputSchema: z.strictObject({ project: z.string(), amount: z.int().positive() }),
   preview({ project, amount }) {
     return { revision: '1', summary: project, changes: { submitted: { after: amount } } };
   },
-  async execute(input, { context, idempotencyKey }) { context.expenses.set(idempotencyKey, input); },
-});
-const member = { permissions: ['member'], scopes: ['projects.read'] };
-const team = createToolCatalog({
-  projects: { ...member, tool: tool({
-    kind: ToolKind.Read, description: 'List shared projects', inputSchema: z.strictObject({}),
-    outputSchema: z.array(z.string()),
-    async execute(_, { context }) { return context.projects; },
-  }) },
-  submit: { preview: member, permissions: ['submit'], scopes: ['projects.read', 'expenses.submit'], tool: expense },
-}, {
-  grantedScopes: session => session.grants,
-  visible: (rule, session) => rule.permissions.every(key => session.permissions.includes(key)),
-  async authorize(rule, input, session) {
-    if (rule.name !== 'projects' &&
-        (!session.projects.includes(input.project) || input.amount > session.limit))
-      throw new Error('Expense outside policy');
+  async execute(input, { context, idempotencyKey }) {
+    context.expenses.set(idempotencyKey, input);
   },
 });
+const member = { permissions: ['member'], scopes: ['projects.read'] };
+const team = createToolCatalog(
+  {
+    projects: {
+      ...member,
+      tool: tool({
+        kind: ToolKind.Read,
+        description: 'List shared projects',
+        inputSchema: z.strictObject({}),
+        outputSchema: z.array(z.string()),
+        async execute(_, { context }) {
+          return context.projects;
+        },
+      }),
+    },
+    submit: {
+      preview: member,
+      permissions: ['submit'],
+      scopes: ['projects.read', 'expenses.submit'],
+      tool: expense,
+    },
+  },
+  {
+    grantedScopes: session => session.grants,
+    visible: (rule, session) => rule.permissions.every(key => session.permissions.includes(key)),
+    async authorize(rule, input, session) {
+      if (rule.name !== 'projects' && (!session.projects.includes(input.project) || input.amount > session.limit))
+        throw new Error('Expense outside policy');
+    },
+  },
+);
 const session = {
-  projects: ['design'], permissions: ['member', 'submit'], grants: ['projects.read'],
-  limit: 50, expenses: new Map(),
+  projects: ['design'],
+  permissions: ['member', 'submit'],
+  grants: ['projects.read'],
+  limit: 50,
+  expenses: new Map(),
 };
 const input = { project: 'design', amount: 35 };
 assert.deepEqual(team.access(session).allowedTools, ['projects', 'preview_submit']);

@@ -1,8 +1,22 @@
-import { modelHistory, type StructuredResult, type StructuredTurn, type StructuredThreadError } from '@agent-inside/core/structured';
+import {
+  modelHistory,
+  type StructuredResult,
+  type StructuredTurn,
+  type StructuredThreadError,
+} from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import {
-  createAgent, tool, ToolKind, scopeGrant, readAgentRequest, immediateReply, agentError, errorMessage,
-  AgentErrorCode, type ImmediateReply, type Usage,
+  createAgent,
+  tool,
+  ToolKind,
+  scopeGrant,
+  readAgentRequest,
+  immediateReply,
+  agentError,
+  errorMessage,
+  AgentErrorCode,
+  type ImmediateReply,
+  type Usage,
 } from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
 
@@ -47,7 +61,9 @@ const schema = {
   },
 };
 
-const inputSchema: { '~standard': typeof schema['~standard'] & { types?: { input: Stock; output: Stock } } } = schema;
+const inputSchema: {
+  '~standard': (typeof schema)['~standard'] & { types?: { input: Stock; output: Stock } };
+} = schema;
 let reads = 0;
 const stock = tool({
   kind: ToolKind.Read,
@@ -64,14 +80,17 @@ const provider = defineProvider({
   capabilities: { local: { tools: true, maxOutputTokens: true } },
   async decide({ questions }) {
     const pick = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
-    return { tokens: 1, answers: questions.difficulty
-      ? { difficulty: pick('routine'), read: pick('other') }
-      : { review: pick('accept') } };
+    return {
+      tokens: 1,
+      answers: questions.difficulty ? { difficulty: pick('routine'), read: pick('other') } : { review: pick('accept') },
+    };
   },
   async generate() {
-    const call = !listed ? { name: 'groups', args: {} }
-      : reads ? { name: 'answer_question', args: { message: '12 bottles' } }
-      : { name: 'stock', args: { sku: 'red' } };
+    const call = !listed
+      ? { name: 'groups', args: {} }
+      : reads
+        ? { name: 'answer_question', args: { message: '12 bottles' } }
+        : { name: 'stock', args: { sku: 'red' } };
     return { tokens: 2, status: 'calls', calls: [call] };
   },
 });
@@ -105,7 +124,7 @@ const streamed: StreamedRun = agent.runStreamed('red');
 for await (const event of streamed.events) {
   const progress: RunEvent = event;
   if (progress.type === 'run.completed') {
-    if (progress.result !== await streamed.result) throw Error('Mismatched run result');
+    if (progress.result !== (await streamed.result)) throw Error('Mismatched run result');
     summarizeRun(progress.result);
   }
 }
@@ -117,4 +136,4 @@ function report(turn: StructuredResult<object> | StructuredTurn<object> | typeof
 }
 if (!report(result).entries.length) throw Error('Missing usage records');
 type ErrorUsage = NonNullable<StructuredThreadError['usage']>;
-const errorUsage: ErrorUsage = result.usage;
+result.usage satisfies ErrorUsage;

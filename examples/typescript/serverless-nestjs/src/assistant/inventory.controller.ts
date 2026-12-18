@@ -36,7 +36,11 @@ export class InventoryController {
   ) {
     const context = authenticate('CHAT', bearer);
     if (typeof sku !== 'string' || !sku.trim() || sku.length > 40) throw new BadRequestException();
-    const turn = await this.inside.agent.run(sku, { context, scope: [context.shop], allowedTools: ['stock'] });
+    const turn = await this.inside.agent.run(sku, {
+      context,
+      scope: [context.shop],
+      allowedTools: ['stock'],
+    });
     await send(turn.toResponse(), res);
   }
 

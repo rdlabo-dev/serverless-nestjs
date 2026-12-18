@@ -16,7 +16,7 @@ export async function workerAction(request, tools, pending, journal, signal, ste
     signal.throwIfAborted();
     return allowed === true;
   };
-  if (!await authorize()) return denied();
+  if (!(await authorize())) return denied();
   if (request.reconcile) {
     const reconcile = reconcilers.get(tool);
     if (!reconcile) return conflict();
@@ -27,19 +27,24 @@ export async function workerAction(request, tools, pending, journal, signal, ste
   // Restored calls have no JS parser cache. Never approve a different value
   // if a schema transform or default has changed since the pause.
   const call = pending ? pending.lookup(source)?.call : dispatchCall(structuredClone(source), 'agent');
-  if (!call || (!pending && !await tool.validate(call)) || signature(call) !== signature(source)) return conflict();
+  if (!call || (!pending && !(await tool.validate(call))) || signature(call) !== signature(source)) return conflict();
   const revoked = Error('forbidden');
   toolOutcomes.set(call, {
     end() {},
     requireApproval: true,
-    async reauthorize() { if (!await authorize()) throw revoked; },
+    async reauthorize() {
+      if (!(await authorize())) throw revoked;
+    },
   });
-  let next, started = false;
+  let next,
+    started = false;
   let result;
   try {
     result = await tool.execute(call, {
       abortSignal: signal,
-      [actionStart]() { started = true; },
+      [actionStart]() {
+        started = true;
+      },
       async [consumeApproval](name, args, preview) {
         if (signature({ name, args }) !== signature(source)) return;
         next = step(preview);
@@ -48,7 +53,7 @@ export async function workerAction(request, tools, pending, journal, signal, ste
         signal.throwIfAborted();
         next = step(approval ?? false);
         if (!next.claim) return;
-        if (!await authorize()) throw revoked;
+        if (!(await authorize())) throw revoked;
         const receipt = await journal.claim(structuredClone(next.claim));
         signal.throwIfAborted();
         next = step(receipt ?? false);

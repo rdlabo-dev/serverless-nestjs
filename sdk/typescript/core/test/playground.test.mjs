@@ -38,7 +38,11 @@ test('live playground connections need explicit credentials', () => {
 });
 
 test('shared mode rejects ambiguous paid and offline options before connecting', () => {
-  for (const flags of [['--shared', '--vercel', 'shortage'], ['--vercel', '--openrouter'], ['--shared', '--typo']]) {
+  for (const flags of [
+    ['--shared', '--vercel', 'shortage'],
+    ['--vercel', '--openrouter'],
+    ['--shared', '--typo'],
+  ]) {
     const cli = run(flags);
     assert.notEqual(cli.status, 0);
     assert.match(cli.stderr, /Use .*offline/);

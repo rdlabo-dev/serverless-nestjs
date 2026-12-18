@@ -9,17 +9,20 @@ for (const maxSteps of [5, 2]) {
   test(`rejected warehouse lookups leave a reviewed limitation within ${maxSteps} steps`, async () => {
     const reviewed = [];
     const text = '現在の店頭在庫は確認できません。';
-    const model = aiSdk(replay({
-      next({ tools }) {
-        return tools?.some(t => t.name === 'central') ? { name: 'central', args: { name: '月丘' } } : { text };
-      },
-      review(proposal) {
-        reviewed.push(proposal.calls?.[0]?.name ?? 'answer');
-        return proposal.calls ? 'lookup' : 'accept';
-      },
-    }));
+    const model = aiSdk(
+      replay({
+        next({ tools }) {
+          return tools?.some(t => t.name === 'central') ? { name: 'central', args: { name: '月丘' } } : { text };
+        },
+        review(proposal) {
+          reviewed.push(proposal.calls?.[0]?.name ?? 'answer');
+          return proposal.calls ? 'lookup' : 'accept';
+        },
+      }),
+    );
     const central = tool({
-      kind: 'read', description: 'Warehouse stock only',
+      kind: 'read',
+      description: 'Warehouse stock only',
       inputSchema: z.strictObject({ name: z.string() }),
       execute: () => assert.fail('Rejected lookup executed'),
     });
@@ -32,18 +35,22 @@ for (const maxSteps of [5, 2]) {
 test('a missed lookup cannot consume the last chance to explain the limitation', async () => {
   const offers = [];
   const text = '現在の店頭在庫は確認できません。';
-  const model = aiSdk(replay({
-    next({ tools }) {
-      offers.push(!!tools?.length);
-      return { text: tools?.length ? '17本' : text };
-    },
-    review(proposal) {
-      return proposal.answer === text ? 'accept' : 'lookup';
-    },
-  }));
+  const model = aiSdk(
+    replay({
+      next({ tools }) {
+        offers.push(!!tools?.length);
+        return { text: tools?.length ? '17本' : text };
+      },
+      review(proposal) {
+        return proposal.answer === text ? 'accept' : 'lookup';
+      },
+    }),
+  );
   const central = tool({
-    kind: 'read', description: 'Warehouse stock only',
-    inputSchema: z.strictObject({}), execute: () => assert.fail(),
+    kind: 'read',
+    description: 'Warehouse stock only',
+    inputSchema: z.strictObject({}),
+    execute: () => assert.fail(),
   });
   const result = await createAgent({ model, tools: { central }, limits: { maxSteps: 3 } }).run('店頭在庫は？');
   assert.deepEqual(offers, [true, true, false]);

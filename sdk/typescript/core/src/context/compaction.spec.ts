@@ -53,7 +53,7 @@ it('counts UTF-8 and JSON escaping only outside the protected tail', () => {
   ).toBeUndefined();
 });
 
-it.each([0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects invalid thresholds (%s)', (value) => {
+it.each([0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects invalid thresholds (%s)', value => {
   for (const key of ['turns', 'bytes'])
     expect(() => planCompaction([], undefined, { compaction: { [key]: value } })).toThrow('compaction.' + key);
 });
@@ -68,7 +68,10 @@ it('sizes a short handoff against the actual escaped history before generation',
   const previous = { through: '1', summary: 'Earlier "question"', constraints: ['Keep ¥ prices'] };
   const memory = {
     checkpoint: previous,
-    batch: { through: '3', turns: [JSON.stringify({ user: '4名の見積りは？', assistant: '合計19,500円です。' })] },
+    batch: {
+      through: '3',
+      turns: [JSON.stringify({ user: '4名の見積りは？', assistant: '合計19,500円です。' })],
+    },
     pending: [{ text: 'not part of this batch'.repeat(30) }],
   };
   const { beforeBytes, afterBytes } = measureHandoff(memory, { ...previous, through: '3', summary: '' });
@@ -76,7 +79,7 @@ it('sizes a short handoff against the actual escaped history before generation',
   const driver = decisions('next', {
     jev: async () => ({ answers: { review: { type: 'choice', choice: 'accept' } }, tokens: 1 }),
   });
-  const result = await driver.checkpoint(memory, undefined, async (system) => {
+  const result = await driver.checkpoint(memory, undefined, async system => {
     expect(system).toContain(available + ' UTF-8 bytes');
     return '4名見積り19,500円';
   });

@@ -2,7 +2,14 @@ import type { ActionPolicy } from './preview.js';
 import { checkNoPermissions } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
-import { type ActionContext, type ActionProjection, type ToolContext, defineAction, defineProposal, defineRead } from './terminal.js';
+import {
+  type ActionContext,
+  type ActionProjection,
+  type ToolContext,
+  defineAction,
+  defineProposal,
+  defineRead,
+} from './terminal.js';
 
 import { actionInput } from './preview.js';
 
@@ -17,9 +24,27 @@ Object.freeze(ToolKind);
 
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown, Value = T> =
-  | { kind: typeof ToolKind.Read; execute: Handle<S, T, C>; approval?: never; preview?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
-  | { kind: typeof ToolKind.Proposal; execute?: never; approval?: never; preview?: never; approve?: never; reconcile?: never; toModelOutput?: never; reply?: never }
-  | ActionPolicy<ArgumentsOf<S>, C> & {
+  | {
+      kind: typeof ToolKind.Read;
+      execute: Handle<S, T, C>;
+      approval?: never;
+      preview?: never;
+      approve?: never;
+      reconcile?: never;
+      toModelOutput?: never;
+      reply?: never;
+    }
+  | {
+      kind: typeof ToolKind.Proposal;
+      execute?: never;
+      approval?: never;
+      preview?: never;
+      approve?: never;
+      reconcile?: never;
+      toModelOutput?: never;
+      reply?: never;
+    }
+  | (ActionPolicy<ArgumentsOf<S>, C> & {
       kind: typeof ToolKind.Action;
       approve?: never;
       execute: (args: ArgumentsOf<S>, options: ActionContext<C>) => T | Promise<T>;
@@ -27,17 +52,15 @@ export type Operation<S extends ToolInput, T, C = unknown, Value = T> =
       /** Public chat receipt after successful execution. */
       reply?: (result: Value) => string;
       toModelOutput?: ActionProjection<Value>;
-    };
+    });
 
 // Never silently discard policies when an SDK tool is spread into a catalog.
 function checkToolOptions(options: object) {
   checkNoPermissions(options);
   if ('outputSchema' in options) throw new TypeError('Use a portable tool for outputSchema');
   if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
-  if ('needsApproval' in options)
-    throw new TypeError('Use kind "action" with approval for application writes');
-  if ('constraints' in options)
-    throw new TypeError('Use structured reply controls for constraints');
+  if ('needsApproval' in options) throw new TypeError('Use kind "action" with approval for application writes');
+  if ('constraints' in options) throw new TypeError('Use structured reply controls for constraints');
 }
 
 // Only reads may be selected directly by the classifier. Proposals never
@@ -79,5 +102,12 @@ export function bindOperation<S extends ToolInput, Name extends string, Result>(
   }
   if (options.kind !== ToolKind.Read || 'approve' in options)
     throw new TypeError('Use kind "action" for a tool that requires approval');
-  return defineRead(name, description, inputSchema, options.execute, io, options[previewRead] ? actionInput : undefined);
+  return defineRead(
+    name,
+    description,
+    inputSchema,
+    options.execute,
+    io,
+    options[previewRead] ? actionInput : undefined,
+  );
 }

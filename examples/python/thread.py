@@ -1,8 +1,9 @@
 """Resume a read after reopening SQLite. One process, no network or credentials."""
+
 import asyncio
-from contextlib import asynccontextmanager, closing
 import json
 import sqlite3
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 

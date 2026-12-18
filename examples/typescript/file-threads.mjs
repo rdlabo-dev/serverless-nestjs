@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 export async function fileThreads(directory) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const pathFor = (key) => join(directory, createHash('sha256').update(key).digest('hex') + '.json');
+  const pathFor = key => join(directory, createHash('sha256').update(key).digest('hex') + '.json');
   return {
     async load(key) {
       try {

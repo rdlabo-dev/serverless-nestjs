@@ -141,17 +141,25 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
   let reply!: Reply;
 
   function output(call: ToolCall, result?: unknown, error?: string) {
-    items.push({ kind: 'output', name: call.name, ...(call.id !== undefined && { callId: call.id }),
-      ...(result !== undefined ? { result } : { error }) });
+    items.push({
+      kind: 'output',
+      name: call.name,
+      ...(call.id !== undefined && { callId: call.id }),
+      ...(result !== undefined ? { result } : { error }),
+    });
   }
   function record(index: number, fallback: 'skipped' | 'rejected') {
     const call = calls[index];
     items.push({ kind: 'call', ...call, step });
     switch (host.verdict(index)) {
-      case Verdict.Provider: return output(call, call.result, call.error || 'provider_executed');
-      case Verdict.Invalid: return output(call, undefined, 'invalid');
-      case Verdict.NotOffered: return output(call, undefined, 'not_offered');
-      default: return output(call, undefined, fallback);
+      case Verdict.Provider:
+        return output(call, call.result, call.error || 'provider_executed');
+      case Verdict.Invalid:
+        return output(call, undefined, 'invalid');
+      case Verdict.NotOffered:
+        return output(call, undefined, 'not_offered');
+      default:
+        return output(call, undefined, fallback);
     }
   }
   function rest(from = 0, fallback: 'skipped' | 'rejected' = 'skipped') {
@@ -160,24 +168,44 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
 
   async function validate() {
     const ambiguous = invalidCallIds(calls.map(c => c.id));
-    const reads = calls.length > 1 && calls.every(call => {
-      const tool = offered(call);
-      return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
-    });
-    host.begin(calls.length, calls.filter(c => c.providerExecuted !== true).length,
-      options.maxParallelReads ?? 1, reads, options.dispatch === 'each');
-    await Promise.all(calls.map(async (call, i) => {
-      const tool = offered(call);
-      if (!host.check(i, call.id !== undefined && ambiguous.has(call.id), call.providerExecuted === true,
-        call.invalid === true, !!tool)) return;
-      try {
-        const valid = (await tool!.validate?.(call)) !== false;
-        const key = valid && (host.parallel() || (host.evidence() && tool && (lookup in tool || isRead(tool)))) ? id(signature(call)) : 0;
-        host.checked(i, valid, key);
-      } catch (error) {
-        if (!canceled()) throw error;
-      }
-    }));
+    const reads =
+      calls.length > 1 &&
+      calls.every(call => {
+        const tool = offered(call);
+        return tool && !tool.terminal && (lookup in tool || isRead(tool)) && !call.providerExecuted;
+      });
+    host.begin(
+      calls.length,
+      calls.filter(c => c.providerExecuted !== true).length,
+      options.maxParallelReads ?? 1,
+      reads,
+      options.dispatch === 'each',
+    );
+    await Promise.all(
+      calls.map(async (call, i) => {
+        const tool = offered(call);
+        if (
+          !host.check(
+            i,
+            call.id !== undefined && ambiguous.has(call.id),
+            call.providerExecuted === true,
+            call.invalid === true,
+            !!tool,
+          )
+        )
+          return;
+        try {
+          const valid = (await tool!.validate?.(call)) !== false;
+          const key =
+            valid && (host.parallel() || (host.evidence() && tool && (lookup in tool || isRead(tool))))
+              ? id(signature(call))
+              : 0;
+          host.checked(i, valid, key);
+        } catch (error) {
+          if (!canceled()) throw error;
+        }
+      }),
+    );
     // Batch restrictions may skip validation. Inspect only the rejected inputs,
     // without running application validators or transforms on discarded calls.
     const discarded = discardedCalls.get(result);
@@ -208,8 +236,13 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         options.usage(result.tokens);
         calls = result.status === 'calls' ? result.calls : [];
         answer = result.status === 'answer' ? result.answer : undefined;
-        command = host.sampled(result.status === 'unavailable', result.status === 'answer', canceled(), stale(),
-          calls.some(call => call.providerExecuted && query.tools.some(t => t.terminal && t.name === call.name)));
+        command = host.sampled(
+          result.status === 'unavailable',
+          result.status === 'answer',
+          canceled(),
+          stale(),
+          calls.some(call => call.providerExecuted && query.tools.some(t => t.terminal && t.name === call.name)),
+        );
         break;
       }
       case Command.RecordAnswer:
@@ -243,8 +276,12 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         const undeclaredOperation = await validate();
         command = host.validated(canceled(), stale(), !!options.review, undeclaredOperation);
         if (!canceled() && !stale()) {
-          const reasons = { [Reason.None]: undefined, [Reason.Multiple]: 'multiple_calls',
-            [Reason.Unavailable]: 'unavailable', [Reason.Invalid]: 'invalid_arguments' } as const;
+          const reasons = {
+            [Reason.None]: undefined,
+            [Reason.Multiple]: 'multiple_calls',
+            [Reason.Unavailable]: 'unavailable',
+            [Reason.Invalid]: 'invalid_arguments',
+          } as const;
           const reason = (result.status === 'calls' && result.rejection) || reasons[host.reason()];
           if (reason) options.onRejected?.(reason);
         }
@@ -252,8 +289,10 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       case Command.Review:
       case Command.ReviewOne: {
-        const group = command === Command.ReviewOne ? [calls[host.cursor()]] :
-          calls.filter((_, i) => host.verdict(i) === Verdict.Execute);
+        const group =
+          command === Command.ReviewOne
+            ? [calls[host.cursor()]]
+            : calls.filter((_, i) => host.verdict(i) === Verdict.Execute);
         let accepted = false;
         try {
           if (!canceled() && !stale()) accepted = await options.review!({ calls: group }, query);
@@ -323,7 +362,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
             reply = await options.answer(answer);
           } else {
             const tool = executedTool;
-            reply = tool.finalize ? await tool.finalize(value, resolved()) : value as Reply;
+            reply = tool.finalize ? await tool.finalize(value, resolved()) : (value as Reply);
           }
         } catch (error) {
           if (canceled()) return aborted();
@@ -331,11 +370,16 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         }
         command = host.finished(canceled());
         break;
-      case Command.Done: return reply;
-      case Command.Aborted: return aborted();
-      case Command.Exhausted: return options.exhausted();
-      case Command.Unavailable: return options.unavailable();
-      default: throw new Error('Invalid turn command');
+      case Command.Done:
+        return reply;
+      case Command.Aborted:
+        return aborted();
+      case Command.Exhausted:
+        return options.exhausted();
+      case Command.Unavailable:
+        return options.unavailable();
+      default:
+        throw new Error('Invalid turn command');
     }
   }
 }

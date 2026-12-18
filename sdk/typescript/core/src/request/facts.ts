@@ -4,7 +4,7 @@ export function routingFacts<F extends object>(
   facts?: F,
   selectedRecord?: string,
 ) {
-  const hints = reads.flatMap((read) => (read.lookup?.facts ? [read.lookup.facts] : []));
+  const hints = reads.flatMap(read => (read.lookup?.facts ? [read.lookup.facts] : []));
   if (selectedRecord) hints.push({ selectedRecord });
   if (!hints.length) return facts;
   const keys = new Set<string>();
@@ -14,6 +14,6 @@ export function routingFacts<F extends object>(
       keys.add(key);
     }
   }
-  const combined: Record<string, unknown> = Object.fromEntries(hints.flatMap((h) => Object.entries(h)));
+  const combined: Record<string, unknown> = Object.fromEntries(hints.flatMap(h => Object.entries(h)));
   return Object.assign(combined, facts);
 }

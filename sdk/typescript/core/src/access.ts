@@ -26,7 +26,10 @@ export function scopeGrant(input: {
     permissions: input.current.filter(name => core.permits(id(name))),
     allowsRequested: Boolean(core.allows_requested()),
     canIssue: Boolean(core.can_issue(issue)),
-    canDelegate: !!parent && Number.isSafeInteger(parent.expiresAt) && Number.isSafeInteger(parent.parentExpiresAt) &&
+    canDelegate:
+      !!parent &&
+      Number.isSafeInteger(parent.expiresAt) &&
+      Number.isSafeInteger(parent.parentExpiresAt) &&
       Boolean(core.can_delegate(issue, Date.now(), parent.expiresAt, parent.parentExpiresAt)),
   };
 }

@@ -16,7 +16,7 @@ for (const [suite, group] of Object.entries({ reservation, screen, outcome, cata
   for (const [index, id] of group.scenarios.entries()) {
     for (const channel of index % 2 ? channels.toReversed() : channels) {
       const key = { suite, id, channel };
-      const session = adapter && await adapter.connect(key);
+      const session = adapter && (await adapter.connect(key));
       try {
         const live = session?.connection;
         if (adapter && !(channel === 'workers' ? live?.model : live?.provider))

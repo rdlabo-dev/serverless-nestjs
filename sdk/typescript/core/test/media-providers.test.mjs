@@ -17,7 +17,11 @@ globalThis.fetch = () => assert.fail('Unmocked fetch');
 const jpeg =
   '/9j/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAJgABAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAAPwA//9k=';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-const image = (mediaType, data) => ({ type: 'image', mediaType, data: Uint8Array.from(Buffer.from(data, 'base64')) });
+const image = (mediaType, data) => ({
+  type: 'image',
+  mediaType,
+  data: Uint8Array.from(Buffer.from(data, 'base64')),
+});
 const first = image('image/jpeg', jpeg);
 const second = image('image/png', png);
 // One silent 16-bit PCM sample at 8 kHz.
@@ -54,7 +58,12 @@ function responses(text) {
     usage,
     output: [
       text
-        ? { type: 'message', role: 'assistant', id: 'msg_1', content: [{ type: 'output_text', text, annotations: [] }] }
+        ? {
+            type: 'message',
+            role: 'assistant',
+            id: 'msg_1',
+            content: [{ type: 'output_text', text, annotations: [] }],
+          }
         : { type: 'function_call', id: 'fc_1', call_id: 'call_1', ...call },
     ],
   };
@@ -78,16 +87,16 @@ function google(text) {
   };
 }
 const cases = [
-  ['OpenAI Chat', (o) => createOpenAI(o).chat('gpt-4o'), chat],
-  ['OpenAI Responses', (o) => createOpenAI(o).responses('gpt-4o'), responses],
-  ['Gemini', (o) => createGoogleGenerativeAI(o)('gemini-2.5-flash'), google],
-  ['Vertex Express', (o) => createVertex(o)('gemini-2.5-flash'), google],
-  ['Anthropic', (o) => createAnthropic(o)('claude-sonnet-4-5'), anthropic],
-  ['OpenRouter', (o) => createOpenRouter(o).chat('openai/gpt-4o'), chat],
+  ['OpenAI Chat', o => createOpenAI(o).chat('gpt-4o'), chat],
+  ['OpenAI Responses', o => createOpenAI(o).responses('gpt-4o'), responses],
+  ['Gemini', o => createGoogleGenerativeAI(o)('gemini-2.5-flash'), google],
+  ['Vertex Express', o => createVertex(o)('gemini-2.5-flash'), google],
+  ['Anthropic', o => createAnthropic(o)('claude-sonnet-4-5'), anthropic],
+  ['OpenRouter', o => createOpenRouter(o).chat('openai/gpt-4o'), chat],
 ];
 function parts(body, protocol) {
-  const user = (body.messages ?? body.contents ?? body.input).find((m) => m.role === 'user');
-  return (user.content ?? user.parts).map((p) => {
+  const user = (body.messages ?? body.contents ?? body.input).find(m => m.role === 'user');
+  return (user.content ?? user.parts).map(p => {
     if (p.text !== undefined) return p.text;
     if (protocol === google) return [p.inlineData.mimeType, p.inlineData.data];
     if (p.type === 'input_audio') return ['audio/' + p.input_audio.format, p.input_audio.data];
@@ -167,7 +176,7 @@ for (const [name, build, protocol] of cases) {
       assert.equal(requests.length, 2);
       assert.match(JSON.stringify(requests[0].tools), /"sku"/);
       assert.doesNotMatch(JSON.stringify(requests), /order-123|private-version|Confirm reservation|idempotencyKey/);
-      const expected = content.map((p) => p.text ?? [p.mediaType, Buffer.from(p.data).toString('base64')]);
+      const expected = content.map(p => p.text ?? [p.mediaType, Buffer.from(p.data).toString('base64')]);
       for (const [i, body] of requests.entries()) {
         const sent = parts(body, protocol);
         if (i === 1) {

@@ -4,7 +4,7 @@ import { Observation } from './observation.js';
 
 it('recovers the last matching read by nested object content while preserving array order', async () => {
   const args = { sku: 'red', filter: { a: 1, b: [1, 2] } };
-  const facts = [12, 10].map((result) => ({ name: 'stock', args, result }));
+  const facts = [12, 10].map(result => ({ name: 'stock', args, result }));
   const journal = new Journal(
     { version: '1', ttlMs: 5000, reads: new Set(['stock']), writes: new Set() },
     { version: '1', runId: 'id', message: 'stock', expiresAt: Date.now() + 5000, totalTokens: 0, facts },

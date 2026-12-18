@@ -6,7 +6,7 @@ const stock = new Map([
   ['blue', 8],
 ]);
 
-export const inventory = { count: (sku) => stock.get(sku) ?? 0 };
+export const inventory = { count: sku => stock.get(sku) ?? 0 };
 
 export const lookup = {
   kind: ToolKind.Read,
@@ -21,5 +21,8 @@ export const lookup = {
 
 // Standalone examples use the public fixture. Protected tools require a request context.
 export const tools = {
-  stock: tool({ ...lookup, execute: (args, options) => lookup.execute(args, { ...options, context: { inventory } }) }),
+  stock: tool({
+    ...lookup,
+    execute: (args, options) => lookup.execute(args, { ...options, context: { inventory } }),
+  }),
 };

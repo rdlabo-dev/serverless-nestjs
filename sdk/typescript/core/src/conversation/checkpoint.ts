@@ -28,9 +28,9 @@ export function checkpointPolicy(
   version: string,
   ttlMs: number,
 ) {
-  const reads = new Set(catalog.filter(isRead).map((t) => t.name));
-  const writes = new Set(catalog.filter((t) => resumable.has(t)).map((t) => t.name));
-  if (names.some((n) => !reads.has(n) && !writes.has(n)))
+  const reads = new Set(catalog.filter(isRead).map(t => t.name));
+  const writes = new Set(catalog.filter(t => resumable.has(t)).map(t => t.name));
+  if (names.some(n => !reads.has(n) && !writes.has(n)))
     throw new TypeError('Checkpoints require portable reads and actions');
   return { reads, writes, version, ttlMs };
 }
@@ -103,7 +103,7 @@ export class Journal {
       },
     );
     const base = state ?? snapshot({ messages: [] }, 6);
-    return new Journal(policy, row, async (execution) => {
+    return new Journal(policy, row, async execution => {
       await store.save(key, { ...base, execution: structuredClone(execution) });
       saved();
     });
@@ -163,7 +163,7 @@ export class Journal {
         present.add(signature(call));
     }
     const restored = facts
-      .filter((fact) => !present.has(signature(fact)))
+      .filter(fact => !present.has(signature(fact)))
       .flatMap<Item>(({ name, args, result }, i) => {
         const id = 'restored_' + i;
         return [

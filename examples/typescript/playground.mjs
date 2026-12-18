@@ -28,8 +28,11 @@ const shared = args.includes('--shared');
 const modes = args.filter(arg => arg === '--openrouter' || arg === '--vercel');
 const [mode] = modes;
 const positional = args.filter(arg => !arg.startsWith('--'));
-if (modes.length > 1 || positional.length > (shared && !mode ? 1 : 0) ||
-    args.length !== Number(shared) + modes.length + positional.length)
+if (
+  modes.length > 1 ||
+  positional.length > (shared && !mode ? 1 : 0) ||
+  args.length !== Number(shared) + modes.length + positional.length
+)
   throw new Error('Use [--shared [read]] offline or [--shared] --openrouter|--vercel for paid requests');
 
 const staff = shared ? await import('./support/staff.mjs') : undefined;
@@ -37,8 +40,13 @@ const name = positional[0] ?? 'stock';
 const provider = staff && !mode ? staff.offlineRead(name).provider : await connect(mode);
 const agent = staff
   ? createAgent({ model: aiSdk(provider), tools: staff.tools, auth: staff.auth, onEvent: printEvent })
-  : createAgent({ model: aiSdk(provider), tools, onEvent: printEvent, instructions: 'Use stock for inventory questions.' });
-const start = () => staff ? agent.startThread({ principal: staff.principal }) : agent.startThread();
+  : createAgent({
+      model: aiSdk(provider),
+      tools,
+      onEvent: printEvent,
+      instructions: 'Use stock for inventory questions.',
+    });
+const start = () => (staff ? agent.startThread({ principal: staff.principal }) : agent.startThread());
 let thread = start();
 if (staff) console.log('Shared reads', mode ? Object.keys(staff.tools).join(', ') : name);
 console.log(

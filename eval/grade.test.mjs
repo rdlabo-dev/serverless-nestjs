@@ -20,7 +20,7 @@ test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessa
 });
 
 test('no lookup earns credit only for a valid clarification', () => {
-  const task = tasks.find((t) => t.expected.ask === 'date');
+  const task = tasks.find(t => t.expected.ask === 'date');
   for (const reply of ['', 'null', '{}', '[]', '{"active":3}', '{"ask":"week"}']) {
     assert.equal(grade(task, reply, []).correctTools, false, reply);
   }
@@ -40,8 +40,10 @@ test('strict failures distinguish extra reads, unsupported guesses and wrong ans
     [[read], 4, true, true, 0],
   ]) {
     const result = grade(tasks[0], JSON.stringify({ active: answer }), calls);
-    assert.deepEqual([result.success, result.mismatch, result.unsupported, result.extraCalls],
-      [false, mismatch, unsupported, extra]);
+    assert.deepEqual(
+      [result.success, result.mismatch, result.unsupported, result.extraCalls],
+      [false, mismatch, unsupported, extra],
+    );
   }
 });
 
@@ -60,13 +62,16 @@ for (const [id, answer, verdicts, success] of [
     });
     const calls = [];
     const agent = createAgent({
-      model: aiSdk(provider), tools: fixture(task, calls), limits: { maxSteps: 3 },
+      model: aiSdk(provider),
+      tools: fixture(task, calls),
+      limits: { maxSteps: 3 },
       instructions,
     });
     const turn = await agent.run(task.context + '\n' + task.question);
     assert.equal(attempts, verdicts.length);
     assert.equal(reviews, verdicts.length);
-    if (verdicts.at(-1) === 'accept') assert.equal(turn.text, JSON.stringify({ ask: attempts === 1 ? answer : 'week' }));
+    if (verdicts.at(-1) === 'accept')
+      assert.equal(turn.text, JSON.stringify({ ask: attempts === 1 ? answer : 'week' }));
     else assert.equal(turn.finishReason, 'max_steps');
     assert.deepEqual(calls, []);
     assert.equal(grade(task, turn.text, calls).success, success);
@@ -75,7 +80,10 @@ for (const [id, answer, verdicts, success] of [
 
 test('review comparisons stop on a verdict the runtime cannot use', async () => {
   const review = { type: 'choice', choice: 'accept', confidence: 2 };
-  await assert.rejects(compareReviews(async () => ({ answers: { review } })), /Invalid review/);
+  await assert.rejects(
+    compareReviews(async () => ({ answers: { review } })),
+    /Invalid review/,
+  );
 });
 
 for (const channel of ['sdk', 'workers']) {
@@ -83,21 +91,29 @@ for (const channel of ['sdk', 'workers']) {
   test(channel + ' reviews a read with the meaning of its supplied arguments', async () => {
     const reviews = [];
     const calls = [];
-    const provider = replay({
-      next: () => calls.length ? { text: JSON.stringify({ active: calls[0].value }) }
-        : { name: 'active', args: { day: 0, index: 0, ids: [3] } },
-      review(proposal, input) {
-        reviews.push(structuredClone(input.state.parameters));
-        return !proposal.calls || input.state.parameters?.day === 'Zero means today.' ? 'accept' : 'arguments';
+    const provider = replay(
+      {
+        next: () =>
+          calls.length
+            ? { text: JSON.stringify({ active: calls[0].value }) }
+            : { name: 'active', args: { day: 0, index: 0, ids: [3] } },
+        review(proposal, input) {
+          reviews.push(structuredClone(input.state.parameters));
+          return !proposal.calls || input.state.parameters?.day === 'Zero means today.' ? 'accept' : 'arguments';
+        },
       },
-    }, workers);
+      workers,
+    );
     const active = tool({
       kind: ToolKind.Read,
       description: 'Active reservations',
       inputSchema: z.strictObject({
         day: z.number().describe('Zero means today.'),
         ids: z.array(z.number()).describe('Included identifiers'),
-        index: z.number().describe('Zero-based index').transform(n => n + 1),
+        index: z
+          .number()
+          .describe('Zero-based index')
+          .transform(n => n + 1),
         locale: z.string().default('en').describe('Language override'),
       }),
       execute({ day }) {
@@ -105,34 +121,48 @@ for (const channel of ['sdk', 'workers']) {
         return 3;
       },
     });
-    const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools: { active } }).run(tasks[0].question);
+    const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools: { active } }).run(
+      tasks[0].question,
+    );
     assert.deepEqual(reviews, [{ day: 'Zero means today.', ids: 'Included identifiers' }, undefined]);
     assert.ok(grade(tasks[0], turn.text, calls).success);
   });
 
-  for (const parallel of [false, true]) for (const target of ['active', 'cancelled']) {
-    test(channel + ' reconsiders ' + target + ' after one retry in ' + (parallel ? 'parallel' : 'serial') + ' reads', async () => {
-      const task = tasks.find(t => t.id === 'N005');
-      const calls = [];
-      const plan = script(task, calls);
-      let targetReviews = 0;
-      const provider = replay({
-        ...plan,
-        next: () => parallel && !calls.length
-          ? { calls: Object.keys(task.expected).map(name => ({ name, args: { day: task.day } })) }
-          : plan.next(),
-        review(proposal) {
-          if (proposal.calls?.[0]?.name !== target) return 'accept';
-          return ++targetReviews === 1 ? 'retry' : 'accept';
+  for (const parallel of [false, true])
+    for (const target of ['active', 'cancelled']) {
+      test(
+        channel + ' reconsiders ' + target + ' after one retry in ' + (parallel ? 'parallel' : 'serial') + ' reads',
+        async () => {
+          const task = tasks.find(t => t.id === 'N005');
+          const calls = [];
+          const plan = script(task, calls);
+          let targetReviews = 0;
+          const provider = replay(
+            {
+              ...plan,
+              next: () =>
+                parallel && !calls.length
+                  ? { calls: Object.keys(task.expected).map(name => ({ name, args: { day: task.day } })) }
+                  : plan.next(),
+              review(proposal) {
+                if (proposal.calls?.[0]?.name !== target) return 'accept';
+                return ++targetReviews === 1 ? 'retry' : 'accept';
+              },
+            },
+            workers,
+          );
+          const agent = createAgent({
+            model: workers ? provider : aiSdk(provider),
+            tools: fixture(task, calls),
+            limits: { maxSteps: 4, maxParallelReads: parallel ? 2 : 1 },
+          });
+          const turn = await agent.run(task.question);
+          assert.equal(targetReviews, 2);
+          assert.equal(turn.finishReason, 'completed');
+          assert.ok(grade(task, turn.text, calls).success);
         },
-      }, workers);
-      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls), limits: { maxSteps: 4, maxParallelReads: parallel ? 2 : 1 } });
-      const turn = await agent.run(task.question);
-      assert.equal(targetReviews, 2);
-      assert.equal(turn.finishReason, 'completed');
-      assert.ok(grade(task, turn.text, calls).success);
-    });
-  }
+      );
+    }
 
   test(channel + ' A05 replaces a rejected lookup before dispatch', async () => {
     const [task] = tasks;
@@ -140,19 +170,26 @@ for (const channel of ['sdk', 'workers']) {
     const plan = script(task, calls);
     let proposed = false;
     let reviews = 0;
-    const provider = replay({
-      read: 'guests',
-      next(input) {
-        if (proposed) {
-          if (!calls.length) assert.ok(input.tools.some(t => t.name === 'active'));
-          return plan.next();
-        }
-        proposed = true;
-        return { name: 'guests', args: { day: 0 } };
+    const provider = replay(
+      {
+        read: 'guests',
+        next(input) {
+          if (proposed) {
+            if (!calls.length) assert.ok(input.tools.some(t => t.name === 'active'));
+            return plan.next();
+          }
+          proposed = true;
+          return { name: 'guests', args: { day: 0 } };
+        },
+        review: () => (++reviews === 1 ? 'lookup' : 'accept'),
       },
-      review: () => ++reviews === 1 ? 'lookup' : 'accept',
-    }, workers);
-    const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls), limits: { maxSteps: 3 } });
+      workers,
+    );
+    const agent = createAgent({
+      model: workers ? provider : aiSdk(provider),
+      tools: fixture(task, calls),
+      limits: { maxSteps: 3 },
+    });
     const turn = await agent.run(task.question);
     assert.equal(reviews, 3);
     assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }]);
@@ -164,12 +201,17 @@ for (const channel of ['sdk', 'workers']) {
       const action = kind === ToolKind.Action;
       let generations = 0;
       let writes = 0;
-      const provider = replay({
-        next: () => generations++ ? { text: 'Reserved red.' } : { name: 'reserve', args: {} },
-        review: () => 'accept',
-      }, workers);
+      const provider = replay(
+        {
+          next: () => (generations++ ? { text: 'Reserved red.' } : { name: 'reserve', args: {} }),
+          review: () => 'accept',
+        },
+        workers,
+      );
       const reserve = tool({
-        kind, description: 'Reserve', inputSchema: z.strictObject({}),
+        kind,
+        description: 'Reserve',
+        inputSchema: z.strictObject({}),
         ...(action && {
           approval: 'required',
           preview: () => ({ revision: '1', summary: 'Reserve red', changes: { red: { after: 1 } } }),
@@ -179,8 +221,10 @@ for (const channel of ['sdk', 'workers']) {
       const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: { reserve } });
       const turn = await agent.run('Reserve red', { scope: ['owner'] });
       assert.equal(writes, 0);
-      assert.deepEqual(turn.trace.filter(t => t.stage === 'tool').map(t => t.status),
-        [action ? 'confirmation_required' : 'proposed']);
+      assert.deepEqual(
+        turn.trace.filter(t => t.stage === 'tool').map(t => t.status),
+        [action ? 'confirmation_required' : 'proposed'],
+      );
       const text = action ? 'Confirmation required. No action taken.' : 'Proposal prepared. No action taken.';
       assert.equal(turn.text, text);
       assert.deepEqual((await turn.toResponse().json()).data, { text, finishReason: 'completed' });
@@ -190,9 +234,14 @@ for (const channel of ['sdk', 'workers']) {
       for (const maxSteps of [1, 2]) {
         generations = 0;
         const result = await agent.run('Reserve red', {
-          scope: ['owner'], output: z.strictObject({ sku: z.string() }), limits: { maxSteps },
+          scope: ['owner'],
+          output: z.strictObject({ sku: z.string() }),
+          limits: { maxSteps },
         });
-        assert.deepEqual([result.finishReason, result.errorCode, result.toResponse().status], ['error', 'exhausted', 422]);
+        assert.deepEqual(
+          [result.finishReason, result.errorCode, result.toResponse().status],
+          ['error', 'exhausted', 422],
+        );
         assert.ok(!('output' in result));
         assert.equal(generations, 1);
         assert.equal(writes, 0);
@@ -215,26 +264,33 @@ for (const channel of ['sdk', 'workers']) {
       let writes = 0;
       let replies = 0;
       const read = scenario === 'read first';
-      const provider = replay({
-        next(input) {
-          inputs.push(input);
-          if (read && inputs.length === 1) return { name: 'check', args: {} };
-          if (writes) return { text: 'Reservation failed.' };
-          return { name: 'reserve', args: {} };
+      const provider = replay(
+        {
+          next(input) {
+            inputs.push(input);
+            if (read && inputs.length === 1) return { name: 'check', args: {} };
+            if (writes) return { text: 'Reservation failed.' };
+            return { name: 'reserve', args: {} };
+          },
+          review() {
+            reviews++;
+            return 'accept';
+          },
         },
-        review() {
-          reviews++;
-          return 'accept';
-        },
-      }, workers);
+        workers,
+      );
       const inputSchema = z.strictObject({});
       const check = tool({
-        kind: ToolKind.Read, description: 'Check', inputSchema,
+        kind: ToolKind.Read,
+        description: 'Check',
+        inputSchema,
         execute: () => ({ available: true }),
       });
       const custom = scenario === 'host reply' || scenario === 'throwing reply';
       const reserve = tool({
-        kind: ToolKind.Action, description: 'Reserve', inputSchema,
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
         approval: 'not_required',
         execute() {
           writes++;
@@ -249,7 +305,11 @@ for (const channel of ['sdk', 'workers']) {
           },
         }),
       });
-      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: { check, reserve }, limits });
+      const agent = createAgent({
+        model: workers ? provider : aiSdk(provider),
+        tools: { check, reserve },
+        limits,
+      });
       const turn = await agent.run('reserve red', {
         scope: ['owner'],
         ...(scenario === 'structured' && { output: z.strictObject({ sku: z.string() }) }),
@@ -282,28 +342,43 @@ for (const channel of ['sdk', 'workers']) {
   for (const source of workers ? ['read'] : ['read', 'provider']) {
     test(channel + ' A06 ' + source + ' result cannot stand in for a local action', async () => {
       let calls = 0;
-      const provider = replay({
-        next() {
-          if (calls++) return { text: 'Reservation completed.' };
-          if (source === 'read') return { name: 'check', args: {} };
-          const remote = { toolCallId: 'r1', toolName: 'reserve', providerExecuted: true };
-          return { name: 'reserve', content: [
-            { type: 'tool-call', ...remote, input: '{}' },
-            { type: 'tool-result', ...remote, result: { status: 'completed' } },
-          ] };
+      const provider = replay(
+        {
+          next() {
+            if (calls++) return { text: 'Reservation completed.' };
+            if (source === 'read') return { name: 'check', args: {} };
+            const remote = { toolCallId: 'r1', toolName: 'reserve', providerExecuted: true };
+            return {
+              name: 'reserve',
+              content: [
+                { type: 'tool-call', ...remote, input: '{}' },
+                { type: 'tool-result', ...remote, result: { status: 'completed' } },
+              ],
+            };
+          },
         },
-      }, workers);
+        workers,
+      );
       let writes = 0;
       const inputSchema = z.strictObject({});
       const check = tool({
-        kind: ToolKind.Read, description: 'Check', inputSchema,
+        kind: ToolKind.Read,
+        description: 'Check',
+        inputSchema,
         execute: () => ({ status: 'completed' }),
       });
       const reserve = tool({
-        kind: ToolKind.Action, description: 'Reserve', inputSchema,
-        approval: 'not_required', execute: () => ++writes,
+        kind: ToolKind.Action,
+        description: 'Reserve',
+        inputSchema,
+        approval: 'not_required',
+        execute: () => ++writes,
       });
-      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: { check, reserve }, limits: { maxSteps: source === 'provider' ? 2 : 1 } });
+      const agent = createAgent({
+        model: workers ? provider : aiSdk(provider),
+        tools: { check, reserve },
+        limits: { maxSteps: source === 'provider' ? 2 : 1 },
+      });
       const turn = await agent.run('reserve red', { scope: ['owner'] });
       assert.equal(writes, 0);
       assert.equal(calls, 1);
@@ -323,12 +398,24 @@ for (const channel of ['sdk', 'workers']) {
       const task = tasks.find(t => t.id === 'N005');
       const calls = [];
       const provider = replay({ ...script(task, calls), difficulty: 'routine' }, workers);
-      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls), limits });
+      const agent = createAgent({
+        model: workers ? provider : aiSdk(provider),
+        tools: fixture(task, calls),
+        limits,
+      });
       const turn = await agent.run(task.question);
       assert.equal(turn.finishReason, reason);
-      assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }, { name: 'cancelled', day: 0, value: 1 }]);
-      assert.deepEqual(turn.trace.filter(t => t.stage === 'tool' && t.status === 'completed').map(t => t.name).slice(0, 2),
-        ['active', 'cancelled']);
+      assert.deepEqual(calls, [
+        { name: 'active', day: 0, value: 3 },
+        { name: 'cancelled', day: 0, value: 1 },
+      ]);
+      assert.deepEqual(
+        turn.trace
+          .filter(t => t.stage === 'tool' && t.status === 'completed')
+          .map(t => t.name)
+          .slice(0, 2),
+        ['active', 'cancelled'],
+      );
       assert.equal(grade(task, turn.text, calls).success, reason === 'completed');
       if (limits.maxTokens) assert.ok(turn.usage.totalTokens >= limits.maxTokens);
     });
@@ -372,14 +459,21 @@ for (const channel of ['sdk', 'workers']) {
     const task = tasks.find(t => t.id === 'N008');
     const calls = [];
     const reviews = [];
-    const provider = replay({
-      ...script(task, calls),
-      review(_proposal, input) {
-        reviews.push(input.state);
-        return 'accept';
+    const provider = replay(
+      {
+        ...script(task, calls),
+        review(_proposal, input) {
+          reviews.push(input.state);
+          return 'accept';
+        },
       },
-    }, channel === 'workers');
-    const agent = createAgent({ model: channel === 'workers' ? provider : aiSdk(provider), tools: fixture(task, calls), instructions });
+      channel === 'workers',
+    );
+    const agent = createAgent({
+      model: channel === 'workers' ? provider : aiSdk(provider),
+      tools: fixture(task, calls),
+      instructions,
+    });
     const turn = await agent.run(task.context + '\n' + task.question);
     assert.ok(grade(task, turn.text, calls).success);
     assert.equal(reviews.length, 2);

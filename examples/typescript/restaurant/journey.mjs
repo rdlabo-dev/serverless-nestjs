@@ -40,17 +40,17 @@ async function journey(redCount, expected) {
     input: JSON.stringify(input),
   });
   let proposed;
-  const provider = offlineProvider('other', (prompt) => {
-    const instruction = prompt.findLast((row) => row.role === 'user').content[0].text;
+  const provider = offlineProvider('other', prompt => {
+    const instruction = prompt.findLast(row => row.role === 'user').content[0].text;
     if (instruction === question) return call('stock', { sku: 'red' });
     if (instruction === followUp) {
-      const previous = prompt.findLast((row) => row.role === 'assistant').content[0].text;
+      const previous = prompt.findLast(row => row.role === 'assistant').content[0].text;
       assert.ok(previous.includes(proposal.text));
       assert.ok(proposed);
       return call('order', proposed);
     }
     assert.equal(instruction, includeWhite);
-    const [red, white] = prompt.filter((row) => row.role === 'tool').map((row) => row.content[0].output.value);
+    const [red, white] = prompt.filter(row => row.role === 'tool').map(row => row.content[0].output.value);
     assert.equal(red.sku, 'red');
     if (!white) return call('stock', { sku: 'white' });
     assert.equal(white.sku, 'white');
@@ -79,7 +79,7 @@ async function journey(redCount, expected) {
     },
   });
   const thread = agent.startThread({ scope: ['restaurant', 'manager'] });
-  const context = { inventory: { count: (sku) => sku === 'white' ? 20 : redCount } };
+  const context = { inventory: { count: sku => (sku === 'white' ? 20 : redCount) } };
   const run = thread.runStreamed(question, { context });
   const proposal = await run.result;
   assert.equal(accepted, true);

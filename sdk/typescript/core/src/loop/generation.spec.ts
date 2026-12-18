@@ -6,8 +6,9 @@ import type { Inference } from './turn.js';
 
 const transient = { status: 'unavailable', tokens: 1, reason: 'transient', retryAfterMs: 0 } as const;
 it('normalizes SDK error envelopes and Retry-After headers', () => {
-  expect(providerFailure({ statusCode: 400, data: { error: { code: 'context_length_exceeded' } } })?.reason)
-    .toBe('context_length_exceeded');
+  expect(providerFailure({ statusCode: 400, data: { error: { code: 'context_length_exceeded' } } })?.reason).toBe(
+    'context_length_exceeded',
+  );
   expect(providerFailure({ status: 429, responseHeaders: { 'retry-after': '0.125' } })?.retryAfterMs).toBe(125);
 });
 it('does not schedule a timer for unsafe or out-of-range JS delays', async () => {
@@ -35,7 +36,7 @@ it('shares explicit generation caps', () => {
 });
 
 it('never coerces an invalid provider reason into a replayable one', async () => {
-  const infer = vi.fn(async () => ({ ...transient, reason: ['transient'] } as unknown as Inference));
+  const infer = vi.fn(async () => ({ ...transient, reason: ['transient'] }) as unknown as Inference);
   await generationGate(2, () => true).run(infer, () => false);
   expect(infer).toHaveBeenCalledOnce();
 });

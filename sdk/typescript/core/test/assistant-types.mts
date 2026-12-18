@@ -12,14 +12,14 @@ const base = { description: 'Reserve one bottle', inputSchema: z.strictObject({ 
 const action = tool({
   ...base,
   kind: ToolKind.Action,
-  approval: ({ sku }) => sku === 'red' ? 'not_required' : 'required',
+  approval: ({ sku }) => (sku === 'red' ? 'not_required' : 'required'),
   preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }) => sku.toUpperCase(),
 });
 const proposal = tool({ ...base, kind: ToolKind.Proposal });
 const config = { model: aiSdk(openRouter('test')), tools: { reserve: action, draft: proposal } } satisfies AgentOptions;
 const agent: Agent<object, 'reserve' | 'draft'> = createAgent(config);
-const response: string = (await agent.startThread().run('reserve one')).text;
+(await agent.startThread().run('reserve one')).text satisfies string;
 // @ts-expect-error A write cannot run without a confirmation policy.
 tool({ ...base, kind: ToolKind.Action, execute: () => 1 });
 // @ts-expect-error Static approval requires a preview.
@@ -93,7 +93,12 @@ const responseAdmission = { model: provider, models, replies: { allow: async () 
 createAgent(responseAdmission);
 
 const direct = workersProvider(workers, 'gw');
-const providers: (Provider | AiSdkConnection)[] = [direct, aiSdk(preset), aiSdk(connection), aiSdk(vercelGateway('test'))];
+const _providers: (Provider | AiSdkConnection)[] = [
+  direct,
+  aiSdk(preset),
+  aiSdk(connection),
+  aiSdk(vercelGateway('test')),
+];
 createAgent({ model: direct, tools: { check, note, reserve: action }, budget: { limitTokens: 300 } })
   .startThread()
   .run('stock?');
@@ -118,13 +123,13 @@ const deployed = [
 ];
 for (const assistant of deployed) {
   const turn = await assistant.startThread().run('red?');
-  const display: string = turn.text;
-  const tokens: number | null = turn.usage.totalTokens;
+  turn.text satisfies string;
+  turn.usage.totalTokens satisfies number | null;
 }
 
 const directOptions = { model: direct, tools: { check } } satisfies AgentOptions;
 const selected: Agent<object, 'check'> = createAgent(directOptions);
-const scopedReply: string = (await selected.startThread({ scope: ['tenant', 'user'] }).run('Check stock')).text;
+(await selected.startThread({ scope: ['tenant', 'user'] }).run('Check stock')).text satisfies string;
 // @ts-expect-error Shared thread storage requires an explicit scope.
 selected.startThread({ id: 'conversation' });
 
@@ -137,7 +142,7 @@ const scopedStock = operation({
   execute: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku),
 });
 const server = createAgent({ model: direct, tools: { scopedStock } });
-const typed: Agent<InventoryContext, 'scopedStock'> = server;
+server satisfies Agent<InventoryContext, 'scopedStock'>;
 const req = 'red';
 server.run(req, {
   scope: ['a'],
@@ -154,7 +159,8 @@ const withAction = operation({
   kind: ToolKind.Action,
   description: 'Reserve',
   inputSchema: base.inputSchema,
-  approval: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku) > 0 ? 'not_required' : 'required',
+  approval: ({ sku }, { context }: ToolContext<InventoryContext>) =>
+    context.inventory.count(sku) > 0 ? 'not_required' : 'required',
   preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }, { context }) => context.inventory.count(sku),
 });
@@ -195,23 +201,23 @@ resumed.run(req, { context: scopeOptions.context, threadId: 'other' });
 resumed.run(req, scopeOptions);
 const completed = await streamed;
 if (completed.finishReason === FinishReason.Completed) {
-  const text: string = completed.text;
+  completed.text satisfies string;
   // @ts-expect-error Text turns expose a single result field.
-  completed.output;
+  void completed.output;
 } else if (completed.finishReason === FinishReason.Interrupted) {
   completed.interrupt.interruptId.toUpperCase();
 } else {
-  const failure: string = completed.errorCode;
+  completed.errorCode satisfies string;
 }
 // @ts-expect-error A budget account is distinct from a conversation scope.
 shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
 
 import { createAgentClient, createReplyDecoder, type ClientResult } from '@agent-inside/core/client';
 const browser = await createAgentClient({ endpoint: '/chat' }).send('red');
-const spent: number | null = browser.meta.usage.totalTokens;
-const remaining: number | undefined = browser.meta.budget?.remainingTokens;
+browser.meta.usage.totalTokens satisfies number | null;
+browser.meta.budget?.remainingTokens satisfies number | undefined;
 // @ts-expect-error Old structured field names are invalid on a text turn.
-browser.meta.usage.tokens;
+void browser.meta.usage.tokens;
 // @ts-expect-error A type argument cannot validate an unknown network payload.
 createAgentClient<{ message: string }>({ endpoint: '/screen' });
 const screenReply: ClientResult<{ message: string }> = await createAgentClient({
@@ -220,7 +226,7 @@ const screenReply: ClientResult<{ message: string }> = await createAgentClient({
 }).send('red');
 // @ts-expect-error A client reply must be a synchronous object.
 createAgentClient({ endpoint: '/screen', replySchema: { parse: async () => ({ message: 'hello' }) } });
-const screenTokens: number | null | undefined = screenReply.meta.usage?.totalTokens;
+screenReply.meta.usage?.totalTokens satisfies number | null | undefined;
 
 import { tool as portable } from '@agent-inside/core';
 const publish = portable({
@@ -232,7 +238,7 @@ const publish = portable({
   toModelOutput(result) {
     const remainingStock: number = result.quantity;
     // @ts-expect-error The projector receives the actual resolved action result.
-    result.unknownField;
+    void result.unknownField;
     return { remainingStock };
   },
 });
@@ -344,11 +350,12 @@ const screenOptions = {
   reply: (message: string) => ({ message }),
 };
 const custom = createAgent({ model: direct, tools: {}, request: screenOptions });
-const requestResult = await custom.run({message:'test'});
-if (!(requestResult instanceof Response) && requestResult.finishReason==='completed') requestResult.output.message.toUpperCase();
-const invalidRun = {signal:new AbortController().signal, allowedTools:[]};
+const requestResult = await custom.run({ message: 'test' });
+if (!(requestResult instanceof Response) && requestResult.finishReason === 'completed')
+  requestResult.output.message.toUpperCase();
+const invalidRun = { signal: new AbortController().signal, allowedTools: [] };
 // @ts-expect-error The host determines access during prepare.
-custom.run({message:'test'},invalidRun);
+custom.run({ message: 'test' }, invalidRun);
 const invalidRequestPlanOptions = { ...screenOptions, auth };
 // @ts-expect-error Screen authorization belongs to prepare.
 createAgent({ model: direct, tools: {}, request: invalidRequestPlanOptions });
@@ -406,17 +413,17 @@ createReplyDecoder({ replySchema: dictionary });
 createAgentClient({ endpoint: '/screen', replySchema: dictionary });
 const decoded = await createReplyDecoder({ replySchema: z.object({ stock: z.number() }) }).finish('{"stock":12}');
 // @ts-expect-error Confirmations do not carry business data.
-decoded.data;
+void decoded.data;
 const stock: number = decoded.finishReason === 'completed' ? decoded.data.stock : 0;
 void stock;
 
 import type { RequestContext } from '@agent-inside/core';
-const selection: RequestContext<{team:string},{message:string}>['selection'] = {
-  kind:'order',
+const _selection: RequestContext<{ team: string }, { message: string }>['selection'] = {
+  kind: 'order',
   async load(context) {
     // @ts-expect-error The loader has no access to other services.
-    context.privateField;
-    return {team:context.team};
+    void context.privateField;
+    return { team: context.team };
   },
 };
 
@@ -429,42 +436,82 @@ const conversationOptions = {
   },
   reply: (message: string) => ({ message }),
 };
-createAgent({ model: direct, tools: {}, request: {
-  ...conversationOptions,
-  prepare(input, question) {
-    const event: string | undefined = question.events[0];
-    // @ts-expect-error Only fields from the reader are available.
-    question.privateData;
-    return { context: { event, messages: input.messages } };
+createAgent({
+  model: direct,
+  tools: {},
+  request: {
+    ...conversationOptions,
+    prepare(input, question) {
+      const event: string | undefined = question.events[0];
+      // @ts-expect-error Only fields from the reader are available.
+      void question.privateData;
+      return { context: { event, messages: input.messages } };
+    },
   },
-} });
-// @ts-expect-error The transcript owns the message.
-createAgent({ model: direct, tools: {}, request: { ...conversationOptions, prepare: () => ({ context: {}, message: 'replacement' }) } });
-// @ts-expect-error The transcript owns the history.
-createAgent({ model: direct, tools: {}, request: { ...conversationOptions, prepare: () => ({ context: {}, history: [] }) } });
+});
+createAgent({
+  model: direct,
+  // @ts-expect-error The transcript owns the message.
+  tools: {},
+  request: { ...conversationOptions, prepare: () => ({ context: {}, message: 'replacement' }) },
+});
+createAgent({
+  model: direct,
+  // @ts-expect-error The transcript owns the history.
+  tools: {},
+  request: { ...conversationOptions, prepare: () => ({ context: {}, history: [] }) },
+});
 
 const { transcript: reader, ...plainOptions } = conversationOptions;
-createAgent({ model: direct, tools: {}, request: { ...plainOptions, prepare: () => immediateReply({ message: 'ready' }) } });
-createAgent({ model: direct, tools: {}, request: { ...conversationOptions, prepare: async () => immediateReply({ message: 'ready' }) } });
-createAgent({ model: direct, tools: {}, request: { ...plainOptions, prepare: () => new Response(null, { status: 403 }) } });
+createAgent({
+  model: direct,
+  tools: {},
+  request: { ...plainOptions, prepare: () => immediateReply({ message: 'ready' }) },
+});
+createAgent({
+  model: direct,
+  tools: {},
+  request: { ...conversationOptions, prepare: async () => immediateReply({ message: 'ready' }) },
+});
+createAgent({
+  model: direct,
+  tools: {},
+  request: { ...plainOptions, prepare: () => new Response(null, { status: 403 }) },
+});
 // @ts-expect-error Early replies match the configured public reply type.
 createAgent({ model: direct, tools: {}, request: { ...plainOptions, prepare: () => immediateReply({ count: 42 }) } });
-// @ts-expect-error A transcript cannot bypass the same reply type.
-createAgent({ model: direct, tools: {}, request: { ...conversationOptions, prepare: async () => immediateReply({ message: 42 }) } });
+createAgent({
+  model: direct,
+  // @ts-expect-error A transcript cannot bypass the same reply type.
+  tools: {},
+  request: { ...conversationOptions, prepare: async () => immediateReply({ message: 42 }) },
+});
 // @ts-expect-error Resolve asynchronous work before selecting public data.
 immediateReply(Promise.resolve({ message: 'later' }));
-createAgent({ model: direct, tools: {}, request: {
-  ...plainOptions,
-  prepare(input) {
-    // @ts-expect-error The schema has no secret field.
-    input.secret;
-    return { context: {}, message: input.messages.join(' ') };
+createAgent({
+  model: direct,
+  tools: {},
+  request: {
+    ...plainOptions,
+    prepare(input) {
+      // @ts-expect-error The schema has no secret field.
+      void input.secret;
+      return { context: {}, message: input.messages.join(' ') };
+    },
   },
-} });
+});
 
-const privateReader = { read(input: {messages:string[];secret:string}) { return {latest:input.secret.trim(),history:[]}; } };
-// @ts-expect-error The input schema does not guarantee secret.
-createAgent({ model: direct, tools: {}, request: {...plainOptions, transcript: privateReader,prepare:()=>({context:{}})} });
+const privateReader = {
+  read(input: { messages: string[]; secret: string }) {
+    return { latest: input.secret.trim(), history: [] };
+  },
+};
+createAgent({
+  model: direct,
+  // @ts-expect-error The input schema does not guarantee secret.
+  tools: {},
+  request: { ...plainOptions, transcript: privateReader, prepare: () => ({ context: {} }) },
+});
 
 const standardRequest = {
   schema: z.object({ message: z.string() }),
@@ -472,16 +519,21 @@ const standardRequest = {
 };
 const inventoryScreen = createAgent({
   model: direct,
-  tools: { stock: operation({
-    kind: ToolKind.Read,
-    description: 'Stock',
-    inputSchema: base.inputSchema,
-    execute: ({ sku }, { context }: ToolContext<InventoryContext>) => String(context.inventory.count(sku)),
-  }) },
-  request: { ...standardRequest, prepare({ message }, context) {
-    context?.inventory.count('red');
-    return { message, context };
-  } },
+  tools: {
+    stock: operation({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema: base.inputSchema,
+      execute: ({ sku }, { context }: ToolContext<InventoryContext>) => String(context.inventory.count(sku)),
+    }),
+  },
+  request: {
+    ...standardRequest,
+    prepare({ message }, context) {
+      context?.inventory.count('red');
+      return { message, context };
+    },
+  },
 });
 declare const inventoryHost: InventoryContext;
 inventoryScreen.run({ message: 'stock' }, { context: inventoryHost });
@@ -494,66 +546,95 @@ const standardTurn = await createAgent({ model: direct, tools: {}, request: stan
 if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'completed') {
   standardTurn.output.fields.map(field => field.id);
 }
+type TaggedAgent = import('@agent-inside/core').RequestAgent<{ message: string }, { message: string; tag: string }>;
 // @ts-expect-error Required app-specific reply fields need a formatter.
-const missingFormatter: import('@agent-inside/core').RequestAgent<{message:string}, {message:string; tag:string}> = createAgent({ model: direct, tools: {}, request: standardRequest });
+createAgent({ model: direct, tools: {}, request: standardRequest }) satisfies TaggedAgent;
 
 import { createToolCatalog } from '@agent-inside/core';
-const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({sku}) => sku.length });
+const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({ sku }) => sku.length });
 const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
-  visible: () => true, authorize: async () => {},
+  visible: () => true,
+  authorize: async () => {},
 });
 const delegatedEntries = { stock: { ...entries.stock, scopes: ['inventory.read'] } } as const;
 // @ts-expect-error A permission-only catalog cannot silently ignore delegated scopes.
 createToolCatalog(delegatedEntries);
 const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: number }>(delegatedEntries, {
-  visible: () => true, authorize: async () => {}, grantedScopes: () => ['inventory.read'],
+  visible: () => true,
+  authorize: async () => {},
+  grantedScopes: () => ['inventory.read'],
 });
 const inspected: readonly string[] | null = delegatedCatalog.inspect({ userId: 1 }, false)[0]!.missingScopes;
 void inspected;
-const privateEntries = { special: { tool: tool({
-  ...base, kind: ToolKind.Read, execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
-}), permissions: ['see'] } } as const;
+const privateEntries = {
+  special: {
+    tool: tool({
+      ...base,
+      kind: ToolKind.Read,
+      execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
+    }),
+    permissions: ['see'],
+  },
+} as const;
 // @ts-expect-error The host must supply the service required by the handler.
-createToolCatalog<typeof privateEntries, {}>(privateEntries, { visible: () => true, authorize: async () => {} });
-const quantity:number|null=await catalog.read(readStock,{sku:'red'},{userId:1});
+createToolCatalog<typeof privateEntries, object>(privateEntries, { visible: () => true, authorize: async () => {} });
+(await catalog.read(readStock, { sku: 'red' }, { userId: 1 })) satisfies number | null;
 // @ts-expect-error A read keeps its original schema.
-await catalog.read(readStock,{sku:3},{userId:1});
+await catalog.read(readStock, { sku: 3 }, { userId: 1 });
 // @ts-expect-error No action can be invoked as a read.
-await catalog.read(action,{sku:'red'},{userId:1});
+await catalog.read(action, { sku: 'red' }, { userId: 1 });
 const scopedCatalog = createAgent({ model: aiSdk(vercelGateway('test')), tools: catalog.tools });
-const staff = catalog.access({userId:1});
+const staff = catalog.access({ userId: 1 });
 // @ts-expect-error Tool visibility is not a conversation owner.
-await scopedCatalog.run('red',staff);
-await scopedCatalog.run('red',{...staff,scope:['tenant','user','membership']});
+await scopedCatalog.run('red', staff);
+await scopedCatalog.run('red', { ...staff, scope: ['tenant', 'user', 'membership'] });
 // @ts-expect-error Manual catalogs require a scope for thread handles too.
 scopedCatalog.startThread();
-const mixedCatalog = createAgent({ model: aiSdk(vercelGateway('test')), tools: { ...catalog.tools, extra: portableTools.stock } });
+const mixedCatalog = createAgent({
+  model: aiSdk(vercelGateway('test')),
+  tools: { ...catalog.tools, extra: portableTools.stock },
+});
 // @ts-expect-error A merged catalog must not drop the owner requirement.
 mixedCatalog.startThread();
 const special = operation({
-  kind: ToolKind.Read, description:'Special', inputSchema:base.inputSchema,
-  execute: (_, {context}: {context:{special:string}}) => context.special,
+  kind: ToolKind.Read,
+  description: 'Special',
+  inputSchema: base.inputSchema,
+  execute: (_, { context }: { context: { special: string } }) => context.special,
 });
-const catalogWithSpecialService = createAgent({model: aiSdk(preset),tools:{...catalog.tools,special}});
+const catalogWithSpecialService = createAgent({ model: aiSdk(preset), tools: { ...catalog.tools, special } });
 // @ts-expect-error The additional tool still requires its service.
-await catalogWithSpecialService.run('x',{...staff,scope:['tenant','user']});
-await catalogWithSpecialService.run('x',{...staff,context:{...staff.context,special:'ok'},scope:['tenant','user']});
+await catalogWithSpecialService.run('x', { ...staff, scope: ['tenant', 'user'] });
+await catalogWithSpecialService.run('x', {
+  ...staff,
+  context: { ...staff.context, special: 'ok' },
+  scope: ['tenant', 'user'],
+});
 // @ts-expect-error A mixed catalog still requires ownership.
 catalogWithSpecialService.startThread();
 // @ts-expect-error The catalog also requires its own context.
-await catalogWithSpecialService.run('x',{...staff,context:{special:'ok'},scope:['tenant','user']});
-const catalogSubset = createAgent({model: aiSdk(preset),tools:{stock:catalog.tools.stock!}});
+await catalogWithSpecialService.run('x', { ...staff, context: { special: 'ok' }, scope: ['tenant', 'user'] });
+const catalogSubset = createAgent({ model: aiSdk(preset), tools: { stock: catalog.tools.stock! } });
 // @ts-expect-error Selecting a single entry does not make it anonymous.
 catalogSubset.startThread();
-const storedAgent = createAgent({ model: aiSdk(preset), tools: portableTools, storage: {
-  conversations: { async load() { return undefined; }, async save() {} },
-} });
+const storedAgent = createAgent({
+  model: aiSdk(preset),
+  tools: portableTools,
+  storage: {
+    conversations: {
+      async load() {
+        return undefined;
+      },
+      async save() {},
+    },
+  },
+});
 // @ts-expect-error A conversation store is shared unless the owner is supplied.
 storedAgent.startThread();
 // @ts-expect-error An arbitrary conversation ID is not an owner.
-storedAgent.runStreamed('red', {threadId:'other'});
-storedAgent.run('red', {scope:['tenant','staff']});
+storedAgent.runStreamed('red', { threadId: 'other' });
+storedAgent.run('red', { scope: ['tenant', 'staff'] });
 
 import { tool as portableOperation } from '@agent-inside/core';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
@@ -584,20 +665,35 @@ defineProvider({ ...service, models: 'missing' });
 // @ts-expect-error Overrides cannot introduce undeclared model IDs.
 createAgent({ model: defineProvider(service), models: { routine: 'typo' } });
 
-const checkedRead = { description: 'Read', kind: ToolKind.Read, inputSchema: z.object({}), outputSchema: z.string().transform(Number) } as const;
-const transformedRead = portable({ ...checkedRead, execute: () => '2' });
+const checkedRead = {
+  description: 'Read',
+  kind: ToolKind.Read,
+  inputSchema: z.object({}),
+  outputSchema: z.string().transform(Number),
+} as const;
+const _transformedRead = portable({ ...checkedRead, execute: () => '2' });
 // @ts-expect-error The read returns the transformed value.
-const wrongRead: typeof transformedRead = portable({ ...checkedRead, outputSchema: z.string(), execute: () => '2' });
+portable({ ...checkedRead, outputSchema: z.string(), execute: () => '2' }) satisfies typeof _transformedRead;
 // @ts-expect-error The executor must produce valid schema input.
 portable({ ...checkedRead, execute: () => 2 });
 // @ts-expect-error Actions require an explicit public projection.
-portable({ ...checkedRead, kind: ToolKind.Action, approval: 'not_required', execute: () => 'private', outputSchema: z.object({}) });
+portable({
+  ...checkedRead,
+  kind: ToolKind.Action,
+  approval: 'not_required',
+  execute: () => 'private',
+  outputSchema: z.object({}),
+});
 // @ts-expect-error Proposals never execute.
 portable({ ...checkedRead, kind: ToolKind.Proposal });
 const outputShape = z.object({ n: z.number() });
 const badAction = {
-  ...checkedRead, kind: ToolKind.Action, outputSchema: outputShape, execute: async () => 'ok',
-  approval: 'not_required', toModelOutput: () => ({ n: 'wrong' }),
+  ...checkedRead,
+  kind: ToolKind.Action,
+  outputSchema: outputShape,
+  execute: async () => 'ok',
+  approval: 'not_required',
+  toModelOutput: () => ({ n: 'wrong' }),
 } as const;
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
 portable(badAction);
@@ -606,33 +702,55 @@ registerTools({ stock: { tool: portable(badAction), permissions: ['read'] } });
 // @ts-expect-error Every catalog entry has a nonempty permission list.
 createToolCatalog({ stock: { tool: readStock, permissions: [] } });
 // @ts-expect-error SDK approval cannot override portable registration.
-createToolCatalog({ stock: { tool: tool({ ...base, kind: ToolKind.Read, execute: () => 1, needsApproval: true }), permissions: ['read'] } });
+tool({ ...base, kind: ToolKind.Read, execute: () => 1, needsApproval: true });
 // @ts-expect-error Optional null must be declared in the schema.
-portable({ ...checkedRead, outputSchema: outputShape, execute: () => Math.random() > .5 ? null : { n: 1 } });
+portable({ ...checkedRead, outputSchema: outputShape, execute: () => (Math.random() > 0.5 ? null : { n: 1 }) });
 // @ts-expect-error Low-level tools must never silently ignore validation.
 tool({ ...checkedRead, name: 'bad', execute: () => 'ok' });
 const validAction = {
-  ...badAction, execute: async () => ({ id: 2 }), toModelOutput: ({ id }: { id: number }) => ({ n: id }),
+  ...badAction,
+  execute: async () => ({ id: 2 }),
+  toModelOutput: ({ id }: { id: number }) => ({ n: id }),
 };
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
 registerTools({ stock: { tool: portable(validAction), permissions: ['read'] } });
-const stockOutput = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
+const stockOutput = {
+  kind: ToolKind.Read,
+  description: 'Stock',
+  inputSchema: z.object({ sku: z.string() }),
+  outputSchema: z.number(),
+} as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
-registerTools({ stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }), permissions: ['read'] } });
-// @ts-expect-error Unchecked null is not valid catalog output.
-registerTools({ stock: { tool: portable({ ...stockOutput, execute: async () => Math.random() > .5 ? null : 2 }), permissions: ['read'] } });
-const untransformed = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: async () => '12' } as const;
-const conditionalRead = Math.random() > .5
-  ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
-  : portable(untransformed);
-const checkedCatalog = createToolCatalog({ stock: { tool: conditionalRead, permissions: ['read'] } },
-  { visible: () => true, authorize: async () => {} });
-const possible: number | string | null = await checkedCatalog.read(conditionalRead, {}, {});
+registerTools({
+  stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }), permissions: ['read'] },
+});
+registerTools({
+  stock: {
+    // @ts-expect-error Unchecked null is not valid catalog output.
+    tool: portable({ ...stockOutput, execute: async () => (Math.random() > 0.5 ? null : 2) }),
+    permissions: ['read'],
+  },
+});
+const untransformed = {
+  kind: ToolKind.Read,
+  description: 'Stock',
+  inputSchema: z.object({}),
+  execute: async () => '12',
+} as const;
+const conditionalRead =
+  Math.random() > 0.5
+    ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
+    : portable(untransformed);
+const checkedCatalog = createToolCatalog(
+  { stock: { tool: conditionalRead, permissions: ['read'] } },
+  { visible: () => true, authorize: async () => {} },
+);
+(await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | string | null;
 // @ts-expect-error A conditional transform may still yield a string.
-const definite: number | null = await checkedCatalog.read(conditionalRead, {}, {});
+(await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | null;
 // @ts-expect-error A conditional definition also includes the transformed result.
-const onlyString: string | null = await checkedCatalog.read(conditionalRead, {}, {});
+(await checkedCatalog.read(conditionalRead, {}, {})) satisfies string | null;
 
 agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
 // @ts-expect-error Remote URLs cannot be substituted for attachment bytes.

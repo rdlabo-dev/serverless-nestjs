@@ -3,29 +3,51 @@ import assert from 'node:assert/strict';
 import { openAICompatible } from '@agent-inside/core/provider';
 
 const tool = { name: 'stock', description: 'inventory', parameters: { type: 'object' } };
-const usage = { prompt_tokens: 8, prompt_tokens_details: { cached_tokens: 3 }, completion_tokens: 2, total_tokens: 10, cost: '0.01' };
+const usage = {
+  prompt_tokens: 8,
+  prompt_tokens_details: { cached_tokens: 3 },
+  completion_tokens: 2,
+  total_tokens: 10,
+  cost: '0.01',
+};
 function response(name, args, finish_reason = 'tool_calls') {
   const message = { tool_calls: [{ type: 'function', id: 'call1', function: { name, arguments: args } }] };
   return Response.json({ choices: [{ finish_reason, message }], usage });
 }
 test('compatible generation and independent review share the existing provider contract', async t => {
-  const provider = openAICompatible({ baseURL: 'https://example.org/v1/', apiKey: 'test', model: 'gen', reviewer: 'judge' });
+  const provider = openAICompatible({
+    baseURL: 'https://example.org/v1/',
+    apiKey: 'test',
+    model: 'gen',
+    reviewer: 'judge',
+  });
   const { transport, jev } = provider(provider.models);
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(String(url), 'https://example.org/v1/chat/completions');
     const body = JSON.parse(init.body);
     requests.push(body);
-    return body.model === 'judge' ? response('decide', '{"review":{"choice":"accept"}}') : response('stock', '{"sku":"red"}');
+    return body.model === 'judge'
+      ? response('decide', '{"review":{"choice":"accept"}}')
+      : response('stock', '{"sku":"red"}');
   });
   const input = [{ role: 'user', content: 'stock?' }];
-  const result = await transport({ model: 'gen', input, tools: [tool], required: 'stock', maxOutputTokens: 40 });
+  const result = await transport({
+    model: 'gen',
+    input,
+    tools: [tool],
+    required: 'stock',
+    maxOutputTokens: 40,
+  });
   assert.deepEqual(result.calls, [{ id: 'call1', name: 'stock', args: { sku: 'red' } }]);
   assert.equal(result.cost, 0.01);
   assert.deepEqual(requests[0].messages, input);
   assert.equal(requests[0].max_completion_tokens, 40);
   assert.equal(requests[0].tool_choice.function.name, 'stock');
-  const review = await jev({ state: {}, questions: { review: { type: 'choice', instructions: 'Review', criteria: { accept: 'correct' } } } });
+  const review = await jev({
+    state: {},
+    questions: { review: { type: 'choice', instructions: 'Review', criteria: { accept: 'correct' } } },
+  });
   assert.equal(review.answers.review.choice, 'accept');
   assert.equal(review.tokens, 10);
   assert.equal(review.cachedInputTokens, 3);
@@ -56,15 +78,21 @@ test('default reviewer uses the generation model, rejects unknown choices and pr
   assert.equal(result.answers.review, undefined);
   assert.equal(result.usageStatus, 'unknown');
   assert.equal(requests[0].model, 'gen');
-  assert.deepEqual(requests[0].tools.map(t => t.function.name), ['decide']);
+  assert.deepEqual(
+    requests[0].tools.map(t => t.function.name),
+    ['decide'],
+  );
 });
 
 test('cancellation and rate limits stay visible to the runtime', async t => {
   const provider = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
   const { transport } = provider(provider.models);
   const query = { model: 'gen', input: [], tools: [tool] };
-  const send = t.mock.method(globalThis, 'fetch', async () =>
-    new Response('', { status: 429, headers: { 'Retry-After': '1' } }));
+  const send = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('', { status: 429, headers: { 'Retry-After': '1' } }),
+  );
   await assert.rejects(transport({ ...query, signal: AbortSignal.abort() }), { name: 'AbortError' });
   assert.equal(send.mock.callCount(), 0);
   const failure = await transport(query);
@@ -83,22 +111,31 @@ test('abort while reading a response cannot become an unavailable or executable 
       throw controller.signal.reason;
     },
   }));
-  await assert.rejects(transport({ model: 'gen', input: [], tools: [tool], signal: controller.signal }),
-    { name: 'AbortError' });
+  await assert.rejects(transport({ model: 'gen', input: [], tools: [tool], signal: controller.signal }), {
+    name: 'AbortError',
+  });
 });
 
 test('single model skips difficulty prediction but independently reviews the answer', async t => {
   const { createAgent } = await import('@agent-inside/core');
-  const provider = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen', reviewer: 'judge' });
+  const provider = openAICompatible({
+    baseURL: 'https://example.org',
+    apiKey: 'test',
+    model: 'gen',
+    reviewer: 'judge',
+  });
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
     const body = JSON.parse(init.body);
     requests.push(body.model);
     if (body.model === 'gen') return response('answer_question', '{"message":"12 bottles"}');
     const { questions } = JSON.parse(body.messages[1].content);
-    return response('decide', JSON.stringify(questions.difficulty
-      ? { difficulty: { choice: 'routine', confidence: 1 } }
-      : { review: { choice: 'accept' } }));
+    return response(
+      'decide',
+      JSON.stringify(
+        questions.difficulty ? { difficulty: { choice: 'routine', confidence: 1 } } : { review: { choice: 'accept' } },
+      ),
+    );
   });
   const result = await createAgent({ model: provider }).run('Stock?');
   assert.equal(result.text, '12 bottles');
@@ -108,15 +145,19 @@ test('single model skips difficulty prediction but independently reviews the ans
 
 test('review failure keeps the rate limit and partial usage', async t => {
   const p = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ usage: { prompt_tokens: 7, prompt_tokens_details: { cached_tokens: 2 }, cost: .01 } },
-    { status: 429, headers: { 'Retry-After': '1' } }));
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      { usage: { prompt_tokens: 7, prompt_tokens_details: { cached_tokens: 2 }, cost: 0.01 } },
+      { status: 429, headers: { 'Retry-After': '1' } },
+    ),
+  );
   const result = await p(p.models).jev({ state: {}, questions: { review: { criteria: { accept: 'ok' } } } });
   assert.equal(result.failure, 'rate_limit');
   assert.equal(result.retryAfterMs, 1000);
   assert.equal(result.usageStatus, 'unknown');
   assert.equal(result.tokens, 7);
   assert.equal(result.cachedInputTokens, 2);
-  assert.equal(result.cost, .01);
+  assert.equal(result.cost, 0.01);
 });
 
 test('a budgeted run stops on unknown usage and never reports a free completion', async t => {
@@ -140,13 +181,17 @@ test('an independent reviewer receives only decision requests and streams no dra
   const sent = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     sent.push([url.host, init.headers.Authorization, JSON.parse(init.body).model]);
-    return url.host === 'one.example' ? response('answer_question', '{"message":"reviewed reply"}')
+    return url.host === 'one.example'
+      ? response('answer_question', '{"message":"reviewed reply"}')
       : response('decide', '{"review":{"choice":"accept"}}');
   });
   const run = createAgent({ model, reviewer }).runStreamed('Stock?');
   const events = [];
   for await (const event of run.events) events.push(event);
-  assert.deepEqual(sent, [['one.example', 'Bearer one', 'gen'], ['two.example', 'Bearer two', 'judge']]);
+  assert.deepEqual(sent, [
+    ['one.example', 'Bearer one', 'gen'],
+    ['two.example', 'Bearer two', 'judge'],
+  ]);
   assert.equal(events.at(-1).result.text, 'reviewed reply');
   assert.equal(events.filter(e => e.type === 'run.completed').length, 1);
   assert.ok(!JSON.stringify(events.slice(0, -1)).includes('reviewed reply'));
@@ -154,7 +199,12 @@ test('an independent reviewer receives only decision requests and streams no dra
 
 test('wrapping built-in decisions preserves routing and keeps classification on the primary connection', async t => {
   const { createAgent, tool, ToolKind } = await import('@agent-inside/core');
-  const primary = openAICompatible({ baseURL: 'https://one.example', apiKey: 'one', model: 'gen', reviewer: 'router' });
+  const primary = openAICompatible({
+    baseURL: 'https://one.example',
+    apiKey: 'one',
+    model: 'gen',
+    reviewer: 'router',
+  });
   const connection = primary(primary.models);
   const model = { ...connection, models: primary.models, jev: connection.jev.bind(connection) };
   const reviewer = openAICompatible({ baseURL: 'https://two.example', apiKey: 'two', model: 'judge' });
@@ -163,10 +213,16 @@ test('wrapping built-in decisions preserves routing and keeps classification on 
     const body = JSON.parse(init.body);
     const questions = body.model === 'gen' ? {} : JSON.parse(body.messages[1].content).questions;
     sent.push([url.host, init.headers.Authorization, body.model, Object.keys(questions).sort()]);
-    if (questions.difficulty) return response('decide', JSON.stringify({
-      difficulty: { choice: 'routine', confidence: 1 }, read: { choice: 'other', confidence: 1 },
-    }));
-    return body.model === 'gen' ? response('answer_question', '{"message":"ok"}')
+    if (questions.difficulty)
+      return response(
+        'decide',
+        JSON.stringify({
+          difficulty: { choice: 'routine', confidence: 1 },
+          read: { choice: 'other', confidence: 1 },
+        }),
+      );
+    return body.model === 'gen'
+      ? response('answer_question', '{"message":"ok"}')
       : response('decide', '{"review":{"choice":"accept"}}');
   });
   const gen = ['one.example', 'Bearer one', 'gen', []];
@@ -174,7 +230,12 @@ test('wrapping built-in decisions preserves routing and keeps classification on 
   await createAgent({ model }).run('Hello');
   assert.deepEqual(sent.splice(0), [gen, ['one.example', 'Bearer one', 'router', ['review']]]);
   const { z } = await import('zod');
-  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({}),
+    execute: () => 1,
+  });
   await createAgent({ model, reviewer, tools: { stock } }).run('Hello');
   assert.deepEqual(sent, [['one.example', 'Bearer one', 'router', ['difficulty', 'read']], gen, review]);
 });
@@ -190,9 +251,14 @@ test('a generate-only provider still classifies when the answer model can change
     generate: async ({ model, required, input }) => {
       sent.push(model);
       if (required !== 'decide')
-        return { status: 'calls', tokens: 10, calls: [{ name: 'answer_question', args: { message: '12 bottles' } }] };
+        return {
+          status: 'calls',
+          tokens: 10,
+          calls: [{ name: 'answer_question', args: { message: '12 bottles' } }],
+        };
       const { questions } = JSON.parse(input[1].content);
-      const args = questions.difficulty ? { difficulty: { choice: 'advanced', confidence: 1 } }
+      const args = questions.difficulty
+        ? { difficulty: { choice: 'advanced', confidence: 1 } }
         : { review: { choice: 'accept' } };
       return { status: 'calls', tokens: 10, calls: [{ name: 'decide', args }] };
     },
@@ -230,7 +296,10 @@ test('an independent reviewer preserves the generation preset output limit capab
   const send = t.mock.method(globalThis, 'fetch', async () => response('decide', '{"review":{"choice":"accept"}}'));
   const result = await createAgent({ model, reviewer }).run('Stock?', { limits: { maxOutputTokens: 50 } });
   assert.equal(result.finishReason, 'completed');
-  assert.deepEqual(result.usage.calls.map(c => c.stage), ['classify', 'generate', 'review']);
+  assert.deepEqual(
+    result.usage.calls.map(c => c.stage),
+    ['classify', 'generate', 'review'],
+  );
   assert.deepEqual(limits, [50]);
   assert.equal(send.mock.callCount(), 1);
 });
@@ -242,13 +311,17 @@ test('estimated external reservations stop on unknown usage and settle the full 
   let reserved;
   const settled = [];
   const budget = reservedResponseTokens({
-    scope: 'team', period: () => 'month', limitTokens: 1000000,
+    scope: 'team',
+    period: () => 'month',
+    limitTokens: 1000000,
     store: {
       async reserve(scope, period, tokens) {
         reserved = tokens;
         return { status: 'reserved', id: 'hold' };
       },
-      async settle(scope, period, id, tokens) { settled.push(tokens); },
+      async settle(scope, period, id, tokens) {
+        settled.push(tokens);
+      },
     },
   });
   const send = t.mock.method(globalThis, 'fetch', async () => {
@@ -267,7 +340,12 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
   const { createAgent, tool } = await import('@agent-inside/core');
   const { z } = await import('zod');
   const { lockedStore } = await import('./action-fixture.mjs');
-  const model = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen', reviewer: 'judge' });
+  const model = openAICompatible({
+    baseURL: 'https://example.org',
+    apiKey: 'test',
+    model: 'gen',
+    reviewer: 'judge',
+  });
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
     const body = JSON.parse(init.body);
@@ -278,13 +356,18 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
   let fee = 0;
   const writes = [];
   const reserve = tool({
-    kind: 'action', title: 'Wine reservation', description: 'Reserve stock', inputSchema: z.strictObject({ sku: z.string() }),
+    kind: 'action',
+    title: 'Wine reservation',
+    description: 'Reserve stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
     approval: 'required',
     preview: () => ({ revision: 'private-r1', summary: 'Reserve red', changes: { fee: { after: fee } } }),
     execute: ({ sku }, { expectedVersion, idempotencyKey }) => writes.push({ sku, expectedVersion, idempotencyKey }),
   });
   const agent = createAgent({
-    model, tools: { reserve }, execution: { interrupts: true, version: '1' },
+    model,
+    tools: { reserve },
+    execution: { interrupts: true, version: '1' },
     storage: { conversations: lockedStore() },
   });
   const thread = agent.startThread({ scope: ['shop', 'alice'] });
@@ -300,6 +383,9 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
   const { interruptId } = next.interrupt;
   assert.equal((await thread.resume({ interruptId, approved: true })).finishReason, 'completed');
   assert.deepEqual(writes, [{ sku: 'red', expectedVersion: 'private-r1', idempotencyKey: interruptId }]);
-  assert.deepEqual(requests.map(r => r.model), ['gen', 'judge']);
+  assert.deepEqual(
+    requests.map(r => r.model),
+    ['gen', 'judge'],
+  );
   assert.doesNotMatch(JSON.stringify(requests), /private-r1|idempotencyKey|interruptId/);
 });

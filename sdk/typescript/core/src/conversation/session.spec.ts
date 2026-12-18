@@ -48,7 +48,7 @@ describe('openSession', () => {
 
   it('encodes user text and the reply as entries on send', async () => {
     const session = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `User ${text}`, reply: (reply) => `Assistant ${reply.message}` },
+      encode: { user: text => `User ${text}`, reply: reply => `Assistant ${reply.message}` },
     }).open();
     const reply = await session.send('hi', {
       ...options,
@@ -67,7 +67,7 @@ describe('openSession', () => {
 
   it('round-trips entries through state and reopen', async () => {
     const assistant = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `User ${text}`, reply: (r) => `Assistant ${r.message}` },
+      encode: { user: text => `User ${text}`, reply: r => `Assistant ${r.message}` },
     });
     const session = assistant.open();
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'done')] }) });
@@ -87,7 +87,7 @@ describe('openSession', () => {
     const session = createAssistant<Obs, Reply>({
       pack: {
         maxTextLength: 1000,
-        startsTurn: (text) => text.startsWith('User '),
+        startsTurn: text => text.startsWith('User '),
       },
     }).open(['User one', 'Assistant one', 'User two', 'Assistant two']);
     const packed = session.pack(20);
@@ -116,7 +116,7 @@ describe('turn boundaries', () => {
 describe('send boundaries', () => {
   it('skips the reply entry when encode.reply returns undefined', async () => {
     const session = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `User ${text}`, reply: () => undefined },
+      encode: { user: text => `User ${text}`, reply: () => undefined },
     }).open();
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'done')] }) });
     expect(session.entries).toEqual(['User hi']);
@@ -124,19 +124,27 @@ describe('send boundaries', () => {
 
   it('serializes concurrent sends so entries and the trajectory stay ordered', async () => {
     const session = createAssistant<Obs, Reply>({
-      encode: { user: (text) => `User ${text}`, reply: (r) => `Assistant ${r.message}` },
+      encode: { user: text => `User ${text}`, reply: r => `Assistant ${r.message}` },
     }).open();
     const gates: (() => void)[] = [];
     const infer = async () => {
-      await new Promise<void>((resolve) => gates.push(resolve));
+      await new Promise<void>(resolve => gates.push(resolve));
       return { status: 'calls' as const, calls: [{ name: 'do', args: {} }], tokens: 1 };
     };
-    const first = session.send('one', { ...options, infer, query: () => ({ tools: [toolDef('do', 'first')] }) });
-    const second = session.send('two', { ...options, infer, query: () => ({ tools: [toolDef('do', 'second')] }) });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const first = session.send('one', {
+      ...options,
+      infer,
+      query: () => ({ tools: [toolDef('do', 'first')] }),
+    });
+    const second = session.send('two', {
+      ...options,
+      infer,
+      query: () => ({ tools: [toolDef('do', 'second')] }),
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
     gates[0]!();
     await first;
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 0));
     gates[1]!();
     await second;
     expect(session.entries).toEqual(['User one', 'Assistant first', 'User two', 'Assistant second']);

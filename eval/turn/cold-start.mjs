@@ -30,28 +30,43 @@ async function prepare(engine, host) {
     assert.equal(digest(bytes), variant.wasm.sha256);
     writeFileSync(join(cwd, 'turn.wasm'), bytes);
   } else {
-    assert.throws(() => local.resolve('@agent-inside/core/turn-probe'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+    assert.throws(() => local.resolve('@agent-inside/core/turn-probe'), {
+      code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
+    });
   }
-  const binding = rust ? `
+  const binding = rust
+    ? `
     import { initSync } from '@agent-inside/core/turn-probe';
     import { direct } from '@agent-inside/core/workers-binding';
-    ${node ? "import { readFileSync } from 'node:fs'; const wasm = readFileSync('turn.wasm');"
-      : "import wasm from './turn.wasm';"}
+    ${
+      node
+        ? "import { readFileSync } from 'node:fs'; const wasm = readFileSync('turn.wasm');"
+        : "import wasm from './turn.wasm';"
+    }
     initSync({ module: wasm });
     const run = (options, question) => direct({ ...options, question, signal: new AbortController().signal });
-  ` : `
+  `
+    : `
     import { createAgent } from '@agent-inside/core';
     const run = (options, question) => createAgent(options).run(question);
   `;
   const main = node ? 'await lookup(run);' : 'export default { test() { return lookup(run); } };';
   const { metafile } = await build({
-    absWorkingDir: cwd, stdin: { contents: source + binding + main, resolveDir: cwd },
-    bundle: true, format: 'esm', platform: node ? 'node' : 'neutral',
-    outfile: host + '.mjs', external: ['*.wasm'], metafile: true,
+    absWorkingDir: cwd,
+    stdin: { contents: source + binding + main, resolveDir: cwd },
+    bundle: true,
+    format: 'esm',
+    platform: node ? 'node' : 'neutral',
+    outfile: host + '.mjs',
+    external: ['*.wasm'],
+    metafile: true,
   });
   for (const file of Object.keys(metafile.inputs))
     assert.ok(file === '<stdin>' || file.startsWith('node_modules/'), 'External input: ' + file);
-  if (!node) writeFileSync(join(cwd, 'probe.capnp'), `
+  if (!node)
+    writeFileSync(
+      join(cwd, 'probe.capnp'),
+      `
     using Workerd = import "/workerd/workerd.capnp";
     const config :Workerd.Config = (services = [(name = "main", worker = (
       compatibilityDate = "2026-06-01", modules = [
@@ -59,7 +74,8 @@ async function prepare(engine, host) {
         ${rust ? ', (name = "turn.wasm", wasm = embed "turn.wasm")' : ''}
       ]
     ))]);
-  `);
+  `,
+    );
   return () => measure(cwd, node ? process.execPath : workerd, node ? ['node.mjs'] : ['test', 'probe.capnp']);
 }
 
@@ -67,7 +83,8 @@ function measure(cwd, program, args) {
   return new Promise((resolve, reject) => {
     const start = performance.now();
     const child = spawn(program, args, { cwd, env: { PATH: '' }, timeout: 15000 });
-    let elapsed, log = '';
+    let elapsed,
+      log = '';
     child.on('error', reject);
     child.stdout.resume();
     child.stderr.on('data', data => {
@@ -81,9 +98,15 @@ function measure(cwd, program, args) {
   });
 }
 
-const report = { status: 'hold', rounds, limitMs, nodeVersion: process.version,
+const report = {
+  status: 'hold',
+  rounds,
+  limitMs,
+  nodeVersion: process.version,
   workerdVersion: execFileSync(workerd, ['--version'], { encoding: 'utf8' }).trim(),
-  manifestSha256: digest(readFileSync(join(root, 'manifest.json'))), hosts: {} };
+  manifestSha256: digest(readFileSync(join(root, 'manifest.json'))),
+  hosts: {},
+};
 const save = () => writeFileSync(join(root, 'startup.json'), JSON.stringify(report, null, 2) + '\n');
 save();
 assert.equal(manifest.node, process.version, 'Use the same Node version for packing and measuring');
@@ -101,7 +124,8 @@ for (const host of ['node', 'workerd']) {
     save();
   }
   const p95 = times => times.toSorted((a, b) => a - b)[Math.ceil(rounds * 0.95) - 1];
-  const tsMs = p95(samples.ts), rustMs = p95(samples.rust);
+  const tsMs = p95(samples.ts),
+    rustMs = p95(samples.rust);
   Object.assign(report.hosts[host], { tsMs, rustMs, increaseMs: rustMs - tsMs });
   console.log(host, { tsMs, rustMs, increaseMs: rustMs - tsMs });
 }

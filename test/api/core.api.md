@@ -380,7 +380,7 @@ type Runner<C, O, E extends Mode = undefined> = RunMethods<C, O & {
     threadId?: string | undefined;
 }, E, string> & (null extends O[keyof O & 'threadId'] ? RunMethods<never, O & {
     threadId: null;
-}, E, null> & RunMethods<never, O, E, Id> : {});
+}, E, null> & RunMethods<never, O, E, Id> : unknown);
 type RunMethods<C, O, E extends Mode, I extends Id> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
 } ? Enabled : false) ? TextRunner<C, O, I> : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
@@ -402,7 +402,7 @@ type ThreadMethods<C, O, E extends Mode> = {
     interrupts: true;
 } ? {
     resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
-} : {}) & (E extends {
+} : unknown) & (E extends {
     checkpoints: true;
 } ? {
     recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
@@ -412,7 +412,7 @@ type ThreadMethods<C, O, E extends Mode> = {
         calendar?: never;
         ephemeral?: never;
     }): Promise<boolean>;
-} : {});
+} : unknown);
 export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
 type Http<C, O> = {
     handle(request: Request, ...args: Args<C, O>): Promise<Response>;
@@ -427,9 +427,9 @@ type Scoped = {
         ...string[]
     ];
 };
-export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? {} : {
+export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : {
     threadId?: string | undefined;
-}), E> & Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? {} : {
+}), E> & Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : {
     threadId?: string;
 })> & {
     startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
@@ -457,11 +457,11 @@ export type AuthenticatedRunOptions<P> = ProtectedRun & {
 };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
     principal: P;
-}, AuthenticatedRunOptions<P> & (E extends undefined ? {} : {
+}, AuthenticatedRunOptions<P> & (E extends undefined ? unknown : {
     threadId?: string | undefined;
 }), E> & Http<{
     principal: P;
-}, AuthenticatedRunOptions<P> & (E extends undefined ? {} : {
+}, AuthenticatedRunOptions<P> & (E extends undefined ? unknown : {
     threadId?: string;
 })> & {
     startThread: (options: Owner<P>) => AuthenticatedThread<E>;
@@ -558,8 +558,9 @@ export type Preset = Omit<AdapterSettings, 'budget'> & {
     budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
 export interface ModelOptions<C extends object, N extends string> {
+    direct: Config<DirectModel, C, N>;
 }
-export type AgentOptions<C extends object = object, Name extends string = string> = ModelOptions<C, Name>[keyof ModelOptions<C, Name>] | Config<DirectModel, C, Name> | Config<AdaptedModel | (Preset & {
+export type AgentOptions<C extends object = object, Name extends string = string> = ModelOptions<C, Name>[keyof ModelOptions<C, Name>] | Config<AdaptedModel | (Preset & {
     model: Provider | AdapterModel;
     reviewer?: never;
 }), C, Name, AgentOperation<C, false>>;
@@ -652,7 +653,7 @@ export interface AgentFactory<Options, Scoped> {
         request?: never;
         replies?: never;
     } & Registration<O, Options>): AgentOf<O>;
-    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(options: {
+    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = Record<never, never>>(options: {
         request?: never;
         replies?: never;
     } & ProtectedOptions<Scoped, T, P> & {
@@ -752,7 +753,7 @@ type ReplyAgent<R extends object, C = object> = {
     [K in Exclude<keyof StructuredAgent<R>, 'ask'>]: K extends 'run' | 'handle' ? WithContext<StructuredAgent<R>[K], C> : StructuredAgent<R>[K] extends (...args: infer Args) => unknown ? (...args: Args) => Thread<R, C> : never;
 };
 interface ReplyFactory {
-    <T extends Named = {}>(options: ReplyOptions<TextPlan> & {
+    <T extends Named = Record<never, never>>(options: ReplyOptions<TextPlan> & {
         tools?: T;
     }): ReplyAgent<TextReply, keyof T extends never ? object : ToolServices<T>>;
     (options: ReplyOptions<TextPlan> & {
@@ -1165,7 +1166,7 @@ export type RequestTurn<T> = Result<{
 } & PublicResponse>;
 
 // ai-sdk.d.ts
-export { aiSdkUsage, type GenerationUsage, } from './providers/ai-sdk/messages.js';
+export { aiSdkUsage, type GenerationUsage } from './providers/ai-sdk/messages.js';
 export type { AssistantTools as AgentTools } from './providers/ai-sdk/registry.js';
 export { aiSdkDecisions } from './providers/ai-sdk/decisions.js';
 export { aiSdk, type AiSdkModel, type AiSdkConnection } from './providers/ai-sdk/agent.js';
@@ -1999,7 +2000,7 @@ export interface StructuredThread<Reply> {
 // index.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
 export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
-export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool } from './agent/delegation.js';
+export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool, } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
@@ -2619,7 +2620,7 @@ import { type RequestAgent, type RequestConnection, type AuthorizedTurn } from '
 import type { ChatRead } from '../tools/rendering.js';
 import { type ReadRegistry } from './policies.js';
 import { type ConversationInput, type RequestSource } from './transcript.js';
-type Screen<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> & (Step extends R ? {
+type Screen<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = Record<never, never>> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> & (Step extends R ? {
     reply?: ReadRegistry<C, R, T, Fields>['reply'];
 } : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
     timeZone?: string;
@@ -2639,7 +2640,7 @@ type Screen<I extends object, C extends object, R extends object, Facts extends 
 };
 type Preset = import('../agent/structured.js').StructuredPreset;
 type Connection = import('../agent/structured.js').StructuredProvider | undefined;
-type Registration<I extends object, C extends object, R extends object, F extends object, S, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection, Source> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+type Registration<I extends object, C extends object, R extends object, F extends object, S, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, M extends Connection, Source> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
     model: M;
     request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
         schema: {
@@ -2650,7 +2651,7 @@ type Registration<I extends object, C extends object, R extends object, F extend
                 data: I;
             };
         };
-    } & Screen<I, C, R, F, S, T, Fields, Q> & Source;
+    } & Screen<I, C, R, F, S, T, Fields> & Source;
 } & ([
     M
 ] extends [
@@ -2661,10 +2662,10 @@ type Registration<I extends object, C extends object, R extends object, F extend
     models: Preset['models'];
 });
 export interface RequestFactory {
-    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = Record<never, never>, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
         transcript: object;
     }>>): RequestAgent<I, R, Facts, C>;
-    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = {}, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = Record<never, never>, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
         transcript?: never;
     }>>): RequestAgent<I, R, Facts, C>;
 }
@@ -3585,7 +3586,7 @@ export declare function readAgentRequest(request: Request): Promise<{
 }>;
 
 // transport/projection.d.ts
-export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never : B extends readonly unknown[] ? {
+export type JsonBody<B> = B extends PromiseLike<unknown> | CallableFunction | NewableFunction ? never : B extends readonly unknown[] ? {
     [K in keyof B]: JsonBody<B[K]>;
 } : B extends object ? {
     [K in keyof B]: JsonBody<B[K]> | Extract<B[K], undefined>;
@@ -3593,7 +3594,7 @@ export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never : B 
 
 // transport/reply.d.ts
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-export type ReplySchema<R> = StandardSchemaV1<unknown, R> & (Extract<R, PromiseLike<unknown> | Function | Date> extends never ? unknown : never);
+export type ReplySchema<R> = StandardSchemaV1<unknown, R> & (Extract<R, PromiseLike<unknown> | CallableFunction | NewableFunction | Date> extends never ? unknown : never);
 
 // transport/wire.d.ts
 export interface TokenBudget {

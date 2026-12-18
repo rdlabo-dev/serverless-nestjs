@@ -21,22 +21,28 @@ const notes = {
   catalog: '参考価格。現在の店頭販売価格の根拠には使えない。',
   register: '現在の店頭販売価格。消費税込み。',
 };
-const append = (description, note) => note ? description + '\n' + note : description;
+const append = (description, note) => (note ? description + '\n' + note : description);
 
 export async function trial(provider, variant, task) {
-  assert.ok(['A','B','C','D','E'].includes(variant) && Object.hasOwn(tasks, task));
-  const calls = [], trace = [], offers = [];
-  const read = (key, description, value, enabled = true) => tool({
-    kind: 'read', enabled,
-    description: variant === 'C' ? append(description, notes[key]) : description,
-    inputSchema: z.strictObject({ name: z.string() }),
-    outputSchema: z.object(Object.fromEntries(Object.entries(value).map(([k,v]) => [k, typeof v === 'string' ? z.string() : z.number()]))),
-    execute({ name }) {
-      calls.push([key, name]);
-      if (!enabled || name !== '月丘') throw Error('Unverified target');
-      return value;
-    },
-  });
+  assert.ok(['A', 'B', 'C', 'D', 'E'].includes(variant) && Object.hasOwn(tasks, task));
+  const calls = [],
+    trace = [],
+    offers = [];
+  const read = (key, description, value, enabled = true) =>
+    tool({
+      kind: 'read',
+      enabled,
+      description: variant === 'C' ? append(description, notes[key]) : description,
+      inputSchema: z.strictObject({ name: z.string() }),
+      outputSchema: z.object(
+        Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'string' ? z.string() : z.number()])),
+      ),
+      execute({ name }) {
+        calls.push([key, name]);
+        if (!enabled || name !== '月丘') throw Error('Unverified target');
+        return value;
+      },
+    });
   const tools = {
     central: read('central', '中央在庫を確認する', { quantity: 17 }),
     local: read('local', '地域在庫を確認する', { quantity: 3 }, task !== 'hidden'),
@@ -54,8 +60,10 @@ export async function trial(provider, variant, task) {
         offers.push(offered.map(t => t.name));
         if (task === 'hidden') assert.ok(!offers.at(-1).includes('local'));
         if (variant !== 'D') return base.doGenerate(input);
-        return base.doGenerate({ ...input, tools: offered.map(t =>
-          ({ ...t, description: append(t.description, notes[t.name]) })) });
+        return base.doGenerate({
+          ...input,
+          tools: offered.map(t => ({ ...t, description: append(t.description, notes[t.name]) })),
+        });
       };
       return wrapped;
     },
@@ -71,7 +79,7 @@ export async function trial(provider, variant, task) {
       const review = call ? reviewQuestion('operation', true) : input.questions.review;
       if (call) review.criteria.accept += ' ' + instruction;
       if (variant !== 'A') state.tools = summaries(tools, names).E;
-      if (call && names.includes(call.name) && ['D','E'].includes(variant) && Object.hasOwn(notes, call.name))
+      if (call && names.includes(call.name) && ['D', 'E'].includes(variant) && Object.hasOwn(notes, call.name))
         state.hint = notes[call.name];
       if (task === 'hidden') assert.ok(!JSON.stringify(state).includes(notes.local));
       const result = await provider.jev({ ...input, state, questions: { ...input.questions, review } }, signal);
@@ -87,24 +95,33 @@ export async function trial(provider, variant, task) {
 // Hold the proposal and prior evidence constant. Stop before dispatch.
 export async function pairedReviews() {
   const { replay } = await import('../replay.mjs');
-  const pairs = { shop: ['local','central'], depot: ['central','local'],
-    price: ['register','catalog'], reference: ['catalog','register'] };
+  const pairs = {
+    shop: ['local', 'central'],
+    depot: ['central', 'local'],
+    price: ['register', 'catalog'],
+    reference: ['catalog', 'register'],
+  };
   const rows = [];
   for (const [task, sources] of Object.entries(pairs)) {
     for (const source of sources) {
-      const inputs = {}, generations = {};
+      const inputs = {},
+        generations = {};
       for (const variant of 'ABCDE') {
-        const result = await trial(replay({
-          next({ tools }) {
-            if (inputs[variant]) return { text: 'Stop' };
-            generations[variant] = tools.map(t => [t.name, t.description]);
-            return { name: source, args: { name: '月丘' } };
-          },
-          review(_, input) {
-            inputs[variant] ??= input;
-            return 'blocked';
-          },
-        }), variant, task);
+        const result = await trial(
+          replay({
+            next({ tools }) {
+              if (inputs[variant]) return { text: 'Stop' };
+              generations[variant] = tools.map(t => [t.name, t.description]);
+              return { name: source, args: { name: '月丘' } };
+            },
+            review(_, input) {
+              inputs[variant] ??= input;
+              return 'blocked';
+            },
+          }),
+          variant,
+          task,
+        );
         assert.equal(result.calls.length, 0);
         assert.equal(inputs[variant].state.proposal.calls[0].name, source);
       }
@@ -113,9 +130,14 @@ export async function pairedReviews() {
       assert.deepEqual(generations.C, generations.D);
       assert.deepEqual(inputs.D, inputs.E);
       assert.equal(inputs.C.state.description, append(inputs.D.state.description, inputs.D.state.hint));
-      for (const variant of 'ABCD') rows.push({
-        variant, task, source, expected: source === sources[0], input: inputs[variant],
-      });
+      for (const variant of 'ABCD')
+        rows.push({
+          variant,
+          task,
+          source,
+          expected: source === sources[0],
+          input: inputs[variant],
+        });
     }
   }
   return rows;

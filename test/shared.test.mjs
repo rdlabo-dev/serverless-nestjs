@@ -15,7 +15,8 @@ import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixtu
 
 test('the first offline lookup gives chat and MCP the same availability', () => {
   const output = execFileSync(process.execPath, ['examples/typescript/tables.mjs'], {
-    cwd: new URL('../', import.meta.url), encoding: 'utf8',
+    cwd: new URL('../', import.meta.url),
+    encoding: 'utf8',
   });
   assert.equal(output.trim(), 'Chat: 7 pm or 8 pm\nMCP: 7 pm or 8 pm');
 });
@@ -45,7 +46,7 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
   const writes = [],
     log = [];
   let active = true;
-  const auth = localAuth(permissions, async (owner) => {
+  const auth = localAuth(permissions, async owner => {
     assert.deepEqual(owner, principal);
     return {
       context: { shop: owner.tenantId },
@@ -97,7 +98,7 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
   };
 }
 
-test('one protected action supplies a user receipt and a separate MCP projection', async (t) => {
+test('one protected action supplies a user receipt and a separate MCP projection', async t => {
   const { agent, call, writes, log } = await setup(t);
   const turn = await agent.run('Reserve red', { principal });
   assert.equal(turn.finishReason, 'completed');
@@ -113,7 +114,7 @@ test('one protected action supplies a user receipt and a separate MCP projection
   ]);
 });
 
-test('MCP cannot consume a pending chat confirmation', async (t) => {
+test('MCP cannot consume a pending chat confirmation', async t => {
   const { agent, call, writes } = await setup(t, true);
   const thread = agent.startThread({ principal });
   const turn = await thread.run('Reserve red');
@@ -126,13 +127,13 @@ test('MCP cannot consume a pending chat confirmation', async (t) => {
   assert.deepEqual(writes, [['shop', 'red']]);
 });
 
-test('permission removal hides a listed MCP tool and blocks the pending chat write', async (t) => {
+test('permission removal hides a listed MCP tool and blocks the pending chat write', async t => {
   const { agent, client, call, writes, revoke } = await setup(t, true);
   const thread = agent.startThread({ principal });
   const turn = await thread.run('Reserve red');
   assert.equal(turn.finishReason, 'interrupted');
   assert.deepEqual(
-    (await client.listTools()).tools.map((tool) => tool.name),
+    (await client.listTools()).tools.map(tool => tool.name),
     ['reserve'],
   );
   revoke();
@@ -144,14 +145,14 @@ test('permission removal hides a listed MCP tool and blocks the pending chat wri
 });
 
 for (const cancel of [false, true])
-  test('saved approval after disconnect, explicit cancellation=' + cancel, async (t) => {
-    const { agent, writes, operation, client, log } = await setup(t, true, (e) => {
+  test('saved approval after disconnect, explicit cancellation=' + cancel, async t => {
+    const { agent, writes, operation, client, log } = await setup(t, true, e => {
       if (e.type === 'interrupt.created') controller.abort();
     });
     const controller = new AbortController();
     const thread = agent.startThread({ principal });
     const run = thread.runStreamed('reserve red', { signal: controller.signal });
-    for await (const event of run.events) break;
+    for await (const _event of run.events) break;
     const { interrupt } = await run.result;
     assert.ok(controller.signal.aborted);
     const access = { context: { shop: 'shop' }, permissions: ['stock.write'] };
@@ -171,7 +172,7 @@ for (const cancel of [false, true])
     assert.deepEqual(writes, cancel ? [] : [['shop', 'red']]);
   });
 
-test('approval cannot rebuild the order from a changed selection', async (t) => {
+test('approval cannot rebuild the order from a changed selection', async t => {
   const { agent, writes, log } = await setup(t, true);
   const thread = agent.startThread({ principal });
   const { interrupt } = await thread.run('reserve red');
@@ -203,10 +204,10 @@ test('a tool outside the configured vocabulary fails at registration on both pat
   assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
 });
 
-test('async validation runs once per dispatch and again on the saved input at approval', async (t) => {
+test('async validation runs once per dispatch and again on the saved input at approval', async t => {
   let calls = 0,
     valid = true;
-  const sku = z.string().refine(async (value) => {
+  const sku = z.string().refine(async value => {
     calls++;
     return valid && value === 'red';
   });
@@ -228,9 +229,9 @@ test('async validation runs once per dispatch and again on the saved input at ap
   assert.deepEqual(writes, []);
 });
 
-test('shared async tool schemas admit valid calls once and reject invalid calls before writes', async (t) => {
+test('shared async tool schemas admit valid calls once and reject invalid calls before writes', async t => {
   let checks = 0;
-  const sku = z.string().refine(async (value) => {
+  const sku = z.string().refine(async value => {
     checks++;
     return value === 'red';
   });
@@ -257,12 +258,26 @@ test('the screen example checks access before exposing a read and projects only 
   const input = { message: 'How many red bottles?' };
   assert.equal((await screen.plan(input)).status, 403);
   access = { context: {}, permissions: [] };
-  assert.equal((await screen.plan(input)).tools.some((t) => t.name === 'stock'), false);
+  assert.equal(
+    (await screen.plan(input)).tools.some(t => t.name === 'stock'),
+    false,
+  );
   access.permissions.push('inventory.read');
-  assert.equal((await screen.plan(input)).tools.some((t) => t.name === 'stock'), true);
+  assert.equal(
+    (await screen.plan(input)).tools.some(t => t.name === 'stock'),
+    true,
+  );
   const rows = [
     { id: 'q', speaker: 'user', time: 1, text: 'red' },
-    { id: 'a', speaker: 'assistant', time: 2, text: 'private', context: '12 bottles', sku: 'red', internalId: 42 },
+    {
+      id: 'a',
+      speaker: 'assistant',
+      time: 2,
+      text: 'private',
+      context: '12 bottles',
+      sku: 'red',
+      internalId: 42,
+    },
   ];
   const packed = history.pack(history.restore(rows, 'red', () => '2026-12-01'));
   assert.deepEqual(packed.messages, ['Q red', 'A 12 bottles']);
@@ -271,27 +286,35 @@ test('the screen example checks access before exposing a read and projects only 
   assert.doesNotMatch(JSON.stringify(packed), /private|internalId/);
 });
 
-test('screen and MCP share the same read and honor permission removal on the next request', async (t) => {
+test('screen and MCP share the same read and honor permission removal on the next request', async t => {
   const reads = [];
-  const inventory = { count(sku) { reads.push(sku); return 12; } };
-  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
-  const provider = workersProvider({
-    async run(_, body) {
-      if (body.questions) {
-        const answers = body.questions.difficulty
-          ? { difficulty: choice('routine'), read: choice('stock') }
-          : { review: choice('accept') };
-        return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
-      }
-      const name = body.tools.some((tool) => tool.name === 'stock') ? 'stock' : 'answer_question';
-      const args = name === 'stock' ? { sku: 'red' } : { message: 'red: 12 bottles' };
-      return {
-        status: 'completed',
-        output: [{ type: 'function_call', name, arguments: JSON.stringify(args) }],
-        usage: { total_tokens: 5 },
-      };
+  const inventory = {
+    count(sku) {
+      reads.push(sku);
+      return 12;
     },
-  }, 'offline');
+  };
+  const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+  const provider = workersProvider(
+    {
+      async run(_, body) {
+        if (body.questions) {
+          const answers = body.questions.difficulty
+            ? { difficulty: choice('routine'), read: choice('stock') }
+            : { review: choice('accept') };
+          return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
+        }
+        const name = body.tools.some(tool => tool.name === 'stock') ? 'stock' : 'answer_question';
+        const args = name === 'stock' ? { sku: 'red' } : { message: 'red: 12 bottles' };
+        return {
+          status: 'completed',
+          output: [{ type: 'function_call', name, arguments: JSON.stringify(args) }],
+          usage: { total_tokens: 5 },
+        };
+      },
+    },
+    'offline',
+  );
   let allowed = true;
   const access = () => ({
     context: { inventory },
@@ -300,11 +323,13 @@ test('screen and MCP share the same read and honor permission removal on the nex
     credentialVersion: 'member',
   });
   const screen = inventoryScreen(provider, access);
-  const response = await screen.handle(new Request('https://example.test/screen', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ message: 'How many red bottles?' }),
-  }));
+  const response = await screen.handle(
+    new Request('https://example.test/screen', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'How many red bottles?' }),
+    }),
+  );
   assert.equal(response.status, 200);
   assert.deepEqual(reads, ['red']);
   assert.deepEqual((await response.json()).data, { message: 'red: 12 bottles', action: null, fields: [] });
@@ -319,7 +344,10 @@ test('screen and MCP share the same read and honor permission removal on the nex
 
   allowed = false;
   const plan = await screen.plan({ message: 'Check again' });
-  assert.equal(plan.tools.some((tool) => tool.name === 'stock'), false);
+  assert.equal(
+    plan.tools.some(tool => tool.name === 'stock'),
+    false,
+  );
   await assert.rejects(call());
   assert.deepEqual(reads, ['red', 'red']);
 });
@@ -327,11 +355,15 @@ test('screen and MCP share the same read and honor permission removal on the nex
 test('MCP advertises the date inputs it can resolve in the configured time zone', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
   const auth = localAuth(permissions, async () => ({
-    context: {}, permissions: [Permission.Read, Permission.Issue], accessVersion: '1',
+    context: {},
+    permissions: [Permission.Read, Permission.Issue],
+    accessVersion: '1',
   }));
   const stock = tool({
-    kind: ToolKind.Read, description: 'Read stock',
-    inputSchema: z.strictObject({ date: z.iso.date() }), execute: ({ date }) => ({ date }),
+    kind: ToolKind.Read,
+    description: 'Read stock',
+    inputSchema: z.strictObject({ date: z.iso.date() }),
+    execute: ({ date }) => ({ date }),
   });
   const tools = createToolCatalog({ stock: { tool: stock, permissions: [Permission.Read] } });
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth, timeZone: 'Asia/Tokyo' });
@@ -344,7 +376,10 @@ test('MCP advertises the date inputs it can resolve in the configured time zone'
 
 test('the shared playground retains permissions when starting a new thread', () => {
   const output = execFileSync(process.execPath, ['examples/typescript/playground.mjs', '--shared', 'shortage'], {
-    cwd: new URL('../', import.meta.url), encoding: 'utf8', input: 'red\n/new\nblue\n/exit\n', env: {},
+    cwd: new URL('../', import.meta.url),
+    encoding: 'utf8',
+    input: 'red\n/new\nblue\n/exit\n',
+    env: {},
   });
   assert.match(output, /"missing":8.*New conversation.*"missing":12/s);
 });

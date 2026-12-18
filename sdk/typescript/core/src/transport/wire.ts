@@ -29,7 +29,10 @@ export interface ResponseMetadata {
 /** Successful JSON body or terminal SSE reply, before client validation. */
 export type AgentResponse<T = { text: string; finishReason: 'completed' }> =
   | { data: T; meta: ResponseMetadata & { interrupt?: never } }
-  | { data: { text: string }; meta: ResponseMetadata & { threadId: string; interrupt: Interrupt; checkpoint?: never } };
+  | {
+      data: { text: string };
+      meta: ResponseMetadata & { threadId: string; interrupt: Interrupt; checkpoint?: never };
+    };
 
 /** Validated business data or a control message, never both. */
 export type ClientResult<T = { text: string }> =

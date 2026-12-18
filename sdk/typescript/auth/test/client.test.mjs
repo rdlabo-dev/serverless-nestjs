@@ -5,7 +5,7 @@ import { tokenOptions } from '../dist/workspace-policy.js';
 
 function deferred() {
   let resolve;
-  const promise = new Promise((done) => {
+  const promise = new Promise(done => {
     resolve = done;
   });
   return { promise, resolve };
@@ -27,11 +27,11 @@ function view(override = {}) {
   const client = createWorkspaceClient({
     url: 'https://example.org/manage',
     authenticate: async () => ({ name: 'A' }),
-    account: (user) => user.name,
+    account: user => user.name,
     headers: async () => ({ authorization: 'app' }),
     isCurrent: () => current,
     watch: () => () => {},
-    onChange: (s) => {
+    onChange: s => {
       state = s;
     },
     fetch: async (url, init) => {
@@ -64,7 +64,7 @@ test('only permissions and lifetimes allowed by the server are offered', async (
   assert.equal(policy.canWrite, false);
   const v = view();
   await v.client.open();
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     for (const form of [{ write: true }, { lifetime: 'never' }, { label: ' ' }, { label: 'x'.repeat(81) }]) {
       await issuer.issue({ ...defaults, label: 'x', ...form });
       assert.equal(v.state.failed, true);
@@ -76,9 +76,9 @@ test('issue once, suppress concurrent requests and discard the secret when the d
   const v = view();
   await v.client.open();
   let stale, dialog;
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     stale = issuer;
-    issuer.subscribe((value) => (dialog = value));
+    issuer.subscribe(value => (dialog = value));
     const send = () => issuer.issue({ ...defaults, label: ' test ' });
     await Promise.all([send(), send()]);
     await send();
@@ -114,7 +114,7 @@ test('old approval and connection handles cannot target a new login with matchin
   await v.client.approve(v.state.connections.pending[0]);
   await v.client.decline(v.state.connections.pending[0]);
   assert.deepEqual(
-    v.calls.filter(Boolean).map((v) => v.action),
+    v.calls.filter(Boolean).map(v => v.action),
     ['revokeGrant', 'revokeToken', 'approve', 'decline'],
   );
 });
@@ -164,7 +164,7 @@ test('an ignored abort cannot reveal a secret after logout', async () => {
     },
   });
   await v.client.open();
-  const issue = v.client.withIssuer((issuer) => issuer.issue({ ...defaults, label: 'A' }));
+  const issue = v.client.withIssuer(issuer => issuer.issue({ ...defaults, label: 'A' }));
   await sent.promise;
   invalidate();
   response.resolve(Response.json({ secret: 'late' }));
@@ -175,12 +175,12 @@ test('an ignored abort cannot reveal a secret after logout', async () => {
 });
 test('clipboard feedback follows only the latest visible value', async () => {
   const pending = deferred();
-  const v = view({ writeClipboard: (value) => (value === 'once' ? pending.promise : Promise.resolve()) });
+  const v = view({ writeClipboard: value => (value === 'once' ? pending.promise : Promise.resolve()) });
   await v.client.open();
   await v.client.copyUrl();
   assert.equal(v.state.copied, 'url');
   let copy;
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     await issuer.issue({ ...defaults, label: 'A' });
     copy = issuer.copy();
   });
@@ -203,9 +203,9 @@ test('a failed list refresh preserves the issued secret and blocks a second issu
     },
   });
   await v.client.open();
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     let dialog;
-    issuer.subscribe((value) => (dialog = value));
+    issuer.subscribe(value => (dialog = value));
     await issuer.issue({ ...defaults, label: 'A' });
     assert.equal(calls, 1);
     assert.equal(dialog.secret, 'one');
@@ -221,16 +221,16 @@ test('an issuer still opening on logout cannot observe a later login or issue a 
   await v.client.open();
   const delayed = deferred();
   const previous = [];
-  const old = v.client.withIssuer(async (issuer) => {
+  const old = v.client.withIssuer(async issuer => {
     await delayed.promise;
-    issuer.subscribe((value) => previous.push(value));
+    issuer.subscribe(value => previous.push(value));
     await issuer.issue({ ...defaults, label: 'stale' });
     assert.equal(issuer.canDismiss(false), true);
   });
   await v.client.open();
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     let dialog;
-    issuer.subscribe((value) => (dialog = value));
+    issuer.subscribe(value => (dialog = value));
     await issuer.issue({ ...defaults, label: 'current' });
     delayed.resolve();
     await old;
@@ -238,7 +238,7 @@ test('an issuer still opening on logout cannot observe a later login or issue a 
     assert.deepEqual(previous, [null]);
   });
   assert.deepEqual(
-    v.calls.filter(Boolean).map((call) => call.label),
+    v.calls.filter(Boolean).map(call => call.label),
     ['current'],
   );
 });
@@ -246,14 +246,14 @@ test('an issuer still opening on logout cannot observe a later login or issue a 
 test('a delayed login notification cannot expose a secret to a new subscriber', async () => {
   const v = view();
   await v.client.open();
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     let original;
-    issuer.subscribe((s) => (original = s));
+    issuer.subscribe(s => (original = s));
     await issuer.issue({ ...defaults, label: 'A' });
     assert.ok(original.secret);
     v.leave();
     const seen = [];
-    issuer.subscribe((s) => seen.push(s));
+    issuer.subscribe(s => seen.push(s));
     assert.deepEqual(seen, [null]);
     assert.equal(original, null);
     assert.equal(v.state.signedOut, true);
@@ -274,9 +274,9 @@ test('a lost issue response seals the dialog and refreshes once after dismissal'
     },
   });
   await v.client.open();
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     let dialog;
-    issuer.subscribe((s) => (dialog = s));
+    issuer.subscribe(s => (dialog = s));
     await issuer.issue({ ...defaults, label: 'A' });
     assert.equal(dialog.uncertain, true);
     assert.equal(issuer.canDismiss(false), true);
@@ -321,9 +321,9 @@ test('preflight failures and definitive denials keep the form editable', async (
     },
   });
   await v.client.open();
-  await v.client.withIssuer(async (issuer) => {
+  await v.client.withIssuer(async issuer => {
     let dialog;
-    issuer.subscribe((s) => (dialog = s));
+    issuer.subscribe(s => (dialog = s));
     for (const count of [0, 1]) {
       await issuer.issue({ ...defaults, label: 'test' });
       assert.equal(posts, count);
@@ -343,9 +343,7 @@ test('closing cancels a pending request without AbortSignal.any', async () => {
     const v = view({
       fetch: async (_, init) => {
         started.resolve(init.signal);
-        return new Promise((_, reject) =>
-          init.signal.addEventListener('abort', () => reject(Error('closed'))),
-        );
+        return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(Error('closed'))));
       },
     });
     const open = v.client.open();
@@ -375,10 +373,11 @@ test('workspace selects fractional days and a default without changing OAuth or 
 
 test('the management view shows last use only for the matching personal token', async () => {
   const v = view({
-    fetch: async () => Response.json({
-      ...data,
-      tokens: [{ ...data.tokens[0], expiresAt: 2000, lastUsedAt: 1000 }],
-    }),
+    fetch: async () =>
+      Response.json({
+        ...data,
+        tokens: [{ ...data.tokens[0], expiresAt: 2000, lastUsedAt: 1000 }],
+      }),
   });
   await v.client.open();
   const { items } = v.state.connections;

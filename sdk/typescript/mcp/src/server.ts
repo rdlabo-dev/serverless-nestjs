@@ -54,22 +54,32 @@ export function createMcpServer<T extends PortableTools, C extends object>(
     return {
       authorization: 'catalog' as const,
       handle(request: Request, context: C, approve?: Approval, challenge?: Challenge) {
-        if (!context || typeof context !== 'object')
-          return Promise.resolve(new Response('Forbidden', { status: 403 }));
+        if (!context || typeof context !== 'object') return Promise.resolve(new Response('Forbidden', { status: 403 }));
         return server.handle(request, catalog.access(context, approve), challenge);
       },
     };
   }
   return buildServer(options);
 }
-function validAccess({ context, permissions, allowedTools }: {
-  context: unknown;
-  permissions?: readonly string[];
-  allowedTools?: readonly string[];
-}, bearer: boolean) {
-  return !!context && typeof context === 'object' && (permissions === undefined
-    ? !bearer && Array.isArray(allowedTools)
-    : Array.isArray(permissions) && allowedTools === undefined);
+function validAccess(
+  {
+    context,
+    permissions,
+    allowedTools,
+  }: {
+    context: unknown;
+    permissions?: readonly string[];
+    allowedTools?: readonly string[];
+  },
+  bearer: boolean,
+) {
+  return (
+    !!context &&
+    typeof context === 'object' &&
+    (permissions === undefined
+      ? !bearer && Array.isArray(allowedTools)
+      : Array.isArray(permissions) && allowedTools === undefined)
+  );
 }
 
 // Visit schema nodes without interpreting user property names or example data.
@@ -93,8 +103,10 @@ function mapSchema<T extends object>(source: T, apply: (node: Record<string, unk
 
 function paginate(sdk: SdkServer, size: number) {
   for (const [method, field] of [
-    ['tools/list', 'tools'], ['resources/list', 'resources'],
-    ['resources/templates/list', 'resourceTemplates'], ['prompts/list', 'prompts'],
+    ['tools/list', 'tools'],
+    ['resources/list', 'resources'],
+    ['resources/templates/list', 'resourceTemplates'],
+    ['prompts/list', 'prompts'],
   ] as const) {
     sdk.server.use(method, async (request, ctx, next) => {
       const result = await next(request, ctx);
@@ -102,18 +114,26 @@ function paginate(sdk: SdkServer, size: number) {
       if (!Array.isArray(items)) return result;
       const cursor = request.params?.cursor;
       const offset = typeof cursor === 'string' ? Number(cursor) : 0;
-      if (cursor !== undefined && (!Number.isSafeInteger(offset) || offset <= 0 || offset >= items.length ||
-          offset % size || String(offset) !== cursor))
+      if (
+        cursor !== undefined &&
+        (!Number.isSafeInteger(offset) ||
+          offset <= 0 ||
+          offset >= items.length ||
+          offset % size ||
+          String(offset) !== cursor)
+      )
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid cursor');
       const end = offset + size;
-      return { ...result, [field]: items.slice(offset, end), nextCursor: end < items.length ? String(end) : undefined };
+      return {
+        ...result,
+        [field]: items.slice(offset, end),
+        nextCursor: end < items.length ? String(end) : undefined,
+      };
     });
   }
 }
 
-function buildServer<T extends PortableTools>(
-  options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
-) {
+function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> }) {
   const { auth, timeZone, pageSize, sdk: factory } = options;
   if (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1))
     throw new RangeError('pageSize must be a positive safe integer');
@@ -140,14 +160,16 @@ function buildServer<T extends PortableTools>(
       const action = kind === ToolKind.Action;
       const shape = publicSchema(outputSchema, action);
       let portable = true;
-      const schema = shape && mapSchema(shape, node => {
-        if (typeof node.multipleOf !== 'number') return;
-        // SDK validators disagree on decimal divisors. For whole divisors the
-        // equivalent integer type prevents tolerance from admitting fractions.
-        if (!Number.isSafeInteger(node.multipleOf)) portable = false;
-        else if (node.type === 'number') node.type = 'integer';
-        else if (node.type !== 'integer') portable = false;
-      });
+      const schema =
+        shape &&
+        mapSchema(shape, node => {
+          if (typeof node.multipleOf !== 'number') return;
+          // SDK validators disagree on decimal divisors. For whole divisors the
+          // equivalent integer type prevents tolerance from admitting fractions.
+          if (!Number.isSafeInteger(node.multipleOf)) portable = false;
+          else if (node.type === 'number') node.type = 'integer';
+          else if (node.type !== 'integer') portable = false;
+        });
       const headers = new Set<string>();
       const inputSchema = mapSchema(parameters, (node, property) => {
         if (!('x-mcp-header' in node)) return;
@@ -163,7 +185,10 @@ function buildServer<T extends PortableTools>(
         headers.add(header.toLowerCase());
       }) as Tool['inputSchema'];
       const tool: Tool = {
-        name, title, icons, _meta,
+        name,
+        title,
+        icons,
+        _meta,
         description,
         inputSchema,
         outputSchema: portable ? schema : undefined,
@@ -193,12 +218,18 @@ function buildServer<T extends PortableTools>(
         permits(grants) && (!names || names.some((name: string) => name === tool.name)) && enabled(context),
     );
     const offered = new Set(permitted.map(entry => entry.tool.name));
-    const visible = permitted.map(entry => entry.describe
-      ? { ...entry, tool: { ...entry.tool, description: entry.describe(offered) } }
-      : entry);
-    const sdk = target ?? (factory
-      ? factory(structuredClone(serverInfo), { context, permissions: grants?.slice(), allowedTools: visible.map(entry => entry.tool.name) })
-      : new SdkServer(serverInfo));
+    const visible = permitted.map(entry =>
+      entry.describe ? { ...entry, tool: { ...entry.tool, description: entry.describe(offered) } } : entry,
+    );
+    const sdk =
+      target ??
+      (factory
+        ? factory(structuredClone(serverInfo), {
+            context,
+            permissions: grants?.slice(),
+            allowedTools: visible.map(entry => entry.tool.name),
+          })
+        : new SdkServer(serverInfo));
     if (!(sdk instanceof SdkServer)) throw new TypeError('Expected an official MCP SDK McpServer');
     const { server } = sdk;
     server.assertCanSetRequestHandler('tools/list');
@@ -215,16 +246,24 @@ function buildServer<T extends PortableTools>(
       if (batch) batch.operations++;
       const operation = visible.find(({ tool }) => tool.name === name);
       if (!operation) {
-        if (batch && typeof name === 'string' && catalog.some(entry => entry.tool.name === name && entry.enabled(context))) batch.denied = name;
+        if (
+          batch &&
+          typeof name === 'string' &&
+          catalog.some(entry => entry.tool.name === name && entry.enabled(context))
+        )
+          batch.denied = name;
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
       }
       return operation;
     }
-    async function invoke(operation: typeof visible[number], args: unknown, { mcpReq }: ServerContext) {
+    async function invoke(operation: (typeof visible)[number], args: unknown, { mcpReq }: ServerContext) {
       const { action } = operation;
       const responses = mcpReq.inputResponses;
-      if (action && (responses || mcpReq.droppedInputResponseKeys?.length) &&
-          acceptedContent(responses, 'approval')?.recheck !== true)
+      if (
+        action &&
+        (responses || mcpReq.droppedInputResponseKeys?.length) &&
+        acceptedContent(responses, 'approval')?.recheck !== true
+      )
         return failure('Approval check cancelled. No action taken.');
       const now = performance.now();
       if (admitted.length === maxCallsPerSecond && now - admitted[oldest]! < 1000)
@@ -244,20 +283,37 @@ function buildServer<T extends PortableTools>(
           context,
           permissions: grants,
           consumeApproval,
-          reauthorize: auth && request && (async () => {
-            const current = await auth.authenticate(request);
-            if (current instanceof Response || !validAccess(current, true) || !operation.permits(current.permissions) || !operation.enabled(current.context))
-              throw new Error('Tool permission revoked');
-          }),
+          reauthorize:
+            auth &&
+            request &&
+            (async () => {
+              const current = await auth.authenticate(request);
+              if (
+                current instanceof Response ||
+                !validAccess(current, true) ||
+                !operation.permits(current.permissions) ||
+                !operation.enabled(current.context)
+              )
+                throw new Error('Tool permission revoked');
+            }),
           abortSignal,
           // Screen details can be private. Only report the public label to MCP.
-          progress: progressToken === undefined ? undefined : async () => {
-            if (!active || abortSignal.aborted) return;
-            await mcpReq.notify({ method: 'notifications/progress',
-              params: { progressToken, progress: ++progress, message: label } }).catch(() => {});
+          progress:
+            progressToken === undefined
+              ? undefined
+              : async () => {
+                  if (!active || abortSignal.aborted) return;
+                  await mcpReq
+                    .notify({
+                      method: 'notifications/progress',
+                      params: { progressToken, progress: ++progress, message: label },
+                    })
+                    .catch(() => {});
+                },
+          onActionStart: () => {
+            dispatched = true;
           },
-          onActionStart: () => { dispatched = true; },
-          onInvalidArguments: (fields) => {
+          onInvalidArguments: fields => {
             invalid = fields;
           },
         });
@@ -266,17 +322,29 @@ function buildServer<T extends PortableTools>(
           return failure('Action was not executed. Submit a new request to proceed.');
         // The client may request a recheck. Only the host can consume an approval.
         const envelope = mcpReq.envelope as Record<string, ClientCapabilities> | undefined;
-        if (!responses && action &&
-            envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation?.form &&
-            value && typeof value === 'object' && 'status' in value && value.status === 'confirmation_required') {
-          return inputRequired({ inputRequests: {
-            approval: inputRequired.elicit({
-              message: 'Review ' + label + ' in the app. Check again after approving there.',
-              requestedSchema: { type: 'object', properties: {
-                recheck: { type: 'boolean', title: 'Check for approval in the app' },
-              }, required: ['recheck'] },
-            }),
-          } });
+        if (
+          !responses &&
+          action &&
+          envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation?.form &&
+          value &&
+          typeof value === 'object' &&
+          'status' in value &&
+          value.status === 'confirmation_required'
+        ) {
+          return inputRequired({
+            inputRequests: {
+              approval: inputRequired.elicit({
+                message: 'Review ' + label + ' in the app. Check again after approving there.',
+                requestedSchema: {
+                  type: 'object',
+                  properties: {
+                    recheck: { type: 'boolean', title: 'Check for approval in the app' },
+                  },
+                  required: ['recheck'],
+                },
+              }),
+            },
+          });
         }
         const output = invalid
           ? failure(
@@ -285,15 +353,14 @@ function buildServer<T extends PortableTools>(
                 : 'Invalid arguments. Check the tool input schema.',
             )
           : result(value, !envelope, operation.validate, action);
-        return bounded(
-          server.projectCallToolResult(output, operation.tool.outputSchema),
-          maxResultBytes,
-          action,
-        );
+        return bounded(server.projectCallToolResult(output, operation.tool.outputSchema), maxResultBytes, action);
       } catch {
         if (dispatched) {
           const unknown = result({ status: 'outcome_unknown' });
-          unknown.content.unshift({ type: 'text', text: 'Action outcome unknown. Check the operation status before retrying.' });
+          unknown.content.unshift({
+            type: 'text',
+            text: 'Action outcome unknown. Check the operation status before retrying.',
+          });
           return { ...unknown, isError: true };
         }
         return failure(abortSignal.aborted ? 'Tool call cancelled.' : 'Tool execution failed.');
@@ -306,11 +373,13 @@ function buildServer<T extends PortableTools>(
     for (const operation of visible) {
       if (!operation.input) continue;
       const { name, description } = operation.tool;
-      sdk.registerTool(name, { description, inputSchema: operation.input },
-        (args, ctx) => invoke(operation, args, ctx));
+      sdk.registerTool(name, { description, inputSchema: operation.input }, (args, ctx) =>
+        invoke(operation, args, ctx),
+      );
     }
     server.setRequestHandler('tools/call', ({ params }, ctx) =>
-      invoke(lookup(params.name), params.arguments ?? {}, ctx));
+      invoke(lookup(params.name), params.arguments ?? {}, ctx),
+    );
     server.setRequestHandler('tools/list', () => {
       if (batch) batch.operations++;
       return { tools: visible.map(({ tool }) => tool) };

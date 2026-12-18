@@ -29,7 +29,8 @@ export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
 
 export function objectShape(schema: ToolInput, libraryOptions?: Record<string, unknown>) {
   const shape = JSON.parse(inputShape(bindInput(schema), libraryOptions));
-  if (shape.type !== 'object') throw new TypeError('Expected a Zod object or equivalent Standard Schema for inputSchema');
+  if (shape.type !== 'object')
+    throw new TypeError('Expected a Zod object or equivalent Standard Schema for inputSchema');
   return shape as { type: 'object'; properties?: Record<string, unknown>; required?: string[] };
 }
 
@@ -40,7 +41,11 @@ export function fieldNames(schema: ToolInput) {
 }
 
 export async function parseArguments<S extends ToolInput>(schema: S, args: unknown, calendar?: CalendarOptions) {
-  if (!args || typeof args !== 'object' || (Object.getPrototypeOf(args) !== Object.prototype && Object.getPrototypeOf(args) !== null))
+  if (
+    !args ||
+    typeof args !== 'object' ||
+    (Object.getPrototypeOf(args) !== Object.prototype && Object.getPrototypeOf(args) !== null)
+  )
     return { success: false as const, issues: [] };
   // A validator may mutate its input. Recovery needs the original arguments.
   const result = await validateInput(bindInput(schema, calendar), structuredClone(args));

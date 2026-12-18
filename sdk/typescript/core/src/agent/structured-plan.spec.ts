@@ -8,7 +8,11 @@ import { renderDialogue } from '../context/index.js';
 import { z } from 'zod';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const stock = { type: 'choice', instructions: 'Look up stock?', criteria: { yes: 'read', no: 'other' } } as const;
+const stock = {
+  type: 'choice',
+  instructions: 'Look up stock?',
+  criteria: { yes: 'read', no: 'other' },
+} as const;
 const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
 const jev: JevDecision = async ({ questions }) => ({
   tokens: 1,
@@ -26,7 +30,11 @@ const common = {
   exhausted: () => 'exhausted',
   unavailable: () => 'offline',
 };
-const call = (name: string, args: unknown = {}) => ({ status: 'calls' as const, tokens: 2, calls: [{ name, args }] });
+const call = (name: string, args: unknown = {}) => ({
+  status: 'calls' as const,
+  tokens: 2,
+  calls: [{ name, args }],
+});
 
 it('selects instructions, data and tools together and repairs only the rejected draft', async () => {
   const events: string[] = [];
@@ -43,19 +51,25 @@ it('selects instructions, data and tools together and repairs only the rejected 
   const assistant = createStructuredAssistant<string>({
     ...common,
     transport,
-    jev: async (input) => {
+    jev: async input => {
       const state = input.state.proposal as { answer?: string } | undefined;
       return state?.answer === '8' ? { tokens: 1, answers: { review: choice('retry') } } : jev(input);
     },
     routes: [
-      { when: { stock: 'yes' }, tools: [tool], required: 'lookup', instructions: 'authorized', data: { sku: 'a' } },
+      {
+        when: { stock: 'yes' },
+        tools: [tool],
+        required: 'lookup',
+        instructions: 'authorized',
+        data: { sku: 'a' },
+      },
     ],
-    onProgress: async (stage) => {
+    onProgress: async stage => {
       events.push(stage);
     },
     budget: {
       maxOutputTokens: 64,
-      reserve: async (tokens) => {
+      reserve: async tokens => {
         expect(tokens).toBeGreaterThan(64);
         events.push('reserve');
         return { settle };
@@ -141,7 +155,7 @@ it('declines before classification, progress or inference', async () => {
   expect(result).toMatchObject({ reply: 'denied', usage: { totalTokens: 0 } });
   for (const fn of [decision, transport, progress]) expect(fn).not.toHaveBeenCalled();
 });
-it.each(['abort', 'throw'])('settles one hold on %s', async (mode) => {
+it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
   const settle = vi.fn();
   const controller = new AbortController();
   const assistant = createStructuredAssistant<string>({
@@ -238,7 +252,11 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     sales: 'Revenue',
     other: expect.any(String),
   });
-  expect(transport.mock.calls[0]?.[0]).toMatchObject({ required: 'stock', model: 'small', tools: [{ name: 'stock' }] });
+  expect(transport.mock.calls[0]?.[0]).toMatchObject({
+    required: 'stock',
+    model: 'small',
+    tools: [{ name: 'stock' }],
+  });
   expect(transport.mock.calls[1]?.[0]).toMatchObject({
     required: undefined,
     model: 'medium',
@@ -250,9 +268,12 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
 
 it('keeps the default plan on an uncertain direct read and rejects reserved names', async () => {
   const transport = vi.fn<StructuredTransport>(async () => call('clarify'));
-  const decide: JevDecision = async (input) =>
+  const decide: JevDecision = async input =>
     input.questions.difficulty
-      ? { tokens: 1, answers: { difficulty: choice('routine'), read: { ...choice('lookup'), confidence: 0.79 } } }
+      ? {
+          tokens: 1,
+          answers: { difficulty: choice('routine'), read: { ...choice('lookup'), confidence: 0.79 } },
+        }
       : jev(input);
   const lookup = defineTerminalTool('lookup', 'Lookup', z.object({}), () => 'read');
   const assistant = createStructuredAssistant<string>({
@@ -262,7 +283,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
     directReads: { tools: [lookup] },
   });
   expect((await assistant.ask('stock?')).reply).toBe('clarify');
-  expect(transport.mock.calls[0]?.[0].tools.map((t) => t.name)).toEqual(['clarify']);
+  expect(transport.mock.calls[0]?.[0].tools.map(t => t.name)).toEqual(['clarify']);
   await expect(
     createStructuredAssistant<string>({ ...common, transport, directReads: { tools: [lookup, lookup] } }).ask('stock?'),
   ).rejects.toThrow('unique');
@@ -290,11 +311,11 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
   });
   expect((await assistant.ask('stock?')).reply).toBe('exhausted');
   expect(read).not.toHaveBeenCalled();
-  expect(transport.mock.calls.map(([q]) => q.tools.map((t) => t.name))).toEqual([['stock'], ['ask_user']]);
+  expect(transport.mock.calls.map(([q]) => q.tools.map(t => t.name))).toEqual([['stock'], ['ask_user']]);
   expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
 });
 
-it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', async (maxSteps) => {
+it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', async maxSteps => {
   const execute = vi.fn(() => 'stock');
   const read = defineTerminalTool('inventory', 'Stock', z.object({ day: z.number() }), execute);
   const transport = vi
@@ -303,11 +324,18 @@ it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', asyn
     .mockResolvedValueOnce(call('inventory', { day: 2 }));
   const decide = vi
     .fn<JevDecision>()
-    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('inventory') } })
+    .mockResolvedValueOnce({
+      tokens: 1,
+      answers: { difficulty: choice('routine'), read: choice('inventory') },
+    })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
     .mockResolvedValueOnce({ tokens: 1, answers: {} });
   const agent = createStructuredAssistant<string>({
-    ...common, maxSteps, transport, jev: decide, directReads: { tools: [read] },
+    ...common,
+    maxSteps,
+    transport,
+    jev: decide,
+    directReads: { tools: [read] },
   });
   expect((await agent.ask('Stock on day 2?')).reply).toBe('offline');
   expect(transport).toHaveBeenCalledTimes(2);
@@ -335,7 +363,7 @@ it('never executes rejected parameters repeated with reordered keys', async () =
   });
 });
 
-it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply at the same tier', async (reason) => {
+it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply at the same tier', async reason => {
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
   const replies = replyTools();
@@ -464,7 +492,7 @@ it('keeps a revision of a clarification inside the reply path', async () => {
 
 it('keeps clarification available after a rejected direct read is replanned', async () => {
   const execute = vi.fn(() => 'unexpected');
-  const reads = ['stock', 'sales'].map((name) => defineTerminalTool(name, name, z.object({}), execute));
+  const reads = ['stock', 'sales'].map(name => defineTerminalTool(name, name, z.object({}), execute));
   const { ask } = replyTools();
   const transport = vi
     .fn<StructuredTransport>()
@@ -486,11 +514,11 @@ it('keeps clarification available after a rejected direct read is replanned', as
     jev: decide,
   }).ask('sales?');
   expect(result.reply).toMatchObject({ message: 'Which day?' });
-  expect(transport.mock.calls[2]![0].tools.map((t) => t.name)).toEqual(['ask_user']);
+  expect(transport.mock.calls[2]![0].tools.map(t => t.name)).toEqual(['ask_user']);
   expect(execute).not.toHaveBeenCalled();
 });
 
-it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the exact token limit', async (kind) => {
+it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the exact token limit', async kind => {
   const tool = replyTools()[kind];
   const result = await createStructuredAssistant<string | { message: string }>({
     ...common,
@@ -644,7 +672,7 @@ it('refits pending turns when a repair selects a smaller model window', async ()
     modelInputBytes: { small: 16000, medium: 2000 },
   }).ask('current');
   expect(result.reply).toBe('clarify');
-  expect(requests.map((x) => x.model)).toEqual(['small', 'medium']);
+  expect(requests.map(x => x.model)).toEqual(['small', 'medium']);
   expect(JSON.stringify(requests[0])).toContain('old'.repeat(3000));
   expect(JSON.stringify(requests[1])).toContain('newer fact');
   expect(JSON.stringify(requests[1])).toContain('missingHistory');
@@ -653,9 +681,11 @@ it('refits pending turns when a repair selects a smaller model window', async ()
 });
 it('never removes mandatory input to force a fit', async () => {
   const transport = vi.fn<StructuredTransport>();
-  const result = await createStructuredAssistant({ ...common, transport, modelInputBytes: { small: 128 } }).ask(
-    '€'.repeat(90),
-  );
+  const result = await createStructuredAssistant({
+    ...common,
+    transport,
+    modelInputBytes: { small: 128 },
+  }).ask('€'.repeat(90));
   expect(transport).not.toHaveBeenCalled();
   expect(result.reply).toBe('offline');
 });
@@ -686,27 +716,37 @@ it('recovers only the failing draft and settles both attempts without re-running
   expect(settle.mock.calls[0]?.[0].totalTokens).toBe(9);
 });
 
-it.each([undefined, 2])('respects the question budget after repeated rejected read arguments with maxSteps %s', async (maxSteps) => {
-  const execute = vi.fn(() => 'unexpected');
-  const read = defineTerminalTool('stock', 'Stock', z.object({}), execute);
-  const transport = vi.fn<StructuredTransport>()
-    .mockResolvedValueOnce(call('stock'))
-    .mockResolvedValueOnce(call('stock'))
-    .mockResolvedValueOnce(call('ask_user', { message: 'Which day?' }));
-  const decide = vi.fn<JevDecision>()
-    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const result = await createStructuredAssistant<string | { message: string }>({
-    ...common, tools: [replyTools().ask], directReads: { tools: [read] }, maxSteps, transport, jev: decide,
-  }).ask('stock?');
-  expect(execute).not.toHaveBeenCalled();
-  expect(transport).toHaveBeenCalledTimes(maxSteps ?? 3);
-  if (maxSteps) expect(result.reply).toBe('exhausted');
-  else expect(result.reply).toMatchObject({ message: 'Which day?' });
-});
+it.each([undefined, 2])(
+  'respects the question budget after repeated rejected read arguments with maxSteps %s',
+  async maxSteps => {
+    const execute = vi.fn(() => 'unexpected');
+    const read = defineTerminalTool('stock', 'Stock', z.object({}), execute);
+    const transport = vi
+      .fn<StructuredTransport>()
+      .mockResolvedValueOnce(call('stock'))
+      .mockResolvedValueOnce(call('stock'))
+      .mockResolvedValueOnce(call('ask_user', { message: 'Which day?' }));
+    const decide = vi
+      .fn<JevDecision>()
+      .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
+      .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
+      .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
+    const result = await createStructuredAssistant<string | { message: string }>({
+      ...common,
+      tools: [replyTools().ask],
+      directReads: { tools: [read] },
+      maxSteps,
+      transport,
+      jev: decide,
+    }).ask('stock?');
+    expect(execute).not.toHaveBeenCalled();
+    expect(transport).toHaveBeenCalledTimes(maxSteps ?? 3);
+    if (maxSteps) expect(result.reply).toBe('exhausted');
+    else expect(result.reply).toMatchObject({ message: 'Which day?' });
+  },
+);
 
-it.each([true, false])('reports answer progress only for the active renderer (%s)', async (presentation) => {
+it.each([true, false])('reports answer progress only for the active renderer (%s)', async presentation => {
   const stages: string[] = [];
   const transport: StructuredTransport = async (_, selected) => {
     await selected?.('clarify');
@@ -716,7 +756,9 @@ it.each([true, false])('reports answer progress only for the active renderer (%s
     ...common,
     tools: [{ ...fallback, presentation: !presentation }],
     routes: [{ when: { stock: 'yes' }, tools: [{ ...fallback, presentation }] }],
-    onProgress: async stage => { stages.push(stage); },
+    onProgress: async stage => {
+      stages.push(stage);
+    },
     transport,
   }).ask('stock?');
   expect(result.reply).toBe('clarify');

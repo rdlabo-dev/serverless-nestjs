@@ -53,7 +53,7 @@ export function directAssistant(options: DirectAssistantOptions, reviewer?: Stru
       throw new TypeError('Direct providers require a portable tool with an explicit kind');
     return definition;
   });
-  const names = catalog.map((tool) => tool.name).sort();
+  const names = catalog.map(tool => tool.name).sort();
   const { settings } = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
 
   const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings, undefined, reviewer);
@@ -70,7 +70,12 @@ export function directAssistant(options: DirectAssistantOptions, reviewer?: Stru
         next,
       } = await runWithState(question, state, signal, thread);
       if (denied) throw new BudgetDenied(reply);
-      const accounting = { usage, trace, budget, state: next ?? state ?? snapshot({ messages: [] }, recentCount) };
+      const accounting = {
+        usage,
+        trace,
+        budget,
+        state: next ?? state ?? snapshot({ messages: [] }, recentCount),
+      };
       if (reply instanceof Response) {
         const failure = responseFailure(reply);
         if (!failure) throw new TypeError('Unexpected provider response');

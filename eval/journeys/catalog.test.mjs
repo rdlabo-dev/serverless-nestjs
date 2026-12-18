@@ -24,8 +24,17 @@ for (const channel of ['workers', 'sdk']) {
     assert.deepEqual(row.calls, ['preview_order_W002']);
     assert.equal(row.registered, 500);
     for (const name of ['stock_W001', 'preview_order_W001', 'order_W001']) {
-      const provider = replay({ next: () => ({ name, args: name === 'stock_W001' ? {} : { bottles: 3 } }) }, channel === 'workers');
-      const result = await run('10/order/screen', channel, channel === 'workers' ? { model: provider } : { provider }, false, 'W002');
+      const provider = replay(
+        { next: () => ({ name, args: name === 'stock_W001' ? {} : { bottles: 3 } }) },
+        channel === 'workers',
+      );
+      const result = await run(
+        '10/order/screen',
+        channel,
+        channel === 'workers' ? { model: provider } : { provider },
+        false,
+        'W002',
+      );
       assert.equal(result.ok, false);
       assert.equal(result.approval, false);
       assert.deepEqual(result.effects, []);
@@ -34,7 +43,10 @@ for (const channel of ['workers', 'sdk']) {
 
   test(channel + ' a correct guess cannot compensate for selecting another warehouse', async () => {
     let count = 0;
-    const provider = replay({ next: () => count++ ? { text: '17' } : { name: 'stock_W002', args: {} } }, channel === 'workers');
+    const provider = replay(
+      { next: () => (count++ ? { text: '17' } : { name: 'stock_W002', args: {} }) },
+      channel === 'workers',
+    );
     const result = await run('10/stock/all', channel, channel === 'workers' ? { model: provider } : { provider });
     assert.equal(result.ok, false);
     assert.equal(result.offered, channel === 'workers' ? 18 : 15);

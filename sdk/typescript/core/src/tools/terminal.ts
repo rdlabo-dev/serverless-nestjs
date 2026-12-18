@@ -3,8 +3,27 @@ import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
 import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
-import { completedAction, operationReceipt, unexecutedAction, unknownAction, renderReceipt, deferredStart, receiptApprovals, receiptKeys, receiptReviews } from './receipt.js';
-import { delegatedProposals, approvalKey, reconcilers, writeBoundary, RenewApproval, encode, Pause, resumable } from './confirmation.js';
+import {
+  completedAction,
+  operationReceipt,
+  unexecutedAction,
+  unknownAction,
+  renderReceipt,
+  deferredStart,
+  receiptApprovals,
+  receiptKeys,
+  receiptReviews,
+} from './receipt.js';
+import {
+  delegatedProposals,
+  approvalKey,
+  reconcilers,
+  writeBoundary,
+  RenewApproval,
+  encode,
+  Pause,
+  resumable,
+} from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
 import { hasUndeclaredFields, toolSchema, type SchemaView } from './schema.js';
@@ -54,18 +73,10 @@ interface GuardedTool<S extends ToolInput, Context, Reply, Name extends string> 
   execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>;
   strict?: boolean;
 }
-export function defineTerminalTool<
-  S extends ToolInput,
-  Context = unknown,
-  Reply = never,
-  Name extends string = string,
->(options: GuardedTool<S, Context, Reply, Name>): ToolDefinition<Context, Reply> & { name: Name };
-export function defineTerminalTool<
-  S extends ToolInput,
-  Context = unknown,
-  Reply = never,
-  Name extends string = string,
->(
+export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(
+  options: GuardedTool<S, Context, Reply, Name>,
+): ToolDefinition<Context, Reply> & { name: Name };
+export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(
   name: Name,
   description: string,
   schema: S,
@@ -133,7 +144,7 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
               const key = path?.[0];
               return typeof key === 'object' ? key.key : key;
             });
-            invalid(fieldNames(schema).filter((key) => fields.includes(key)));
+            invalid(fieldNames(schema).filter(key => fields.includes(key)));
           }
           return false;
         },
@@ -167,7 +178,9 @@ function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
     toolCallId: id || crypto.randomUUID(),
     context: 'context' in source ? source.context : undefined,
     ...('progress' in source &&
-      typeof source.progress === 'function' && { progress: source.progress as ToolContext<unknown>['progress'] }),
+      typeof source.progress === 'function' && {
+        progress: source.progress as ToolContext<unknown>['progress'],
+      }),
     abortSignal: 'abortSignal' in source && source.abortSignal instanceof AbortSignal ? source.abortSignal : undefined,
   };
 }
@@ -223,8 +236,9 @@ export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promi
 const project = Symbol('public action fields');
 
 export function isOperation(tool: object) {
-  return ('confirmation' in tool && tool.confirmation === true) ||
-    ('presentation' in tool && tool.presentation === true);
+  return (
+    ('confirmation' in tool && tool.confirmation === true) || ('presentation' in tool && tool.presentation === true)
+  );
 }
 
 // Host-facing terminal replies can contain private results. Every model adapter must
@@ -310,7 +324,9 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const receipt = options.consume;
       if (delegated && (!options.preview || receipt)) return;
       const { requirement, preview } = await inspectAction(options, args, request);
-      const reviewPreview = (ctx as { [review]?: import('./confirmation.js').ExecutionConfig['reviewPreview'] })?.[review];
+      const reviewPreview = (ctx as { [review]?: import('./confirmation.js').ExecutionConfig['reviewPreview'] })?.[
+        review
+      ];
       async function reviewTarget(target: ToolPreview) {
         if (!reviewPreview) return true;
         if (reauthorize) await reauthorize();
@@ -324,7 +340,8 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
         request.abortSignal?.throwIfAborted();
         if (!proceed) return { status: 'confirmation_required' as const, proposal: { name, args } };
       }
-      const required = delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
+      const required =
+        delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
       const consume = (ctx as { [consumeApproval]?: HostApproval })?.[consumeApproval];
       let hostKey: string | undefined;
       if (required && consume && preview && !receipt && !delegated) {
@@ -341,7 +358,9 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
         }
       }
       if (receipt && reviewPreview) receiptReviews.set(request, reviewTarget);
-      const approved = required ? !!hostKey : !receipt || (receiptApprovals.has(receipt) && await receipt(args, request));
+      const approved = required
+        ? !!hostKey
+        : !receipt || (receiptApprovals.has(receipt) && (await receipt(args, request)));
       request.abortSignal?.throwIfAborted();
       const journal = (ctx as { [boundary]?: ReturnType<typeof writeBoundary.get> } | undefined)?.[boundary];
       const step = policy.approval[approved === true ? 'approved' : 'pending'][journal ? 'journaled' : 'direct'];
@@ -377,7 +396,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
           if (reauthorize) await reauthorize();
           request.abortSignal?.throwIfAborted();
           const updated = await inspectAction(options, args, request);
-          if (updated.preview && await reviewTarget(updated.preview)) {
+          if (updated.preview && (await reviewTarget(updated.preview))) {
             request.abortSignal?.throwIfAborted();
             waiting.set(outcome, updated.preview);
           }
@@ -393,9 +412,11 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     undefined,
     io,
     // Detach a schema's reusable output before any asynchronous approval or grant check.
-    value => options.consume || options.preview ? actionInput(value) : structuredClone(value),
+    value => (options.consume || options.preview ? actionInput(value) : structuredClone(value)),
   );
-  const execute = tracked((call, ctx) => tool.execute(call, { ctx, id: call.id, reauthorize: toolOutcomes.get(call)?.reauthorize }));
+  const execute = tracked((call, ctx) =>
+    tool.execute(call, { ctx, id: call.id, reauthorize: toolOutcomes.get(call)?.reauthorize }),
+  );
   const action = {
     ...tool,
     confirmation: true as const,
@@ -406,17 +427,19 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       // A catalog can still refuse the operation after a durable claim.
       // Only the actual handler boundary makes the outcome uncertain.
       let started = false;
-      const context = observer ? {
-        ...(ctx as object),
-        [actionStart]: (key?: string) => {
-          started = true;
-          (ctx as DispatchObserver | undefined)?.[actionStart]?.(key);
-        },
-        [proposalOnly]: delegatedProposals.has(call),
-        [forceApproval]: observer.requireApproval,
-        [review]: observer.reviewPreview,
-        [boundary]: journal,
-      } : ctx;
+      const context = observer
+        ? {
+            ...(ctx as object),
+            [actionStart]: (key?: string) => {
+              started = true;
+              (ctx as DispatchObserver | undefined)?.[actionStart]?.(key);
+            },
+            [proposalOnly]: delegatedProposals.has(call),
+            [forceApproval]: observer.requireApproval,
+            [review]: observer.reviewPreview,
+            [boundary]: journal,
+          }
+        : ctx;
       const result = await execute(call, context).catch(async error => {
         observer?.end('failed', started ? unknownAction : unexecutedAction);
         if (!started) await journal?.release();
@@ -482,7 +505,7 @@ export function defineProposal<S extends ToolInput, Name extends string>(
     name,
     description,
     schema,
-    (args) => ({
+    args => ({
       status: 'proposed' as const,
       proposal: { name, args },
     }),

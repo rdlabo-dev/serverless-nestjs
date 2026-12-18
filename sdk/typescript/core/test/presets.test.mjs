@@ -43,7 +43,7 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
         : { result };
     },
   };
-  const model = (modelId) =>
+  const model = modelId =>
     new MockLanguageModelV3({
       modelId,
       async doGenerate({ prompt }) {
@@ -52,7 +52,14 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
         const usage = textOnly ? counts : { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 };
         return {
           content: lookup
-            ? [{ type: 'tool-call', toolCallId: 'c' + generated, toolName: 'stock', input: JSON.stringify({ sku: 'red' }) }]
+            ? [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'c' + generated,
+                  toolName: 'stock',
+                  input: JSON.stringify({ sku: 'red' }),
+                },
+              ]
             : [{ type: 'text', text: '12 bottles' }],
           finishReason: { unified: lookup ? 'tool-calls' : 'stop', raw: undefined },
           usage: {
@@ -83,7 +90,7 @@ test('OpenRouter builds the full loop from one key and permits one tier override
   assert.throws(() => openRouter(' '));
 });
 
-const request = (body) =>
+const request = body =>
   new Request('https://example.org', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -158,10 +165,10 @@ test('Workers Jev and AI SDK models handle Jev, tool feedback, review and server
   assert.equal(calls[0].input.questions.read.criteria.stock, 'Read the current bottle count for a SKU');
   assert.equal(saved.usage.totalTokens, 20);
   assert.deepEqual(
-    saved.usage.calls.map((sample) => sample.stage),
+    saved.usage.calls.map(sample => sample.stage),
     ['classify', 'generate', 'review', 'generate', 'review'],
   );
-  assert.ok(calls.filter((c) => c.options).every((call) => call.options.gateway.id === 'gateway'));
+  assert.ok(calls.filter(c => c.options).every(call => call.options.gateway.id === 'gateway'));
   assert.equal(calls[1].model, 'small');
   assert.match(JSON.stringify(calls[3].input.messages), /"count"|count/);
   await handleAgent(assistant, request({ message: 'why?' }), { threadId: saved.threadId });
@@ -179,7 +186,7 @@ test('HTTP rejects client state, malformed questions and unsupported requests be
   assert.equal(calls.length, 0);
 });
 
-test('real OpenRouter clients use the same key for classification, chat and review', async (t) => {
+test('real OpenRouter clients use the same key for classification, chat and review', async t => {
   const models = [];
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const req = new Request(input, init);
@@ -191,7 +198,9 @@ test('real OpenRouter clients use the same key for classification, chat and revi
       const key = questions.difficulty ? 'difficulty' : 'review';
       return Response.json({
         model,
-        answers: { [key]: { type: 'choice', choice: key === 'difficulty' ? 'reasoning' : 'accept', confidence: 1 } },
+        answers: {
+          [key]: { type: 'choice', choice: key === 'difficulty' ? 'reasoning' : 'accept', confidence: 1 },
+        },
         usage: { input_tokens: 1, output_tokens: 1, cost: 0.001 },
       });
     }
@@ -226,7 +235,7 @@ for (const [tier, model] of [
     const result = await thread.run('red stock?');
     assert.equal(result.text, '12 bottles');
     assert.deepEqual(
-      calls.filter(({ input }) => !input.questions).map((c) => c.model),
+      calls.filter(({ input }) => !input.questions).map(c => c.model),
       [model, model],
     );
     assert.equal(result.usage.totalTokens, 20);
@@ -241,7 +250,12 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
     execute: () => assert.fail('unexpected execution'),
   };
   assert.throws(() => bindOperation({ ...base, kind: 'action' }), /approval/);
-  const action = { kind: 'action', description: base.description, inputSchema: base.inputSchema, execute: base.execute };
+  const action = {
+    kind: 'action',
+    description: base.description,
+    inputSchema: base.inputSchema,
+    execute: base.execute,
+  };
   for (const approval of [undefined, true, false, 'required', () => 'not_required']) {
     assert.throws(() => tool({ ...action, approval }), /approval|preview/);
   }
@@ -283,7 +297,14 @@ test('rejects ambiguous reviewer and instruction sources before a turn', () => {
   assert.throws(() => createAgent({ models: { routine: 'r', reasoning: 'm' }, jev }), /advanced/);
   assert.throws(() => createAgent({ provider, models: { routine: {} } }), /routine/);
   assert.throws(
-    () => bindOperation({ kind: 'read', name: 'stock', description: 'Read', inputSchema: z.string(), execute: () => 1 }),
+    () =>
+      bindOperation({
+        kind: 'read',
+        name: 'stock',
+        description: 'Read',
+        inputSchema: z.string(),
+        execute: () => 1,
+      }),
     /Zod object/,
   );
 });
@@ -296,7 +317,7 @@ test('Workers preserves Jev log charges and SDK generation costs with logging di
   assert.equal(usage.cost, 0.875);
   assert.ok(
     calls
-      .filter((c) => c.options)
+      .filter(c => c.options)
       .every(({ options }) => options.returnRawResponse && options.gateway.collectLog === false),
   );
 });
@@ -305,7 +326,10 @@ test('catalog rates and manual fallbacks can coexist without changing the input 
   const { provider } = fixture();
   const id = provider.models.routine;
   provider.prices = async () => ({ [id]: { input: 1, output: 2 } });
-  const rates = Object.freeze({ [id]: { input: 100, output: 100 }, 'typesafe/jev-1.14.0': { input: 0, output: 0 } });
+  const rates = Object.freeze({
+    [id]: { input: 100, output: 100 },
+    'typesafe/jev-1.14.0': { input: 0, output: 0 },
+  });
   const { usage } = await createAgent({ provider, tools, rates }).run('stock red?');
   assert.equal(usage.cost, 0.00002);
   assert.equal(rates[id].input, 100);
@@ -332,7 +356,10 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
       },
     }).run('hello');
     assert.equal(usage.totalTokens, counts === undefined ? null : tokens + 4);
-    assert.equal(usage.calls.reduce((sum, call) => sum + call.tokens, 0), tokens + 4);
+    assert.equal(
+      usage.calls.reduce((sum, call) => sum + call.tokens, 0),
+      tokens + 4,
+    );
     assert.equal(usage.cost, cost);
     assert.deepEqual(observed, [usage.totalTokens]);
   }
@@ -374,7 +401,8 @@ test('only reads are eligible for direct lookup in a map with actions and propos
     kind: 'action',
     description: 'Reserve',
     inputSchema: schema,
-    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    approval: 'required',
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
     execute: () => assert.fail(),
   });
   const draft = tool({ kind: 'proposal', description: 'Draft', inputSchema: schema });
@@ -391,7 +419,8 @@ test('the map cannot replace a confirmation handler or absorb another approval p
     description: 'Reserve',
     inputSchema: z.object({}),
     execute: () => assert.fail(),
-    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    approval: 'required',
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   };
   const reserve = tool(base);
   assert.throws(() => createAgent({ provider, tools: { reserve: tool({ ...base, needsApproval: true }) } }), TypeError);
@@ -428,7 +457,7 @@ test('two users can share a provider without sharing thread history or resume ac
     ['alice', 'bob'],
     ['bob', 'alice'],
   ]) {
-    const prompt = prompts.find((text) => text.includes(owner + '-followup'));
+    const prompt = prompts.find(text => text.includes(owner + '-followup'));
     assert.ok(prompt?.includes(owner + '-private'));
     assert.ok(!prompt.includes(other + '-private'));
   }
@@ -441,10 +470,13 @@ test('Workers keeps the matching log charge for partial and rejected decisions',
     [502, false],
   ]) {
     const ai = {
-      gateway: () => ({ getLog: async (id) => ({ id, cost: id === 'one' ? 0.01 : 0 }) }),
+      gateway: () => ({ getLog: async id => ({ id, cost: id === 'one' ? 0.01 : 0 }) }),
       run: async () =>
         Response.json(
-          { success, result: { answers: {}, usage: { input_tokens: 22, ...(!success && { output_tokens: 1 }) } } },
+          {
+            success,
+            result: { answers: {}, usage: { input_tokens: 22, ...(!success && { output_tokens: 1 }) } },
+          },
           { status, headers: { 'cf-aig-log-id': 'one' } },
         ),
     };
@@ -466,7 +498,10 @@ test('a portable schema transforms once before review and the handler receives e
       transforms++;
       return { label: sku.toUpperCase() };
     }),
-    execute(args) { executed.push(args); return 12; },
+    execute(args) {
+      executed.push(args);
+      return 12;
+    },
   });
   const result = await createAgent({ provider, tools: { stock } }).run('red stock?');
   assert.equal(transforms, 1);
@@ -478,11 +513,25 @@ test('a portable schema transforms once before review and the handler receives e
 test('SDK application tools are rejected before generation, approval, validation or execution', () => {
   const { provider, calls } = fixture();
   let attempts = 0;
-  for (const needsApproval of [undefined, false, true, async () => { attempts++; return false; }]) {
+  for (const needsApproval of [
+    undefined,
+    false,
+    true,
+    async () => {
+      attempts++;
+      return false;
+    },
+  ]) {
     const stock = sdkTool({
-      inputSchema: z.object({ sku: z.string() }).transform(args => { attempts++; return args; }),
+      inputSchema: z.object({ sku: z.string() }).transform(args => {
+        attempts++;
+        return args;
+      }),
       ...(needsApproval !== undefined && { needsApproval }),
-      execute() { attempts++; return 12; },
+      execute() {
+        attempts++;
+        return 12;
+      },
     });
     for (const entry of [stock, { tool: stock }]) {
       assert.throws(() => createAgent({ provider, tools: { stock: entry } }), TypeError);
@@ -496,9 +545,13 @@ test('a repeated read with a new model call ID reuses the first result', async (
   const { provider, calls } = fixture('routine', { lookups: 2 });
   let attempts = 0;
   const stock = tool({
-    kind: 'read', description: 'Stock',
+    kind: 'read',
+    description: 'Stock',
     inputSchema: z.strictObject({ sku: z.string() }),
-    execute() { attempts++; return 12; },
+    execute() {
+      attempts++;
+      return 12;
+    },
   });
   const result = await createAgent({ provider, tools: { stock } }).run('red stock?');
   assert.equal(calls.filter(c => c.input.messages).length, 3);
@@ -508,13 +561,21 @@ test('a repeated read with a new model call ID reuses the first result', async (
 
 test('editing the source map after registration cannot bypass action approval', async () => {
   const { provider } = fixture();
-  let calls = 0, approvals = 0;
+  let calls = 0,
+    approvals = 0;
   const action = {
-    kind: 'action', description: 'Reserve',
+    kind: 'action',
+    description: 'Reserve',
     inputSchema: z.strictObject({ sku: z.string() }),
     approval: 'required',
-    preview() { approvals++; return { revision: '1', summary: 'Reserve', changes: {} }; },
-    execute() { calls++; return 12; },
+    preview() {
+      approvals++;
+      return { revision: '1', summary: 'Reserve', changes: {} };
+    },
+    execute() {
+      calls++;
+      return 12;
+    },
   };
   const registered = { stock: tool(action) };
   const agent = createAgent({ provider, tools: registered });
@@ -528,8 +589,13 @@ test('editing the source map after registration cannot bypass action approval', 
 test('portable handler mutation cannot rewrite evidence for generation or final review', async () => {
   const { provider, calls } = fixture();
   class Filter {
-    constructor(sku) { this.sku = sku; this.privateField = 'hidden'; }
-    toJSON() { return { sku: this.sku }; }
+    constructor(sku) {
+      this.sku = sku;
+      this.privateField = 'hidden';
+    }
+    toJSON() {
+      return { sku: this.sku };
+    }
   }
   const stock = tool({
     kind: 'read',
@@ -556,7 +622,8 @@ test('an async inventory lookup exposes only its last yield after one normalizat
   const { provider, calls } = fixture();
   let validations = 0;
   const stock = tool({
-    kind: 'read', description: 'Stock',
+    kind: 'read',
+    description: 'Stock',
     inputSchema: z.object({ sku: z.string() }).transform(({ sku }) => {
       validations++;
       return { sku: sku.toUpperCase() };
@@ -580,7 +647,8 @@ test('an async inventory lookup exposes only its last yield after one normalizat
 test('empty and interrupted inventory streams never commit an intermediate value', async () => {
   const controller = new AbortController();
   const stock = tool({
-    kind: 'read', description: 'Stock',
+    kind: 'read',
+    description: 'Stock',
     inputSchema: z.object({ sku: z.string() }),
     async *execute({ sku }, { abortSignal }) {
       if (sku === 'empty') return;
@@ -591,7 +659,7 @@ test('empty and interrupted inventory streams never commit an intermediate value
   });
   const [lookup] = bindTools({ stock });
   const request = { context: {}, abortSignal: controller.signal };
-  const run = (sku) => lookup.execute({ sku }, request);
+  const run = sku => lookup.execute({ sku }, request);
   assert.equal(await run('empty'), undefined);
   await assert.rejects(run('red'), { name: 'AbortError' });
 });

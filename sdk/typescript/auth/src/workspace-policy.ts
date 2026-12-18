@@ -51,7 +51,7 @@ export function tokenOptions(
   durations?: TokenDurations,
 ): TokenOptions | null {
   if (!permissions.includes(WorkspaceScope.Read) || !permissions.includes(WorkspaceScope.Issue)) return null;
-  const days = durations?.days ?? workspacePolicy.tokenLifetimes.filter((value) => value !== 'never');
+  const days = durations?.days ?? workspacePolicy.tokenLifetimes.filter(value => value !== 'never');
   const lifetime = durations?.defaultDays ?? workspacePolicy.tokenDays;
   const now = Date.now();
   const validDays = (value: number) => {
@@ -59,8 +59,7 @@ export function tokenOptions(
     const ms = value * 86400000;
     return Number.isSafeInteger(ms) && Number.isFinite(new Date(now + ms).getTime());
   };
-  if (!days.includes(lifetime) || !days.every(validDays))
-    throw new TypeError('Invalid workspace token durations');
+  if (!days.includes(lifetime) || !days.every(validDays)) throw new TypeError('Invalid workspace token durations');
   return {
     lifetimes: allowNonExpiringTokens === true ? [...days, 'never'] : days,
     defaults: { label: '', write: false, lifetime },
@@ -77,6 +76,6 @@ export function validToken(
     !!input.label.trim() &&
     input.label.length <= options.labelLength &&
     typeof input.write === 'boolean' &&
-    options.lifetimes.some((days) => days === input.lifetime)
+    options.lifetimes.some(days => days === input.lifetime)
   );
 }

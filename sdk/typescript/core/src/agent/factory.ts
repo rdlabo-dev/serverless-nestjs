@@ -13,23 +13,29 @@ type Connection =
   | { model: StructuredProvider; models: StructuredPreset['models'] };
 
 type Named = Record<string, ToolOperation<never, false>>;
-type ReplyOptions<P> = Connection & import('./admission.js').HostAuthorized & {
-  instructions?: string;
-  replies: Omit<P, 'provider' | 'models' | 'tools' | 'instructions'>;
-};
+type ReplyOptions<P> = Connection &
+  import('./admission.js').HostAuthorized & {
+    instructions?: string;
+    replies: Omit<P, 'provider' | 'models' | 'tools' | 'instructions'>;
+  };
 type WithContext<F, C> = F extends (input: infer I, settings?: infer S) => infer R
-  ? (input: I, ...args: object extends C ? [options?: S] : [options: S & { context: C }]) => R : never;
+  ? (input: I, ...args: object extends C ? [options?: S] : [options: S & { context: C }]) => R
+  : never;
 type Thread<R, C> = {
   [K in keyof StructuredThread<R>]: K extends 'id' ? string : WithContext<StructuredThread<R>[K], C>;
 };
 type ReplyAgent<R extends object, C = object> = {
   [K in Exclude<keyof StructuredAgent<R>, 'ask'>]: K extends 'run' | 'handle'
     ? WithContext<StructuredAgent<R>[K], C>
-    : StructuredAgent<R>[K] extends (...args: infer Args) => unknown ? (...args: Args) => Thread<R, C> : never;
+    : StructuredAgent<R>[K] extends (...args: infer Args) => unknown
+      ? (...args: Args) => Thread<R, C>
+      : never;
 };
 
 interface ReplyFactory {
-  <T extends Named = {}>(options: ReplyOptions<TextPlan> & { tools?: T }): ReplyAgent<TextReply, keyof T extends never ? object : ToolServices<T>>;
+  <T extends Named = Record<never, never>>(
+    options: ReplyOptions<TextPlan> & { tools?: T },
+  ): ReplyAgent<TextReply, keyof T extends never ? object : ToolServices<T>>;
   (options: ReplyOptions<TextPlan> & { tools: TextPlan['tools'] }): ReplyAgent<TextReply>;
   <R extends object>(options: ReplyOptions<ResponsePlan<R>> & { tools: ResponsePlan<R>['tools'] }): ReplyAgent<R>;
 }
@@ -45,7 +51,13 @@ function register(input: object) {
     );
     if (Object.keys(rest).length) throw new TypeError('Unsupported reply agent setting: ' + Object.keys(rest)[0]);
     const plan = snapshotPlan(replies);
-    const { ask: _, ...agent } = createStructuredAgent({ ...plan, provider: model, models, tools, instructions } as TextPlan);
+    const { ask: _, ...agent } = createStructuredAgent({
+      ...plan,
+      provider: model,
+      models,
+      tools,
+      instructions,
+    } as TextPlan);
     return agent;
   }
   return conversation(input as Parameters<typeof conversation>[0]);

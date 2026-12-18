@@ -8,8 +8,12 @@ export function needsConfidence(key: string) {
   return key === 'difficulty' || Object.hasOwn(routingConfidence, key);
 }
 
-export function lookupQuestion(candidates: readonly { name: string; description: string; parameters: object }[], readOnly: boolean, guidance?: string) {
-  const names = new Set(candidates.map((t) => t.name));
+export function lookupQuestion(
+  candidates: readonly { name: string; description: string; parameters: object }[],
+  readOnly: boolean,
+  guidance?: string,
+) {
+  const names = new Set(candidates.map(t => t.name));
   if (names.size !== candidates.length || names.has('other') || names.has(''))
     throw new TypeError('Expected unique read names other than "other"');
   // A single forced read can prevent a multi-step lookup, even when the
@@ -25,7 +29,7 @@ export function lookupQuestion(candidates: readonly { name: string; description:
           .filter(Boolean)
           .join(' '),
         criteria: {
-          ...Object.fromEntries(candidates.map((t) => [t.name, t.description])),
+          ...Object.fromEntries(candidates.map(t => [t.name, t.description])),
           other: 'No single direct read applies.',
         },
       }

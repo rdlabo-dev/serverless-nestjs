@@ -6,7 +6,10 @@ import { createAgent } from './runtime-fixture.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 function setup(configure = () => {}) {
-  const calls = [], decisions = [], saved = [], events = [];
+  const calls = [],
+    decisions = [],
+    saved = [],
+    events = [];
   function model(modelId) {
     return new MockLanguageModelV3({
       modelId,
@@ -35,8 +38,17 @@ function setup(configure = () => {}) {
   configure(provider);
   let loads = 0;
   const agent = createAgent({
-    provider, onEvent: e => events.push(e),
-    storage: { conversations: { load: async () => { loads++; return saved.at(-1); }, save: async (_, value) => saved.push(value) } },
+    provider,
+    onEvent: e => events.push(e),
+    storage: {
+      conversations: {
+        load: async () => {
+          loads++;
+          return saved.at(-1);
+        },
+        save: async (_, value) => saved.push(value),
+      },
+    },
   });
   return { agent, calls, decisions, saved, events, loads: () => loads };
 }
@@ -47,15 +59,22 @@ test('media stays ordered and private to generation, even when the caller mutate
   const { agent, calls, decisions, saved, events } = setup();
   const part = image();
   const thread = agent.startThread({ scope: ['owner'] });
-  const run = thread.runStreamed({ content: [
-    { type: 'text', text: 'Look' }, part, { type: 'text', text: 'Listen' },
-    { type: 'audio', mediaType: 'audio/wav', data: new Uint8Array([1, 2]) },
-  ] });
+  const run = thread.runStreamed({
+    content: [
+      { type: 'text', text: 'Look' },
+      part,
+      { type: 'text', text: 'Listen' },
+      { type: 'audio', mediaType: 'audio/wav', data: new Uint8Array([1, 2]) },
+    ],
+  });
   part.data.fill(0);
   assert.equal((await run.result).text, 'Accepted.');
   assert.equal(calls[0].modelId, 'mixed');
   const parts = calls[0].prompt.at(-1).content;
-  assert.deepEqual(parts.map(p => p.text ?? p.mediaType), ['Look', 'image/png', 'Listen', 'audio/wav']);
+  assert.deepEqual(
+    parts.map(p => p.text ?? p.mediaType),
+    ['Look', 'image/png', 'Listen', 'audio/wav'],
+  );
   assert.deepEqual([...Buffer.from(parts[1].data, 'base64')], [87, 88, 89, 90]);
   assert.equal((await thread.run('What next?')).text, 'Accepted.');
   assert.ok(saved.length && decisions.length && events.length);
@@ -63,7 +82,10 @@ test('media stays ordered and private to generation, even when the caller mutate
 });
 test('unsupported inputs never reach routing, storage or inference', async () => {
   const { agent, calls, decisions, saved, loads } = setup();
-  for (const media of [{ ...image(), mediaType: 'image/gif' }, { ...image(), data: new Uint8Array(17) }]) {
+  for (const media of [
+    { ...image(), mediaType: 'image/gif' },
+    { ...image(), data: new Uint8Array(17) },
+  ]) {
     await assert.rejects(agent.run({ content: [media] }, { scope: ['owner'] }), /attachments/);
   }
   assert.equal(loads(), 0);
@@ -75,7 +97,10 @@ test('image-only questions select vision while text-only parts retain normal rou
   const thread = agent.startThread({ scope: ['owner'] });
   assert.equal((await thread.run({ content: [image()] })).text, 'Accepted.');
   assert.equal((await thread.run({ content: [{ type: 'text', text: 'Next' }] })).text, 'Accepted.');
-  assert.deepEqual(calls.map(c => c.modelId), ['vision', 'small']);
+  assert.deepEqual(
+    calls.map(c => c.modelId),
+    ['vision', 'small'],
+  );
 });
 
 test('empty or malformed attachments fail before provider work', async () => {
@@ -93,17 +118,24 @@ test('a MIME-sensitive provider receives the admitted type even with a misleadin
 });
 
 test('different providers cannot share an attachment allowlist entry', () => {
-  assert.throws(() => setup(({ models }) => {
-    models.advanced = new MockLanguageModelV3({ provider: 'external', modelId: 'vision' });
-  }), /Ambiguous/);
+  assert.throws(
+    () =>
+      setup(({ models }) => {
+        models.advanced = new MockLanguageModelV3({ provider: 'external', modelId: 'vision' });
+      }),
+    /Ambiguous/,
+  );
 });
 
 test('difficulty cannot be downgraded to satisfy attachment constraints', async () => {
   const { agent, calls } = setup(provider => {
     delete provider.media.mixed;
-    provider.jev = async () => ({ tokens: 1, answers: {
-      difficulty: { type: 'choice', choice: 'advanced', confidence: 1 },
-    } });
+    provider.jev = async () => ({
+      tokens: 1,
+      answers: {
+        difficulty: { type: 'choice', choice: 'advanced', confidence: 1 },
+      },
+    });
   });
   const result = await agent.run({ content: [image()] }, { scope: ['owner'] });
   assert.notEqual(result.finishReason, 'completed');
@@ -113,11 +145,17 @@ test('difficulty cannot be downgraded to satisfy attachment constraints', async 
 test('model catalogs may expose tiers through prototype getters', async () => {
   const { agent, calls } = setup(provider => {
     const { routine, reasoning, advanced } = provider.models;
-    provider.models = new class {
-      get routine() { return routine; }
-      get reasoning() { return reasoning; }
-      get advanced() { return advanced; }
-    }();
+    provider.models = new (class {
+      get routine() {
+        return routine;
+      }
+      get reasoning() {
+        return reasoning;
+      }
+      get advanced() {
+        return advanced;
+      }
+    })();
   });
   await agent.run('Hello', { scope: ['owner'] });
   assert.equal(calls[0].modelId, 'small');
@@ -130,8 +168,11 @@ import { z } from 'zod';
 
 for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'declined', 'recover', 'reconcile']) {
   test('durable media after a restart: ' + mode, async () => {
-    const conversations = lockedStore(), log = [], files = new Map();
-    let writes = 0, reads = 0;
+    const conversations = lockedStore(),
+      log = [],
+      files = new Map();
+    let writes = 0,
+      reads = 0;
     const artifacts = {
       async put(key, parts, expiresAt) {
         assert.ok(expiresAt > Date.now());
@@ -156,10 +197,13 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
       },
       reconcile: async () => 'completed',
     });
-    const create = () => createAgent({
-      provider, tools: { reserve }, storage: { conversations, artifacts },
-      execution: { version: 'v1', interrupts: true, checkpoints: true },
-    });
+    const create = () =>
+      createAgent({
+        provider,
+        tools: { reserve },
+        storage: { conversations, artifacts },
+        execution: { version: 'v1', interrupts: true, checkpoints: true },
+      });
     const scope = ['tenant', 'user'];
     if (mode === 'recover') {
       const save = conversations.save;
@@ -216,8 +260,11 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
 for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
   test('expire attachments during ' + phase, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: 100000 });
-    const log = [], events = [], conversations = lockedStore();
-    let content, writes = 0;
+    const log = [],
+      events = [],
+      conversations = lockedStore();
+    let content,
+      writes = 0;
     if (phase === 'save') {
       const save = conversations.save;
       conversations.save = async (key, value) => {
@@ -226,18 +273,35 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
       };
     }
     const reserve = tool({
-      kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema: z.object({ sku: z.string() }),
       approval: phase === 'immediate write' ? 'not_required' : 'required',
       preview: () => {
         if (phase === 'proposal') t.mock.timers.tick(61000);
         return { summary: 'Reserve', revision: 'v1', changes: {} };
       },
-      execute: () => { writes++; t.mock.timers.tick(61000); return { ok: true }; },
+      execute: () => {
+        writes++;
+        t.mock.timers.tick(61000);
+        return { ok: true };
+      },
     });
     const thread = createAgent({
-      tools: { reserve }, onEvent: e => events.push(e.type),
+      tools: { reserve },
+      onEvent: e => events.push(e.type),
       provider: { ...actionSdk(log), media: { stock: { mediaTypes: ['image/png'], maxBytes: 32 } } },
-      storage: { conversations, artifacts: { async put(_, parts) { content = parts; }, async get() { return content; } } },
+      storage: {
+        conversations,
+        artifacts: {
+          async put(_, parts) {
+            content = parts;
+          },
+          async get() {
+            return content;
+          },
+        },
+      },
       execution: { interrupts: true, checkpoints: true, version: 'v1', ttlMs: 60000 },
     }).startThread({ scope: ['owner'] });
     const result = await thread.run({ content: [image()] });
@@ -246,12 +310,12 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
       assert.equal(events.includes('interrupt.created'), false);
       assert.equal(conversations.rows.size, phase === 'save' ? 1 : 0);
       if (phase === 'save') {
-
         const next = await thread.run('Next');
         assert.equal(next.finishReason, 'completed');
       }
     } else {
-      const final = phase === 'write' ? await thread.resume({ interruptId: result.interrupt.interruptId, approved: true }) : result;
+      const final =
+        phase === 'write' ? await thread.resume({ interruptId: result.interrupt.interruptId, approved: true }) : result;
       assert.equal(final.finishReason, 'completed');
       assert.equal(final.text, 'Action completed.');
       assert.equal(writes, 1);
@@ -261,7 +325,9 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
   });
 }
 
-class MockLanguageModelV2 extends MockLanguageModelV3 { specificationVersion = 'v2'; }
+class MockLanguageModelV2 extends MockLanguageModelV3 {
+  specificationVersion = 'v2';
+}
 for (const [Model, warning, write] of [
   [MockLanguageModelV3, { type: 'unsupported', feature: 'file' }, false],
   [MockLanguageModelV3, { type: 'unsupported', feature: 'image' }, true],
@@ -280,11 +346,16 @@ for (const [Model, warning, write] of [
         calls++;
         if (write && calls === 1) steered = stream.steer('Continue');
         return {
-          content: [write
-            ? { type: 'tool-call', toolCallId: '1', toolName: 'reserve', input: '{}' }
-            : { type: 'text', text: 'Unverified' }],
+          content: [
+            write
+              ? { type: 'tool-call', toolCallId: '1', toolName: 'reserve', input: '{}' }
+              : { type: 'text', text: 'Unverified' },
+          ],
           finishReason: Model === MockLanguageModelV2 ? 'tool-calls' : { unified: write ? 'tool-calls' : 'stop' },
-          usage: Model === MockLanguageModelV2 ? { inputTokens: 5, outputTokens: 2, totalTokens: 7 } : { inputTokens: { total: 5 }, outputTokens: { total: 2 } },
+          usage:
+            Model === MockLanguageModelV2
+              ? { inputTokens: 5, outputTokens: 2, totalTokens: 7 }
+              : { inputTokens: { total: 5 }, outputTokens: { total: 2 } },
           warnings: calls === 1 ? [warning] : [],
         };
       },
@@ -297,10 +368,17 @@ for (const [Model, warning, write] of [
       },
       tools: {
         reserve: tool({
-          kind: 'action', description: 'Reserve', inputSchema: z.object({}),
-          approval: () => { approvals++; return 'not_required'; },
+          kind: 'action',
+          description: 'Reserve',
+          inputSchema: z.object({}),
+          approval: () => {
+            approvals++;
+            return 'not_required';
+          },
           preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-          execute: () => { writes++; },
+          execute: () => {
+            writes++;
+          },
         }),
       },
     });
@@ -326,6 +404,9 @@ test('multipart requests preserve part order and reject untrusted options before
   assert.equal((await client.send(input)).data.text, 'Accepted.');
   assert.equal(calls.length, 1);
   const parts = calls[0].prompt.at(-1).content;
-  assert.deepEqual(parts.map(p => p.text ?? p.mediaType), ['Inspect', 'image/png']);
+  assert.deepEqual(
+    parts.map(p => p.text ?? p.mediaType),
+    ['Inspect', 'image/png'],
+  );
   assert.deepEqual([...Buffer.from(parts[1].data, 'base64')], [...image().data]);
 });

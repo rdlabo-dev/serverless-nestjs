@@ -11,14 +11,22 @@ import { script, replay } from './replay.mjs';
 async function capture(task) {
   const calls = [];
   let request;
-  const provider = replay({
-    ...script(task, calls),
-    review(proposal, body) {
-      if (proposal.answer) request = structuredClone(body);
-      return 'accept';
+  const provider = replay(
+    {
+      ...script(task, calls),
+      review(proposal, body) {
+        if (proposal.answer) request = structuredClone(body);
+        return 'accept';
+      },
     },
-  }, true);
-  const agent = createAgent({ model: provider, tools: fixture(task, calls), instructions, limits: { maxSteps: 5 } });
+    true,
+  );
+  const agent = createAgent({
+    model: provider,
+    tools: fixture(task, calls),
+    instructions,
+    limits: { maxSteps: 5 },
+  });
   const turn = await agent.run(task.context + '\n' + task.question);
   assert.ok(grade(task, turn.text, calls).success, task.id);
   assert.equal(request.state.proposal.answer, turn.text);
@@ -72,7 +80,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (flag && (flag !== '--live' || !adapter || !gateway)) {
     throw Error('Expected --live <local QA module> <gateway ID>');
   }
-  const session = flag && await (await import(pathToFileURL(adapter).href)).connect();
+  const session = flag && (await (await import(pathToFileURL(adapter).href)).connect());
   try {
     const rows = await compareReviews(session && workersJev(session, gateway));
     const summary = ['full', 'short'].map(variant => {

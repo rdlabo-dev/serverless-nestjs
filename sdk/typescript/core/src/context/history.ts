@@ -65,9 +65,7 @@ export function packTurns<T extends object>(
     }
     budget -= envelopeBase;
   }
-  const entries = history.map((entry) =>
-    (typeof entry === 'string' ? entry : entry.text).slice(0, policy.maxTextLength),
-  );
+  const entries = history.map(entry => (typeof entry === 'string' ? entry : entry.text).slice(0, policy.maxTextLength));
   const measure = policy.measure ?? ((entry: string) => encoder.encode(JSON.stringify(entry)).length + 1);
   // Prices one observation payload in the active unit — the serialized
   // context including its `turn` index, whose digit length changes when
@@ -246,6 +244,6 @@ export function packEntries<T extends object>(entries: readonly Entry<T>[]): Pac
   const observations = entries.flatMap((entry, turn) =>
     typeof entry === 'string' ? [] : [{ ...entry.context, turn }],
   );
-  const messages = entries.map((entry) => (typeof entry === 'string' ? entry : entry.text));
+  const messages = entries.map(entry => (typeof entry === 'string' ? entry : entry.text));
   return observations.length > 0 ? { messages, observations } : { messages };
 }

@@ -1,4 +1,4 @@
-import type { ChoiceQuestion, DecisionInput, JevDecision, Tier } from '../providers/contract.js';
+import type { ChoiceQuestion, JevDecision, Tier } from '../providers/contract.js';
 export type { ChoiceQuestion, DecisionInput, JevDecision } from '../providers/contract.js';
 
 // Recent text reaches the classifier only as bounded follow-up cues: at most

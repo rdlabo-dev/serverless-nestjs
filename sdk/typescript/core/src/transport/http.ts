@@ -16,11 +16,13 @@ export function replyResponse(
   const meta = {
     threadId: null,
     usage: { totalTokens: usageSummary(usage).totalTokens },
-    ...(budget && { budget: {
-      limitTokens: budget.limitTokens,
-      usedTokens: budget.usedTokens,
-      remainingTokens: budget.remainingTokens,
-    } }),
+    ...(budget && {
+      budget: {
+        limitTokens: budget.limitTokens,
+        usedTokens: budget.usedTokens,
+        remainingTokens: budget.remainingTokens,
+      },
+    }),
     ...(checkpoint && { checkpoint: { through: checkpoint.through, summary: checkpoint.summary } }),
   };
   return projectedResponse({ data, meta }, { 'Cache-Control': 'no-store' });

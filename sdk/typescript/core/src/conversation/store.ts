@@ -22,7 +22,7 @@ export function conversationQueue(bound?: ConversationStore) {
     if (!bound) return work(() => {});
     let completion: Promise<void> | undefined;
     const result = (queues.get(bound) ?? Promise.resolve()).then(() =>
-      work((done) => {
+      work(done => {
         completion = done;
       }),
     );
@@ -50,9 +50,7 @@ export function prepareDialogue(
     if (i % 2) visible.add(String(start + i));
     return { role: i % 2 ? 'assistant' : 'user', content };
   });
-  const evidence = pastEvidence(
-    (restored?.observations ?? []).filter(row => !memory.incomplete || row.turn >= start),
-  );
+  const evidence = pastEvidence((restored?.observations ?? []).filter(row => !memory.incomplete || row.turn >= start));
   if (evidence) dialogue.unshift(evidence);
   // The server already holds the compaction source. Only the prompt backlog
   // needs to fit the context window; never discard the next batch here.
@@ -109,7 +107,12 @@ export function resolveStorage(storage: AssistantStorage): AssistantStorage {
     throw new TypeError('Expected storage.conversations with load, save and optional withLock');
   checkBudgetStore(usage, 'storage.usage');
   checkModelHistory(modelHistory, 'storage.modelHistory');
-  return { ...(artifacts && { artifacts }), ...(conversations && { conversations }), ...(usage && { usage }), ...(modelHistory && { modelHistory }) };
+  return {
+    ...(artifacts && { artifacts }),
+    ...(conversations && { conversations }),
+    ...(usage && { usage }),
+    ...(modelHistory && { modelHistory }),
+  };
 }
 export function accountStore(budget: TokenAllowance, storage?: AssistantStorage): TokenAllowance {
   if (!storage?.usage) return budget;

@@ -32,7 +32,7 @@ export function catalogRates(models: Pick<OpenRouter['models'], 'list'>): () => 
   return () => {
     if (!cached || Date.now() >= expires) {
       expires = Date.now() + 3600000;
-      cached = optionalPrice(load, 1000).then((rates) => {
+      cached = optionalPrice(load, 1000).then(rates => {
         if (!rates) cached = undefined;
         return rates ?? {};
       });

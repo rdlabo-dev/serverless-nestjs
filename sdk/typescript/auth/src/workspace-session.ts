@@ -256,7 +256,7 @@ export function createSession<User extends object>(options: WorkspaceClientOptio
             }
             return view.subscribe(listener, state);
           },
-          canDismiss: (done) => issuing !== view || (!state.busy && (!view.secret || done)),
+          canDismiss: done => issuing !== view || (!state.busy && (!view.secret || done)),
           async copy() {
             if (issuing === view) await copy('token');
           },

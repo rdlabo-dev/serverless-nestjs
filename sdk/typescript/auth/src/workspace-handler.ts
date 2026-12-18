@@ -5,9 +5,7 @@ export { WorkspaceScope } from './workspace-policy.js';
 export type { WorkspaceRecord } from './approvals.js';
 
 /** Bind static routes once. The Cloudflare provider and authorized services are request-local. */
-export function createWorkspaceHandler<C extends object>(
-  options: Omit<WorkspaceOptions<C>, 'store' | 'authorize'>,
-) {
+export function createWorkspaceHandler<C extends object>(options: Omit<WorkspaceOptions<C>, 'store' | 'authorize'>) {
   const paths = Object.values(workspaceRoutes(options.resource));
   const { managementPath } = options;
   if (paths.includes(managementPath)) throw new TypeError('Management and public routes must be distinct');

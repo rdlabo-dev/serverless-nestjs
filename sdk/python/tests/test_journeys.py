@@ -1,9 +1,10 @@
 """Offline journeys against the installed Python wheel."""
+
 import asyncio
-from contextlib import asynccontextmanager
-from copy import deepcopy
 import json
 import unittest
+from contextlib import asynccontextmanager
+from copy import deepcopy
 from typing import TypedDict
 
 from agent_inside import Agent, action
@@ -27,8 +28,11 @@ class Model:
 
 
 def quote(guests: int, *, context):
-    return {"revision": context["revision"], "summary": "Change seats",
-            "changes": {"guests": {"after": guests}}}
+    return {
+        "revision": context["revision"],
+        "summary": "Change seats",
+        "changes": {"guests": {"after": guests}},
+    }
 
 
 @action(preview=quote, preview_enabled=lambda ctx: ctx["view"])
@@ -49,6 +53,7 @@ def memory_store():
 
             async def save(self, snapshot):
                 records[scope, key] = deepcopy(snapshot)
+
         yield Row()
 
     store.records = records
@@ -82,17 +87,23 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             def load(self):
                 self.loads += 1
                 return self.saved
+
             def pending(self, record):
                 self.saved = record
                 return True
+
             def cancel(self, expected, replacement):
                 if self.saved != expected:
                     return False
                 self.saved = replacement
                 return True
 
-        agent = Agent(Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
-                      actions=[update], contract_version="1", storage=store)
+        agent = Agent(
+            Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
+            actions=[update],
+            contract_version="1",
+            storage=store,
+        )
         ctx = dict(revision="v1", view=False, writes=[])
         journal = Journal()
         thread = agent.start_thread(scope="tenant")
@@ -121,6 +132,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         class Offline(Model):
             def generate(self, *args, **kwargs):
                 raise ConnectionError()
+
         unused = Agent(Offline(), actions=[update], contract_version="1", storage=store)
         new = unused.start_thread(scope="tenant")
         journal.saved = None
@@ -132,22 +144,28 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
         # A separate operation loses its reply after the durable claim.
         journal.saved = None
+
         def claim(record):
             journal.saved = record
             return {"claimed": record, "authorized": True, "valid": True, "revision": "v1"}
+
         journal.claim = claim
         journal.reconcile = lambda call: {"status": "completed", "text": "saved:private"}
+
         @action(preview=quote, to_model_output=lambda receipt: receipt.split(":")[0])
         def change(guests: int, *, expected_version, context):
             context["writes"].append(guests)
             raise ConnectionError()
+
         options["operation"] = "another"
         request = {"calls": [{"name": "change", "args": {"guests": 3}}]}
         first = Agent(Model(request), actions=[change], contract_version="1", storage=store)
         current = first.start_thread(scope="tenant")
         run_id = (await current.run("change", **options)).run_id
+
         def approve(record):
             return {"approved": record, "authorized": True, "valid": True, "revision": "v1"}
+
         fresh = Agent(None, actions=[change], approve=approve, contract_version="1", storage=store)
         journal.loads = 0
         with self.assertRaises(ConnectionError):
@@ -188,6 +206,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         @action(to_model_output=lambda receipt: receipt["public"])
         def reserve():
             return {"public": "reserved", "private": "internal"}
+
         model = Model({"calls": [{"name": "reserve", "args": {}}]})
         agent = Agent(model, actions=[reserve], approve=lambda *_: True)
         result = await agent.run("reserve")
@@ -200,6 +219,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         class Offline(Model):
             def generate(self, *args, **kwargs):
                 raise ConnectionError()
+
         thread = Agent(Offline(), storage=store).start_thread(scope="staff")
         with self.assertRaises(ConnectionError):
             await thread.run("count", run_id="one")
@@ -251,8 +271,11 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 ctx["allowed"] = False
                 return "accept"
 
-        agent = Agent(Revoke({"calls": [{"name": "stock", "args": {}}]}),
-                      tools=[stock], enabled=lambda name, ctx: ctx["allowed"])
+        agent = Agent(
+            Revoke({"calls": [{"name": "stock", "args": {}}]}),
+            tools=[stock],
+            enabled=lambda name, ctx: ctx["allowed"],
+        )
         with self.assertRaises(PermissionError):
             await agent.run("count", context=ctx)
 
@@ -289,6 +312,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
     async def test_proposal_never_dispatches(self):
         def edit(guests: int):
             self.fail("proposals are not executable")
+
         call = {"name": "edit", "args": {"guests": 3}}
         result = await Agent(Model({"calls": [call]}), proposals=[edit]).run("draft")
         self.assertEqual(result.proposal, call)
@@ -296,6 +320,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
     async def test_paged_projection(self):
         from agent_inside import read
+
         def public(record) -> list[str]:
             return record["items"]
 
@@ -336,6 +361,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(resumed.snapshot()["prior"]), 3)
         self.assertIn('{"count":3}', str(model.requests[-1]["history"]))
         self.assertNotIn("wrong", str(model.requests[-1]["history"]))
+
 
 if __name__ == "__main__":
     unittest.main()

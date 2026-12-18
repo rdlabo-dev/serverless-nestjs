@@ -40,13 +40,17 @@ function containsChoices(text: string, labels: string[], start = 0): boolean {
 function clarify(message: string, options: unknown, kind: TextReply['clarification']): TextReply {
   const fallback: TextReply = { message, clarification: 'none' };
   if (!Array.isArray(options) || options.length < 2 || options.length > 4) return fallback;
-  const labels = Array.from(options, value => typeof value === 'string' ? value.trim() : '');
+  const labels = Array.from(options, value => (typeof value === 'string' ? value.trim() : ''));
   if (labels.some(label => !label || label.length > 120)) return fallback;
   const question = message.normalize();
   // Compare canonical Unicode forms without rewriting the displayed labels.
-  const keys = labels.map((label) => label.normalize());
+  const keys = labels.map(label => label.normalize());
   if (new Set(keys).size !== labels.length || !containsChoices(question, keys)) return fallback;
-  return { message, clarification: kind === 'yes_no' && labels.length === 2 ? 'yes_no' : 'none', replyOptions: labels };
+  return {
+    message,
+    clarification: kind === 'yes_no' && labels.length === 2 ? 'yes_no' : 'none',
+    replyOptions: labels,
+  };
 }
 
 // A name alone never grants the privileges of a terminal reply.
@@ -75,7 +79,7 @@ export function replyTools<R extends object>(
 ): ReturnType<typeof buildReplies<R>>;
 export function replyTools(options?: ReplyOptions & { format?: never }): ReturnType<typeof buildReplies<TextReply>>;
 export function replyTools<R extends object>(options: ReplyOptions & { format?: (reply: TextReply) => R } = {}) {
-  return options.format ? buildReplies(options, options.format) : buildReplies(options, (reply) => reply);
+  return options.format ? buildReplies(options, options.format) : buildReplies(options, reply => reply);
 }
 
 function buildReplies<R extends object>(options: ReplyOptions, format: (reply: TextReply) => R) {

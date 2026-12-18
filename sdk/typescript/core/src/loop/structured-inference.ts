@@ -26,7 +26,7 @@ export function structuredInference(
         selected,
       );
     } catch (error) {
-      result = requestFailed(error, (usage) =>
+      result = requestFailed(error, usage =>
         ledger.add({ stage, model: args[0].model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'),
       );
     }
@@ -35,7 +35,8 @@ export function structuredInference(
         stage,
         ...modelUsage(result),
         ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
-        ...(result.status === 'unavailable' && result.retryAfterMs !== undefined && { retryAfterMs: result.retryAfterMs }),
+        ...(result.status === 'unavailable' &&
+          result.retryAfterMs !== undefined && { retryAfterMs: result.retryAfterMs }),
         model: args[0].model,
       },
       signal?.aborted ? 'cancelled' : result.status === 'unavailable' ? 'failed' : undefined,
@@ -97,11 +98,11 @@ export function structuredInference(
         ),
       );
 
-      const allowed = query.tools.map((tool) => tool.name);
+      const allowed = query.tools.map(tool => tool.name);
       return restrictInference(
         generation.core,
         result,
-        query.required ? allowed.filter((name) => name === query.required) : allowed,
+        query.required ? allowed.filter(name => name === query.required) : allowed,
         maxParallelReads,
       );
     };

@@ -14,14 +14,14 @@ it('filters roots and orphan replies before ranking, then expands only direct su
   const seen: string[] = [];
   const result = recallTurns(rows, 'wine sale', {
     activeBudget: 1,
-    startsTurn: (row) => !row.replyTo,
-    include: (row) => row.id !== 'excluded',
+    startsTurn: row => !row.replyTo,
+    include: row => row.id !== 'excluded',
     belongs: (row, root) => row.replyTo === root.id,
-    searchable: (row) => {
+    searchable: row => {
       seen.push(row.id);
       return row.text;
     },
-    subjects: (row) => row.keys,
+    subjects: row => row.keys,
     project: (row, archived) => (archived ? 'past ' + row.id : row.id),
   });
   expect(seen).toEqual(['a', 'b', 'c']);
@@ -40,8 +40,8 @@ it.each([
     locale,
     activeBudget: 1,
     startsTurn: () => true,
-    searchable: (row) => row,
-    project: (row) => row,
+    searchable: row => row,
+    project: row => row,
   });
   expect(result.archived).toEqual([expected]);
 });

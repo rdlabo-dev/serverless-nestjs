@@ -12,12 +12,15 @@
     "sdk/typescript/*"
   ],
   "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write \"**/*.{ts,mts,cts,js,mjs,cjs}\" .prettierrc.json",
+    "format:check": "prettier --check \"**/*.{ts,mts,cts,js,mjs,cjs}\" .prettierrc.json",
     "release": "node scripts/release.mjs",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "verify": "npm run build && npm run verify:built",
-    "verify:built": "npm run verify:built --workspaces && node --test test/release.test.mjs eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/typescript/restaurant/index.mjs && node examples/typescript/access.mjs && node eval/context.mjs && node eval/effects.mjs && node eval/intent.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && npm run api:check && node scripts/consumer.mjs",
+    "verify:built": "npm run lint && npm run format:check && npm run verify:built --workspaces && node --test test/release.test.mjs eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/typescript/restaurant/index.mjs && node examples/typescript/access.mjs && node eval/context.mjs && node eval/effects.mjs && node eval/intent.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && npm run api:check && node scripts/consumer.mjs",
     "api:update": "npm run build && node scripts/api.mjs --write",
     "api:check": "node scripts/api.mjs",
     "preview": "npm run build && node scripts/consumer.mjs --keep-packs",
@@ -34,8 +37,13 @@
     "version": "node scripts/version.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@modelcontextprotocol/client": "2.5.0",
     "ai": "6.0.220",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "typescript-eslint": "8.76.0",
     "zod": "4.6.7"
   }
 }

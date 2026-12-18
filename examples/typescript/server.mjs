@@ -8,14 +8,18 @@ const stock = tool(lookup);
 
 // Call once at server initialization.
 export function inventoryAgent(provider, storage) {
-  return createAgent({ model: typeof provider === 'function' || 'transport' in provider ? provider : aiSdk(provider), tools: { stock }, storage });
+  return createAgent({
+    model: typeof provider === 'function' || 'transport' in provider ? provider : aiSdk(provider),
+    tools: { stock },
+    storage,
+  });
 }
 
 // Snapshot the server's own settings before awaiting the body, including non-enumerable ceilings.
 function snapshot(value, name) {
   if (!value || typeof value !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(value)))
     throw new TypeError('Use a plain ' + name + ' object');
-  return Object.fromEntries(Object.getOwnPropertyNames(value).map((key) => [key, value[key]]));
+  return Object.fromEntries(Object.getOwnPropertyNames(value).map(key => [key, value[key]]));
 }
 
 // Call after authentication. The server chooses the authorized service,

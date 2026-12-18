@@ -6,34 +6,57 @@ import { test } from 'node:test';
 
 test('stream announces an offered tool only, then cancellation prevents review and dispatch', async () => {
   const controller = new AbortController();
-  const notices = [], calls = [], requests = [], progress = [];
-  const provider = workersProvider({
-    async run(_, body) {
-      requests.push(body);
-      const item = { type: 'function_call', name: 'active', arguments: '{"day":0}' };
-      const events = [
-        { type: 'response.output_item.added', item: { ...item, name: 'unknown' } },
-        { type: 'response.output_item.added', item },
-        { type: 'response.completed', response: { status: 'completed', usage: { total_tokens: 9 }, output: [item] } },
-      ];
-      return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('')).body;
+  const notices = [],
+    calls = [],
+    requests = [],
+    progress = [];
+  const provider = workersProvider(
+    {
+      async run(_, body) {
+        requests.push(body);
+        const item = { type: 'function_call', name: 'active', arguments: '{"day":0}' };
+        const events = [
+          { type: 'response.output_item.added', item: { ...item, name: 'unknown' } },
+          { type: 'response.output_item.added', item },
+          {
+            type: 'response.completed',
+            response: { status: 'completed', usage: { total_tokens: 9 }, output: [item] },
+          },
+        ];
+        return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('')).body;
+      },
     },
-  }, 'qa');
-  await assert.rejects(direct({
-    provider, tools: fixture(tasks[0], calls), instructions, question: tasks[0].question,
-    limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 1 },
-    signal: controller.signal,
-    onEvent(event) { progress.push(event); },
-    async selected(...args) {
-      notices.push(args);
-      controller.abort();
-    },
-  }), { name: 'AbortError' });
+    'qa',
+  );
+  await assert.rejects(
+    direct({
+      provider,
+      tools: fixture(tasks[0], calls),
+      instructions,
+      question: tasks[0].question,
+      limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 1 },
+      signal: controller.signal,
+      onEvent(event) {
+        progress.push(event);
+      },
+      async selected(...args) {
+        notices.push(args);
+        controller.abort();
+      },
+    }),
+    { name: 'AbortError' },
+  );
   assert.deepEqual(notices, [['active']]);
-  assert.deepEqual(progress.map(e => [e.type, e.status]), [
-    ['run.started', undefined], ['stage.started', undefined], ['tool.selected', undefined],
-    ['stage.completed', 'cancelled'], ['run.completed', 'cancelled'],
-  ]);
+  assert.deepEqual(
+    progress.map(e => [e.type, e.status]),
+    [
+      ['run.started', undefined],
+      ['stage.started', undefined],
+      ['tool.selected', undefined],
+      ['stage.completed', 'cancelled'],
+      ['run.completed', 'cancelled'],
+    ],
+  );
   assert.equal(requests.length, 1);
   assert.equal(requests[0].stream, true);
   assert.deepEqual(calls, []);
@@ -45,41 +68,83 @@ test('a running Workers read receives the signal and cancellation prevents anoth
   const { z } = await import('zod');
   const { replay } = await import('../../eval/replay.mjs');
   const events = [];
-  let received, generations = 0;
+  let received,
+    generations = 0;
   const stock = tool({
-    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({}),
+    kind: 'read',
+    description: 'Count stock',
+    inputSchema: z.strictObject({}),
     execute(_, { abortSignal }) {
       received = abortSignal;
       controller.abort();
       return 1;
     },
   });
-  const provider = replay({ next() { generations++; return { name: 'stock', args: {} }; } }, true);
-  await assert.rejects(direct({ provider, tools: { stock }, instructions, question: 'Stock?',
-    limits: { maxSteps: 2 }, signal: controller.signal, onEvent: e => events.push(e) }), { name: 'AbortError' });
-  assert.deepEqual(events.slice(-2).map(e => [e.type, e.status]), [
-    ['tool.completed', 'cancelled'], ['run.completed', 'cancelled'],
-  ]);
+  const provider = replay(
+    {
+      next() {
+        generations++;
+        return { name: 'stock', args: {} };
+      },
+    },
+    true,
+  );
+  await assert.rejects(
+    direct({
+      provider,
+      tools: { stock },
+      instructions,
+      question: 'Stock?',
+      limits: { maxSteps: 2 },
+      signal: controller.signal,
+      onEvent: e => events.push(e),
+    }),
+    { name: 'AbortError' },
+  );
+  assert.deepEqual(
+    events.slice(-2).map(e => [e.type, e.status]),
+    [
+      ['tool.completed', 'cancelled'],
+      ['run.completed', 'cancelled'],
+    ],
+  );
   assert.equal(received, controller.signal);
   assert.equal(generations, 1);
 });
 
 test('non-finite limits cannot become absent during JSON encoding', async () => {
   let calls = 0;
-  const provider = workersProvider({ async run() { calls++; return {}; } }, 'qa');
+  const provider = workersProvider(
+    {
+      async run() {
+        calls++;
+        return {};
+      },
+    },
+    'qa',
+  );
   for (const key of ['maxParallelReads', 'maxTokens', 'maxSteps']) {
     for (const value of [NaN, Infinity, -Infinity]) {
-      await assert.rejects(direct({
-        provider, tools: {}, instructions, question: 'Total?',
-        limits: { maxSteps: 1, [key]: value }, signal: new AbortController().signal,
-      }), { code: 'invalid_limit' });
+      await assert.rejects(
+        direct({
+          provider,
+          tools: {},
+          instructions,
+          question: 'Total?',
+          limits: { maxSteps: 1, [key]: value },
+          signal: new AbortController().signal,
+        }),
+        { code: 'invalid_limit' },
+      );
     }
   }
   assert.equal(calls, 0);
 });
 
 test('a late selection cannot announce a read from an earlier generation', async () => {
-  const notices = [], events = [], calls = [];
+  const notices = [],
+    events = [],
+    calls = [];
   let stale;
   const provider = () => ({
     async transport(_, announce) {
@@ -91,21 +156,46 @@ test('a late selection cannot announce a read from an earlier generation', async
       await stale('cancelled');
       return { status: 'calls', calls: [{ name: 'answer_question', args: { message: '3' } }], tokens: 1 };
     },
-    async jev() { return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } }, tokens: 1 }; },
+    async jev() {
+      return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } }, tokens: 1 };
+    },
   });
   provider.models = { routine: 'demo' };
-  const result = await direct({ provider, tools: fixture(tasks[0], calls), instructions, question: tasks[0].question,
-    limits: { maxSteps: 2 }, signal: new AbortController().signal,
-    selected: async name => notices.push(name), onEvent: event => events.push(event) });
+  const result = await direct({
+    provider,
+    tools: fixture(tasks[0], calls),
+    instructions,
+    question: tasks[0].question,
+    limits: { maxSteps: 2 },
+    signal: new AbortController().signal,
+    selected: async name => notices.push(name),
+    onEvent: event => events.push(event),
+  });
   await stale('active');
   assert.deepEqual(notices, ['active']);
   assert.equal(result.text, '3');
-  assert.deepEqual(events.map(e => e.sequence), events.map((_, i) => i + 1));
-  assert.deepEqual(events.map(e => e.type), [
-    'run.started', 'stage.started', 'tool.selected', 'stage.completed',
-    'stage.started', 'stage.completed', 'tool.started', 'tool.completed',
-    'stage.started', 'stage.completed', 'stage.started', 'stage.completed', 'run.completed',
-  ]);
+  assert.deepEqual(
+    events.map(e => e.sequence),
+    events.map((_, i) => i + 1),
+  );
+  assert.deepEqual(
+    events.map(e => e.type),
+    [
+      'run.started',
+      'stage.started',
+      'tool.selected',
+      'stage.completed',
+      'stage.started',
+      'stage.completed',
+      'tool.started',
+      'tool.completed',
+      'stage.started',
+      'stage.completed',
+      'stage.started',
+      'stage.completed',
+      'run.completed',
+    ],
+  );
   assert.doesNotMatch(JSON.stringify(events), /day|message|arguments|question/);
 });
 
@@ -129,16 +219,38 @@ test('Rust drops stale notices in the next generation and seals a cancelled stre
 
 test('invalid limits prevent even a metered classifier from starting', async () => {
   let calls = 0;
-  const routing = () => { calls++; return { value: null, tokens: 1, cost: 0.01 }; };
+  const routing = () => {
+    calls++;
+    return { value: null, tokens: 1, cost: 0.01 };
+  };
   for (const overrides of [
-    { maxParallelReads: 3 }, { maxParallelReads: false }, { maxTokens: 2 ** 53 },
-    { maxSteps: true }, { maxSteps: 2 ** 32 }, { maxSteps: 0 }, { maxSteps: 1.25 }, { maxTokens: null },
+    { maxParallelReads: 3 },
+    { maxParallelReads: false },
+    { maxTokens: 2 ** 53 },
+    { maxSteps: true },
+    { maxSteps: 2 ** 32 },
+    { maxSteps: 0 },
+    { maxSteps: 1.25 },
+    { maxTokens: null },
   ]) {
-    await assert.rejects(direct({
-      provider: workersProvider({ async run() { throw Error('unexpected generation'); } }, 'qa'),
-      tools: {}, question: 'Ready?', routing,
-      limits: { maxSteps: 1, ...overrides }, signal: new AbortController().signal,
-    }), { code: 'invalid_limit' });
+    await assert.rejects(
+      direct({
+        provider: workersProvider(
+          {
+            async run() {
+              throw Error('unexpected generation');
+            },
+          },
+          'qa',
+        ),
+        tools: {},
+        question: 'Ready?',
+        routing,
+        limits: { maxSteps: 1, ...overrides },
+        signal: new AbortController().signal,
+      }),
+      { code: 'invalid_limit' },
+    );
   }
   assert.equal(calls, 0);
 });

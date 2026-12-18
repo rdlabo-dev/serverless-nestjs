@@ -12,21 +12,35 @@ export type ConversationInput = {
 type Awaitable<T> = T | Promise<T>;
 
 /** A transcript owns both fields, so inference cannot use a different message than the one the host approved. */
-export type RequestSource<I, Q extends ConversationInput, Turn extends { context: object | null }, Reply extends object> =
+export type RequestSource<
+  I,
+  Q extends ConversationInput,
+  Turn extends { context: object | null },
+  Reply extends object,
+> =
   | {
       transcript?: never;
-      prepare: (input: I, context: NoInfer<Turn['context']>) =>
-        Awaitable<Response | ImmediateReply<Reply> | (Turn & { message: string })>;
+      prepare: (
+        input: I,
+        context: NoInfer<Turn['context']>,
+      ) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message: string })>;
     }
   | {
       transcript: { shareEvents?: boolean; read: (input: NoInfer<I>) => Q };
-      prepare: (input: I, question: Q, context: NoInfer<Turn['context']>) =>
-        Awaitable<Response | ImmediateReply<Reply> | (Turn & { message?: never; history?: never })>;
+      prepare: (
+        input: I,
+        question: Q,
+        context: NoInfer<Turn['context']>,
+      ) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message?: never; history?: never })>;
     };
 
 export type PreparedTurn = {
   request: RuntimeTurn & { message?: string };
-  dialogue?: { screenEvents?: { turn: number; event: string }[]; message: string; history: readonly DialogueMessage[] };
+  dialogue?: {
+    screenEvents?: { turn: number; event: string }[];
+    message: string;
+    history: readonly DialogueMessage[];
+  };
 };
 
 export function bindSource(
@@ -62,7 +76,10 @@ export function bindSource(
       dialogue: {
         message: latest,
         history,
-        screenEvents: shareEvents && 'events' in question ? (await import('./plan.js')).publicEvents.parse(question.events) : undefined,
+        screenEvents:
+          shareEvents && 'events' in question
+            ? (await import('./plan.js')).publicEvents.parse(question.events)
+            : undefined,
       },
     };
   };

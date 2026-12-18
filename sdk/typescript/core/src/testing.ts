@@ -18,7 +18,7 @@ function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error('Store conformance failed: ' + message);
 }
 
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 type TargetInput = { target: string };
 
@@ -27,7 +27,12 @@ const targetSchema: StandardSchemaV1<TargetInput> & StandardJSONSchemaV1<TargetI
     version: 1,
     vendor: 'agent-inside-conformance',
     validate(value: unknown) {
-      if (typeof value === 'object' && value !== null && 'target' in value && typeof (value as { target: unknown }).target === 'string') {
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'target' in value &&
+        typeof (value as { target: unknown }).target === 'string'
+      ) {
         return { value: { target: (value as { target: string }).target } };
       }
       return { issues: [{ message: 'Expected { target: string }' }] };
@@ -61,7 +66,10 @@ export async function testThreadStore(
   options: StoreTestOptions = {},
 ): Promise<void> {
   const store = typeof storeOrFactory === 'function' ? await storeOrFactory() : storeOrFactory;
-  check(store && typeof store.load === 'function' && typeof store.save === 'function', 'ThreadStore must implement load() and save()');
+  check(
+    store && typeof store.load === 'function' && typeof store.save === 'function',
+    'ThreadStore must implement load() and save()',
+  );
 
   const suffix = Math.random().toString(36).slice(2, 10);
   const missingKey = `["conformance","missing-${suffix}"]`;
@@ -73,7 +81,10 @@ export async function testThreadStore(
   const keyB = JSON.stringify(['tenant:b/2', 'user:α', thread]);
   const largePayload = JSON.stringify({ v: 1, note: '日本語\n"quoted"\\slash', padding: 'x'.repeat(20_000) });
   await store.save(keyA, largePayload);
-  check((await store.load(keyA)) === largePayload, 'save() + load() must preserve opaque keys and large UTF-8 snapshots verbatim');
+  check(
+    (await store.load(keyA)) === largePayload,
+    'save() + load() must preserve opaque keys and large UTF-8 snapshots verbatim',
+  );
 
   // 2. Key isolation & overwrite semantics.
   await store.save(keyB, '{"v":1,"slot":"B"}');
@@ -95,16 +106,21 @@ export async function testThreadStore(
 
     const calls = [0, 0];
     let active = false;
-    await Promise.all(calls.map((_, index) =>
-      store.withLock(lockKey, async () => {
-        check(!active, 'withLock() must serialize concurrent callers on the same key without overlap');
-        active = true;
-        calls[index]! += 1;
-        await delay(25);
-        active = false;
-      }),
-    ));
-    check(calls.every(count => count === 1), 'withLock() must run each waiting callback exactly once');
+    await Promise.all(
+      calls.map((_, index) =>
+        store.withLock(lockKey, async () => {
+          check(!active, 'withLock() must serialize concurrent callers on the same key without overlap');
+          active = true;
+          calls[index]! += 1;
+          await delay(25);
+          active = false;
+        }),
+      ),
+    );
+    check(
+      calls.every(count => count === 1),
+      'withLock() must run each waiting callback exactly once',
+    );
 
     const sentinel = new Error('conformance-lock-error');
     let attempts = 0;
@@ -168,7 +184,7 @@ export async function testThreadStore(
           check(expectedVersion === 'rev-1', 'expectedVersion must match approved preview revision');
           return { updated: target };
         },
-        reply: (result) => `Updated ${(result as { updated: string }).updated}`,
+        reply: result => `Updated ${(result as { updated: string }).updated}`,
       }),
     };
 
@@ -191,7 +207,10 @@ export async function testThreadStore(
     check(approved.finishReason === 'completed', `expected completed resume, got ${approved.finishReason}`);
     check(approved.text === 'Updated table-3', `unexpected resume reply: ${approved.text}`);
     check(getExecutions() === 1, 'approved action must execute exactly once');
-    check(typeof state.idempotencyKey === 'string' && state.idempotencyKey.length > 0, 'approved action must receive an idempotencyKey');
+    check(
+      typeof state.idempotencyKey === 'string' && state.idempotencyKey.length > 0,
+      'approved action must receive an idempotencyKey',
+    );
 
     const duplicate = await resumed.resume({ interruptId: first.interrupt.interruptId, approved: true });
     check(duplicate.finishReason === 'completed', 'duplicate approval must resolve cleanly');
@@ -211,7 +230,7 @@ export async function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreF
   const keyA = `conformance-budget-a-${suffix}`;
   const keyB = `conformance-budget-b-${suffix}`;
 
-  const returned = await store.update(keyA, (account) => {
+  const returned = await store.update(keyA, account => {
     check(account.tokens === 0 && account.unpriced === 0, 'new budget account must start at zero');
     account.tokens = 42;
     account.usd = '0.125';
@@ -221,14 +240,14 @@ export async function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreF
   });
   check(returned === 'saved', 'update() must resolve to the callback return value');
 
-  await store.update(keyA, (account) => {
+  await store.update(keyA, account => {
     check(account.tokens === 42, 'update() must persist tokens');
     check(account.usd === '0.125', 'update() must persist decimal usd strings');
     check(account.unpriced === 1, 'update() must persist unpriced count');
     check(account.holds['hold-1']?.tokens === 10, 'update() must persist active holds');
   });
 
-  await store.update(keyB, (account) => {
+  await store.update(keyB, account => {
     check(account.tokens === 0, 'separate budget keys must remain isolated');
   });
 
@@ -236,13 +255,13 @@ export async function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreF
   const concurrentKey = `conformance-budget-concurrent-${suffix}`;
   await Promise.all(
     Array.from({ length: 10 }, () =>
-      store.update(concurrentKey, (account) => {
+      store.update(concurrentKey, account => {
         account.tokens += 1;
         return account.tokens;
       }),
     ),
   );
-  await store.update(concurrentKey, (account) => {
+  await store.update(concurrentKey, account => {
     check(account.tokens === 10, `concurrent updates lost increments: expected 10, got ${account.tokens}`);
   });
 
@@ -260,5 +279,8 @@ export async function testBudgetStore(storeOrFactory: BudgetStore | BudgetStoreF
     cost: 0,
     calls: [{ stage: 'generate', model: 'conformance-model', tokens: 25, inputTokens: 15, outputTokens: 10 }],
   });
-  check(balance !== undefined && balance.usedTokens === 25 && balance.remainingTokens === 75, 'monthlyBudget settle() must persist exact token usage');
+  check(
+    balance !== undefined && balance.usedTokens === 25 && balance.remainingTokens === 75,
+    'monthlyBudget settle() must persist exact token usage',
+  );
 }

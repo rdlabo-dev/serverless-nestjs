@@ -39,3 +39,8 @@ crate-type = ["rlib"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(bindings)'] }
+
+[lints.clippy]
+correctness = "deny"
+suspicious = "deny"
+perf = "deny"

@@ -9,14 +9,21 @@ export interface UsageRecord {
   readonly quantity: number | null;
   readonly unit: string;
   readonly status: UsageStatus;
-  readonly cost?: { readonly currency: 'USD'; readonly amount: string; readonly status: 'reported' | 'estimated' };
+  readonly cost?: {
+    readonly currency: 'USD';
+    readonly amount: string;
+    readonly status: 'reported' | 'estimated';
+  };
 }
 
 // Each attempt owns one sequence. Reading a snapshot never issues new IDs.
 export class Meter {
   private readonly records: UsageRecord[] = [];
   runId: string;
-  constructor(private readonly attemptId: string, private readonly recorded?: (entry: UsageRecord) => void) {
+  constructor(
+    private readonly attemptId: string,
+    private readonly recorded?: (entry: UsageRecord) => void,
+  ) {
     this.runId = attemptId;
   }
 
@@ -32,14 +39,17 @@ export class Meter {
     this.append({
       source: sample.model ?? 'model',
       metric: 'model.' + sample.stage,
-      quantity: status === 'unknown' && !sample.tokens && sample.inputTokens !== 0 && sample.outputTokens !== 0 ? null : sample.tokens,
+      quantity:
+        status === 'unknown' && !sample.tokens && sample.inputTokens !== 0 && sample.outputTokens !== 0
+          ? null
+          : sample.tokens,
       unit: 'token',
       status,
       ...(sample.cost !== undefined && {
         cost: Object.freeze({
           amount: exact ?? amount([[sample.cost, 1]]),
           currency: 'USD' as const,
-          status: sample.costStatus === 'estimated' ? 'estimated' as const : 'reported' as const,
+          status: sample.costStatus === 'estimated' ? ('estimated' as const) : ('reported' as const),
         }),
       }),
     });

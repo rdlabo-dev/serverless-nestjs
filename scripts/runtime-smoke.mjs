@@ -20,15 +20,11 @@ let called = false;
 const model = defineProvider({
   models: 'smoke-model',
   capabilities: { 'smoke-model': { tools: true, maxOutputTokens: true } },
-  decide: async (input) => {
+  decide: async input => {
     const answers = {};
     for (const [key, q] of Object.entries(input.questions)) {
       const choices = Object.keys(q.criteria ?? {});
-      const choice = choices.includes('accept')
-        ? 'accept'
-        : choices.includes('routine')
-          ? 'routine'
-          : choices[0];
+      const choice = choices.includes('accept') ? 'accept' : choices.includes('routine') ? 'routine' : choices[0];
       answers[key] = { type: 'choice', choice, confidence: 1 };
     }
     return { answers, tokens: 1, inputTokens: 1, outputTokens: 0 };
@@ -72,5 +68,10 @@ assert.ok(stages.includes('generate'), 'expected progress events over SSE');
 await testThreadStore(() => memoryThreadStore());
 await testBudgetStore(() => memoryBudgetStore());
 
-const runtime = typeof Deno !== 'undefined' ? `deno ${Deno.version.deno}` : typeof Bun !== 'undefined' ? `bun ${Bun.version}` : `node ${process.version}`;
+const runtime =
+  typeof Deno !== 'undefined'
+    ? `deno ${Deno.version.deno}`
+    : typeof Bun !== 'undefined'
+      ? `bun ${Bun.version}`
+      : `node ${process.version}`;
 console.log(`runtime-smoke OK (${runtime})`);

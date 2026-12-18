@@ -43,9 +43,7 @@ thread.run('stock', { context, output: z.object({ total: z.number() }) });
 // @ts-expect-error No recovery in approval-only mode.
 thread.recover('r', { context });
 const common = { model, tools: { reserve }, storage: { conversations } };
-const recovery = createAgent({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(
-  owner,
-);
+const recovery = createAgent({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(owner);
 recovery.recover('r', { context });
 recovery.discard('r');
 // @ts-expect-error No approvals in checkpoint-only mode.
@@ -79,17 +77,17 @@ const result = await thread.run('List low stock', {
   output: z.object({ wines: z.array(z.object({ name: z.string(), remaining: z.number() })) }),
 });
 // @ts-expect-error Pending and failed runs have no validated output.
-result.output;
+void result.output;
 if (result.finishReason === 'completed') {
   // @ts-expect-error Structured success requires an explicit public projection.
   result.toResponse();
   result.toResponse({ serialize: ({ wines }) => ({ count: wines.length }) });
-  result.output.wines.map((wine) => wine.remaining.toFixed());
+  result.output.wines.map(wine => wine.remaining.toFixed());
   // @ts-expect-error The schema does not expose cost.
-  result.output.wines[0].cost;
+  void result.output.wines[0].cost;
 }
 // @ts-expect-error Ordinary text runs have no duplicate output.
-turn.output;
+void turn.output;
 // @ts-expect-error Account balances belong to budget.
 await thread.run('stock', { limits: { usedTokens: 10 } });
 

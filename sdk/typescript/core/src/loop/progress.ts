@@ -6,13 +6,21 @@ import type { ToolCall } from './turn.js';
 import { signature } from '../tools/arguments.js';
 
 const outcomes = {
-  accept: Outcome.Accept, retry: Outcome.Retry, arguments: Outcome.Arguments,
-  lookup: Outcome.Lookup, clarify: Outcome.Clarify, blocked: Outcome.Blocked,
-  unavailable: Outcome.Unavailable, exhausted: Outcome.Exhausted,
+  accept: Outcome.Accept,
+  retry: Outcome.Retry,
+  arguments: Outcome.Arguments,
+  lookup: Outcome.Lookup,
+  clarify: Outcome.Clarify,
+  blocked: Outcome.Blocked,
+  unavailable: Outcome.Unavailable,
+  exhausted: Outcome.Exhausted,
 };
 const repairs: Partial<Record<Outcome, Repair>> = {
-  [Outcome.Retry]: 'retry', [Outcome.Arguments]: 'arguments', [Outcome.Lookup]: 'lookup',
-  [Outcome.Clarify]: 'clarify', [Outcome.Blocked]: 'blocked',
+  [Outcome.Retry]: 'retry',
+  [Outcome.Arguments]: 'arguments',
+  [Outcome.Lookup]: 'lookup',
+  [Outcome.Clarify]: 'clarify',
+  [Outcome.Blocked]: 'blocked',
 };
 export function turnProgress(restoredReads = false) {
   const instance = runtime();
@@ -50,18 +58,25 @@ export function turnProgress(restoredReads = false) {
     },
     get repair() {
       const reason = repairs[core.outcome()];
-      return reason ? { status: 'repair', reason, call: proposal } as const : undefined;
+      return reason ? ({ status: 'repair', reason, call: proposal } as const) : undefined;
     },
     get stopped() {
       const outcome = core.outcome();
-      return outcome === Outcome.Unavailable ? 'unavailable' as const :
-        outcome === Outcome.Exhausted ? 'exhausted' as const : undefined;
+      return outcome === Outcome.Unavailable
+        ? ('unavailable' as const)
+        : outcome === Outcome.Exhausted
+          ? ('exhausted' as const)
+          : undefined;
     },
     get clarifyingRejectedCall() {
       return core.outcome() === Outcome.Clarify && !!proposal && repeated(proposal);
     },
     repeated,
-    get readFeedback() { return core.evidence() ? prompts.completedRead : undefined; },
-    observed(call: ToolCall) { core.observed(id(signature(call))); },
+    get readFeedback() {
+      return core.evidence() ? prompts.completedRead : undefined;
+    },
+    observed(call: ToolCall) {
+      core.observed(id(signature(call)));
+    },
   };
 }

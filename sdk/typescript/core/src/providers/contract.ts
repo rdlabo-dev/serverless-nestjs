@@ -16,7 +16,14 @@ export interface ModelUsage {
 }
 
 // Copy only accounting fields. Provider payloads can contain private inputs and answers.
-export function modelUsage({ tokens, inputTokens, cachedInputTokens, outputTokens, cost, usageStatus }: ModelUsage): ModelUsage {
+export function modelUsage({
+  tokens,
+  inputTokens,
+  cachedInputTokens,
+  outputTokens,
+  cost,
+  usageStatus,
+}: ModelUsage): ModelUsage {
   return { tokens, inputTokens, cachedInputTokens, outputTokens, cost, usageStatus };
 }
 
@@ -44,7 +51,10 @@ export interface DecisionInput {
 }
 
 /** Classification and review decision callback for a provider. */
-export type DecisionProvider = (input: DecisionInput, signal?: AbortSignal) => Promise<
+export type DecisionProvider = (
+  input: DecisionInput,
+  signal?: AbortSignal,
+) => Promise<
   | (ModelUsage & {
       answers: unknown;
       failure?: FailureReason;
@@ -63,15 +73,16 @@ export type JevDecision = DecisionProvider;
 //   recorded as output items.
 // - 'answer': a final answer emitted outside a tool call.
 // - 'unavailable': the provider produced no output at all.
-export type Inference = ModelUsage & (
-  | { status: 'unavailable'; reason?: FailureReason; retryAfterMs?: number }
-  | { status: 'answer'; answer: unknown }
-  | {
-      status: 'calls';
-      calls: ToolCall[];
-      rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
-    }
-);
+export type Inference = ModelUsage &
+  (
+    | { status: 'unavailable'; reason?: FailureReason; retryAfterMs?: number }
+    | { status: 'answer'; answer: unknown }
+    | {
+        status: 'calls';
+        calls: ToolCall[];
+        rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
+      }
+  );
 
 // Keep rejected calls available for field checks without adding them to history.
 export const discardedCalls = new WeakMap<Inference, readonly ToolCall[]>();
@@ -104,6 +115,11 @@ export interface StructuredQuery {
 }
 
 export type StructuredTransport = (
-  query: StructuredQuery & { model: string; signal?: AbortSignal; maxOutputTokens?: number; maxParallelReads?: number },
+  query: StructuredQuery & {
+    model: string;
+    signal?: AbortSignal;
+    maxOutputTokens?: number;
+    maxParallelReads?: number;
+  },
   selected?: (name: string) => Promise<void>,
 ) => Promise<Inference>;

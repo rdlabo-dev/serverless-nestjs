@@ -8,7 +8,10 @@ interface Message {
 
 // The model supplies every field. A provider may omit presentation hints
 // without invalidating an otherwise usable question.
-export function messageInput(kind: 'question' | 'answer' | 'task', maxLength?: number): StandardSchemaV1<Message, Message> & StandardJSONSchemaV1 {
+export function messageInput(
+  kind: 'question' | 'answer' | 'task',
+  maxLength?: number,
+): StandardSchemaV1<Message, Message> & StandardJSONSchemaV1 {
   const properties = {
     message: { type: 'string', minLength: 1, ...(maxLength === undefined ? {} : { maxLength }) },
     ...(kind === 'question' && {
@@ -16,7 +19,12 @@ export function messageInput(kind: 'question' | 'answer' | 'task', maxLength?: n
       options: { type: 'array', items: { type: 'string' }, maxItems: 4 },
     }),
   };
-  const shape = () => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+  const shape = () => ({
+    type: 'object',
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
+  });
   const invalid = { issues: [{ message: 'Expected a message' }] };
   return {
     '~standard': {
@@ -24,10 +32,16 @@ export function messageInput(kind: 'question' | 'answer' | 'task', maxLength?: n
       vendor: 'agent-inside',
       jsonSchema: { input: shape, output: shape },
       validate(input) {
-        if (!input || typeof input !== 'object' || !Object.hasOwn(input, 'message') ||
-          Object.keys(input).some(key => !Object.hasOwn(properties, key))) return invalid;
+        if (
+          !input ||
+          typeof input !== 'object' ||
+          !Object.hasOwn(input, 'message') ||
+          Object.keys(input).some(key => !Object.hasOwn(properties, key))
+        )
+          return invalid;
         const { message, clarification, options } = input as Partial<Message>;
-        if (typeof message !== 'string' || !message.length || (maxLength !== undefined && message.length > maxLength)) return invalid;
+        if (typeof message !== 'string' || !message.length || (maxLength !== undefined && message.length > maxLength))
+          return invalid;
         if (kind === 'task') return message.trim() ? { value: { message: message.trim() } } : invalid;
         if (clarification !== undefined && clarification !== 'yes_no' && clarification !== 'none') return invalid;
         return { value: kind === 'question' ? { message, clarification, options } : { message } };

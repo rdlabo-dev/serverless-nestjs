@@ -29,14 +29,15 @@ export function structuredTools<Context extends object, Reply>(options: {
   signal?: AbortSignal;
 }) {
   const { registered, prepare, plan, progress, review, withMemory, outputBytes, signal } = options;
-  const catalog = registered?.some((t) => lookup in t) ? registered : undefined;
+  const catalog = registered?.some(t => lookup in t) ? registered : undefined;
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
   const successfulSteps = new Set<number>();
   // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
     if (options.observation.control?.instructions.length) return { read: 'other' };
-    if (successfulSteps.size || options.observation.journal?.restored.length) return { ...options.metadata, read: 'other' };
+    if (successfulSteps.size || options.observation.journal?.restored.length)
+      return { ...options.metadata, read: 'other' };
     return options.metadata ?? {};
   }
   function query(step: number) {
@@ -49,14 +50,13 @@ export function structuredTools<Context extends object, Reply>(options: {
     const metadata = routing();
     const prepared = prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
-    if (catalog && !repair && required && required === metadata.read)
-      progress.selectRead(required);
+    if (catalog && !repair && required && required === metadata.read) progress.selectRead(required);
     const input = [...prepared.input];
     const facts = options.observation.journal?.restored;
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
     if (combined.length) {
-      const omitted = omittedOutputs(combined, (fact) => fact.result, outputBytes);
-      const visible = combined.map((fact) => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
+      const omitted = omittedOutputs(combined, fact => fact.result, outputBytes);
+      const visible = combined.map(fact => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
       function render(rows: typeof visible, start = 0): { role: string; content: string } {
         return compressible(
           { role: 'user', content: JSON.stringify({ evidence: rows }) },
@@ -73,7 +73,10 @@ export function structuredTools<Context extends object, Reply>(options: {
           () => ({
             role: 'user',
             content: JSON.stringify({
-              evidence: visible.map((f) => ({ ...f, result: compactResult(f.result, true, progress.core) ?? f.result })),
+              evidence: visible.map(f => ({
+                ...f,
+                result: compactResult(f.result, true, progress.core) ?? f.result,
+              })),
             }),
           }),
         );
@@ -89,15 +92,16 @@ export function structuredTools<Context extends object, Reply>(options: {
     const lookupOnly = selection.reads && !selection.replies;
     if (lookupOnly) required = undefined;
     if (!selection.all) {
-      tools = (lookupOnly ? available : tools).filter(tool =>
-        (selection.reads && (lookup in tool || (lookupOnly && plan?.isRead(tool)))) ||
-        (selection.replies && replyKind(tool) !== undefined),
+      tools = (lookupOnly ? available : tools).filter(
+        tool =>
+          (selection.reads && (lookup in tool || (lookupOnly && plan?.isRead(tool)))) ||
+          (selection.replies && replyKind(tool) !== undefined),
       );
     }
-    const target = selection.required ?? (selection.replies ? reply ?? replyRevision : undefined);
+    const target = selection.required ?? (selection.replies ? (reply ?? replyRevision) : undefined);
     if (target) {
       const allowed =
-        available.find((t) => t.name === target && (selection.required !== undefined || replyKind(t) !== undefined)) ??
+        available.find(t => t.name === target && (selection.required !== undefined || replyKind(t) !== undefined)) ??
         (reply || replyRevision ? plan?.replyForRead(target, required) : undefined);
       if (allowed) {
         tools = [allowed];
@@ -112,7 +116,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     const messages = withMemory(input);
     if (tools.some(isBuiltinReply)) messages.unshift({ role: 'system', content: languageInstructions });
     return {
-      tools: tools.map((tool) =>
+      tools: tools.map(tool =>
         options.observation.instrument(
           {
             ...tool,
@@ -140,7 +144,7 @@ export function structuredTools<Context extends object, Reply>(options: {
           },
           signal,
           lookup in tool
-            ? (call) => {
+            ? call => {
                 successfulSteps.add(step);
                 plan?.readCompleted();
                 progress.observed(call);
@@ -158,9 +162,12 @@ export function structuredTools<Context extends object, Reply>(options: {
       catalog && call?.name === ReplyTool.Answer && call.args && typeof call.args === 'object' && 'message' in call.args
         ? { answer: call.args.message }
         : proposal;
-    const tool = queryInput.tools.find((tool) => tool.name === call?.name);
+    const tool = queryInput.tools.find(tool => tool.name === call?.name);
     const accepted = await review(
-      checked, queryInput.input, tool?.reviewKind, tool?.description,
+      checked,
+      queryInput.input,
+      tool?.reviewKind,
+      tool?.description,
       tool && lookup in tool ? tool.parameters : undefined,
       name => {
         if (!plan?.replyForRead(ReplyTool.Ask, name)) return false;

@@ -60,11 +60,16 @@ function memory(): BudgetPolicyStore {
 
 function validate(limit: BudgetLimit): BudgetLimit {
   const { metric, period, tool, reserve, limit: cap } = limit;
-  if (!['day', 'month', 'lifetime'].includes(period) ||
-      !['tokens', 'cost', 'tool.dispatch'].includes(metric) ||
-      !Number.isFinite(cap) || cap < 0 || !Number.isFinite(reserve) || reserve <= 0 ||
-      (metric !== 'cost' && (!Number.isSafeInteger(reserve) || !Number.isSafeInteger(cap))) ||
-      (tool !== undefined && (metric !== 'tool.dispatch' || typeof tool !== 'string' || !tool.trim())))
+  if (
+    !['day', 'month', 'lifetime'].includes(period) ||
+    !['tokens', 'cost', 'tool.dispatch'].includes(metric) ||
+    !Number.isFinite(cap) ||
+    cap < 0 ||
+    !Number.isFinite(reserve) ||
+    reserve <= 0 ||
+    (metric !== 'cost' && (!Number.isSafeInteger(reserve) || !Number.isSafeInteger(cap))) ||
+    (tool !== undefined && (metric !== 'tool.dispatch' || typeof tool !== 'string' || !tool.trim()))
+  )
     throw new TypeError('Invalid budget limit');
   // Snapshot exactly the values checked above, including inherited accessors.
   return metric === 'tool.dispatch'
@@ -83,7 +88,8 @@ function chargesFor(rules: readonly BudgetLimit[], usage: TurnUsage) {
       case 'tool.dispatch':
         if (!usage.entries) throw new TypeError('Missing tool usage');
         return {
-          value: usage.entries.filter(e => e.metric === 'tool.dispatch' && (!rule.tool || e.source === rule.tool)).length,
+          value: usage.entries.filter(e => e.metric === 'tool.dispatch' && (!rule.tool || e.source === rule.tool))
+            .length,
           unknown: false,
         };
     }
@@ -98,8 +104,14 @@ export function createBudget(options: {
   now?: () => Date;
 }) {
   const { limits, scope = 'default', store = memory(), holdTtlMs = 900000, now = () => new Date() } = options;
-  if (!scope.trim() || !Number.isSafeInteger(holdTtlMs) || holdTtlMs < 1 ||
-      typeof store.update !== 'function' || !Array.isArray(limits) || !limits.length)
+  if (
+    !scope.trim() ||
+    !Number.isSafeInteger(holdTtlMs) ||
+    holdTtlMs < 1 ||
+    typeof store.update !== 'function' ||
+    !Array.isArray(limits) ||
+    !limits.length
+  )
     throw new TypeError('Invalid budget configuration');
   const rules = Array.from(limits, validate);
   const keys = rules.map(r => JSON.stringify([r.metric, r.period, r.tool]));
@@ -120,13 +132,14 @@ export function createBudget(options: {
     const iso = new Date(time).toISOString();
     const period = rule.period === 'lifetime' ? '' : iso.slice(0, rule.period === 'day' ? 10 : 7);
     const key = keys[index] + period;
-    const row = accounts[key] ??= { used: '0', unknown: false, holds: {} };
+    const row = (accounts[key] ??= { used: '0', unknown: false, holds: {} });
     for (const [id, hold] of Object.entries(row.holds)) if (hold.expires <= time) delete row.holds[id];
     const denied = !within(rule.limit, row.unknown, [row.used, value, ...Object.values(row.holds).map(h => h.value)]);
     return { key, value, denied };
   }
   const budget = {
-    maxTurnTokens, maxOutputTokens: defaultMaxOutputTokens,
+    maxTurnTokens,
+    maxOutputTokens: defaultMaxOutputTokens,
     async reserve(requested: number) {
       if (!Number.isSafeInteger(requested) || requested <= 0) throw new RangeError('Invalid reservation');
       const tokens = Math.min(maxTurnTokens, requested);
@@ -136,7 +149,8 @@ export function createBudget(options: {
         const expires = time + holdTtlMs;
         if (!Number.isSafeInteger(expires)) throw new RangeError('Invalid reservation time');
         const portions = rules.map((rule, i) =>
-          inspect(accounts, i, time, rule.metric === 'tokens' ? tokens : rule.reserve));
+          inspect(accounts, i, time, rule.metric === 'tokens' ? tokens : rule.reserve),
+        );
         if (portions.some(p => p.denied)) return;
         for (const { key, value } of portions) accounts[key].holds[id] = { expires, value };
         return portions.map(p => p.key);
@@ -144,8 +158,14 @@ export function createBudget(options: {
       if (!selected) return { reply: budgetExceeded() };
       let pending: Promise<void> | undefined;
       const commit = async (usage: TurnUsage | null) => {
-        if (usage !== null && (!usage || !Number.isSafeInteger(usage.totalTokens) || usage.totalTokens < 0 ||
-            !Array.isArray(usage.calls) || (usage.cost !== null && (!Number.isFinite(usage.cost) || usage.cost < 0))))
+        if (
+          usage !== null &&
+          (!usage ||
+            !Number.isSafeInteger(usage.totalTokens) ||
+            usage.totalTokens < 0 ||
+            !Array.isArray(usage.calls) ||
+            (usage.cost !== null && (!Number.isFinite(usage.cost) || usage.cost < 0)))
+        )
           throw new TypeError('Invalid settlement');
         const charges = usage && chargesFor(rules, usage);
         return transact(accounts => {
@@ -154,19 +174,23 @@ export function createBudget(options: {
             delete row.holds[id];
             const cost = charges?.[i];
             if (cost) {
-              row.used = amount([[row.used, 1], [cost.value, 1]]);
+              row.used = amount([
+                [row.used, 1],
+                [cost.value, 1],
+              ]);
               row.unknown ||= cost.unknown;
             }
           });
         });
-      }
+      };
       const grant = {
         grantedTokens: tokens,
-        settle: (usage: TurnUsage) => pending ??= usage == null
-          ? Promise.reject(new TypeError('Invalid settlement')) : commit(usage),
-        release: () => pending ??= commit(null),
+        settle: (usage: TurnUsage) =>
+          (pending ??= usage == null ? Promise.reject(new TypeError('Invalid settlement')) : commit(usage)),
+        release: () => (pending ??= commit(null)),
       };
-      const counters = rules.filter(rule => rule.metric === 'tool.dispatch')
+      const counters = rules
+        .filter(rule => rule.metric === 'tool.dispatch')
         .map(rule => ({ tool: rule.tool, remaining: rule.reserve }));
       const admitTool = (name: string) => {
         const matches = counters.filter(c => !c.tool || c.tool === name);
@@ -179,18 +203,25 @@ export function createBudget(options: {
   };
   // A resumed approval dispatches one action without a model call. Charge
   // the attempt atomically, including a failed or indeterminate write.
-  const approval: ApprovalBudget = { scope, admit: name =>
-    transact(accounts => {
-      const time = now().getTime();
-      const rows: Bucket[] = [];
-      for (const [i, rule] of rules.entries()) {
-        if (rule.metric !== 'tool.dispatch' || (rule.tool && rule.tool !== name)) continue;
-        const { key, denied } = inspect(accounts, i, time, 1);
-        if (denied) return false;
-        rows.push(accounts[key]);
-      }
-      for (const row of rows) row.used = amount([[row.used, 1], [1, 1]]);
-      return true;
-    }) };
+  const approval: ApprovalBudget = {
+    scope,
+    admit: name =>
+      transact(accounts => {
+        const time = now().getTime();
+        const rows: Bucket[] = [];
+        for (const [i, rule] of rules.entries()) {
+          if (rule.metric !== 'tool.dispatch' || (rule.tool && rule.tool !== name)) continue;
+          const { key, denied } = inspect(accounts, i, time, 1);
+          if (denied) return false;
+          rows.push(accounts[key]);
+        }
+        for (const row of rows)
+          row.used = amount([
+            [row.used, 1],
+            [1, 1],
+          ]);
+        return true;
+      }),
+  };
   return { ...budget, approval };
 }

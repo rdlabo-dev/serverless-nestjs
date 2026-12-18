@@ -6,7 +6,7 @@ import type { Item } from './turn.js';
 
 it('only executes an offered tool with valid arguments and charges every inference', async () => {
   const read = vi.fn(async ({ day }: { day: string }) => day);
-  const lookup = defineTerminalTool('lookup', 'Lookup', z.strictObject({ day: z.iso.date() }), (input) => read(input));
+  const lookup = defineTerminalTool('lookup', 'Lookup', z.strictObject({ day: z.iso.date() }), input => read(input));
   const items: Item[] = [];
   const usage = vi.fn();
   const reply = await runTurn({
@@ -17,7 +17,10 @@ it('only executes an offered tool with valid arguments and charges every inferen
     infer: async (_, step) => ({
       status: 'calls',
       calls: [
-        { name: step === 0 ? 'unavailable_tool' : lookup.name, args: { day: step === 1 ? 'bad' : '2026-12-12' } },
+        {
+          name: step === 0 ? 'unavailable_tool' : lookup.name,
+          args: { day: step === 1 ? 'bad' : '2026-12-12' },
+        },
       ],
       tokens: step + 1,
     }),
@@ -49,7 +52,7 @@ it('feeds a non-terminal result back and continues the turn', async () => {
       return {
         tools: [
           { name: 'read', execute: async () => ({ count: 42 }) },
-          { name: 'answer', terminal: true, execute: async (call) => (call.args as { text: string }).text },
+          { name: 'answer', terminal: true, execute: async call => (call.args as { text: string }).text },
         ],
       };
     },
@@ -58,7 +61,7 @@ it('feeds a non-terminal result back and continues the turn', async () => {
         ? { status: 'calls', calls: [{ name: 'read', args: {} }], tokens: 1 }
         : { status: 'calls', calls: [{ name: 'answer', args: { text: '42 items' } }], tokens: 1 },
     usage: () => undefined,
-    answer: (value) => String(value),
+    answer: value => String(value),
     exhausted: () => 'clarify',
     unavailable: () => 'offline',
   });
@@ -111,7 +114,7 @@ describe('trajectory completeness', () => {
       context: () => undefined,
       infer: async () => ({ status: 'answer', tokens: 1, answer: 'done directly' }),
       usage: () => undefined,
-      answer: (value) => `reply:${value}`,
+      answer: value => `reply:${value}`,
       exhausted: () => 'done',
       unavailable: () => 'unavailable',
     });
@@ -158,7 +161,7 @@ describe('execution policy', () => {
         }),
       }),
     ).toBe('clarify');
-    expect(items.filter((i) => i.kind === 'output')).toMatchObject([{ error: 'invalid' }, { error: 'invalid' }]);
+    expect(items.filter(i => i.kind === 'output')).toMatchObject([{ error: 'invalid' }, { error: 'invalid' }]);
   });
 
   it('each validates the current tool even if a sibling replaces it before dispatch', async () => {
@@ -613,7 +616,7 @@ describe('invalid and aborted calls', () => {
   });
 });
 
-it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (%s)', async (outcome) => {
+it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (%s)', async outcome => {
   const abort = new AbortController();
   const reply = await runTurn({
     maxSteps: 1,
@@ -644,7 +647,7 @@ it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (
   expect(reply).toBe('stopped');
 });
 
-it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async (outcome) => {
+it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async outcome => {
   const abort = new AbortController();
   const reply = await runTurn({
     maxSteps: 1,
@@ -741,7 +744,15 @@ describe('provider-executed calls', () => {
       }),
     });
     expect(items).toEqual([
-      { kind: 'call', name: 'web_search', args: {}, id: 'c1', providerExecuted: true, result: 'hits', step: 0 },
+      {
+        kind: 'call',
+        name: 'web_search',
+        args: {},
+        id: 'c1',
+        providerExecuted: true,
+        result: 'hits',
+        step: 0,
+      },
       { kind: 'output', name: 'web_search', callId: 'c1', result: 'hits' },
     ]);
   });
@@ -759,7 +770,15 @@ describe('provider-executed calls', () => {
       }),
     });
     expect(items).toEqual([
-      { kind: 'call', name: 'web_search', args: {}, id: 'c1', providerExecuted: true, error: 'rate limited', step: 0 },
+      {
+        kind: 'call',
+        name: 'web_search',
+        args: {},
+        id: 'c1',
+        providerExecuted: true,
+        error: 'rate limited',
+        step: 0,
+      },
       { kind: 'output', name: 'web_search', callId: 'c1', error: 'rate limited' },
     ]);
   });
@@ -824,7 +843,7 @@ it('rejects the whole response when a valid call arrives with a provider-invalid
   });
   expect(reply).toBe('clarify');
   expect(executed).toEqual([]);
-  expect(items.filter((item) => item.kind === 'output').map((item) => item.error)).toEqual(['invalid', 'invalid']);
+  expect(items.filter(item => item.kind === 'output').map(item => item.error)).toEqual(['invalid', 'invalid']);
 });
 
 it('records provider-executed-only steps without marking them invalid under single', async () => {
@@ -860,7 +879,9 @@ it('does not enable parallel reads for a NaN limit at the JS boundary', async ()
     context: () => undefined,
     query: () => ({ tools: [stock] }),
     infer: async () => ({
-      status: 'calls', tokens: 1, calls: ['red', 'white'].map(sku => ({ name: 'stock', args: { sku } })),
+      status: 'calls',
+      tokens: 1,
+      calls: ['red', 'white'].map(sku => ({ name: 'stock', args: { sku } })),
     }),
     usage: () => undefined,
     answer: String,
@@ -871,18 +892,26 @@ it('does not enable parallel reads for a NaN limit at the JS boundary', async ()
 });
 
 it('finalizes with the executed tool even if the host replaces its catalog during execution', async () => {
-  const tools = [{
-    name: 'reserve', terminal: true,
-    async execute() {
-      tools[0] = { ...tools[0], finalize: () => 'replacement' };
-      return 'receipt';
+  const tools = [
+    {
+      name: 'reserve',
+      terminal: true,
+      async execute() {
+        tools[0] = { ...tools[0], finalize: () => 'replacement' };
+        return 'receipt';
+      },
+      finalize: (result: unknown) => String(result),
     },
-    finalize: (result: unknown) => String(result),
-  }];
+  ];
   const reply = await runTurn({
-    maxSteps: 1, query: () => ({ tools }), context: () => ({}),
+    maxSteps: 1,
+    query: () => ({ tools }),
+    context: () => ({}),
     infer: async () => ({ status: 'calls', calls: [{ name: 'reserve', args: {} }], tokens: 1 }),
-    usage() {}, answer: String, exhausted: () => 'exhausted', unavailable: () => 'offline',
+    usage() {},
+    answer: String,
+    exhausted: () => 'exhausted',
+    unavailable: () => 'offline',
   });
   expect(reply).toBe('receipt');
 });

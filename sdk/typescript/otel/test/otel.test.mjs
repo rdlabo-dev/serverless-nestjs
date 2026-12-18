@@ -4,14 +4,30 @@ import { trace } from '@opentelemetry/api';
 import { openTelemetry } from '@agent-inside/otel';
 
 test('overlapping runs isolate parents and close every span despite telemetry failures', () => {
-  const spans = [], counts = [], times = [];
-  const tracer = { startSpan(name, _, parent) {
-    const span = { name, parent: trace.getSpan(parent), ended: 0, attributes: {},
-      setAttribute(k, v) { this.attributes[k] = v; },
-      setStatus() { throw Error('offline'); }, end() { this.ended++; } };
-    spans.push(span);
-    return span;
-  } };
+  const spans = [],
+    counts = [],
+    times = [];
+  const tracer = {
+    startSpan(name, _, parent) {
+      const span = {
+        name,
+        parent: trace.getSpan(parent),
+        ended: 0,
+        attributes: {},
+        setAttribute(k, v) {
+          this.attributes[k] = v;
+        },
+        setStatus() {
+          throw Error('offline');
+        },
+        end() {
+          this.ended++;
+        },
+      };
+      spans.push(span);
+      return span;
+    },
+  };
   const meter = {
     createHistogram: () => ({ record: ms => times.push(ms) }),
     createCounter: () => ({ add: n => counts.push(n) }),
@@ -21,8 +37,17 @@ test('overlapping runs isolate parents and close every span despite telemetry fa
     emit({ type: 'run.started', runId });
     emit({ type: 'stage.started', runId, stepId: 1, stage: 'generate' });
   }
-  emit({ type: 'stage.completed', runId: 'b', stepId: 1, status: 'failed', stage: 'generate',
-    model: 'local', tokens: 10, durationMs: 12, prompt: 'secret' });
+  emit({
+    type: 'stage.completed',
+    runId: 'b',
+    stepId: 1,
+    status: 'failed',
+    stage: 'generate',
+    model: 'local',
+    tokens: 10,
+    durationMs: 12,
+    prompt: 'secret',
+  });
   emit({ type: 'tool.started', runId: 'b', stepId: 2, name: 'stock', args: 'secret' });
   emit({ type: 'tool.completed', runId: 'b', stepId: 2, status: 'completed', durationMs: 7 });
   emit({ type: 'run.completed', runId: 'b', status: 'error', totalTokens: 10, durationMs: 40 });
@@ -45,14 +70,29 @@ import { localProvider } from '../../../../examples/typescript/support/local-pro
 test('exporter failures cannot alter a real run or expose its message', async () => {
   const sent = [];
   let ended = 0;
-  const tracer = { startSpan(name) {
-    sent.push(name);
-    return {
-      setAttribute(key, value) { sent.push([key, value]); throw Error('offline'); },
-      end() { ended++; throw Error('offline'); },
-    };
-  } };
-  const meter = { createCounter() { throw Error('offline'); }, createHistogram() { throw Error('offline'); } };
+  const tracer = {
+    startSpan(name) {
+      sent.push(name);
+      return {
+        setAttribute(key, value) {
+          sent.push([key, value]);
+          throw Error('offline');
+        },
+        end() {
+          ended++;
+          throw Error('offline');
+        },
+      };
+    },
+  };
+  const meter = {
+    createCounter() {
+      throw Error('offline');
+    },
+    createHistogram() {
+      throw Error('offline');
+    },
+  };
   const agent = createAgent({ model: aiSdk(localProvider), onEvent: openTelemetry({ tracer, meter }) });
   const result = await agent.run('private question');
   assert.equal(result.finishReason, 'completed');
@@ -62,7 +102,9 @@ test('exporter failures cannot alter a real run or expose its message', async ()
 });
 
 test('rejected sink promises never escape the observer', async () => {
-  const fail = async () => { throw Error('unreachable'); };
+  const fail = async () => {
+    throw Error('unreachable');
+  };
   const observe = openTelemetry({
     tracer: { startSpan: () => ({ setAttribute: fail, end: fail }) },
     meter: { createCounter: () => ({ add: fail }), createHistogram: () => ({ record: fail }) },

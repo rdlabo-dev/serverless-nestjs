@@ -1,14 +1,14 @@
 """Offline inventory screen over JSON and SSE. No socket, credentials or model calls."""
+
 import asyncio
 import json
 from typing import TypedDict
 
 import httpx2
+from agent_inside import Agent
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
-
-from agent_inside import Agent
 
 
 class Card(TypedDict):
@@ -45,9 +45,13 @@ async def chat(request):
     shop = {"staff": {"red": 12}}.get(request.headers.get("authorization"))
     if shop is None:
         return JSONResponse({}, status_code=403)
-    return await agent.handle(request, context=shop, output=Card,
-                              serialize_proposal=lambda draft: draft["args"],
-                              serialize=lambda card: {"card": card})
+    return await agent.handle(
+        request,
+        context=shop,
+        output=Card,
+        serialize_proposal=lambda draft: draft["args"],
+        serialize=lambda card: {"card": card},
+    )
 
 
 async def main():
@@ -66,7 +70,11 @@ async def main():
         draft = {"message": "Draft a change"}
         for accept in ("application/json", "text/event-stream"):
             response = await client.post("/chat", json=draft, headers={"accept": accept})
-            data = response.json() if accept == "application/json" else json.loads(response.text.strip().splitlines()[-1][6:])
+            data = (
+                response.json()
+                if accept == "application/json"
+                else json.loads(response.text.strip().splitlines()[-1][6:])
+            )
             assert data["proposal"] == {"count": 3} and "edit" not in response.text
 
 

@@ -9,10 +9,20 @@ import { actionSdk, lockedStore } from './action-fixture.mjs';
 
 function fixture(budget) {
   const store = lockedStore();
-  const calls = [], writes = [], events = [];
-  const build = (approval = { summary: 'Reserve red?', revision: 'r1', changes: {} }, version = 'v1', auth, local = false, immediate = false) => {
+  const calls = [],
+    writes = [],
+    events = [];
+  const build = (
+    approval = { summary: 'Reserve red?', revision: 'r1', changes: {} },
+    version = 'v1',
+    auth,
+    local = false,
+    immediate = false,
+  ) => {
     const reserve = tool({
-      kind: ToolKind.Action, description: 'Reserve stock', inputSchema: z.object({ sku: z.string() }),
+      kind: ToolKind.Action,
+      description: 'Reserve stock',
+      inputSchema: z.object({ sku: z.string() }),
       reconcile: ({ idempotencyKey, context }) => {
         assert.equal(context, undefined);
         return writes.some(write => write.idempotencyKey === idempotencyKey) ? 'completed' : 'unknown';
@@ -27,12 +37,20 @@ function fixture(budget) {
     });
     const child = createAgent({ model: aiSdk(actionSdk(calls)), tools: { reserve } });
     return createAgent({
-      ...(budget && { budget }), model: aiSdk(actionSdk(calls, { message: 'Reserve red' })),
+      ...(budget && { budget }),
+      model: aiSdk(actionSdk(calls, { message: 'Reserve red' })),
       ...(auth && { auth }),
-      tools: { reserve: local ? reserve : asTool(child, {
-        action: 'reserve', description: 'Reserve inventory', ...(auth && { permissions: ['write'] }),
-      }) },
-      storage: { conversations: store }, execution: { interrupts: true, version },
+      tools: {
+        reserve: local
+          ? reserve
+          : asTool(child, {
+              action: 'reserve',
+              description: 'Reserve inventory',
+              ...(auth && { permissions: ['write'] }),
+            }),
+      },
+      storage: { conversations: store },
+      execution: { interrupts: true, version },
       onEvent: e => events.push(e),
     });
   };
@@ -44,8 +62,10 @@ test('one parent claim survives restart and concurrent approval without model ca
   const result = await build().startThread(options).run('Reserve red');
   assert.equal(result.finishReason, 'interrupted', JSON.stringify(events));
   assert.deepEqual(writes, []);
-  assert.deepEqual(events.filter(e => e.type === 'tool.completed').map(e => e.status),
-    ['confirmation_required', 'confirmation_required']);
+  assert.deepEqual(
+    events.filter(e => e.type === 'tool.completed').map(e => e.status),
+    ['confirmation_required', 'confirmation_required'],
+  );
   const count = calls.length;
   const { interruptId } = result.interrupt;
   const approve = () => build().resumeThread(result.threadId, options).resume({ interruptId, approved: true });
@@ -68,16 +88,31 @@ for (const reason of ['revoked', 'resource', 'handler', 'local', 'declined']) {
   test('reject changed delegated approval: ' + reason, async () => {
     const { build, writes } = fixture();
     let permissions = ['write'];
-    const auth = reason === 'revoked' ? { session: () => ({
-      scope: ['a'], billingScope: ['a'],
-      authorize: async () => ({ permissions, accessVersion: '1', credentialVersion: '1', context: { secret: 1 } }),
-    }) } : undefined;
+    const auth =
+      reason === 'revoked'
+        ? {
+            session: () => ({
+              scope: ['a'],
+              billingScope: ['a'],
+              authorize: async () => ({
+                permissions,
+                accessVersion: '1',
+                credentialVersion: '1',
+                context: { secret: 1 },
+              }),
+            }),
+          }
+        : undefined;
     const identity = auth ? { principal: 'staff' } : options;
     const result = await build(undefined, undefined, auth).startThread(identity).run('Reserve red');
     const { interruptId } = result.interrupt;
     permissions = [];
-    const next = build(reason === 'resource' ? { summary: 'Reserve red?', revision: 'r2', changes: {} } : undefined,
-      reason === 'handler' ? 'v2' : undefined, auth, reason === 'local');
+    const next = build(
+      reason === 'resource' ? { summary: 'Reserve red?', revision: 'r2', changes: {} } : undefined,
+      reason === 'handler' ? 'v2' : undefined,
+      auth,
+      reason === 'local',
+    );
     const thread = next.resumeThread(result.threadId, identity);
     await thread.resume({ interruptId, approved: reason !== 'declined' });
     await thread.resume({ interruptId, approved: true });
@@ -100,9 +135,11 @@ test('reconcile a committed delegated write after receipt loss', async () => {
   assert.equal(writes.length, 1);
 });
 test('the child cannot turn a dispatch limit into a missing confirmation error', async () => {
-  const { build, writes } = fixture(createBudget({
-    limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }],
-  }));
+  const { build, writes } = fixture(
+    createBudget({
+      limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }],
+    }),
+  );
   const result = await build().startThread(options).run('Reserve red');
   assert.equal(result.finishReason, 'budget_exceeded');
   assert.deepEqual(writes, []);

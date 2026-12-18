@@ -57,7 +57,14 @@ function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string
     });
   const models = { routine: model('small'), reasoning: model('medium'), advanced: model('large') };
   const read = vi.fn(async ({ sku }: { sku: string }) => ({ sku, count: 12 }));
-  const tools = { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.strictObject({ sku: z.string() }), execute: read }) };
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema: z.strictObject({ sku: z.string() }),
+      execute: read,
+    }),
+  };
   const decide: JevDecision = vi.fn(async ({ questions }) => {
     const key = questions.difficulty ? 'difficulty' : 'review';
     const choice = key === 'difficulty' ? 'routine' : (verdicts.shift() ?? 'accept');
@@ -95,7 +102,7 @@ it('blocks wrong arguments, promotes, and repairs an unsupported answer without 
   expect(result.usage.totalTokens).toBe(38);
   expect(result.usage.cost).toBeCloseTo(0.00504, 9);
 
-  expect(result.usage.calls.map((s) => s.stage)).toEqual([
+  expect(result.usage.calls.map(s => s.stage)).toEqual([
     'classify',
     'generate',
     'review',
@@ -181,7 +188,7 @@ it('retains metered work on errors and never dispatches after cancellation durin
   const agent = managedFixture({
     models: h.models,
     tools: h.tools,
-    jev: async (input) => {
+    jev: async input => {
       const result = await h.decide(input);
       if (input.questions.review) controller.abort();
       return result;
@@ -195,7 +202,7 @@ it('retains metered work on errors and never dispatches after cancellation durin
   const agent2 = managedFixture({
     models: failed.models,
     tools: failed.tools,
-    jev: async (input) => {
+    jev: async input => {
       if (input.questions.review) throw Error('offline');
       return failed.decide(input);
     },
@@ -234,11 +241,11 @@ it('reviews and reuses the checkpoint separately from the verbatim tail', async 
   const first = await assistant.ask('when?', { history: { messages }, recent: messages.slice(-6) });
   expect(first.state.checkpoint).toEqual({ through: '11', summary: 'Corrected delivery: Monday' });
   expect(first.state.recent).toEqual([...messages.slice(-4), 'when?', 'Monday']);
-  expect(first.usage.calls.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
+  expect(first.usage.calls.map(s => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
   const next = await assistant.ask('and now?', first.state);
   expect(next.state.checkpoint).toEqual(first.state.checkpoint);
   expect(JSON.stringify(h.prompts.at(-1))).toContain('Corrected delivery: Monday');
-  expect(next.usage.calls.some((s) => s.stage === 'compact')).toBe(false);
+  expect(next.usage.calls.some(s => s.stage === 'compact')).toBe(false);
 });
 
 it('retains the middle of long text until compaction is accepted, including across reload and rejection', async () => {
@@ -309,9 +316,12 @@ it.each([
 });
 it('returns an accepted answer when no further work is needed', async () => {
   const h = setup(['12']);
-  const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools, maxTurnTokens: 11 }).ask(
-    'stock?',
-  );
+  const result = await managedFixture({
+    models: h.models,
+    jev: h.decide,
+    tools: h.tools,
+    maxTurnTokens: 11,
+  }).ask('stock?');
   expect(result.reply).toBe('12');
   expect(result.usage.budgetStopped).toBeUndefined();
 });
@@ -330,10 +340,12 @@ it('bounds live evidence for generation and review without repeating the read', 
 it('does not advance an unreviewed checkpoint when summarization consumes the budget', async () => {
   const h = setup(['unapproved']);
   const messages = Array.from({ length: 18 }, (_, i) => 'turn ' + i);
-  const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools, maxTurnTokens: 7 }).ask(
-    'when?',
-    { history: { messages }, recent: messages.slice(-6) },
-  );
+  const result = await managedFixture({
+    models: h.models,
+    jev: h.decide,
+    tools: h.tools,
+    maxTurnTokens: 7,
+  }).ask('when?', { history: { messages }, recent: messages.slice(-6) });
   expect(result.state.checkpoint).toBeUndefined();
   expect(h.decide).not.toHaveBeenCalled();
   expect(result.usage).toMatchObject({ totalTokens: 7, budgetStopped: true, calls: [{ stage: 'compact' }] });
@@ -365,11 +377,13 @@ it('uses the OpenRouter connection for Jev and model selection', async () => {
   const create = vi.fn(async ({ decisionsRequest }: { decisionsRequest: { questions: Record<string, unknown> } }) => {
     const key = decisionsRequest.questions.difficulty ? 'difficulty' : 'review';
     return {
-      answers: { [key]: { type: 'choice', choice: key === 'review' ? 'accept' : 'routine', confidence: 1 } },
+      answers: {
+        [key]: { type: 'choice', choice: key === 'review' ? 'accept' : 'routine', confidence: 1 },
+      },
       usage: { inputTokens: 2, outputTokens: 1 },
     };
   });
-  const provider = openRouterProvider((id) => h.models[id as keyof typeof h.models], { create });
+  const provider = openRouterProvider(id => h.models[id as keyof typeof h.models], { create });
   const assistant = managedFixture({
     provider,
     models: { routine: 'routine', reasoning: 'reasoning', advanced: 'advanced' },
@@ -418,7 +432,7 @@ it('passes HTTP denials through before inference and settles failed turns withou
   const assistant = createAgent({
     models: h.models,
     tools: h.tools,
-    jev: async (input) => {
+    jev: async input => {
       if (input.questions.review) throw Error('offline');
       return h.decide(input);
     },
@@ -497,10 +511,14 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
   const assistant = managedFixture({
     provider: {
       models: { routine: 'routine', reasoning: 'reasoning', advanced: 'advanced' },
-      model: (id) => h.models[id as keyof typeof h.models],
-      jev: async (input) => {
+      model: id => h.models[id as keyof typeof h.models],
+      jev: async input => {
         if (!input.questions.difficulty) return h.decide(input);
-        expect(input.questions.read?.criteria).toEqual({ wrong: 'Wrong', stock: 'Stock', other: expect.any(String) });
+        expect(input.questions.read?.criteria).toEqual({
+          wrong: 'Wrong',
+          stock: 'Stock',
+          other: expect.any(String),
+        });
         return {
           tokens: 2,
           answers: {
@@ -517,7 +535,8 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
         kind: ToolKind.Action,
         description: 'Write',
         inputSchema: schema,
-        approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+        approval: 'required',
+        preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
         execute: write,
       }),
     },
@@ -547,7 +566,13 @@ it('mixes hosted tools and portable reads while restricting an evidence retry to
         inputSchema: z.strictObject({ sku: z.string() }),
         execute: h.read,
       }),
-      other: { type: 'provider', id: 'sample.other', args: {}, inputSchema: z.strictObject({}), execute: other },
+      other: {
+        type: 'provider',
+        id: 'sample.other',
+        args: {},
+        inputSchema: z.strictObject({}),
+        execute: other,
+      },
     },
   });
   const result = await assistant.ask('stock?');
@@ -587,7 +612,11 @@ it('keeps a shared token allowance across a month boundary without adding the op
     vi.setSystemTime(new Date('2026-12-31T23:59:59Z'));
     expect((await create(10).ask('one')).budget?.usedTokens).toBe(21);
     vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
-    expect((await create(10).ask('two')).budget).toEqual({ limitTokens: 32, usedTokens: 32, remainingTokens: 0 });
+    expect((await create(10).ask('two')).budget).toEqual({
+      limitTokens: 32,
+      usedTokens: 32,
+      remainingTokens: 0,
+    });
     await expect(create(0).ask('three')).rejects.toMatchObject({ response: { status: 429 } });
   } finally {
     vi.useRealTimers();
@@ -670,10 +699,21 @@ it('threads persist a reviewed checkpoint independently of the six recent messag
   const thread = create().startThread({ scope: ['local'] });
   for (let i = 0; i < 9; i++) await thread.run('turn-' + i);
   const turn = await thread.run('summarize');
-  expect(turn.usage.calls.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
-  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).checkpoint?.summary).toBe('approved handoff');
-  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).recent).toEqual(['turn-7', 'ok', 'turn-8', 'ok', 'summarize', 'done']);
-  const resumed = await create().resumeThread(thread.id, { scope: ['local'] }).run('next');
+  expect(turn.usage.calls.map(s => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
+  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).checkpoint?.summary).toBe(
+    'approved handoff',
+  );
+  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).recent).toEqual([
+    'turn-7',
+    'ok',
+    'turn-8',
+    'ok',
+    'summarize',
+    'done',
+  ]);
+  const resumed = await create()
+    .resumeThread(thread.id, { scope: ['local'] })
+    .run('next');
   expect(resumed.text).toBe('resumed');
   expect(JSON.stringify(h.prompts.at(-1))).toContain('approved handoff');
 });
@@ -691,7 +731,7 @@ it('threads do not execute a rejected read or save the exhausted fallback', asyn
 
 it.each([false, true])(
   'keeps actions out of the read shortlist and checks approval before writes (%s)',
-  async (approved) => {
+  async approved => {
     const h = setup([[{ ...call('red'), toolName: 'reserve' }], 'Reserved']);
     const inputSchema = z.strictObject({ sku: z.string() });
     const preview = vi.fn(() => ({ revision: '1', summary: 'Reserve', changes: {} }));
@@ -699,12 +739,22 @@ it.each([false, true])(
     const agent = createAgent({
       provider: { models: h.models, jev: h.decide },
       tools: {
-        reserve: tool({ description: 'Reserve', kind: ToolKind.Action, inputSchema, approval: () => approved ? 'not_required' : 'required', preview, execute: write }),
+        reserve: tool({
+          description: 'Reserve',
+          kind: ToolKind.Action,
+          inputSchema,
+          approval: () => (approved ? 'not_required' : 'required'),
+          preview,
+          execute: write,
+        }),
         draft: tool({ description: 'Draft only', kind: ToolKind.Proposal, inputSchema }),
       },
     });
     const turn = await agent.startThread().run('Reserve red');
-    expect(preview).toHaveBeenCalledWith({ sku: 'red' }, { context: undefined, toolCallId: 'a', abortSignal: expect.any(AbortSignal) });
+    expect(preview).toHaveBeenCalledWith(
+      { sku: 'red' },
+      { context: undefined, toolCallId: 'a', abortSignal: expect.any(AbortSignal) },
+    );
     expect(write).toHaveBeenCalledTimes(approved ? 1 : 0);
     expect(turn.text).toBe(approved ? 'Action completed.' : 'Confirmation required. No action taken.');
     expect(vi.mocked(h.decide).mock.calls[0]![0].questions.read).toBeUndefined();
@@ -738,7 +788,7 @@ it('releases the reservation on abort or catalog timeout and keeps manual prices
         expect(h.seen).toEqual([]);
       } else {
         await vi.advanceTimersByTimeAsync(1000);
-        expect((await turn).usage.calls.find((s) => s.stage === 'generate')?.cost).toBe(7 / 1_000_000);
+        expect((await turn).usage.calls.find(s => s.stage === 'generate')?.cost).toBe(7 / 1_000_000);
       }
       expect(settle).toHaveBeenCalledOnce();
     }
@@ -747,30 +797,31 @@ it('releases the reservation on abort or catalog timeout and keeps manual prices
   }
 });
 
-it.each(['clarify', 'blocked'] as const)('stops when lookup conflicts with %s', async (reason) => {
+it.each(['clarify', 'blocked'] as const)('stops when lookup conflicts with %s', async reason => {
   const h = setup(['guess', 'No', 'guess'], [reason, 'lookup', 'accept']);
   const result = await managedFixture({ models: h.models, jev: h.decide }).ask('stock?');
   expect(result.errorCode).toBe('exhausted');
   expect(h.seen).toHaveLength(2);
 });
 
-it.each(['direct', 'sdk'])('stops %s when a required lookup has no authorized read', async (path) => {
+it.each(['direct', 'sdk'])('stops %s when a required lookup has no authorized read', async path => {
   const h = setup(['guessed', 'guessed'], ['lookup', 'accept']);
   const generate = vi.fn(async () => ({
     status: 'calls' as const,
     calls: [{ name: 'answer_question', args: { message: 'guessed' } }],
     tokens: 1,
   }));
-  const agent = path === 'direct'
-    ? createDirectAgent({
-        model: defineProvider({
-          models: 'local',
-          capabilities: { local: { tools: true, maxOutputTokens: true } },
-          decide: h.decide,
-          generate,
-        }),
-      })
-    : createAgent({ provider: { models: h.models, jev: h.decide } });
+  const agent =
+    path === 'direct'
+      ? createDirectAgent({
+          model: defineProvider({
+            models: 'local',
+            capabilities: { local: { tools: true, maxOutputTokens: true } },
+            decide: h.decide,
+            generate,
+          }),
+        })
+      : createAgent({ provider: { models: h.models, jev: h.decide } });
   const result = await agent.run('stock?');
   expect(result.finishReason).toBe('error');
   expect(h.seen.length + generate.mock.calls.length).toBe(1);
@@ -786,7 +837,7 @@ it('rejects a raw SDK tool before any classification or billing', () => {
   expect(h.read).not.toHaveBeenCalled();
 });
 
-it.each(['clarify', 'blocked'])('keeps the tier for a %s correction', async (reason) => {
+it.each(['clarify', 'blocked'])('keeps the tier for a %s correction', async reason => {
   const h = setup([[call('red')], 'Which item?'], [reason, 'accept']);
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask('stock?');
   expect(h.seen).toEqual(['small', 'small']);
@@ -842,15 +893,21 @@ it('settles missing reviews without saving fallback text across HTTP and threads
   const h = setup(['draft', 'draft', 'draft']);
   const save = vi.fn(async () => {});
   const settle = vi.fn(async () => {});
-  const offline = openRouterJev({ create: async () => { throw Error('offline'); } });
-  const jev: JevDecision = (input) =>
-    input.questions.review ? offline(input) : h.decide(input);
+  const offline = openRouterJev({
+    create: async () => {
+      throw Error('offline');
+    },
+  });
+  const jev: JevDecision = input => (input.questions.review ? offline(input) : h.decide(input));
   const options = {
     models: h.models,
     jev,
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   };
-  const assistant = createAgent({ ...options, storage: { conversations: { load: async () => undefined, save } } });
+  const assistant = createAgent({
+    ...options,
+    storage: { conversations: { load: async () => undefined, save } },
+  });
   const response = (await assistant.run('hello', { scope: ['local'] })).toResponse();
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({ code: 'unavailable' });
@@ -860,24 +917,22 @@ it('settles missing reviews without saving fallback text across HTTP and threads
   expect(settle).toHaveBeenCalledWith(expect.objectContaining({ totalTokens: 9 }));
 });
 
-it.each(['wrapped', 'read'])(
-  'reviews the advertised %s tool description only on calls',
-  async (form) => {
-    const h = setup([[call('red')], '12']);
-    const description = 'Read available inventory';
-    const stock = tool({
-      kind: ToolKind.Read, description,
-      inputSchema: z.strictObject({ sku: z.string() }),
-      execute: h.read,
-    });
-    const registry = { tools: { stock: form === 'wrapped' ? { tool: stock } : stock } };
-    const assistant = managedFixture({ models: h.models, jev: h.decide, ...registry });
-    expect((await assistant.ask('red stock')).reply).toBe('12');
-    const reviews = vi.mocked(h.decide).mock.calls.filter(([input]) => input.questions.review);
-    expect(reviews[0]?.[0].state.description).toBe(description);
-    expect(reviews[1]?.[0].state).not.toHaveProperty('description');
-  },
-);
+it.each(['wrapped', 'read'])('reviews the advertised %s tool description only on calls', async form => {
+  const h = setup([[call('red')], '12']);
+  const description = 'Read available inventory';
+  const stock = tool({
+    kind: ToolKind.Read,
+    description,
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute: h.read,
+  });
+  const registry = { tools: { stock: form === 'wrapped' ? { tool: stock } : stock } };
+  const assistant = managedFixture({ models: h.models, jev: h.decide, ...registry });
+  expect((await assistant.ask('red stock')).reply).toBe('12');
+  const reviews = vi.mocked(h.decide).mock.calls.filter(([input]) => input.questions.review);
+  expect(reviews[0]?.[0].state.description).toBe(description);
+  expect(reviews[1]?.[0].state).not.toHaveProperty('description');
+});
 
 it('settles before saving and keeps an undelivered reply out of the next prompt', async () => {
   const h = setup(['never delivered', 'delivered']);
@@ -889,7 +944,10 @@ it('settles before saving and keeps an undelivered reply out of the next prompt'
     storage: { conversations: { load: async () => undefined, save } },
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
+  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({
+    errorCode: 'internal_error',
+    usage: { totalTokens: 11 },
+  });
   expect(save).not.toHaveBeenCalled();
   expect((await assistant.run('second', { scope: ['local'] })).text).toBe('delivered');
   expect(JSON.stringify(h.prompts[1])).not.toContain('never delivered');
@@ -909,7 +967,10 @@ it('settles exactly once even when the conversation store rejects the save', asy
     storage: { conversations: { load: async () => undefined, save } },
     budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({ errorCode: 'internal_error', usage: { totalTokens: 11 } });
+  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({
+    errorCode: 'internal_error',
+    usage: { totalTokens: 11 },
+  });
   expect(settle).toHaveBeenCalledOnce();
   expect(settle.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]!);
 });
@@ -927,7 +988,12 @@ it('caps the managed classifier cues without truncating the verbatim tail', asyn
 
 it('rejects equivalent portable calls before a second review', async () => {
   const h = setup([[call('white')], [call(' white ', 'b')]], ['arguments', 'accept']);
-  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.strictObject({ sku: z.string().trim() }), execute: h.read });
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.strictObject({ sku: z.string().trim() }),
+    execute: h.read,
+  });
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: { stock } }).ask('red stock');
   expect(result.errorCode).toBe('exhausted');
   expect(h.read).not.toHaveBeenCalled();
@@ -936,7 +1002,12 @@ it('rejects equivalent portable calls before a second review', async () => {
 
 it('uses the managed compaction threshold without shortening the recent window', async () => {
   const h = setup(['summary', 'done']);
-  const assistant = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, compaction: { turns: 1 } });
+  const assistant = managedFixture({
+    models: h.models,
+    jev: h.decide,
+    tools: h.tools,
+    compaction: { turns: 1 },
+  });
   const messages = Array.from({ length: 8 }, (_, i) => String(i));
   const result = await assistant.ask('next', { history: { messages }, recent: messages.slice(-6) });
   expect(result.state.checkpoint).toEqual({ through: '1', summary: 'summary' });
@@ -964,9 +1035,12 @@ it('recovers an SDK generation without repeating the completed read', async () =
   const model = h.models.routine;
   const original = model.doGenerate.bind(model);
   let attempts = 0;
-  vi.spyOn(model, 'doGenerate').mockImplementation(async (opts) => {
+  vi.spyOn(model, 'doGenerate').mockImplementation(async opts => {
     if (++attempts === 2)
-      throw Object.assign(new Error('temporary'), { statusCode: 503, responseHeaders: { 'retry-after': '0' } });
+      throw Object.assign(new Error('temporary'), {
+        statusCode: 503,
+        responseHeaders: { 'retry-after': '0' },
+      });
     return original(opts);
   });
   const events: import('../../index.js').AgentEvent[] = [];
@@ -974,19 +1048,19 @@ it('recovers an SDK generation without repeating the completed read', async () =
     models: h.models,
     jev: h.decide,
     tools: h.tools,
-    onEvent: (event) => events.push(event),
+    onEvent: event => events.push(event),
   }).run('stock?');
   expect(result.text).toBe('12');
   expect(h.read).toHaveBeenCalledOnce();
   expect(attempts).toBe(3);
-  const generations = result.trace.filter((row) => row.stage === 'generate');
-  expect(generations.map((row) => row.status)).toEqual(['completed', 'failed', 'completed']);
-  expect(events.filter((e) => e.type === 'review.completed').map((e) => e.targetStepId)).toEqual([
+  const generations = result.trace.filter(row => row.stage === 'generate');
+  expect(generations.map(row => row.status)).toEqual(['completed', 'failed', 'completed']);
+  expect(events.filter(e => e.type === 'review.completed').map(e => e.targetStepId)).toEqual([
     generations[0].stepId,
     generations[2].stepId,
   ]);
-  expect(events.filter((e) => e.type === 'tool.completed')).toHaveLength(1);
-  expect(result.usage.calls.filter((sample) => sample.stage === 'generate')).toMatchObject([
+  expect(events.filter(e => e.type === 'tool.completed')).toHaveLength(1);
+  expect(result.usage.calls.filter(sample => sample.stage === 'generate')).toMatchObject([
     { tokens: 7 },
     { failure: 'transient', tokens: 0, usageStatus: 'unknown' },
     { tokens: 7 },
@@ -1024,7 +1098,7 @@ it('retains corrections and protected observations across repeated handoffs, rej
   const last = await agent.ask('again', next.state);
   expect(last.state.checkpoint).toEqual(next.state.checkpoint);
   expect(last.state.history.observations?.[0]?.references).toEqual(['private-id']);
-  expect(last.usage.calls.filter((c) => c.stage === 'compact').map((c) => c.tokens)).toEqual([7]);
+  expect(last.usage.calls.filter(c => c.stage === 'compact').map(c => c.tokens)).toEqual([7]);
   expect(JSON.stringify(h.prompts.at(-1))).toContain('French only, red');
 });
 
@@ -1042,7 +1116,7 @@ it('retains reported SDK charges when a failed generation is retried', async () 
     )
     .mockImplementation(original);
   const result = await createAgent({ models: h.models, jev: h.decide }).run('hello');
-  expect(result.usage.calls.filter((c) => c.stage === 'generate')).toMatchObject([
+  expect(result.usage.calls.filter(c => c.stage === 'generate')).toMatchObject([
     { tokens: 500, cost: 0.02, failure: 'transient' },
     { tokens: 7 },
   ]);
@@ -1066,7 +1140,7 @@ it.each([
     budget: { limitTokens: 10000 },
   });
   expect(generate).toHaveBeenCalledOnce();
-  const sample = result.usage.calls.find((c) => c.stage === 'generate');
+  const sample = result.usage.calls.find(c => c.stage === 'generate');
   expect(sample).toMatchObject({ tokens, cost: 0.02 });
   expect(sample?.usageStatus).toBe(status);
   expect(result.budget?.usedTokens).toBe(2 + tokens);
@@ -1086,17 +1160,17 @@ it('rejects a smaller handoff that expands for the routine tokenizer while retai
   }).ask('continue', { history: { messages }, recent: messages.slice(-6) });
   expect(state.checkpoint).toBeUndefined();
   expect(countTokens).toHaveBeenCalledTimes(2);
-  expect(trace?.find((e) => e.stage === 'compact')).toMatchObject({
+  expect(trace?.find(e => e.stage === 'compact')).toMatchObject({
     compaction: { beforeTokens: 40, afterTokens: 50, accepted: false },
   });
-  expect(usage.calls.filter((s) => s.stage === 'compact')).toHaveLength(1);
+  expect(usage.calls.filter(s => s.stage === 'compact')).toHaveLength(1);
   expect(usage.totalTokens).toBe(20);
 });
 it('separates provider tokens, host estimates, and cost inferred from rates', async () => {
   const h = setup(['done']);
   const result = await createAgent({
     models: h.models,
-    jev: async (input) => ({
+    jev: async input => ({
       cost: 0.001,
       tokens: 3,
       answers: (await h.decide(input))?.answers,
@@ -1104,7 +1178,7 @@ it('separates provider tokens, host estimates, and cost inferred from rates', as
     }),
     rates: { small: { input: 1, output: 2 } },
   }).run('test');
-  expect(result.usage.calls.map((s) => [s.usageStatus, s.costStatus])).toEqual([
+  expect(result.usage.calls.map(s => [s.usageStatus, s.costStatus])).toEqual([
     ['estimated', 'reported'],
     ['reported', 'estimated'],
     ['estimated', 'reported'],
@@ -1119,9 +1193,12 @@ it('keeps the ninth correction verbatim and advances after reviewing the previou
   const agent = managedFixture({
     models: h.models,
     compaction: { turns: 1 },
-    jev: async (input) => {
+    jev: async input => {
       const result = await h.decide(input);
-      return { ...result!, answers: { ...(result!.answers as object), retain_0: { type: 'choice', choice: 'keep' } } };
+      return {
+        ...result!,
+        answers: { ...(result!.answers as object), retain_0: { type: 'choice', choice: 'keep' } },
+      };
     },
   });
   const turn = await agent.ask('continue', {
@@ -1138,8 +1215,10 @@ it('keeps the ninth correction verbatim and advances after reviewing the previou
 it('charges explicitly recalled observations only once against the history budget', async () => {
   const h = setup(['ok']);
   const assistant = managedFixture({
-    models: h.models, jev: h.decide, contextBytes: 1000,
-    recall: { activeBudget: 100, searchable: row => typeof row === 'string' ? row : row.text },
+    models: h.models,
+    jev: h.decide,
+    contextBytes: 1000,
+    recall: { activeBudget: 100, searchable: row => (typeof row === 'string' ? row : row.text) },
   });
   const messages = ['parcel', 'ok', 'other', 'x'.repeat(300), 'latest', 'ok'];
   const result = 'e'.repeat(600);
@@ -1157,8 +1236,12 @@ it('rejects raw validators and handlers that bypass portable registration', () =
     name = 'stock';
     description = 'Check inventory';
     parameters = { type: 'object' };
-    validate() { return true; }
-    async read() { return h.read({ sku: 'red' }); }
+    validate() {
+      return true;
+    }
+    async read() {
+      return h.read({ sku: 'red' });
+    }
   }
   // @ts-expect-error A hand-written validation method is not a registered read.
   expect(() => createAgent({ models: h.models, jev: h.decide, tools: { stock: new Stock() } })).toThrow(/tool/i);

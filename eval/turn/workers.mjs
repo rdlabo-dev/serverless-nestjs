@@ -28,16 +28,20 @@ function sum(rows, field) {
 function reported(sample) {
   const usage = sample?.usage ?? sample;
   return {
-    tokens: usage?.usageStatus === 'unknown' ? null : usage?.tokens ?? null,
-    inputTokens: usage?.inputTokens, cachedInputTokens: usage?.cachedInputTokens,
-    outputTokens: usage?.outputTokens, cost: usage?.cost ?? null,
+    tokens: usage?.usageStatus === 'unknown' ? null : (usage?.tokens ?? null),
+    inputTokens: usage?.inputTokens,
+    cachedInputTokens: usage?.cachedInputTokens,
+    outputTokens: usage?.outputTokens,
+    cost: usage?.cost ?? null,
   };
 }
 
 // Retain bounded terminal messages even when review rejects them. No raw request logs.
 function proposal({ name, args }) {
-  const entry = { name: typeof name === 'string' ? name.slice(0, 128) : undefined,
-    day: Number.isSafeInteger(args?.day) ? args.day : undefined };
+  const entry = {
+    name: typeof name === 'string' ? name.slice(0, 128) : undefined,
+    day: Number.isSafeInteger(args?.day) ? args.day : undefined,
+  };
   if (Object.values(ReplyTool).includes(name) && typeof args?.message === 'string')
     entry.message = args.message.slice(0, 1200);
   if (name === ReplyTool.Ask)
@@ -48,51 +52,86 @@ function proposal({ name, args }) {
 // One fixed model. Suppress automatic routing and read hints in Core.
 function fixed(base, model, events, wire) {
   const models = { routine: model, reasoning: model, advanced: model };
-  return Object.assign(() => {
-    const client = base(models);
-    return {
-      async transport(query, selected) {
-        query = { ...query, tools: ledgerReplies(query.tools) };
-        wire?.push(structuredClone({ input: query.input, model: query.model, required: query.required,
-          tools: query.tools.map(({ name, description, parameters }) => ({ name, description, parameters })) }));
-        const result = await client.transport(query, selected);
-        events.push({ stage: 'generate', ...reported(result), status: result.status,
-          rejection: result.rejection, failure: result.reason,
-          proposals: result.calls?.map(proposal) });
-        return result;
-      },
-      async jev(input, signal) {
-        if (input.questions.difficulty) return {
-          answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } },
-          tokens: 0, cost: 0,
-        };
-        wire?.push(structuredClone(input));
-        const result = await client.jev(input, signal);
-        events.push({ stage: 'review', ...reported(result), verdict: result?.answers?.review?.choice ?? null });
-        return result;
-      },
-    };
-  }, { models });
+  return Object.assign(
+    () => {
+      const client = base(models);
+      return {
+        async transport(query, selected) {
+          query = { ...query, tools: ledgerReplies(query.tools) };
+          wire?.push(
+            structuredClone({
+              input: query.input,
+              model: query.model,
+              required: query.required,
+              tools: query.tools.map(({ name, description, parameters }) => ({
+                name,
+                description,
+                parameters,
+              })),
+            }),
+          );
+          const result = await client.transport(query, selected);
+          events.push({
+            stage: 'generate',
+            ...reported(result),
+            status: result.status,
+            rejection: result.rejection,
+            failure: result.reason,
+            proposals: result.calls?.map(proposal),
+          });
+          return result;
+        },
+        async jev(input, signal) {
+          if (input.questions.difficulty)
+            return {
+              answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } },
+              tokens: 0,
+              cost: 0,
+            };
+          wire?.push(structuredClone(input));
+          const result = await client.jev(input, signal);
+          events.push({
+            stage: 'review',
+            ...reported(result),
+            verdict: result?.answers?.review?.choice ?? null,
+          });
+          return result;
+        },
+      };
+    },
+    { models },
+  );
 }
 
 const engines = {
-  core: ({ question, signal, provider, ...options }, onRejected) => createAgent({
-    model: provider,
-    ...options,
-    onEvent(event) {
-      if (event.type === 'tool.rejected' && event.reason !== 'review_rejected' && event.reason !== 'budget_exceeded')
-        onRejected(event.reason);
-    },
-  }).run(question, { signal }),
+  core: ({ question, signal, provider, ...options }, onRejected) =>
+    createAgent({
+      model: provider,
+      ...options,
+      onEvent(event) {
+        if (event.type === 'tool.rejected' && event.reason !== 'review_rejected' && event.reason !== 'budget_exceeded')
+          onRejected(event.reason);
+      },
+    }).run(question, { signal }),
   rust: (options, onRejected) => direct({ ...options, onRejected }),
 };
 
 async function runCase(task, engine, { binding, gateway, model, limits }, wire) {
-  const calls = [], events = [];
-  const base = binding ? workersProvider(binding, gateway, { deadlineMs: 60000 })
-    : replay(task.expected.ask ? {
-      next: () => ({ name: 'ask_user', args: { message: JSON.stringify(task.expected), options: [], clarification: 'none' } }),
-    } : script(task, calls, limits.maxParallelReads), true);
+  const calls = [],
+    events = [];
+  const base = binding
+    ? workersProvider(binding, gateway, { deadlineMs: 60000 })
+    : replay(
+        task.expected.ask
+          ? {
+              next: () => ({
+                name: 'ask_user',
+                args: { message: JSON.stringify(task.expected), options: [], clarification: 'none' },
+              }),
+            }
+          : script(task, calls, limits.maxParallelReads),
+        true,
+      );
   const provider = fixed(base, model, events, wire);
   const tools = fixture(task, calls);
   const question = task.context + '\n' + task.question;
@@ -105,19 +144,33 @@ async function runCase(task, engine, { binding, gateway, model, limits }, wire) 
   }
   let text, error;
   try {
-    ({ text, errorCode: error } = await engines[engine]({ question, signal, provider, tools, instructions, limits }, onRejected));
+    ({ text, errorCode: error } = await engines[engine](
+      { question, signal, provider, tools, instructions, limits },
+      onRejected,
+    ));
   } catch (e) {
     if (!binding) throw e;
-    error = signal.aborted ? 'timeout' : typeof e === 'string' ? e : e?.code ?? e?.name ?? 'error';
+    error = signal.aborted ? 'timeout' : typeof e === 'string' ? e : (e?.code ?? e?.name ?? 'error');
   }
   const ms = Math.round(performance.now() - start);
   const judged = grade(task, text, calls);
   const last = events.findLast(e => e.stage === 'generate')?.proposals?.[0];
   const terminal = !error && text ? last?.name : undefined;
   const correctReply = task.expected.ask ? terminal === ReplyTool.Ask && last.freeText : terminal === ReplyTool.Answer;
-  return { id: task.id, engine, ...judged, terminal, success: judged.success && correctReply, error,
+  return {
+    id: task.id,
+    engine,
+    ...judged,
+    terminal,
+    success: judged.success && correctReply,
+    error,
     unnecessaryQuestion: judged.unnecessaryQuestion || (!task.expected.ask && terminal === ReplyTool.Ask),
-    tokens: sum(events, 'tokens'), cost: sum(events, 'cost'), ms, calls, events };
+    tokens: sum(events, 'tokens'),
+    cost: sum(events, 'cost'),
+    ms,
+    calls,
+    events,
+  };
 }
 
 export async function compare(session, gateway, model = 'offline', maxParallelReads = 1) {
@@ -157,15 +210,24 @@ export function summary(rows) {
     const successes = sample.filter(row => row.success).length;
     const times = sample.map(row => row.ms).sort((a, b) => a - b);
     const cost = sum(sample, 'cost');
-    return { engine, tasks: sample.length, successes, cost,
+    return {
+      engine,
+      tasks: sample.length,
+      successes,
+      cost,
       costPerSuccess: successes && cost !== null ? cost / successes : null,
-      p95ms: times[Math.ceil(times.length * 0.95) - 1] };
+      p95ms: times[Math.ceil(times.length * 0.95) - 1],
+    };
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { values: { live, parallel }, positionals: args } = parseArgs({
-    options: { live: { type: 'boolean' }, parallel: { type: 'boolean' } }, allowPositionals: true,
+  const {
+    values: { live, parallel },
+    positionals: args,
+  } = parseArgs({
+    options: { live: { type: 'boolean' }, parallel: { type: 'boolean' } },
+    allowPositionals: true,
   });
   if (live ? args.length !== 3 || !args.every(s => s.trim()) : args.length)
     throw Error('Expected --live <local QA module> <gateway ID> <OpenAI model ID>');
@@ -176,8 +238,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       throw Error('Expected a Workers AI session with run and close');
     const maxParallelReads = parallel ? 2 : 1;
     const rows = await compare(session, gateway, model, maxParallelReads);
-    console.log(JSON.stringify({ source: live ? 'cloudflare' : 'offline', model, maxParallelReads,
-      summary: summary(rows), rows }, null, 2));
+    console.log(
+      JSON.stringify(
+        { source: live ? 'cloudflare' : 'offline', model, maxParallelReads, summary: summary(rows), rows },
+        null,
+        2,
+      ),
+    );
   } finally {
     await session?.close?.();
   }

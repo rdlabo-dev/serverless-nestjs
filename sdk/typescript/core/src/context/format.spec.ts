@@ -8,7 +8,7 @@ const format = transcriptFormat<{ role?: string }>({
   tags: { user: 'Q ', assistant: 'A ', events: ['UI '] },
   maxTextLength: 300,
   metadata: () => ({}),
-  facts: (row) => row,
+  facts: row => row,
 });
 
 it('keeps repeated user text in order without event, reply or observation data', () => {
@@ -23,7 +23,7 @@ it('keeps repeated user text in order without event, reply or observation data',
   }
 });
 
-it.each([0, 1, 2, 3])('rejects duplicate observations at index %i before filtering or projection', (turn) => {
+it.each([0, 1, 2, 3])('rejects duplicate observations at index %i before filtering or projection', turn => {
   const history = {
     messages: ['Q first', 'A answer', 'UI click', 'Q again'],
     observations: [

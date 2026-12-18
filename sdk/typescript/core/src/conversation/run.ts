@@ -54,9 +54,10 @@ export async function observeRun<T extends Outcome>(
         : 'internal_error';
     throw error;
   } finally {
-    const status =
-      interrupted ? 'interrupted' : result?.finishReason ??
-      (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed');
+    const status = interrupted
+      ? 'interrupted'
+      : (result?.finishReason ??
+        (errorCode ? failureReason(errorCode, result?.maxStepsReached ?? run.maxStepsReached) : 'completed'));
     const { totalTokens } = usageSummary(result?.usage ?? { totalTokens: run.tokens, entries: run.meter.snapshot() });
     const end = run.notify({
       type: 'run.completed',

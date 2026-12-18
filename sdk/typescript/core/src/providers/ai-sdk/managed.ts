@@ -115,7 +115,12 @@ export type ConnectedOptions = Connection &
     jev?: never;
   };
 
-function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>, media?: MediaSupport, reviewer?: MediaReviewer): Runtime {
+function managedAssistant(
+  options: ManagedOptions,
+  prices?: () => Promise<Rates>,
+  media?: MediaSupport,
+  reviewer?: MediaReviewer,
+): Runtime {
   const decide = reviewer?.decide.bind(reviewer);
   const { routine, reasoning, advanced } = options.models;
   const models = { routine, reasoning, advanced };
@@ -125,8 +130,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
       throw new TypeError('Missing or invalid model for ' + tier);
   }
   const history = options.modelHistory ?? options.storage?.modelHistory;
-  if (options.sdkTools !== undefined)
-    throw new TypeError('Register all tools in the tools map with tool()');
+  if (options.sdkTools !== undefined) throw new TypeError('Register all tools in the tools map with tool()');
   checkNoRequest(options);
   checkReviewMode(options.review);
   checkBudget(options.budget, 'turn');
@@ -194,7 +198,7 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
       ledger,
-      admission ? (usage) => admission.settle(usage) : undefined,
+      admission ? usage => admission.settle(usage) : undefined,
       async () => {
         signal?.throwIfAborted();
         if (admission) applyGrant(ledger, admission, allowance);
@@ -204,11 +208,25 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
           signal?.throwIfAborted();
         }
-        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state, count, contextBytes, compaction);
+        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(
+          state,
+          count,
+          contextBytes,
+          compaction,
+        );
         let checkpoint = memory.checkpoint;
-        const selection = managedTools(active, progress, review, ledger.observation.requireApproval, invocation?.maxParallelReads);
+        const selection = managedTools(
+          active,
+          progress,
+          review,
+          ledger.observation.requireApproval,
+          invocation?.maxParallelReads,
+        );
         const decide = createJevClassifier(classify, {
-          ...(readQuestion && { questions: { read: readQuestion }, minimumConfidence: { read: routingConfidence.read } }),
+          ...(readQuestion && {
+            questions: { read: readQuestion },
+            minimumConfidence: { read: routingConfidence.read },
+          }),
           context:
             count && state?.recent.length
               ? {
@@ -224,7 +242,12 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             ? 'The assistant is unavailable.'
             : 'The assistant could not complete the request.';
         }
-        const generation = createGeneration({ steps: generations, maxRetries: invocation?.maxRetries, live, limits });
+        const generation = createGeneration({
+          steps: generations,
+          maxRetries: invocation?.maxRetries,
+          live,
+          limits,
+        });
         const inference = sdkInference({
           hasAttachments: !!thread?.media,
           generation,
@@ -237,7 +260,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
         });
 
         const system = [guidance, ledger.observation.approvalEvidence, thread?.output?.instructions]
-          .filter(Boolean).join('\n');
+          .filter(Boolean)
+          .join('\n');
         const assistant = modelAssistant<Observation>(
           {
             tools: active,
@@ -267,7 +291,8 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
             },
             maxSteps,
             // The SDK sends system guidance separately from the message history.
-            review: (proposal, messages) => selection.review(proposal, [{ role: 'system', content: system }, ...messages]),
+            review: (proposal, messages) =>
+              selection.review(proposal, [{ role: 'system', content: system }, ...messages]),
             exhausted: () => failure('exhausted'),
             unavailable: () => failure('unavailable'),
             async infer({ model, system, messages, tools, signal }) {
@@ -277,7 +302,9 @@ function managedAssistant(options: ManagedOptions, prices?: () => Promise<Rates>
               const offered = selection.offer(tools);
               if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
                 return { status: 'unavailable', tokens: 0 };
-              const instructions = [system, correction && repairs[correction], progress.readFeedback].filter(Boolean).join(' ');
+              const instructions = [system, correction && repairs[correction], progress.readFeedback]
+                .filter(Boolean)
+                .join(' ');
               return offered.restrict(await inference.generate(model, messages, instructions, offered));
             },
           },
@@ -328,9 +355,7 @@ export type AssistantOptions = ConnectedOptions | ManagedOptions;
 
 export function managedRuntime(options: AssistantOptions): Runtime {
   if ('model' in options || 'routing' in options || 'infer' in options)
-    throw new TypeError(
-      'Use the agent model connection aiSdk(model) with createAgent({ model }).',
-    );
+    throw new TypeError('Use the agent model connection aiSdk(model) with createAgent({ model }).');
   if (options.provider === undefined) {
     if (!options.models || typeof options.jev !== 'function')
       throw new TypeError('Supply a provider or models and jev.');
@@ -352,12 +377,17 @@ export function managedRuntime(options: AssistantOptions): Runtime {
   const { provider, models: overrides, instructions, ...rest } = options;
   if (provider.model === undefined) {
     if (overrides !== undefined) throw new TypeError('Set models only inside the AI SDK provider');
-    return managedAssistant({
-      ...rest,
-      instructions,
-      jev: provider.jev.bind(provider),
-      models: provider.models,
-    }, undefined, provider.media, provider.reviewMedia);
+    return managedAssistant(
+      {
+        ...rest,
+        instructions,
+        jev: provider.jev.bind(provider),
+        models: provider.models,
+      },
+      undefined,
+      provider.media,
+      provider.reviewMedia,
+    );
   }
   const models = { ...('models' in provider ? provider.models : {}), ...overrides };
   const select = (tier: Tier) => {

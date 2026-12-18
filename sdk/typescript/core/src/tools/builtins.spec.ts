@@ -22,7 +22,7 @@ it('projects only the exact turn from the current history', async () => {
     recall: previousRead({
       description: 'Explain a past count',
       history: (ctx: typeof context) => ctx.rows,
-      project: (row) => row?.count ?? 'Unavailable',
+      project: row => row?.count ?? 'Unavailable',
     }),
   });
   const run = (readTurn: number | null) => read!.execute({ readTurn }, { context });
@@ -39,10 +39,10 @@ it('formats the resolved value of an asynchronous projection', async () => {
   const recall = previousRead({
     description: 'Recall count',
     history: (ctx: typeof context) => ctx.rows,
-    project: async (row) => ({ count: row ?? 0 }),
+    project: async row => ({ count: row ?? 0 }),
   });
   const reply = (message: string) => ({ message });
-  const formatted = formatReply(recall, (value) => {
+  const formatted = formatReply(recall, value => {
     expectTypeOf(value).toEqualTypeOf<{ count: number }>();
     return reply(String(value.count));
   });

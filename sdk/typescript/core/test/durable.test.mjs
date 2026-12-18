@@ -48,7 +48,7 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
   test('observe durable interrupt ' + resolution, async () => {
     const events = [];
     const { thread, store } = setup({
-      onEvent: (e) => {
+      onEvent: e => {
         if (e.type.startsWith('interrupt.')) {
           events.push(e);
           throw Error('audit offline');
@@ -67,7 +67,7 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
     const result = await thread.resume(decision);
     await thread.resume(decision);
     assert.deepEqual(
-      events.map((e) => e.resolution),
+      events.map(e => e.resolution),
       resolution === 'save failed' ? [undefined] : [undefined, resolution],
     );
     assert.equal(events[0].type, 'interrupt.created');
@@ -93,7 +93,8 @@ function setup({ title, recentCount, checkpoints = false, approval = true, onEve
   const store = lockedStore(),
     log = [];
   const reserve = tool({
-    kind: ToolKind.Action, title,
+    kind: ToolKind.Action,
+    title,
     inputSchema: z.object({ sku: z.string() }),
     description: 'Reserve',
     approval: approval ? 'required' : 'not_required',
@@ -184,7 +185,8 @@ test('old approval cannot resolve a newer request and duplicate submissions do n
         kind: ToolKind.Action,
         inputSchema: z.object({ sku: z.string() }),
         description: 'Reserve',
-        approval: 'required', preview: () => ({ summary: 'Reserve red', revision: 'v1', changes: {} }),
+        approval: 'required',
+        preview: () => ({ summary: 'Reserve red', revision: 'v1', changes: {} }),
         execute: () => ++writes,
       }),
     },
@@ -203,7 +205,7 @@ test('abandoning progress and a failing observer cannot discard a completed tool
   const { thread, store } = setup({
     checkpoints: true,
     approval: false,
-    onEvent: (e) => {
+    onEvent: e => {
       if (e.type === 'tool.completed') throw Error('observer offline');
     },
     execute: () => ++writes,
@@ -243,13 +245,16 @@ for (const route of ['sdk', 'workers'])
       'recent',
       'value',
     ];
-    await store.save(JSON.stringify(['local', threadId]), codec.encode({
-      history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
-      recent: messages.slice(-6),
-    }));
+    await store.save(
+      JSON.stringify(['local', threadId]),
+      codec.encode({
+        history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
+        recent: messages.slice(-6),
+      }),
+    );
     const seen = [],
       models = [];
-    const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+    const choice = choice => ({ type: 'choice', choice, confidence: 1 });
     const decide = ({ questions }) => ({
       answers: questions.difficulty
         ? { difficulty: choice('routine') }
@@ -257,14 +262,14 @@ for (const route of ['sdk', 'workers'])
             review: choice('accept'),
             ...Object.fromEntries(
               Object.keys(questions)
-                .filter((k) => k.startsWith('retain_'))
-                .map((k) => [k, choice('keep')]),
+                .filter(k => k.startsWith('retain_'))
+                .map(k => [k, choice('keep')]),
             ),
           },
       tokens: 1,
     });
     const sdk = actionSdk([]);
-    sdk.jev = async (input) => decide(input);
+    sdk.jev = async input => decide(input);
     sdk.models.routine.doGenerate = async ({ prompt }) => {
       seen.push(prompt);
       return {
@@ -279,9 +284,11 @@ for (const route of ['sdk', 'workers'])
       {
         async run(_, body) {
           if (body.questions)
-            return { result: { answers: decide(body).answers, usage: { input_tokens: 1, output_tokens: 1 } } };
+            return {
+              result: { answers: decide(body).answers, usage: { input_tokens: 1, output_tokens: 1 } },
+            };
           seen.push(body.input);
-          const compact = body.tools.some((t) => t.name === 'save_summary');
+          const compact = body.tools.some(t => t.name === 'save_summary');
           return {
             status: 'completed',
             usage: { total_tokens: 2 },
@@ -311,7 +318,7 @@ for (const route of ['sdk', 'workers'])
       });
       const turn = await agent.run('continue ' + i, { scope: ['local'], threadId });
       assert.equal(turn.finishReason, 'completed');
-      const entry = turn.trace.find((t) => t.stage === 'compact');
+      const entry = turn.trace.find(t => t.stage === 'compact');
       assert.equal(entry.compaction.accepted, true);
       assert.ok(entry.compaction.beforeTokens > entry.compaction.afterTokens);
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
@@ -319,7 +326,7 @@ for (const route of ['sdk', 'workers'])
     assert.equal(models.length, 4);
     const state = codec.decode(await store.load(JSON.stringify(['local', threadId])));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
-    assert.deepEqual(state.history.observations.find((r) => r.turn === 1).references, [{ id: 'internal-7' }]);
+    assert.deepEqual(state.history.observations.find(r => r.turn === 1).references, [{ id: 'internal-7' }]);
     assert.match(JSON.stringify(seen.at(-1)), /Italy only/);
     assert.doesNotMatch(JSON.stringify(seen), /internal-7/);
   });
@@ -351,13 +358,19 @@ for (const recentCount of [0, 2, undefined])
 
 test('recover looks up the business receipt after a committed action loses its response', async () => {
   const { approvedAction } = await import('@agent-inside/core/tools');
-  const writes = [], lookups = [];
+  const writes = [],
+    lookups = [];
   const reserve = tool({
-    kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-    ...approvedAction(async () => 'receipt-1', async (_, key, request) => {
-      writes.push([key, request.idempotencyKey]);
-      throw Error('response lost');
-    }),
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
+    ...approvedAction(
+      async () => 'receipt-1',
+      async (_, key, request) => {
+        writes.push([key, request.idempotencyKey]);
+        throw Error('response lost');
+      },
+    ),
     async reconcile({ idempotencyKey }) {
       lookups.push(idempotencyKey);
       return writes.some(([key]) => key === idempotencyKey) ? 'completed' : 'unknown';
@@ -365,14 +378,21 @@ test('recover looks up the business receipt after a committed action loses its r
   });
   const store = lockedStore();
   const budget = { accountId: 'shop', limitTokens: 50000, store: memoryBudgetStore() };
-  const connect = (startup) => createAgent({
-    provider: actionSdk([]), tools: { reserve }, execution: { version: '1', checkpoints: true },
-    storage: { conversations: store }, budget: startup,
-  });
+  const connect = startup =>
+    createAgent({
+      provider: actionSdk([]),
+      tools: { reserve },
+      execution: { version: '1', checkpoints: true },
+      storage: { conversations: store },
+      budget: startup,
+    });
   const first = await connect(budget).run('reserve', { scope });
   const thread = connect().resumeThread(first.threadId, { scope });
-  for (const other of [undefined, { ...budget, accountId: 'other' },
-    { accountId: 'shop', monthlyTokens: 50000, store: budget.store }]) {
+  for (const other of [
+    undefined,
+    { ...budget, accountId: 'other' },
+    { accountId: 'shop', monthlyTokens: 50000, store: budget.store },
+  ]) {
     assert.equal((await thread.recover(first.runId, { budget: other })).errorCode, 'thread_conflict');
   }
   assert.deepEqual(lookups, []);
@@ -388,16 +408,22 @@ test('a v1 pending action survives a change in schema field order', async () => 
   const writes = [];
   function connect(shape) {
     const reserve = tool({
-      kind: 'action', description: 'Reserve', inputSchema: z.object(shape),
-      approval: 'required', preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
+      kind: 'action',
+      description: 'Reserve',
+      inputSchema: z.object(shape),
+      approval: 'required',
+      preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
       execute: input => writes.push(input),
     });
     return createAgent({
-      provider: actionSdk([]), tools: { reserve }, execution: { version: '1', interrupts: true },
+      provider: actionSdk([]),
+      tools: { reserve },
+      execution: { version: '1', interrupts: true },
       storage: { conversations: store },
     });
   }
-  const sku = z.string(), qty = z.number().default(2);
+  const sku = z.string(),
+    qty = z.number().default(2);
   const first = await connect({ sku, qty }).run('reserve', { scope });
   const row = [...store.rows.values()][0];
   assert.equal(row.interrupt.args, '{"sku":"red","qty":2}');
@@ -408,13 +434,21 @@ test('a v1 pending action survives a change in schema field order', async () => 
 
 test('reject misplaced transcripts, misspelled settings and unrecoverable reservations at registration', () => {
   const provider = actionSdk([]);
-  const tools = { stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }) };
+  const tools = {
+    stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }),
+  };
   const execution = { version: 'v1', checkpoints: true };
   const options = { provider, tools, execution, storage: { conversations: lockedStore() } };
   assert.throws(() => createAgent({ provider, transcript: {} }), /request schema/);
   assert.throws(() => createAgent({ provider, limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
   assert.throws(() => createAgent({ ...options, execution: { ...execution, ttl: 1 } }), /ttl/);
-  const budget = { maxTurnTokens: 100, maxOutputTokens: 30, async reserve() { throw Error('unused'); } };
+  const budget = {
+    maxTurnTokens: 100,
+    maxOutputTokens: 30,
+    async reserve() {
+      throw Error('unused');
+    },
+  };
   assert.throws(() => createAgent({ ...options, budget }), /identifiable token allowance/);
 });
 
@@ -422,13 +456,19 @@ test('an omitted projection drops the whole exchange while retaining host refere
   const store = lockedStore();
   const reserve = {
     tool: tool({
-      kind: 'read', description: 'Read reservation',
-      inputSchema: z.object({ sku: z.string() }), execute: async () => 'private-result',
+      kind: 'read',
+      description: 'Read reservation',
+      inputSchema: z.object({ sku: z.string() }),
+      execute: async () => 'private-result',
     }),
     retain: () => undefined,
     references: () => 'host-only',
   };
-  const agent = createAgent({ provider: actionSdk([]), tools: { reserve }, storage: { conversations: store } });
+  const agent = createAgent({
+    provider: actionSdk([]),
+    tools: { reserve },
+    storage: { conversations: store },
+  });
   const turn = await agent.run('reserve', { scope: ['shop'] });
   assert.equal(turn.finishReason, 'completed');
   const [state] = store.rows.values();
@@ -438,24 +478,29 @@ test('an omitted projection drops the whole exchange while retaining host refere
   assert.doesNotMatch(JSON.stringify(state), /private-result/);
 });
 
-for (const checkpoints of [false, true]) test('dates use the same UTC representation in model and history, checkpoints=' + checkpoints, async () => {
-  const store = lockedStore();
-  const log = [];
-  const when = new Date(0);
-  const reserve = tool({
-    kind: ToolKind.Read, inputSchema: z.object({ sku: z.string() }), description: 'stock',
-    execute: () => [{ when, note: undefined }],
+for (const checkpoints of [false, true])
+  test('dates use the same UTC representation in model and history, checkpoints=' + checkpoints, async () => {
+    const store = lockedStore();
+    const log = [];
+    const when = new Date(0);
+    const reserve = tool({
+      kind: ToolKind.Read,
+      inputSchema: z.object({ sku: z.string() }),
+      description: 'stock',
+      execute: () => [{ when, note: undefined }],
+    });
+    const agent = createAgent({
+      provider: actionSdk(log),
+      tools: { reserve },
+      storage: { conversations: store },
+      ...(checkpoints && { execution: { version: '1', checkpoints } }),
+    });
+    const turn = await agent.run('stock', { scope: ['shop'] });
+    assert.equal(turn.finishReason, 'completed');
+    assert.match(JSON.stringify(log), /1970-01-01T00:00:00.000Z/);
+    const [state] = store.rows.values();
+    assert.deepEqual(state.history.observations.at(-1).tools[0].result, [{ when: when.toISOString() }]);
   });
-  const agent = createAgent({
-    provider: actionSdk(log), tools: { reserve }, storage: { conversations: store },
-    ...(checkpoints && { execution: { version: '1', checkpoints } }),
-  });
-  const turn = await agent.run('stock', { scope: ['shop'] });
-  assert.equal(turn.finishReason, 'completed');
-  assert.match(JSON.stringify(log), /1970-01-01T00:00:00.000Z/);
-  const [state] = store.rows.values();
-  assert.deepEqual(state.history.observations.at(-1).tools[0].result, [{ when: when.toISOString() }]);
-});
 
 for (const completed of [true, false]) {
   test('cancelling a dispatched approval preserves its outcome, completed=' + completed, async () => {
@@ -487,28 +532,51 @@ test('recovery does not coerce a malformed write state to completed', async () =
     finishWrite: () => assert.fail('invalid receipt was acknowledged'),
   };
   const row = {
-    runId: 'id', version: 'v1', expiresAt: Date.now() + 60000, message: 'reserve',
+    runId: 'id',
+    version: 'v1',
+    expiresAt: Date.now() + 60000,
+    message: 'reserve',
     write: { name: 'reserve', state: ['completed'] },
   };
-  const result = await prepareTurn('thread', { kind: 'recover', runId: 'id' },
-    { key: 'key', state: { execution: row } }, {}, execution, {}, async () => true);
+  const result = await prepareTurn(
+    'thread',
+    { kind: 'recover', runId: 'id' },
+    { key: 'key', state: { execution: row } },
+    {},
+    execution,
+    {},
+    async () => true,
+  );
   assert.equal(result.errorCode, 'thread_conflict');
 });
 
 test('a cheaper quote needs fresh consent and cannot replace the original spending limit', async () => {
-  let price = 19500, writes = 0, blocked = 0;
+  let price = 19500,
+    writes = 0,
+    blocked = 0;
   const limit = 20000; // Loaded from the original request by the host.
   const reserve = tool({
-    kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+    kind: 'action',
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
     approval: 'required',
     preview() {
-      if (price > limit) { blocked++; throw Error('Over budget'); }
+      if (price > limit) {
+        blocked++;
+        throw Error('Over budget');
+      }
       return { revision: String(price), summary: 'Reserve', changes: { totalJPY: { after: price } } };
     },
-    execute() { writes++; },
+    execute() {
+      writes++;
+    },
   });
-  const agent = createAgent({ provider: actionSdk([]), tools: { reserve },
-    execution: { interrupts: true, version: 'v1' }, storage: { conversations: lockedStore() } });
+  const agent = createAgent({
+    provider: actionSdk([]),
+    tools: { reserve },
+    execution: { interrupts: true, version: 'v1' },
+    storage: { conversations: lockedStore() },
+  });
   const thread = agent.startThread({ scope });
   const first = await thread.run('Reserve up to 20000 JPY');
   const approve = turn => thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });

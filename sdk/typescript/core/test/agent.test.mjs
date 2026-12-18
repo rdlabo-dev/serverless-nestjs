@@ -50,7 +50,14 @@ test('all four execution paths serialize through the same scoped history', async
     assert.ok(turn.trace.length > 0);
   }
   assert.equal(rows.size, 1);
-  assert.deepEqual(JSON.parse([...rows.values()][0]).state.recent, ['blue', next.text, 'red', third.text, 'blue', last.text]);
+  assert.deepEqual(JSON.parse([...rows.values()][0]).state.recent, [
+    'blue',
+    next.text,
+    'red',
+    third.text,
+    'blue',
+    last.text,
+  ]);
   for (const settings of [
     { ...options, scope: ['other'] },
     { ...options, allowedTools: [] },
@@ -116,7 +123,11 @@ test('a step limit is distinguishable from a provider failure', async () => {
 test('bounded memory evicts by last successful save and never silently restarts a thread', async () => {
   const { memoryThreadStore } = await import('@agent-inside/core');
   assert.throws(() => memoryThreadStore(0), RangeError);
-  const agent = createAgent({ model: aiSdk(provider), tools, storage: { conversations: memoryThreadStore(2) } });
+  const agent = createAgent({
+    model: aiSdk(provider),
+    tools,
+    storage: { conversations: memoryThreadStore(2) },
+  });
   const first = await agent.run('red', { scope: ['local'] });
   const second = await agent.run('blue', { scope: ['local'] });
   await agent.run('blue', { scope: ['local'], threadId: first.threadId });
@@ -127,14 +138,15 @@ test('bounded memory evicts by last successful save and never silently restarts 
   assert.equal((await agent.run('red', { scope: ['local'], threadId: first.threadId })).finishReason, 'completed');
 });
 
-test('a fresh agent restores the file store only for the original owner and tool set', async (t) => {
+test('a fresh agent restores the file store only for the original owner and tool set', async t => {
   const { fileThreads } = await import('../../../../examples/typescript/file-threads.mjs');
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const directory = await mkdtemp(join(tmpdir(), 'agent-inside-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const open = async () => createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(directory) } });
+  const open = async () =>
+    createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(directory) } });
   const options = { scope: ['venue', 'staff'], allowedTools: ['stock'] };
   const first = await (await open()).run('red', options);
   const agent = await open();
@@ -158,7 +170,7 @@ test('separate store instances lock the entire turn under the opaque conversatio
         let release;
         locks.set(
           key,
-          new Promise((resolve) => {
+          new Promise(resolve => {
             release = resolve;
           }),
         );
@@ -193,7 +205,14 @@ test('separate store instances lock the entire turn under the opaque conversatio
     b.resumeThread(threadId, { scope }).runStreamed('blue').result,
   ]);
   assert.equal(acquired, 3);
-  assert.deepEqual(JSON.parse([...rows.values()][0]).state.recent, ['initial', first.text, 'red', second.text, 'blue', third.text]);
+  assert.deepEqual(JSON.parse([...rows.values()][0]).state.recent, [
+    'initial',
+    first.text,
+    'red',
+    second.text,
+    'blue',
+    third.text,
+  ]);
 });
 
 test('a lock failure cannot replay tools or discard billed usage', async () => {
@@ -250,8 +269,12 @@ test('each direction requires complete metering across generation and decision c
 test('an explicit conversation store requires ownership before any read or write', async () => {
   let touched = 0;
   const conversations = {
-    async load() { touched++; },
-    async save() { touched++; },
+    async load() {
+      touched++;
+    },
+    async save() {
+      touched++;
+    },
   };
   const agent = createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
   assert.throws(() => agent.startThread(), /scope/);

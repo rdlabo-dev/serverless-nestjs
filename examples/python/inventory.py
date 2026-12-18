@@ -1,7 +1,8 @@
 """Run an offline stock comparison against a local SQLite database."""
+
 import asyncio
-from contextlib import closing
 import sqlite3
+from contextlib import closing
 
 from agent_inside import Agent
 
@@ -11,9 +12,7 @@ class OfflineProvider:
 
     def generate(self, question, *, history, **kwargs):
         if not history:
-            return {"calls": [
-                {"name": "stock", "args": {"sku": sku}} for sku in ("red", "white")
-            ]}
+            return {"calls": [{"name": "stock", "args": {"sku": sku}} for sku in ("red", "white")]}
         red, white = history[-1]["results"]
         return {"text": f"赤は{red}本、白は{white}本です。"}
 
@@ -24,9 +23,7 @@ class OfflineProvider:
 async def compare(db, provider):
     def stock(sku: str) -> int:
         """Count bottles on hand by SKU."""
-        return db.execute(
-            "SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)
-        ).fetchone()[0]
+        return db.execute("SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)).fetchone()[0]
 
     agent = Agent(provider, tools=[stock])
     return await agent.run("赤と白の在庫をそれぞれ教えて")

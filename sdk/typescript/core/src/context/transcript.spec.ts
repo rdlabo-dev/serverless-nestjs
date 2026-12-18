@@ -15,22 +15,22 @@ it('advances only a matching batch and keeps the tail across subsequent steps', 
   expect(session.advance(checkpoint)).toEqual(checkpoint);
   expect(session.advance()).toEqual(checkpoint);
   expect(session.memory.batch).toBeUndefined();
-  expect(session.memory.pending?.map((t) => t.id)).toEqual(['a7', 'a8', 'a9']);
+  expect(session.memory.pending?.map(t => t.id)).toEqual(['a7', 'a8', 'a9']);
 });
 
 it('restores an unconfirmed batch without losing the last accepted checkpoint', () => {
   const checkpoint = { through: 'a0', summary: 'previous' };
   const session = openTranscript(
-    rows.map((row) => (row.id === 'a1' ? { ...row, checkpoint } : row)),
+    rows.map(row => (row.id === 'a1' ? { ...row, checkpoint } : row)),
     { project },
   );
   expect(session.memory.batch?.through).toBe('a6');
   expect(session.advance({ through: 'a9', summary: 'wrong batch' })).toEqual(checkpoint);
-  expect(session.memory.pending?.map((t) => t.text)).toEqual(
+  expect(session.memory.pending?.map(t => t.text)).toEqual(
     rows
       .slice(2)
-      .filter((r) => r.speaker === 'assistant')
-      .map((r) => r.replyTo + '/' + r.id),
+      .filter(r => r.speaker === 'assistant')
+      .map(r => r.replyTo + '/' + r.id),
   );
 });
 
@@ -64,7 +64,7 @@ it('never lets an orphan, mismatched or future checkpoint hide a valid turn', ()
     expect(hasCheckpointBoundary(input)).toBe(false);
     const { memory } = openTranscript(input, { project });
     expect(memory.checkpoint).toBeUndefined();
-    expect(memory.pending?.map((turn) => turn.id)).toEqual(['a0', 'a1']);
+    expect(memory.pending?.map(turn => turn.id)).toEqual(['a0', 'a1']);
   }
 });
 
@@ -95,8 +95,8 @@ it('retains follow-up answers with their question and resumes before a correctio
   const { memory } = openTranscript(input, { project });
   expect(memory.batch?.through).toBe('fix');
   expect(memory.batch?.turns.at(-1)).toBe('q6/fix');
-  expect(memory.pending?.map((t) => t.id)).toEqual(['a7', 'a8', 'a9', 'tail']);
-  expect(resumeMemory(memory, undefined, new Set(['a6', 'a7'])).pending?.map((t) => t.id)).toEqual([
+  expect(memory.pending?.map(t => t.id)).toEqual(['a7', 'a8', 'a9', 'tail']);
+  expect(resumeMemory(memory, undefined, new Set(['a6', 'a7'])).pending?.map(t => t.id)).toEqual([
     'a0',
     'a1',
     'a2',
@@ -110,14 +110,14 @@ it('retains follow-up answers with their question and resumes before a correctio
   ]);
   const checkpoint = { through: 'a6', summary: 'before correction' };
   const restored = openTranscript([...input.slice(0, -1), { ...tail, checkpoint }], { project });
-  expect(restored.memory.pending?.map((t) => t.id)).toEqual(['fix', 'a7', 'a8', 'a9', 'tail']);
+  expect(restored.memory.pending?.map(t => t.id)).toEqual(['fix', 'a7', 'a8', 'a9', 'tail']);
 });
 
 it('ends a batch before a question whose correction would exceed the batch limit', () => {
   const input = [...rows.slice(0, 16), { id: 'fix', speaker: 'assistant' as const }, ...rows.slice(16)];
   const { memory } = openTranscript(input, { project, recentTurns: 2 });
   expect(memory.batch?.through).toBe('a6');
-  expect(memory.pending?.map((t) => t.id)).toEqual(['a7', 'fix', 'a8', 'a9']);
+  expect(memory.pending?.map(t => t.id)).toEqual(['a7', 'fix', 'a8', 'a9']);
 });
 
 it('requires the question behind a delayed reply after the checkpoint before stopping pagination', () => {
@@ -125,10 +125,10 @@ it('requires the question behind a delayed reply after the checkpoint before sto
   const delayed = { id: 'correction', speaker: 'assistant' as const, replyTo: 'q0' };
   const suffix = [rows[2]!, rows[3]!, delayed, rows[4]!, { ...rows[5]!, checkpoint }];
   expect(hasCheckpointBoundary(suffix)).toBe(false);
-  expect(hasCheckpointBoundary([delayed, ...suffix.filter((row) => row !== delayed)])).toBe(true);
+  expect(hasCheckpointBoundary([delayed, ...suffix.filter(row => row !== delayed)])).toBe(true);
   const complete = [...rows.slice(0, 2), ...suffix];
   expect(hasCheckpointBoundary(complete)).toBe(true);
-  expect(openTranscript(complete, { project }).memory.pending?.map((t) => t.id)).toEqual(['correction', 'a2']);
+  expect(openTranscript(complete, { project }).memory.pending?.map(t => t.id)).toEqual(['correction', 'a2']);
 });
 
 it('does not advance past unresolved replies even without a pagination callback', () => {
@@ -143,7 +143,7 @@ it('does not advance past unresolved replies even without a pagination callback'
 
 it('keeps the furthest confirmed boundary when an older reply arrives later', () => {
   const checkpoint = { through: 'a6', summary: 'newer' };
-  const timeline = rows.map((row) =>
+  const timeline = rows.map(row =>
     row.id === 'a8'
       ? { ...row, checkpoint }
       : row.id === 'a9'
@@ -152,7 +152,7 @@ it('keeps the furthest confirmed boundary when an older reply arrives later', ()
   );
   const { memory } = openTranscript(timeline, { project });
   expect(memory.checkpoint).toEqual(checkpoint);
-  expect(memory.pending?.map((row) => row.id)).toEqual(['a7', 'a8', 'a9']);
+  expect(memory.pending?.map(row => row.id)).toEqual(['a7', 'a8', 'a9']);
 });
 
 it('applies transcript thresholds per question and leaves recent questions intact', () => {
@@ -173,8 +173,10 @@ it('applies transcript thresholds per question and leaves recent questions intac
 });
 
 it('orders identical timestamps by reply identity and rejects a larger UTF-8 envelope', () => {
-  const same = rows.map((row) => ({ ...row, createdAt: 100 }));
-  const transcript = openTranscript([...same.slice(2, 4), ...same.slice(0, 2), ...same.slice(4)], { project });
+  const same = rows.map(row => ({ ...row, createdAt: 100 }));
+  const transcript = openTranscript([...same.slice(2, 4), ...same.slice(0, 2), ...same.slice(4)], {
+    project,
+  });
   expect(transcript.memory.batch?.ids).toEqual(['a1', 'a0', 'a2', 'a3', 'a4', 'a5', 'a6']);
   expect(transcript.advance({ through: 'a6', summary: '★'.repeat(30) })).toBeUndefined();
   expect(transcript.memory.pending).toHaveLength(10);

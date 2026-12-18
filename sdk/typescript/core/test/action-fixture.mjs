@@ -9,7 +9,10 @@ export function actionSdk(log, args = { sku: 'red' }, toolName = 'reserve') {
       log.push(prompt);
       const part = first
         ? { type: 'tool-call', toolCallId: 'write', toolName, input: JSON.stringify(args) }
-        : { type: 'text', text: JSON.stringify(prompt).includes('matching this schema') ? '{"ok":true}' : 'Handled.' };
+        : {
+            type: 'text',
+            text: JSON.stringify(prompt).includes('matching this schema') ? '{"ok":true}' : 'Handled.',
+          };
       first = false;
       return {
         content: [part],

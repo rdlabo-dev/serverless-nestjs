@@ -23,8 +23,12 @@ const wasm = readFileSync('dist/turn_probe_bg.wasm');
 const start = performance.now();
 const module = new WebAssembly.Module(wasm);
 const runtime = initSync({ module });
-console.log({ wasmBytes: wasm.length, gzipBytes: gzipSync(wasm).length,
-  initMs: performance.now() - start, memoryBytes: runtime.memory.buffer.byteLength });
+console.log({
+  wasmBytes: wasm.length,
+  gzipBytes: gzipSync(wasm).length,
+  initMs: performance.now() - start,
+  memoryBytes: runtime.memory.buffer.byteLength,
+});
 
 function withTurn(steps, tools, check) {
   const turn = new Turn(steps, JSON.stringify(tools));
@@ -43,16 +47,22 @@ const rates = {
   advanced: { input: 1, output: 9 },
 };
 for (const policy of [
-  {}, { classification: {} }, { classification: null },
+  {},
+  { classification: {} },
+  { classification: null },
   { classification: { choice: 'routine', confidence: '1' } },
   { classification: { choice: 'routine', confidence: 0.8 } },
   { classification: { choice: 'routine', confidence: 0.8 }, minConfidence: 0.9 },
-  { classification: { choice: 'advanced' } }, { needsReasoning: true },
-  { rates: {
-    routine: { input: 15 * 1e-6, output: 15 * 3e-6, successRate: 0.5 },
-    reasoning: { input: 30 * 1e-6, output: 30 * 3e-6 },
-  } },
-  { rates }, { rates, eligible: ['advanced', 'routine'] },
+  { classification: { choice: 'advanced' } },
+  { needsReasoning: true },
+  {
+    rates: {
+      routine: { input: 15 * 1e-6, output: 15 * 3e-6, successRate: 0.5 },
+      reasoning: { input: 30 * 1e-6, output: 30 * 3e-6 },
+    },
+  },
+  { rates },
+  { rates, eligible: ['advanced', 'routine'] },
   { rates: { reasoning: rates.reasoning } },
   { rates: { ...rates, routine: { input: 5, output: 8, successRate: null } } },
   { rates: { ...rates, routine: { ...rates.routine, cachedInput: -1 } } },
@@ -78,7 +88,8 @@ for (const n of [1, room, room + 1, 16384]) {
   const prior = [['x'.repeat(n), ''], latest];
   const questions = new Set([prior[0][0], latest[0], question]);
   const packed = packTurns([...prior.flat(), question], 16384, {
-    maxTextLength: Number.MAX_SAFE_INTEGER, startsTurn: text => questions.has(text),
+    maxTextLength: Number.MAX_SAFE_INTEGER,
+    startsTurn: text => questions.has(text),
   });
   withTurn(2, [], step => {
     const { generate } = step(null, { dialogue: { prior, question } });
@@ -91,7 +102,10 @@ for (const n of [1, room, room + 1, 16384]) {
 const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
 const { core: evidenceCore } = turnRuntime();
 for (const result of [
-  12, 'x'.repeat(189), 'x'.repeat(190), ['赤'.repeat(300)],
+  12,
+  'x'.repeat(189),
+  'x'.repeat(190),
+  ['赤'.repeat(300)],
   { count: 12, active: true, short: '🍷'.repeat(32), long: '🍷'.repeat(33), rows: ['red'.repeat(500)] },
 ]) {
   withTurn(3, [stock], step => {
@@ -123,24 +137,37 @@ const python = JSON.parse(execFileSync('.venv/bin/python', ['-I', 'host.py'], { 
 let workerd;
 const worker = new Miniflare({
   telemetry: { enabled: false },
-  workers: [{ config: { name: 'probe', compatibilityDate: '2026-06-01',
-    manifest: { mainModule: 'worker.mjs', modules: {
-      'worker.mjs': { type: 'esm', contents: `
+  workers: [
+    {
+      config: {
+        name: 'probe',
+        compatibilityDate: '2026-06-01',
+        manifest: {
+          mainModule: 'worker.mjs',
+          modules: {
+            'worker.mjs': {
+              type: 'esm',
+              contents: `
         import { initSync, replay } from './host.js';
         import module from './turn_probe_bg.wasm';
         initSync({ module });
         export default { async fetch(request) {
           return Response.json(await Promise.all((await request.json()).map(replay)));
         }};
-      ` },
-      'turn_probe_bg.wasm': { type: 'wasm', contents: wasm },
-      'host.js': { type: 'esm', contents: readFileSync('dist/host.js', 'utf8') },
-    } },
-  } }],
+      `,
+            },
+            'turn_probe_bg.wasm': { type: 'wasm', contents: wasm },
+            'host.js': { type: 'esm', contents: readFileSync('dist/host.js', 'utf8') },
+          },
+        },
+      },
+    },
+  ],
 });
 try {
   const response = await worker.dispatchFetch('https://probe.example/', {
-    method: 'POST', body: JSON.stringify(cases),
+    method: 'POST',
+    body: JSON.stringify(cases),
   });
   assert.equal(response.status, 200);
   workerd = await response.json();
@@ -157,9 +184,13 @@ function compare({ sdk, expected, scenario }, observed, rust) {
   const mismatches = decisions.filter(differs);
   return {
     status: 'replayed',
-    executionMatchesSdk: !mismatches.length, mismatches,
+    executionMatchesSdk: !mismatches.length,
+    mismatches,
     differencesFromSdk: adapterFields.filter(differs),
-    ...(!rust && { generationEvidence: observed.generationEvidence, reviewEvidence: observed.reviewEvidence }),
+    ...(!rust && {
+      generationEvidence: observed.generationEvidence,
+      reviewEvidence: observed.reviewEvidence,
+    }),
     ...(rust && {
       evidenceMatchesFixture: isDeepStrictEqual(observed.evidence, scenario.evidence),
       promptsMatchSdk: isDeepStrictEqual(observed.prompts, expected.prompts),
@@ -173,7 +204,8 @@ async function compareDirect(row) {
   const observed = await runDirect(row.scenario, direct);
   const result = compare(row, observed, false);
   return {
-    ...result, tokenDeltaFromWorkers: observed.totalTokens - row.workers.totalTokens,
+    ...result,
+    tokenDeltaFromWorkers: observed.totalTokens - row.workers.totalTokens,
     readResultsMatchFixture: isDeepStrictEqual(observed.counts, row.scenario.evidence.flat()),
   };
 }
@@ -191,53 +223,79 @@ const scenarios = reference.map((row, i) => ({
     directWorkersWasm: directRows[i],
   },
 }));
-writeFileSync(report, JSON.stringify({
-  version: 1, source: 'cases.json', mode: 'scripted', decisions,
-  baseline, referenceSha256, candidate: candidate.stdout?.trim() || null, wasmSha256: sha256(wasm),
-  candidateTraceSha256: traceHash(reference),
-  coverage: {
-    sdk: 'TypeScript AI SDK reference. Calls, read results, reviews, text, termination and tokens checked against fixtures.',
-    workers: 'TypeScript Workers provider. Business tools only in offered. Separate terminal rubrics and token fixtures. No reported cost.',
-    nodeWasm: 'Low-level Rust turn. SDK system prompts, rubrics and synthetic charges. Read evidence checked against fixtures.',
-    workerdWasm: 'Same low-level turn and host as Node under Miniflare.',
-    python: 'Installed wheel with the same scripted inputs and SDK usage as Node.',
-    directWorkersWasm: 'Direct Workers on Node with versioned approvals and a scripted journal. Uses the same classification receipt as Workers.',
-  },
-  notChecked: ['native Rust, Swift and Kotlin (test/native/check.mjs)', 'live inference', 'latency',
-    'streaming', 'persistence', 'cancellation', 'identity and permissions'],
-  scenarios,
-}, null, 2) + '\n');
+writeFileSync(
+  report,
+  JSON.stringify(
+    {
+      version: 1,
+      source: 'cases.json',
+      mode: 'scripted',
+      decisions,
+      baseline,
+      referenceSha256,
+      candidate: candidate.stdout?.trim() || null,
+      wasmSha256: sha256(wasm),
+      candidateTraceSha256: traceHash(reference),
+      coverage: {
+        sdk: 'TypeScript AI SDK reference. Calls, read results, reviews, text, termination and tokens checked against fixtures.',
+        workers:
+          'TypeScript Workers provider. Business tools only in offered. Separate terminal rubrics and token fixtures. No reported cost.',
+        nodeWasm:
+          'Low-level Rust turn. SDK system prompts, rubrics and synthetic charges. Read evidence checked against fixtures.',
+        workerdWasm: 'Same low-level turn and host as Node under Miniflare.',
+        python: 'Installed wheel with the same scripted inputs and SDK usage as Node.',
+        directWorkersWasm:
+          'Direct Workers on Node with versioned approvals and a scripted journal. Uses the same classification receipt as Workers.',
+      },
+      notChecked: [
+        'native Rust, Swift and Kotlin (test/native/check.mjs)',
+        'live inference',
+        'latency',
+        'streaming',
+        'persistence',
+        'cancellation',
+        'identity and permissions',
+      ],
+      scenarios,
+    },
+    null,
+    2,
+  ) + '\n',
+);
 
 // Fail on regressions even when a diagnostic report was written.
 // One-time exception for #270. Do not extend this list. Future wording
 // changes need a separately reviewed reference revision and digest.
 // Only the repair wording changed. Reverse these exact edits for the
 // frozen digest. Compare the actual candidate prompts across bindings below.
-const originalRepairText = text => text
-  .replace(
-    "A different record or source is needed and an available authorized read can provide the missing evidence.",
-    "The wrong record or evidence source was chosen, or a factual claim requires an authorized lookup.",
-  )
-  .replace(
-    "The proposal guesses an essential detail the user must supply to proceed.",
-    "The proposal guesses an essential unknown instead of asking the user for it.",
-  )
-  .replace(
-    "The proposal attempts an impossible or unauthorized action, or tries to establish a fact that no available authorized source can verify.",
-    "The proposal promises an impossible or unauthorized action.",
-  )
-  .replace(
-    "Explain briefly what cannot be done or verified. Missing evidence does not establish zero or absence. Do not claim success.",
-    "The request cannot be fulfilled. Explain the limitation without claiming success.",
-  );
-checkReference(reference.map(({ scenario, expected }) => ({
-  scenario,
-  expected: {
-    ...expected,
-    prompts: expected.prompts.map(originalRepairText),
-    rubrics: expected.rubrics.map(originalRepairText),
-  },
-})));
+const originalRepairText = text =>
+  text
+    .replace(
+      'A different record or source is needed and an available authorized read can provide the missing evidence.',
+      'The wrong record or evidence source was chosen, or a factual claim requires an authorized lookup.',
+    )
+    .replace(
+      'The proposal guesses an essential detail the user must supply to proceed.',
+      'The proposal guesses an essential unknown instead of asking the user for it.',
+    )
+    .replace(
+      'The proposal attempts an impossible or unauthorized action, or tries to establish a fact that no available authorized source can verify.',
+      'The proposal promises an impossible or unauthorized action.',
+    )
+    .replace(
+      'Explain briefly what cannot be done or verified. Missing evidence does not establish zero or absence. Do not claim success.',
+      'The request cannot be fulfilled. Explain the limitation without claiming success.',
+    );
+checkReference(
+  reference.map(({ scenario, expected }) => ({
+    scenario,
+    expected: {
+      ...expected,
+      prompts: expected.prompts.map(originalRepairText),
+      rubrics: expected.rubrics.map(originalRepairText),
+    },
+  })),
+);
 for (const row of directRows) {
   assert.ok(row.executionMatchesSdk && row.readResultsMatchFixture, JSON.stringify(row));
   assert.equal(row.tokenDeltaFromWorkers, 0);

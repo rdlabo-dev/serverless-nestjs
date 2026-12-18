@@ -23,8 +23,8 @@ function accepts(rule: MediaRule) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Array.isArray(mediaTypes))
     throw new TypeError('Invalid media support');
   const types = new Set(mediaTypes);
-  return ({ bytes, parts }: MediaInput) => bytes <= maxBytes &&
-    parts.every(part => part.type === 'text' || types.has(part.mediaType));
+  return ({ bytes, parts }: MediaInput) =>
+    bytes <= maxBytes && parts.every(part => part.type === 'text' || types.has(part.mediaType));
 }
 
 export function mediaRouter(models: Record<Tier, LanguageModel>, support?: MediaSupport, reviewer?: MediaReviewer) {
@@ -55,8 +55,7 @@ export function mediaRouter(models: Record<Tier, LanguageModel>, support?: Media
 function base64(data: Uint8Array) {
   const chunk = 3 * 8192;
   const encoded: string[] = [];
-  for (let i = 0; i < data.length; i += chunk)
-    encoded.push(btoa(String.fromCharCode(...data.subarray(i, i + chunk))));
+  for (let i = 0; i < data.length; i += chunk) encoded.push(btoa(String.fromCharCode(...data.subarray(i, i + chunk))));
   return encoded.join('');
 }
 
@@ -73,5 +72,5 @@ export function attach(messages: ModelMessage[], current: ModelMessage | undefin
   if (current?.role !== 'user' || !messages.includes(current)) throw new InvalidAdmission('Missing attachment target');
   const content = mediaContent(media.parts);
   const user: UserModelMessage = { role: 'user', content };
-  return messages.map(message => message === current ? user : message);
+  return messages.map(message => (message === current ? user : message));
 }

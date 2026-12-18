@@ -1,17 +1,22 @@
 """Local Python host for the shared Rust turn core."""
+
 import asyncio
-from copy import deepcopy
-from dataclasses import dataclass, field
 import hashlib
 import inspect
 import json
 import math
 import uuid
+from copy import deepcopy
+from dataclasses import dataclass, field
 from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
-from ._thread import Thread, approval_id as _approval_id, budget_scope as _budget_scope
-from ._turn import Turn, accepts_arguments as _accepts, visible_tools as _visible_tools
+from ._thread import Thread
+from ._thread import approval_id as _approval_id
+from ._thread import budget_scope as _budget_scope
+from ._turn import Turn
+from ._turn import accepts_arguments as _accepts
+from ._turn import visible_tools as _visible_tools
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
 
@@ -74,8 +79,13 @@ def _unpack(result):
         metadata.update(tokens=result.tokens, charge=result.charge if result.charge is not None else {})
         result = result.value
     if isinstance(result, ProviderFailure):
-        metadata["failure"] = {"reason": result.reason, "retryAfterMs": result.retry_after_ms,
-                               "replaySafe": result.replay_safe, "status": result.status, "code": result.code}
+        metadata["failure"] = {
+            "reason": result.reason,
+            "retryAfterMs": result.retry_after_ms,
+            "replaySafe": result.replay_safe,
+            "status": result.status,
+            "code": result.code,
+        }
         return None, metadata
     return result, metadata
 
@@ -103,17 +113,19 @@ def _schema(hint, parents=(), result=None):
         return {"anyOf": [_schema(inner, parents, result), {"type": "null"}]}
     if is_typeddict(hint) and hint not in parents:
         fields, required = {}, []
-        for name, field in get_type_hints(hint, include_extras=True).items():
-            marker = get_origin(field)
+        for name, field_type in get_type_hints(hint, include_extras=True).items():
+            marker = get_origin(field_type)
             if marker is Required or (marker is not NotRequired and name in hint.__required_keys__):
                 required.append(name)
             if marker in (Required, NotRequired):
-                field, = get_args(field)
-            fields[name] = _schema(field, (*parents, hint), result and f"{result}.{name}")
+                (field_type,) = get_args(field_type)
+            fields[name] = _schema(field_type, (*parents, hint), result and f"{result}.{name}")
         return _object(fields, required)
     if result:
-        raise TypeError(f"Unsupported read result {result}: {hint!r}. Use a TypedDict for public fields "
-                        "or dict[str, T] for a collection of public values with a supported type.")
+        raise TypeError(
+            f"Unsupported read result {result}: {hint!r}. Use a TypedDict for public fields "
+            "or dict[str, T] for a collection of public values with a supported type."
+        )
     raise TypeError(f"Unsupported tool parameter: {hint!r}")
 
 
@@ -145,7 +157,9 @@ def _describe(fn, kind, versioned=False):
             if "cursor" in fields:
                 raise TypeError("Use either a native cursor or automatic pagination")
             fields["cursor"] = _schema(str | None)
-            spec["description"] += " Pass nextCursor unchanged with identical filters until null. Discard older pages on restart."
+            spec["description"] += (
+                " Pass nextCursor unchanged with identical filters until null. Discard older pages on restart."
+            )
     if kind == "read" and "return" in hints:
         spec["outputSchema"] = _schema(hints["return"], result=fn.__name__)
     return spec
@@ -158,11 +172,13 @@ def _context_args(fn, context):
 
 def read(*, to_model_output=None, paginate=False):
     """Project a private return value before validation, paging and disclosure."""
+
     def decorate(fn):
         if type(paginate) is not bool or (to_model_output is not None and not callable(to_model_output)):
             raise TypeError("Invalid read policy")
         fn.__agent_read__ = (to_model_output, paginate)
         return fn
+
     return decorate
 
 
@@ -191,22 +207,29 @@ def _page(value, cursor):
         chunk.append(char)
     text = "".join(chunk)
     end = (start + len(text.encode("utf-16-le"))) // 2
-    return {"text": text, "nextCursor": f"{version}:{end}" if end < length else None,
-            "restarted": bool(cursor) and not start}
+    return {
+        "text": text,
+        "nextCursor": f"{version}:{end}" if end < length else None,
+        "restarted": bool(cursor) and not start,
+    }
 
 
 def action(*, preview=None, preview_enabled=False, to_model_output=None):
     """Share a private approval preview. Explicitly permit a public preview read."""
+
     def decorate(fn):
         if preview is None and preview_enabled is not False:
             raise TypeError("Exposing a preview requires a preview function")
-        if (preview is not None and not callable(preview)) or not (callable(preview_enabled) or type(preview_enabled) is bool):
+        if (preview is not None and not callable(preview)) or not (
+            callable(preview_enabled) or type(preview_enabled) is bool
+        ):
             raise TypeError("Invalid preview policy")
         if to_model_output is not None and not callable(to_model_output):
             raise TypeError("Invalid projection")
         fn.__agent_projection__ = to_model_output
         fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
         return fn
+
     return decorate
 
 
@@ -262,8 +285,12 @@ def _visible(history, plan):
         group = row["results"]
         indices = [i for i in range(len(group)) if str(offset + i) in plan]
         if indices:
-            rows.append({"proposal": {"calls": [proposal["proposal"]["calls"][i] for i in indices]},
-                         "verdicts": [proposal["verdicts"][i] for i in indices]})
+            rows.append(
+                {
+                    "proposal": {"calls": [proposal["proposal"]["calls"][i] for i in indices]},
+                    "verdicts": [proposal["verdicts"][i] for i in indices],
+                }
+            )
             values = []
             for i in indices:
                 replacement = plan[str(offset + i)]
@@ -278,8 +305,19 @@ class Agent:
 
     from ._http import handle
 
-    def __init__(self, model, *, reviewer=None, tools=(), actions=(), proposals=(), approve=None,
-                 contract_version=None, enabled=None, storage=None):
+    def __init__(
+        self,
+        model,
+        *,
+        reviewer=None,
+        tools=(),
+        actions=(),
+        proposals=(),
+        approve=None,
+        contract_version=None,
+        enabled=None,
+        storage=None,
+    ):
         if contract_version is not None and (not isinstance(contract_version, str) or not contract_version.strip()):
             raise ValueError("Expected a nonempty contract version")
         self._versioned = contract_version is not None
@@ -311,8 +349,7 @@ class Agent:
                     handler, visible = preview
                     # The action owns the input schema. The preview only needs
                     # to accept those same arguments, including explicit defaults.
-                    inspect.signature(handler).bind(**tool["parameters"]["properties"],
-                                                   **_context_args(handler, None))
+                    inspect.signature(handler).bind(**tool["parameters"]["properties"], **_context_args(handler, None))
                     self._previews[name] = handler
                     if visible is not False:
                         key = "preview_" + name
@@ -320,8 +357,11 @@ class Agent:
                             raise ValueError(f"Duplicate tool: {key}")
                         self._preview_reads[key] = visible
                         self._handlers[key] = handler
-                        self._tools[key] = {"kind": "read", "parameters": tool["parameters"],
-                                            "description": f"Preview without applying changes. {tool['description']}"}
+                        self._tools[key] = {
+                            "kind": "read",
+                            "parameters": tool["parameters"],
+                            "description": f"Preview without applying changes. {tool['description']}",
+                        }
                         catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
                 self._tools[name] = tool
                 self._handlers[name] = fn
@@ -334,8 +374,12 @@ class Agent:
 
     async def cancel_pending(self, record, *, journal, operation, context=None):
         """The host must atomically replace this exact pending record or return False."""
-        if (not self._versioned or not operation or record.get("operation") != operation
-                or record.get("state") != "pending"):
+        if (
+            not self._versioned
+            or not operation
+            or record.get("operation") != operation
+            or record.get("state") != "pending"
+        ):
             return False
         name = record["call"]["name"]
         entry = self._catalog.get(name)
@@ -413,7 +457,7 @@ class Agent:
             if isinstance(receipt, dict) and receipt.get("status") == "completed" and "text" in receipt:
                 return {**receipt, "text": await self._public_receipt(name, receipt["text"], context)}
             return receipt
-        call, = request["execute"]
+        (call,) = request["execute"]
         name = call["name"]
         await self._require(name, context)
         fn = self._handlers[name]
@@ -442,16 +486,36 @@ class Agent:
             while (event := await queue.get()) is not None and event["type"] != "run.completed":
                 yield event
             result = await task
-            yield {**(event or {"type": "run.completed", "sequence": 1}),
-                   "run_id": result.run_id, "status": result.status, "result": result}
+            yield {
+                **(event or {"type": "run.completed", "sequence": 1}),
+                "run_id": result.run_id,
+                "status": result.status,
+                "result": result,
+            }
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             if not task.cancelled():
                 task.result()  # Surface settlement failures on early close.
 
-    async def run(self, question: str, *, context=None, output=None, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
-                  max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result:
+    async def run(
+        self,
+        question: str,
+        *,
+        context=None,
+        output=None,
+        max_steps=5,
+        routing=None,
+        max_tokens=None,
+        journal=None,
+        prior=(),
+        max_parallel_reads=None,
+        steering=None,
+        operation=None,
+        budget=None,
+        on_event=None,
+        run_id=None,
+    ) -> Result:
         run_id = str(uuid.uuid4()) if run_id is None else run_id
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("Expected a run ID")
@@ -459,9 +523,12 @@ class Agent:
         if any(value is not None and type(value) is not int for value in limits.values()):
             raise ValueError("invalid_limit")
         schema = _schema(output, result="answer") if output is not None else None
-        catalog = [entry for entry in self._catalog.values()
-                   if ("contractVersion" not in entry or (journal is not None and operation is not None))
-                   and await self._allowed(entry["name"], context)]
+        catalog = [
+            entry
+            for entry in self._catalog.values()
+            if ("contractVersion" not in entry or (journal is not None and operation is not None))
+            and await self._allowed(entry["name"], context)
+        ]
         turn = Turn.configured(_wire(limits), _wire(catalog))
         trace = []
         turn.watch()
@@ -496,6 +563,7 @@ class Agent:
         async def update(**data):
             def change(account):
                 return json.loads(turn.budget(json.dumps(dict(account=account, id=key, **data), allow_nan=False)))
+
             return await _invoke(budget.update, change)
 
         if budget is not None and saved is None:
@@ -505,8 +573,24 @@ class Agent:
                 return Result(None, "budget_exceeded", Usage(0, 0, 0, 0), run_id=run_id, error_code="budget_exceeded")
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
-            return await self._drive(turn, publish, trace, question, routing, journal, saved, prior,
-                                     grant, active, operation, steering, run_id, budget_scope, context, schema)
+            return await self._drive(
+                turn,
+                publish,
+                trace,
+                question,
+                routing,
+                journal,
+                saved,
+                prior,
+                grant,
+                active,
+                operation,
+                steering,
+                run_id,
+                budget_scope,
+                context,
+                schema,
+            )
         except BaseException as error:
             await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
             raise
@@ -524,8 +608,25 @@ class Agent:
                 if cancelled is not None:
                     raise cancelled
 
-    async def _drive(self, turn, publish, trace, question, routing, journal, saved, prior,
-                     grant, active, operation, steering, run_id, budget_scope, context, schema):
+    async def _drive(
+        self,
+        turn,
+        publish,
+        trace,
+        question,
+        routing,
+        journal,
+        saved,
+        prior,
+        grant,
+        active,
+        operation,
+        steering,
+        run_id,
+        budget_scope,
+        context,
+        schema,
+    ):
         history = []
         request = {}
 
@@ -541,14 +642,29 @@ class Agent:
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
             summary = request["usage"]
-            usage = Usage(summary["inputTokens"], summary["outputTokens"], summary["totalTokens"], summary["cost"],
-                          tuple(json.loads(turn.attempts())))
-            return Result(request.get("complete"), reason, usage, run_id=run_id,
-                          output=answer if reason == "completed" and request["complete"] == accepted_text else None,
-                          trace=tuple(trace), proposal=request.get("proposal"),
-                          approval_id=(_approval_id(request["pending"])
-                                       if reason == "confirmation_required" and "pending" in request else None),
-                          error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
+            usage = Usage(
+                summary["inputTokens"],
+                summary["outputTokens"],
+                summary["totalTokens"],
+                summary["cost"],
+                tuple(json.loads(turn.attempts())),
+            )
+            return Result(
+                request.get("complete"),
+                reason,
+                usage,
+                run_id=run_id,
+                output=answer if reason == "completed" and request["complete"] == accepted_text else None,
+                trace=tuple(trace),
+                proposal=request.get("proposal"),
+                approval_id=(
+                    _approval_id(request["pending"])
+                    if reason == "confirmation_required" and "pending" in request
+                    else None
+                ),
+                error_code=code,
+                retry_after_ms=failure.get("retryAfterMs") if failure else None,
+            )
 
         answer = accepted_text = None
         offered = {}
@@ -603,8 +719,11 @@ class Agent:
                 if schema:
                     system += "\nReturn the final answer as JSON matching this schema: " + _wire(schema)
                 response, usage = await infer(
-                    self._model.generate, tools=deepcopy(offered), system=system,
-                    history=_visible(history, view["generation"]), tier=data["tier"],
+                    self._model.generate,
+                    tools=deepcopy(offered),
+                    system=system,
+                    history=_visible(history, view["generation"]),
+                    tier=data["tier"],
                 )
                 if "failure" in usage:
                     continue
@@ -612,8 +731,7 @@ class Agent:
                     raise ValueError("Expected a proposal")
                 for call in response.get("calls", []):
                     args = call.get("args") if type(call) is dict else None
-                    if (type(args) is not dict or type(call.get("name")) is not str
-                            or not _portable(args)):
+                    if type(args) is not dict or type(call.get("name")) is not str or not _portable(args):
                         raise ValueError("Expected a named call with portable arguments")
                 response = deepcopy(response)
                 # Materialize Python signature defaults before Rust compares calls.
@@ -637,12 +755,16 @@ class Agent:
                 proposal = request["review"]
                 accepted_text = proposal.get("text") if schema else None
                 response, usage = await infer(
-                    self._reviewer.review, deepcopy(request["review"]), rubric=json.loads(request["rubric"]),
-                    tools=deepcopy(offered), history=_visible(history, view["review"]),
+                    self._reviewer.review,
+                    deepcopy(request["review"]),
+                    rubric=json.loads(request["rubric"]),
+                    tools=deepcopy(offered),
+                    history=_visible(history, view["review"]),
                 )
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
             elif "execute" in request and self._tools[request["execute"][0]["name"]]["kind"] == "read":
+
                 async def execute(call):
                     return deepcopy(await self._read(call["name"], call["args"], context))
 

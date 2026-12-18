@@ -10,7 +10,7 @@ it('bounds the classifier dialogue to six prior messages and 512 code units each
   }));
   const { options, hasPriorContext } = turnQuestions(undefined, undefined, undefined, messages);
   expect(hasPriorContext).toBe(true);
-  expect(read(options.context)?.map((message) => message.content)).toEqual([
+  expect(read(options.context)?.map(message => message.content)).toEqual([
     'message 3',
     'message 4',
     'message 5',

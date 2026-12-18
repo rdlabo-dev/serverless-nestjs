@@ -113,7 +113,7 @@ export function planGroupedCompaction(
 ): Memory {
   const threshold = transcriptThresholds(compaction);
   if (!Number.isSafeInteger(recentTurns) || recentTurns < 0) throw new RangeError('Invalid retained turn count');
-  const start = checkpoint ? turns.findIndex((t) => t.id === checkpoint.through) + 1 : 0;
+  const start = checkpoint ? turns.findIndex(t => t.id === checkpoint.through) + 1 : 0;
   if (checkpoint && !start) return { pending: turns.slice(Math.max(0, turns.length - recentTurns)), incomplete: true };
   if (!canCompact) return { checkpoint, pending: turns.slice(start), incomplete: true };
   let end = Math.max(0, turns.length - recentTurns);
@@ -141,8 +141,8 @@ export function planGroupedCompaction(
     checkpoint,
     batch: {
       through: older[length - 1]!.id,
-      turns: older.slice(0, length).map((t) => t.text),
-      ids: older.slice(0, length).map((t) => t.id),
+      turns: older.slice(0, length).map(t => t.text),
+      ids: older.slice(0, length).map(t => t.id),
     },
     pending: turns.slice(start + length),
   };
@@ -190,8 +190,14 @@ export function measureHandoff(
     try {
       const beforeTokens = count(before, model),
         afterTokens = count(after, model);
-      if ([beforeTokens, afterTokens].every((n) => Number.isSafeInteger(n) && n > 0))
-        return { beforeBytes, afterBytes, beforeTokens, afterTokens, accepted: shrinks && afterTokens < beforeTokens };
+      if ([beforeTokens, afterTokens].every(n => Number.isSafeInteger(n) && n > 0))
+        return {
+          beforeBytes,
+          afterBytes,
+          beforeTokens,
+          afterTokens,
+          accepted: shrinks && afterTokens < beforeTokens,
+        };
     } catch {
       /* A local tokenizer is optional. Fall back to the byte guard. */
     }
@@ -240,7 +246,7 @@ export function resumeMemory(
     batch && checkpoint?.through !== batch.through ? batch.turns.map((text, i) => ({ text, id: batch.ids?.[i] })) : [];
   return {
     checkpoint,
-    pending: [...rejected, ...(memory?.pending ?? [])].filter((row) => !row.id || !visible?.has(row.id)),
+    pending: [...rejected, ...(memory?.pending ?? [])].filter(row => !row.id || !visible?.has(row.id)),
     incomplete: memory?.incomplete,
   };
 }
@@ -285,7 +291,7 @@ export function background({ checkpoint, pending, incomplete }: Memory) {
     content: JSON.stringify({
       historicalSummary: checkpoint?.summary,
       historicalUserStatements: checkpoint?.constraints,
-      pendingTurns: pending?.length ? pending.map((turn) => turn.text) : undefined,
+      pendingTurns: pending?.length ? pending.map(turn => turn.text) : undefined,
       missingHistory: incomplete
         ? 'Some earlier turns are unavailable. Ask for clarification if they are needed.'
         : undefined,

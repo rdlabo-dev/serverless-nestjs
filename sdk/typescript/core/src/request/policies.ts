@@ -61,7 +61,12 @@ export function prepareReads<
     const guarded = boundGuard?.schema ?? schema;
 
     const policyFields = {
-      name, instructions, topic, lookup, presentation, read,
+      name,
+      instructions,
+      topic,
+      lookup,
+      presentation,
+      read,
       enabled: (context: C) => readTool.enabled(context) && (enabled === undefined || enabled(context)),
     };
     const run = async (input: object, request: ToolContext<C>) => {
@@ -95,7 +100,11 @@ export function prepareReads<
           ...operation,
           ...policyFields,
           async execute(call, ctx, step) {
-            const result = await operation.execute(call, { context: ctx, toolCallId: call.id || crypto.randomUUID(), ...step });
+            const result = await operation.execute(call, {
+              context: ctx,
+              toolCallId: call.id || crypto.randomUUID(),
+              ...step,
+            });
             return typeof result === 'string' ? reply(result) : result;
           },
         };
@@ -103,12 +112,8 @@ export function prepareReads<
     };
   });
 
-  return async (
-    context: C,
-    permissions?: readonly string[],
-    calendar?: CalendarOptions,
-  ): Promise<BoundRead<R>[]> => {
-    const reads = definitions.filter((d) => d.permits(permissions)).map((d) => d.bind(calendar));
+  return async (context: C, permissions?: readonly string[], calendar?: CalendarOptions): Promise<BoundRead<R>[]> => {
+    const reads = definitions.filter(d => d.permits(permissions)).map(d => d.bind(calendar));
     return bindReads(reads, {
       context,
       onError:

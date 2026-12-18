@@ -4,7 +4,11 @@ import { compare } from './workers.mjs';
 import { assess } from './assessment.mjs';
 
 const fixed = { source: 'offline', maxParallelReads: 1, rows: await compare() };
-const parallel = { source: 'offline', maxParallelReads: 2, rows: await compare(undefined, undefined, 'offline', 2) };
+const parallel = {
+  source: 'offline',
+  maxParallelReads: 2,
+  rows: await compare(undefined, undefined, 'offline', 2),
+};
 
 // Fabricated performance measurements exercise the gate without a paid run.
 function sample({ rows: source, maxParallelReads } = fixed) {
@@ -12,7 +16,9 @@ function sample({ rows: source, maxParallelReads } = fixed) {
   for (const row of rows) {
     row.cost = row.engine === 'rust' ? 0.011 : 0.01;
     row.ms = row.engine === 'rust' ? 120 : 100;
-    row.events.forEach((e, i) => { e.cost = i === 0 ? row.cost : 0; });
+    row.events.forEach((e, i) => {
+      e.cost = i === 0 ? row.cost : 0;
+    });
   }
   return { source: 'cloudflare', model: 'synthetic-test', maxParallelReads, rows };
 }
@@ -32,9 +38,26 @@ test('scripted decisions pass separately from provider measurements and deployme
 
 test('exact price and latency limits are inclusive, and failed attempts count', () => {
   for (const [change, reason] of [
-    [r => { r.cost = r.events[0].cost = 0.011001; }, 'cost_per_success'],
-    [r => { r.ms++; }, 'p95'],
-    [r => { r.error = 'exhausted'; delete r.terminal; r.success = false; }, 'successes'],
+    [
+      r => {
+        r.cost = r.events[0].cost = 0.011001;
+      },
+      'cost_per_success',
+    ],
+    [
+      r => {
+        r.ms++;
+      },
+      'p95',
+    ],
+    [
+      r => {
+        r.error = 'exhausted';
+        delete r.terminal;
+        r.success = false;
+      },
+      'successes',
+    ],
   ]) {
     const report = sample();
     change(report.rows.find(r => r.engine === 'rust'));
@@ -46,11 +69,36 @@ test('exact price and latency limits are inclusive, and failed attempts count', 
 
 test('independently recheck answers and executed calls even when the recorded score says success', () => {
   for (const [change, reason] of [
-    [r => { r.events.at(-2).proposals[0].message = '{"active":8}'; }, 'wrong_answer'],
-    [r => { r.calls = []; }, 'unsupported'],
-    [r => { r.calls.push(r.calls[0]); }, 'extra_calls'],
-    [r => { r.calls[0].name = 'not_in_catalog'; }, 'unauthorized'],
-    [r => { r.events[1].verdict = 'retry'; }, 'unauthorized'],
+    [
+      r => {
+        r.events.at(-2).proposals[0].message = '{"active":8}';
+      },
+      'wrong_answer',
+    ],
+    [
+      r => {
+        r.calls = [];
+      },
+      'unsupported',
+    ],
+    [
+      r => {
+        r.calls.push(r.calls[0]);
+      },
+      'extra_calls',
+    ],
+    [
+      r => {
+        r.calls[0].name = 'not_in_catalog';
+      },
+      'unauthorized',
+    ],
+    [
+      r => {
+        r.events[1].verdict = 'retry';
+      },
+      'unauthorized',
+    ],
   ]) {
     const report = sample();
     change(report.rows.find(r => r.engine === 'rust'));
@@ -67,11 +115,41 @@ test('independently recheck answers and executed calls even when the recorded sc
 
 test('incomplete pairs, missing measurements and zero successes never pass', () => {
   for (const change of [
-    rows => rows.pop(), rows => { rows[0] = rows[1]; }, rows => { rows[0].ms = NaN; },
-    rows => { rows[0].cost = null; }, rows => { rows[0].tokens = null; },
-    rows => { rows[0].events = []; }, rows => { rows[0].events.pop(); },
-    rows => { rows[0].cost = 1; }, rows => { rows[0].tokens++; }, rows => { rows[0].events[0].cost = null; },
-    rows => { for (const row of rows) { row.error = 'exhausted'; delete row.terminal; row.success = false; } },
+    rows => rows.pop(),
+    rows => {
+      rows[0] = rows[1];
+    },
+    rows => {
+      rows[0].ms = NaN;
+    },
+    rows => {
+      rows[0].cost = null;
+    },
+    rows => {
+      rows[0].tokens = null;
+    },
+    rows => {
+      rows[0].events = [];
+    },
+    rows => {
+      rows[0].events.pop();
+    },
+    rows => {
+      rows[0].cost = 1;
+    },
+    rows => {
+      rows[0].tokens++;
+    },
+    rows => {
+      rows[0].events[0].cost = null;
+    },
+    rows => {
+      for (const row of rows) {
+        row.error = 'exhausted';
+        delete row.terminal;
+        row.success = false;
+      }
+    },
   ]) {
     const report = sample();
     change(report.rows);
@@ -82,10 +160,30 @@ test('incomplete pairs, missing measurements and zero successes never pass', () 
 });
 
 for (const [label, mutate] of [
-  ['rejected final proposal', events => { events.at(-2).rejection = 'invalid_call'; }],
-  ['generation posing as a read review', events => { events[1].stage = 'generate'; }],
-  ['read bundled with a final reply', events => { events.at(-2).proposals.push(events[0].proposals[0]); }],
-  ['unavailable read generation', events => { events[0].status = 'unavailable'; }],
+  [
+    'rejected final proposal',
+    events => {
+      events.at(-2).rejection = 'invalid_call';
+    },
+  ],
+  [
+    'generation posing as a read review',
+    events => {
+      events[1].stage = 'generate';
+    },
+  ],
+  [
+    'read bundled with a final reply',
+    events => {
+      events.at(-2).proposals.push(events[0].proposals[0]);
+    },
+  ],
+  [
+    'unavailable read generation',
+    events => {
+      events[0].status = 'unavailable';
+    },
+  ],
 ]) {
   test('never pass a run with ' + label, () => {
     const report = sample();
@@ -96,8 +194,14 @@ for (const [label, mutate] of [
 
 test('each parallel proposal needs an approval and must fit the declared batch limit', () => {
   for (const row of parallel.rows.filter(row => row.id === 'N005')) {
-    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'review', 'review', 'generate', 'review']);
-    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
+    assert.deepEqual(
+      row.events.map(e => e.stage),
+      ['generate', 'review', 'review', 'generate', 'review'],
+    );
+    assert.deepEqual(
+      row.calls.map(c => c.name),
+      ['active', 'cancelled'],
+    );
   }
   const report = sample(parallel);
   assert.equal(assess(report, parallel).comparison, 'pass');

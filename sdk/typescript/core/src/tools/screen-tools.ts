@@ -13,7 +13,12 @@ export const ScreenTool = Object.freeze({
 } as const);
 
 export function screenTools(
-  controls: readonly { id: number; kind: 'input' | 'open' | 'press' | 'manual'; label?: string; filled?: boolean }[],
+  controls: readonly {
+    id: number;
+    kind: 'input' | 'open' | 'press' | 'manual';
+    label?: string;
+    filled?: boolean;
+  }[],
   options: {
     /** Character cap on reply messages. @default 1200 */
     maxLength?: number;
@@ -31,21 +36,21 @@ export function screenTools(
   const format = (value: Step) => (options.format ? options.format(value) : value);
   const replies = replyTools({
     ...options,
-    format: (reply) => format(step.parse({ fields: [], action: null, ...reply })),
+    format: reply => format(step.parse({ fields: [], action: null, ...reply })),
   });
-  const actions = controls.filter((c) => ['open', 'press', 'manual'].includes(c.kind)).map((c) => c.id);
-  const inputs = controls.filter((c) => c.kind === 'input').map((c) => c.id);
+  const actions = controls.filter(c => ['open', 'press', 'manual'].includes(c.kind)).map(c => c.id);
+  const inputs = controls.filter(c => c.kind === 'input').map(c => c.id);
   if (
     actions.length + inputs.length !== controls.length ||
-    new Set(controls.map((c) => c.id)).size !== controls.length ||
-    controls.some((c) => !Number.isSafeInteger(c.id) || c.id < 0)
+    new Set(controls.map(c => c.id)).size !== controls.length ||
+    controls.some(c => !Number.isSafeInteger(c.id) || c.id < 0)
   )
     throw new TypeError('Invalid or duplicate control id');
   const allowed = (ids: number[]) =>
     z
       .number()
       .int()
-      .refine((id) => ids.includes(id))
+      .refine(id => ids.includes(id))
       .meta({ enum: ids });
   type Proposal = ToolDefinition<unknown, object> & { presentation?: boolean };
   const tools: Proposal[] = [...replies.tools];
@@ -55,7 +60,7 @@ export function screenTools(
         ScreenTool.Choose,
         'Offer one existing control that the user can press. State what pressing it does.',
         z.strictObject({ message, action: allowed(actions) }),
-        (args) => format({ ...args, fields: [] }),
+        args => format({ ...args, fields: [] }),
       ),
       presentation: true,
     });
@@ -65,13 +70,13 @@ export function screenTools(
       .array(fields.element.extend({ id: allowed(inputs) }))
       .min(1)
       .max(options.maxFields ?? 16)
-      .refine((items) => new Set(items.map((item) => item.id)).size === items.length);
+      .refine(items => new Set(items.map(item => item.id)).size === items.length);
     tools.push({
       ...defineTerminalTool(
         ScreenTool.Fill,
         'Propose values only for currently visible editable controls.',
         z.strictObject({ message, fields: edits }),
-        (args) => format({ ...args, action: null }),
+        args => format({ ...args, action: null }),
       ),
       presentation: true,
     });

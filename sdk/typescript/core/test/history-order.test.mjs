@@ -10,7 +10,7 @@ async function render(turns, question, checkpoint, contextBytes, recall) {
   const history = messageHistory(rows, checkpoint);
   const provider = actionSdk([]);
   let prompt;
-  provider.models.routine.doGenerate = async (input) => {
+  provider.models.routine.doGenerate = async input => {
     prompt = JSON.stringify(input.prompt);
     return {
       content: [{ type: 'text', text: 'Italy' }],
@@ -39,7 +39,7 @@ test('an explicit search can restore a parcel number outside the default tail', 
   assert.doesNotMatch(tail, /My parcel number is 123/);
   const prompt = await render(turns, 'parcel?', undefined, 1000, {
     activeBudget: 500,
-    searchable: (entry) => typeof entry === 'string' ? entry : entry.text,
+    searchable: entry => (typeof entry === 'string' ? entry : entry.text),
   });
   assert.match(prompt, /My parcel number is 123/);
 });
@@ -77,18 +77,41 @@ for (const checkpoint of [true, false]) {
 }
 
 test('an unavailable correction never leaves its original request behind', async () => {
-  const prompt = await render([
-    'France only', 'French', 'Correction to Italy only', 'Italian',
-    'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok',
-  ], 'France?', undefined, 1000);
+  const prompt = await render(
+    [
+      'France only',
+      'French',
+      'Correction to Italy only',
+      'Italian',
+      'later',
+      'x'.repeat(1750),
+      'other',
+      'y'.repeat(1750),
+      'recent',
+      'ok',
+    ],
+    'France?',
+    undefined,
+    1000,
+  );
   assert.match(prompt, /missingHistory/);
   assert.doesNotMatch(prompt, /France only/);
 });
 
 test('a keyword hit cannot revive a superseded request across a gap', async () => {
   const turns = [
-    'Ship to London', 'Got it', 'Another topic', 'Got it', 'Correction: send it to Leeds', 'Got it',
-    'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok',
+    'Ship to London',
+    'Got it',
+    'Another topic',
+    'Got it',
+    'Correction: send it to Leeds',
+    'Got it',
+    'later',
+    'x'.repeat(1750),
+    'other',
+    'y'.repeat(1750),
+    'recent',
+    'ok',
   ];
   for (const question of ['Ship to which city?', 'Where should it go?']) {
     const prompt = await render(turns, question, undefined, 1000);
@@ -103,11 +126,22 @@ test('a transcript restores the same authorized tail regardless of question word
   const { transcriptFormat } = await import('@agent-inside/core/context');
   const chat = transcriptFormat({
     tags: { user: 'Q ', assistant: 'A ' },
-    historyBytes: 450, maxTextLength: 200, metadata: () => ({}), facts: () => ({}),
+    historyBytes: 450,
+    maxTextLength: 200,
+    metadata: () => ({}),
+    facts: () => ({}),
   });
-  const rows = ['Ship to London', 'Got it', 'private', 'hidden', 'Correction: send it to Leeds', 'Got it', 'Continue', 'Yes']
-    .map((text, i) => ({ id: String(i), text, speaker: i % 2 ? 'assistant' : 'user', time: i }));
-  const restore = (question) => chat.restore(rows, question, String, (row) => row.id !== '2');
+  const rows = [
+    'Ship to London',
+    'Got it',
+    'private',
+    'hidden',
+    'Correction: send it to Leeds',
+    'Got it',
+    'Continue',
+    'Yes',
+  ].map((text, i) => ({ id: String(i), text, speaker: i % 2 ? 'assistant' : 'user', time: i }));
+  const restore = question => chat.restore(rows, question, String, row => row.id !== '2');
   const latest = restore('Where should it go?');
   assert.deepEqual(restore('Ship to which city?'), latest);
   assert.match(JSON.stringify(latest), /Leeds/);

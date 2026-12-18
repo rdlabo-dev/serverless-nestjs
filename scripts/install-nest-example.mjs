@@ -21,8 +21,8 @@ try {
       'ai@6.0.220',
       'zod@4.6.7',
       ...packs
-        .filter((p) => p.name === '@agent-inside/core' || p.name === '@agent-inside/mcp')
-        .map((p) => join(dest, p.filename)),
+        .filter(p => p.name === '@agent-inside/core' || p.name === '@agent-inside/mcp')
+        .map(p => join(dest, p.filename)),
     ],
     { cwd: 'examples/typescript/serverless-nestjs', stdio: 'inherit' },
   );

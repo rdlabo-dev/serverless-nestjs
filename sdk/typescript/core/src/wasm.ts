@@ -20,7 +20,7 @@ function intern() {
 let shared: Runtime | undefined;
 const encoder = new TextEncoder();
 export function policy(input?: string) {
-  const core = shared ??= runtime().core;
+  const core = (shared ??= runtime().core);
   if (input !== undefined) {
     const bytes = encoder.encode(input);
     const offset = core.buffer(bytes.length);

@@ -22,7 +22,12 @@ export const delegatedProposals = new WeakSet<object>();
 export const delegatedActions = new WeakSet<object>();
 export const writeBoundary = new WeakMap<
   object,
-  { expiresAt: number; release(): Promise<void>; claim(key?: string): Promise<string>; complete(): Promise<void> }
+  {
+    expiresAt: number;
+    release(): Promise<void>;
+    claim(key?: string): Promise<string>;
+    complete(): Promise<void>;
+  }
 >();
 /** Enable at least one durable capability with a shared version and lifetime. */
 export type ExecutionConfig = (
@@ -35,9 +40,7 @@ export type ExecutionConfig = (
   /** Require a valid preview and human confirmation for every action. */
   readonly requireApproval?: boolean;
   /** Optional host model review. Continuing never satisfies human approval. */
-  readonly reviewPreview?: (
-    display: Omit<ToolPreview, 'revision'>,
-  ) => Promise<'continue' | 'stop'>;
+  readonly reviewPreview?: (display: Omit<ToolPreview, 'revision'>) => Promise<'continue' | 'stop'>;
 };
 
 export interface Pending extends Interrupt {
@@ -71,7 +74,8 @@ export class Pause extends Error {
 type Resolution = keyof typeof writePolicy.reconcile;
 export function resolveWrite(status: Resolution) {
   return typeof status === 'string' && Object.hasOwn(writePolicy.reconcile, status)
-    ? writePolicy.reconcile[status] : 'conflict';
+    ? writePolicy.reconcile[status]
+    : 'conflict';
 }
 export type Reconcile<C> = (request: {
   idempotencyKey: string;
@@ -81,5 +85,11 @@ export type Reconcile<C> = (request: {
 export const reconcilers = new WeakMap<object, Reconcile<unknown>>();
 export const resumable = new WeakMap<
   object,
-  (command: Pending & { preview: ToolPreview }, context: ToolContext<unknown>, claim: () => Promise<void>, start: () => void, matches: (saved: ToolPreview, current: ToolPreview) => boolean) => Promise<string | false>
+  (
+    command: Pending & { preview: ToolPreview },
+    context: ToolContext<unknown>,
+    claim: () => Promise<void>,
+    start: () => void,
+    matches: (saved: ToolPreview, current: ToolPreview) => boolean,
+  ) => Promise<string | false>
 >();

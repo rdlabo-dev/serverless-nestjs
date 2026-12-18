@@ -62,8 +62,12 @@ export function compactResult(value: unknown, omit: boolean, core: Runtime) {
     const scalars = Object.fromEntries(
       Object.entries(value).filter(
         (entry): entry is [string, boolean | string | number] =>
-          !!core.retain_field(typeof entry[1] === 'boolean', typeof entry[1] === 'number',
-            typeof entry[1] === 'string', typeof entry[1] === 'string' ? entry[1].length : 0),
+          !!core.retain_field(
+            typeof entry[1] === 'boolean',
+            typeof entry[1] === 'number',
+            typeof entry[1] === 'string',
+            typeof entry[1] === 'string' ? entry[1].length : 0,
+          ),
       ),
     );
     const summary = { ...notice, retainedFields: scalars };

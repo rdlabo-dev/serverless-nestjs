@@ -44,11 +44,14 @@ export function sdkInference(options: {
     const { tools: advertised, required } = selection;
     const modelId = typeof model === 'string' ? model : model.modelId;
     const replaySafe = Object.values(advertised).every(
-      (tool) => tool.type === undefined || tool.type === 'function' || tool.type === 'dynamic',
+      tool => tool.type === undefined || tool.type === 'function' || tool.type === 'dynamic',
     );
-    const singleCall = typeof model !== 'string' &&
+    const singleCall =
+      typeof model !== 'string' &&
       (model.provider === 'openai.responses' || model.provider === 'openai.chat') &&
-      replaySafe && Object.keys(advertised).length > 0 && (ledger.observation.maxParallelReads ?? 1) === 1;
+      replaySafe &&
+      Object.keys(advertised).length > 0 &&
+      (ledger.observation.maxParallelReads ?? 1) === 1;
     return generation.run({ model: modelId, messages, system: instructions, replaySafe }, async () => {
       const result = await generateText({
         model,
