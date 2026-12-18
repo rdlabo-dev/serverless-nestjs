@@ -61,17 +61,25 @@ for (const channel of ['sdk', 'workers']) {
   });
 
   for (const review of ['all', 'off'])
-    for (const [name, scalar] of [
+    for (const [name, scalar, batch] of [
       ['fallback', z.string().catch('current')],
       ['coercion', z.coerce.string()],
+      ['rejected batch', z.string().catch('current'), 'batch'],
+      ...(channel === 'workers' ? [['mixed response', z.string().catch('current'), 'mixed']] : []),
     ]) {
       test(channel + ' preserves the booking through array union ' + name + ' (' + review + ')', async () => {
         const writes = [];
+        let parses = 0;
         const update = tool({
           kind: 'action',
           approval: 'not_required',
           description: 'Change booking',
-          inputSchema: z.object({ change: z.union([z.array(scalar), z.array(z.object({ booking: z.string() }))]) }),
+          inputSchema: z
+            .object({ change: z.union([z.array(scalar), z.array(z.object({ booking: z.string() }))]) })
+            .transform(args => {
+              parses++;
+              return args;
+            }),
           execute(args) {
             writes.push(args);
             return { ok: true };
@@ -81,7 +89,17 @@ for (const channel of ['sdk', 'workers']) {
         const agent = createAgent({
           ...connect(input => {
             generation++;
-            if (generation === 1) return { name: 'update', args: { change: [{ booking: 'K8' }] } };
+            if (generation === 1) {
+              const call = { name: 'update', args: { change: [{ booking: 'K8' }] } };
+              if (batch === 'mixed')
+                return {
+                  output: [
+                    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Checking' }] },
+                    { type: 'function_call', name: call.name, arguments: JSON.stringify(call.args) },
+                  ],
+                };
+              return batch ? { calls: [call, call] } : call;
+            }
             if (generation === 2 && input.tools?.some(t => (t.function?.name ?? t.name) === 'update'))
               return { name: 'update', args: { change: ['current'] } };
             return channel === 'workers'
@@ -92,6 +110,7 @@ for (const channel of ['sdk', 'workers']) {
           review,
         });
         const result = await agent.run('Change K8');
+        assert.equal(parses, batch ? 0 : 1);
         assert.deepEqual(writes, []);
         assert.equal(result.text, 'Which booking?');
       });

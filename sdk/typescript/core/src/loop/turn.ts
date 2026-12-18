@@ -181,7 +181,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       reads,
       options.dispatch === 'each',
     );
-    await Promise.all(
+    const checked = await Promise.all(
       calls.map(async (call, i) => {
         const tool = offered(call);
         if (
@@ -201,6 +201,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
               ? id(signature(call))
               : 0;
           host.checked(i, valid, key);
+          return true;
         } catch (error) {
           if (!canceled()) throw error;
         }
@@ -212,11 +213,11 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     return (discarded ?? calls).some((call, i) => {
       if (call.providerExecuted || (!discarded && host.verdict(i) !== Verdict.Invalid)) return false;
       const tool = offered(call);
-      return (
-        tool?.parameters &&
-        isOperation(tool) &&
-        (lostTargets.has(call) || hasUndeclaredFields(tool.parameters, call.args))
-      );
+      if (!tool?.parameters || !isOperation(tool)) return false;
+      // A discarded call has no parsed value to compare. Never infer that
+      // an untagged union preserved its target just because parsing was skipped.
+      const unchecked = discarded || !checked[i] ? new Set<object>() : undefined;
+      return lostTargets.has(call) || hasUndeclaredFields(tool.parameters, call.args, unchecked) || !!unchecked?.size;
     });
   }
 

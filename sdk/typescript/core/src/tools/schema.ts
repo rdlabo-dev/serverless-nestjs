@@ -92,11 +92,10 @@ export function hasUndeclaredFields(root: object, input: unknown, unions?: Set<o
       // A nullable wrapper has only one non-null path. It cannot choose
       // a competing representation for the supplied record.
       const selector = selectors.get(schema);
-      if (
+      const untagged =
         selector === null ||
-        (selector === undefined && variants.filter(branch => !record(branch) || branch.type !== 'null').length > 1)
-      )
-        unions?.add(value);
+        (selector === undefined && variants.filter(branch => !record(branch) || branch.type !== 'null').length > 1);
+      if (unions && untagged && containsFields(value)) unions.add(value);
       const candidates = variants.filter(branch => matchesContainer(branch, value, selector));
       // A branch that strips a key is unsafe even if another branch accepts it.
       // A container mismatch matters only if no branch can own the supplied shape.
