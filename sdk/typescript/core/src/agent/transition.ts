@@ -4,9 +4,10 @@ import {
   needsReconciliation,
   pendingApproval,
   recovery,
-  type StateStore,
+  type ExecutionCheckpoint,
   type ThreadState,
-} from '../conversation/thread-store.js';
+} from '../conversation/thread-state.js';
+import type { StateStore } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
@@ -32,7 +33,7 @@ export async function prepareTurn(
   store: StateStore,
   execution: ExecutionServices | undefined,
   observation: Observation,
-  restoreMedia: (row: import('../conversation/checkpoint.js').ExecutionCheckpoint) => Promise<boolean>,
+  restoreMedia: (row: ExecutionCheckpoint) => Promise<boolean>,
 ): Promise<ReadyTurn | RunResult> {
   if (id === null) {
     if (command.kind !== 'start' || execution) throw new TypeError('Durable execution requires a thread');

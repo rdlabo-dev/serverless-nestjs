@@ -5,7 +5,7 @@ To follow a question from the app to a tool and back, start with the
 
 Start at [createAgent](agent/factory.ts). The [conversation interface](agent/conversation.ts) binds run and runStreamed to shared thread storage for both text transports. AI SDK connections use the [managed assistant](providers/ai-sdk/managed.ts). A [direct preset](agent/direct.ts) binds the same operations to the [response plan](agent/response.ts). [Request registration](request/register.ts) binds validated, host-authorized inputs to the same response runner. Only [control proposals](tools/controls.ts) depend on the available fields and buttons.
 
-[Request scope](agent/request.ts) takes the authenticated service context, snapshots the allowed tool names and binds the token account before loading a thread. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Progress delivery](conversation/events.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.
+[Request scope](agent/request.ts) takes the authenticated service context, snapshots the allowed tool names and binds the token account before loading a thread. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Thread state](conversation/thread-state.ts) defines persisted checkpoints and receipts. [Stream delivery](conversation/stream.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.
 
 ## Follow one turn
 
@@ -16,7 +16,9 @@ Start at [createAgent](agent/factory.ts). The [conversation interface](agent/con
 
 ## Where to make a change
 
-- For a business rule, change the application's tool or policy. For a shared tool contract, start at [the tool registry](tools/registry.ts) or [terminal handlers](tools/terminal.ts).
+- For a business rule, change the application's tool or policy. For tool definitions and catalog entries, see [registration](tools/registry.ts). [Access checks](tools/access.ts) determine visibility and [standalone bindings](tools/binding.ts) connect operations to protocol adapters.
+- For tool execution, follow [validated arguments](tools/arguments.ts) through [terminal handlers](tools/terminal.ts) to [call outcomes](tools/outcomes.ts).
+- For [event and trace shapes](conversation/events.ts), see how [observation](conversation/observation.ts) records a [model sample](usage/sample.ts). For atomic account updates, see [budget storage](usage/budget-store.ts).
 - For tool selection within a turn, see [managed tools](providers/ai-sdk/managed-tools.ts) and [structured tools](agent/structured-tools.ts). [Request plans](request/plan.ts) determine which tools are available for a request.
 - For provider formats, see [AI SDK](providers/ai-sdk/), [Cloudflare](providers/cloudflare/), [OpenRouter](providers/openrouter/), [Vercel AI Gateway](providers/vercel/) and [Responses](providers/responses.ts).
 - For public imports, check [package exports](../package.json) and the [entry point tests](../test/entrypoints.test.mjs). Keep behavior specs beside the implementation.

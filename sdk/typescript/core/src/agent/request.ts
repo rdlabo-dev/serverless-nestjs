@@ -12,7 +12,8 @@ import {
 import { outputContract, type OutputContract } from './output.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
-import { memoryBudgetStore, tokenAllowance, type TokenAllowance } from '../usage/budget.js';
+import { memoryBudgetStore } from '../usage/budget-store.js';
+import { tokenAllowance, type TokenAllowance } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };

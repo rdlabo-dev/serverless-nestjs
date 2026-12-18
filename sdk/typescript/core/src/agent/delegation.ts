@@ -3,9 +3,10 @@ import type { Observation } from '../conversation/observation.js';
 import type { RunResult } from './turn.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import type { ToolCall } from '../tools/call.js';
-import { toolOutcomes } from '../tools/arguments.js';
+import { toolOutcomes } from '../tools/outcomes.js';
 import { Pause, delegatedActions, resumable, reconcilers } from '../tools/confirmation.js';
-import { delegated, bind, required, requirements, type AgentOperation } from '../tools/registry.js';
+import { delegated, bind, type AgentOperation } from '../tools/registry.js';
+import { required, requirements } from '../tools/access.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { SchemaView } from '../tools/schema.js';
 

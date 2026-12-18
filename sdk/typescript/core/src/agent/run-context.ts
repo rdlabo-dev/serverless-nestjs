@@ -1,7 +1,7 @@
 import { agentError } from '../transport/errors.js';
 import type { Control } from '../conversation/control.js';
 import type { Observation } from '../conversation/observation.js';
-import type { ThreadState } from '../conversation/thread-store.js';
+import type { ThreadState } from '../conversation/thread-state.js';
 import type { ResolvedRequest } from './request.js';
 import type { RunCommand } from './transition.js';
 import type { RunResult } from './turn.js';

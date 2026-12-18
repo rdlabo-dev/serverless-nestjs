@@ -5,9 +5,10 @@ import { observe } from '../observe.js';
 import { precedingReads } from '../loop/parallel.js';
 import { writeBoundary } from '../tools/confirmation.js';
 import type { Journal } from './checkpoint.js';
-import type { Sample, TraceEntry } from '../usage/accounting.js';
+import type { Sample } from '../usage/sample.js';
 import type { Tier } from '../routing/route-model.js';
-import { toolOutcomes, type ToolCall } from '../tools/arguments.js';
+import { toolOutcomes } from '../tools/outcomes.js';
+import type { ToolCall } from '../tools/call.js';
 
 import type {
   EventBody,
@@ -16,9 +17,10 @@ import type {
   ProgressEvent,
   StageStatus,
   Step,
-  ToolStatus,
+  TraceEntry,
   TraceTiming,
-} from './event-types.js';
+} from './events.js';
+import type { ToolStatus } from '../tools/outcomes.js';
 function clock() {
   const start = performance.now();
   return () => Math.max(0, performance.now() - start);
@@ -70,7 +72,7 @@ export class Observation {
   budgetStopped = false;
   reauthorize?: () => Promise<void>;
   admitTool?: (name: string) => boolean | Promise<boolean>;
-  rejected = (reason: import('./event-types.js').Rejection) =>
+  rejected = (reason: import('./events.js').Rejection) =>
     this.notify({
       type: 'tool.rejected',
       runId: this.runId,

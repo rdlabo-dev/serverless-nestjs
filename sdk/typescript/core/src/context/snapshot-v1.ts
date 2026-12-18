@@ -1,5 +1,5 @@
 import { isJson, record } from '../json.js';
-import type { ThreadState } from '../conversation/thread-store.js';
+import type { ThreadState } from '../conversation/thread-state.js';
 import { maxStatements, maxStatementLength } from './retention.js';
 
 // Keep each v1 wire constraint beside the check that enforces it. These shapes

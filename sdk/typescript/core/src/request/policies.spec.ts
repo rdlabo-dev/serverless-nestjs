@@ -6,7 +6,8 @@ import { tool as portable } from '../tools/registry.js';
 import { tool as sdkTool } from 'ai';
 import type { ToolContext } from '../tools/terminal.js';
 import { Evidence } from '../tools/evidence.js';
-import { bindTools, guardReads } from '../tools/registry.js';
+import { bindTools } from '../tools/binding.js';
+import { guardReads } from '../tools/registry.js';
 import { prepareReads } from './policies.js';
 import { draftReply, formatReply } from '../tools/rendering.js';
 

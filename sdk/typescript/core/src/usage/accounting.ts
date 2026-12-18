@@ -1,38 +1,10 @@
 import { policy } from '../wasm.js';
 import { amount, price } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
-import type { TraceTiming } from '../conversation/event-types.js';
-import type { FailureReason } from '../providers/failure.js';
+import type { TraceEntry } from '../conversation/events.js';
 import { usageSummary, reportedCost, tokenCount } from './cost.js';
 import type { Tier } from '../routing/route-model.js';
-import type { Repair } from '../loop/repair.js';
-import type { ModelUsage, UsageStatus } from '../providers/contract.js';
-export type { UsageStatus } from '../providers/contract.js';
-/** One metered operation inside a turn. */
-export interface Sample extends ModelUsage {
-  /** Which stage performed the work. */
-  stage: 'classify' | 'generate' | 'review' | 'compact';
-  /** Provider-reported model id when known. */
-  model?: string;
-  /** Classified difficulty of the call. */
-  difficulty?: Tier;
-  /** Provider failure, without transport details. */
-  failure?: FailureReason;
-  retryAfterMs?: number;
-  /** Review outcome for proposed work. */
-  verdict?: 'accept' | Repair;
-  /** Prices derived from rates are estimates, even with exact counts. */
-  costStatus?: UsageStatus;
-}
-
-export type TraceEntry = TraceTiming &
-  (
-    | { stage: 'route'; difficulty: Tier; selected: Tier; confidence?: number }
-    | { stage: 'tool' | 'constraint'; name: string }
-    | (Readonly<Sample> & {
-        readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
-      })
-  );
+import type { Sample } from './sample.js';
 
 export function tokenTotal(
   calls: readonly { inputTokens?: number | null; outputTokens?: number | null }[],

@@ -7,14 +7,11 @@ import { wait } from '../../sdk/typescript/core/dist/loop/generation.js';
 import { readChoice } from '../../sdk/typescript/core/dist/routing/jev.js';
 import { Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../sdk/typescript/core/dist/tools/replies.js';
-import {
-  reviewParameters,
-  dispatchCall,
-  signature,
-  trackParallelReads,
-} from '../../sdk/typescript/core/dist/tools/arguments.js';
+import { reviewParameters, dispatchCall, signature } from '../../sdk/typescript/core/dist/tools/arguments.js';
+import { trackParallelReads } from '../../sdk/typescript/core/dist/tools/outcomes.js';
 import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
-import { agentPermissions, toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
+import { agentPermissions } from '../../sdk/typescript/core/dist/tools/access.js';
+import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
 import { observe } from '../../sdk/typescript/core/dist/observe.js';
 import { invalidCallIds } from '../../sdk/typescript/core/dist/loop/turn.js';

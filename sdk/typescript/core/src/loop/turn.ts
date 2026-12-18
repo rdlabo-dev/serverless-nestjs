@@ -8,9 +8,10 @@ import { signature, lostTargets } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
-import { dispatchCall, type ToolCall } from '../tools/arguments.js';
+import { dispatchCall } from '../tools/arguments.js';
+import type { ToolCall } from '../tools/call.js';
 
-export type { ToolCall } from '../tools/arguments.js';
+export type { ToolCall } from '../tools/call.js';
 
 // Omitted IDs are valid for local adapters. An explicit ID must identify
 // exactly one call in this inference, including provider-executed calls.
@@ -64,7 +65,7 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
 export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
-  onRejected?: (reason: import('../conversation/event-types.js').Rejection) => void;
+  onRejected?: (reason: import('../conversation/events.js').Rejection) => void;
   calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   control?: { readonly stale: boolean; apply(): Promise<void>; seal(): void };

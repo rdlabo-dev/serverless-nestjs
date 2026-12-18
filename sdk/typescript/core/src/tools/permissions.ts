@@ -3,8 +3,6 @@ import {
   type bind,
   type delegated,
   definitions,
-  required,
-  requirements,
   previewReadOf,
   previewPair,
   type PreviewPair,
@@ -12,6 +10,7 @@ import {
   type PortableRead,
   type ToolOperation,
 } from './registry.js';
+import { required, requirements } from './access.js';
 import type { ToolPreview } from './preview.js';
 
 interface Grants {

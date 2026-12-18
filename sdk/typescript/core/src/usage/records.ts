@@ -1,5 +1,6 @@
 import { amount } from './decimal.js';
-import type { Sample, UsageStatus } from './accounting.js';
+import type { Sample } from './sample.js';
+import type { UsageStatus } from '../providers/contract.js';
 
 export interface UsageRecord {
   readonly id: string;

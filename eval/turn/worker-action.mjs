@@ -1,6 +1,7 @@
 // The same portable action wrapper as Core owns parsing, preview refresh and
 // the final permission check. Only Rust can advance from consent to dispatch.
-import { dispatchCall, signature, toolOutcomes } from '../../sdk/typescript/core/dist/tools/arguments.js';
+import { dispatchCall, signature } from '../../sdk/typescript/core/dist/tools/arguments.js';
+import { toolOutcomes } from '../../sdk/typescript/core/dist/tools/outcomes.js';
 import { reconcilers } from '../../sdk/typescript/core/dist/tools/confirmation.js';
 import { completedAction, operationReceipt } from '../../sdk/typescript/core/dist/tools/receipt.js';
 import { consumeApproval, actionStart } from '../../sdk/typescript/core/dist/tools/terminal.js';

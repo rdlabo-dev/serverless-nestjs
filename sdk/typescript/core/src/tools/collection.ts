@@ -3,18 +3,18 @@ import { available, type Availability, requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
 import type { CalendarOptions } from './calendar.js';
+import { bindTools } from './binding.js';
 import {
-  bindTools,
   tool,
   publicOutput,
   previewPair,
   type PreviewPair,
-  requirements,
   definitions,
   toolEntries,
   type PortableRead,
   type ToolOperation,
 } from './registry.js';
+import { requirements } from './access.js';
 import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { previewRead, ToolKind } from './define.js';

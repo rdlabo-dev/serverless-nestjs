@@ -17,7 +17,8 @@ import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
 import { snapshotOptions, type HostAuthorized } from './admission.js';
-import { agentPermissions, toolAvailability, type ToolServices, type AgentOperation } from '../tools/registry.js';
+import { agentPermissions, toolAvailability } from '../tools/access.js';
+import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import { bindAgent, type Runtime } from './conversation.js';
@@ -80,7 +81,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         stepSchema?: never;
         ephemeral?: never;
         output?: never;
-        onEvent?: import('../conversation/event-types.js').Observer;
+        onEvent?: import('../conversation/events.js').Observer;
         signal?: never;
         threadId?: never;
         memory?: never;

@@ -1,4 +1,5 @@
-import type { StateStore, ThreadState } from '../conversation/thread-store.js';
+import type { StateStore } from '../conversation/thread-store.js';
+import type { ThreadState } from '../conversation/thread-state.js';
 import type { ResolvedRequest } from './request.js';
 import { owner } from './request.js';
 

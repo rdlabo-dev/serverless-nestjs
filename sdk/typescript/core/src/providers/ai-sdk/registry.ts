@@ -3,7 +3,8 @@ import type { AssistantTool, AssistantToolSpec } from './model-session.js';
 import { checkBoundTool } from '../../tools/contract.js';
 import { requiresOwner } from '../../tools/collection.js';
 import { checkReads, isRead } from '../../tools/reads.js';
-import { required, delegated, toolEntries, type AgentOperation } from '../../tools/registry.js';
+import { required } from '../../tools/access.js';
+import { delegated, toolEntries, type AgentOperation } from '../../tools/registry.js';
 
 type HostedTool = Extract<Tool, { type: 'provider' }> & { needsApproval?: false };
 export type ManagedEntry<C extends object> = AgentOperation<C, false> | HostedTool | AssistantToolSpec;

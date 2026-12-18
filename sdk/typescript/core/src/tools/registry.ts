@@ -9,18 +9,14 @@ import {
 } from './output.js';
 import { emptyInput, fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
-import { reconcilers, resolveWrite } from './confirmation.js';
-import { observe } from '../observe.js';
 import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
-import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
-import { dispatchCall, toolOutcomes } from './arguments.js';
-import { actionStart, consumeApproval, modelOutput, readGrants, type ToolContext } from './terminal.js';
+import { readGrants, type ToolContext } from './terminal.js';
+import { availability, availabilityOf, permits, required } from './access.js';
 import {
   available,
   type Availability,
-  descriptionOf,
   pairedDescription,
   checkBoundTool,
   checkNoPermissions,
@@ -149,67 +145,6 @@ export function portableRead<C extends object, R>(name: string, entry: PortableR
   };
 }
 
-const availability = Symbol('tool availability');
-function availabilityOf(entry: object) {
-  return (entry as { [availability]?: Availability })[availability];
-}
-
-export const required = Symbol('required permissions');
-
-export function requirements(value: readonly string[]) {
-  if (
-    !Array.isArray(value) ||
-    !value.length ||
-    !Array.from(value).every(s => typeof s === 'string' && s.trim() === s && s.length)
-  )
-    throw new TypeError('Expected a nonempty list of permissions');
-  return Object.freeze([...new Set<string>(value)]);
-}
-
-function permits(needed: readonly string[] | undefined, granted?: readonly string[]) {
-  return needed === undefined
-    ? granted === undefined
-    : Array.isArray(granted) && needed.every(permission => granted.includes(permission));
-}
-
-// Capture definitions once, never a caller or the result of a predicate.
-export function toolAvailability(tools: Record<string, object>) {
-  const checks = new Map<string, Availability>();
-  for (const [name, entry] of Object.entries(tools)) {
-    const source =
-      !('kind' in entry) && 'tool' in entry && entry.tool && typeof entry.tool === 'object' ? entry.tool : entry;
-    const enabled = availabilityOf(source);
-    if (enabled !== undefined) checks.set(name, enabled);
-  }
-  if (!checks.size) return;
-  const names = Object.keys(tools);
-  return (context?: unknown, allowed: readonly string[] = names) =>
-    allowed.filter(name => available(checks.get(name), context));
-}
-
-type PermissionSource = { isPermission?(value: string): boolean };
-
-function declaredPermissions(name: string, needed: readonly string[] | undefined, auth: PermissionSource) {
-  if (!needed) throw new TypeError('Declare permissions on authenticated tool: ' + name);
-  const known = auth.isPermission?.bind(auth);
-  if (known && !needed.every(known)) throw new TypeError('Unknown permission on tool: ' + name);
-  return needed;
-}
-
-// Both agent providers use this same catalog before offering tools to the model.
-export function agentPermissions(tools: Record<string, object>, auth?: PermissionSource) {
-  if (!auth) {
-    if (Object.values(tools).some(entry => (entry as ToolOperation)?.[required] !== undefined))
-      throw new TypeError('Tool permissions require auth');
-    return () => [];
-  }
-  const entries = Object.entries(tools).map(([name, entry]) => {
-    const needed = declaredPermissions(name, (entry as ToolOperation)[required], auth);
-    return { name, needed, enabled: availabilityOf(entry) };
-  });
-  return (granted: readonly string[], context?: object) =>
-    entries.filter(e => permits(e.needed, granted) && available(e.enabled, context)).map(e => e.name);
-}
 declare const requiresContext: unique symbol;
 export const delegated = Symbol('agent delegation');
 export interface AgentOperation<C extends object = object, Protected extends boolean = boolean> {
@@ -444,16 +379,15 @@ function register(
   );
 }
 
-export interface PermissionCatalog<P extends string> {
-  isPermission(value: string): value is P;
-}
-
-/** Validate permission names independently of tool registration. */
-export function definePermissions<const P extends Record<string, string>>(
-  permissions: P,
-): PermissionCatalog<P[keyof P]> {
-  const known = new Set(requirements(Object.values(permissions)));
-  return Object.freeze({ isPermission: (value: string): value is P[keyof P] => known.has(value) });
+// Transforms and validation-only schemas may have no JSON output representation.
+function outputShape(schema: StandardSchemaV1) {
+  try {
+    const spec = schema['~standard'] as Partial<ToolInput['~standard']>;
+    const shape = spec.jsonSchema?.output({ target: 'draft-2020-12' });
+    if (shape && typeof shape === 'object' && !Array.isArray(shape)) return shape;
+  } catch {
+    return;
+  }
 }
 
 function bindTool(name: string, entry: object, io: SchemaView) {
@@ -519,117 +453,5 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
         throw new TypeError('Expected a validated tool with a matching name: ' + name);
     }
     return { name, entry, operation };
-  });
-}
-
-// A protocol adapter can expose the same definitions without loading the agent.
-// Every invocation parses arguments and uses the same action disclosure policy.
-type BindingOptions = { auth?: PermissionSource | undefined };
-
-export function bindTools<T extends PortableTools>(
-  tools: T,
-  options?: BindingOptions,
-): ReturnType<typeof bindCatalog<ToolServices<T>>>;
-export function bindTools<C extends object>(
-  tools: Record<string, ToolOperation<C>>,
-  options?: BindingOptions,
-): ReturnType<typeof bindCatalog<C>>;
-export function bindTools(tools: PortableTools, options?: BindingOptions) {
-  return bindCatalog(tools, options?.auth);
-}
-
-// Transforms and validation-only schemas may have no JSON output representation.
-function outputShape(schema: StandardSchemaV1) {
-  try {
-    const spec = schema['~standard'] as Partial<ToolInput['~standard']>;
-    const shape = spec.jsonSchema?.output({ target: 'draft-2020-12' });
-    if (shape && typeof shape === 'object' && !Array.isArray(shape)) return shape;
-  } catch {
-    return;
-  }
-}
-
-function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource) {
-  // Protocol clients supply input before defaults and transforms. Model catalogs also enforce provider constraints.
-  return toolEntries(tools, 'input').map(({ operation, entry }) => {
-    if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
-    const { name, description, parameters } = operation;
-    const needed = entry[required];
-    const enabled = (context: C) => available(availabilityOf(entry), context);
-    if (auth) declaredPermissions(name, needed, auth);
-    const kind =
-      'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
-    return {
-      name,
-      kind,
-      title: entry.title,
-      description,
-      parameters,
-      describe: descriptionOf(operation),
-      permissions: needed,
-      enabled,
-      outputSchema: entry[publicOutput]?.(),
-      permits: (granted?: readonly string[]) => permits(needed, granted),
-      async execute(
-        args: unknown,
-        options: Omit<ToolContext<C>, 'toolCallId'> & {
-          calendar?: CalendarOptions;
-          permissions?: readonly string[];
-          reauthorize?: () => Promise<void>;
-          /** Trusted hosts atomically consume an exact approval and return its business key. */
-          consumeApproval?: (
-            name: string,
-            input: unknown,
-            preview: import('./preview.js').ToolPreview,
-          ) => Promise<string | undefined>;
-          onInvalidArguments?: (fields: string[]) => void;
-          /** Best-effort dispatch notification. Use authorization for admission decisions. */
-          onActionStart?: () => void;
-        },
-      ) {
-        if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
-        if (!enabled(options.context)) throw new Error('Tool disabled');
-        const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
-        let dispatchedKey: string | undefined;
-        const context = {
-          context: options.context,
-          [consumeApproval]: options.consumeApproval,
-          [actionStart]: (key?: string) => {
-            dispatchedKey = key;
-            observe(() => options.onActionStart?.());
-          },
-          abortSignal: options.abortSignal,
-          progress: options.progress,
-        };
-        options.abortSignal?.throwIfAborted();
-        if (!(await operation.validate(call, options.onInvalidArguments))) return undefined;
-        if (options.reauthorize) {
-          await options.reauthorize();
-          toolOutcomes.set(call, { end() {}, reauthorize: options.reauthorize });
-        }
-        options.abortSignal?.throwIfAborted();
-        if ('read' in operation) return operation.read(call, context);
-        try {
-          return modelOutput(operation, await operation.execute(call, context));
-        } catch (error) {
-          // Standalone transports have no thread to resume. Query the exact
-          // dispatched claim once. Never manufacture a key or replay a write.
-          const reconcile = reconcilers.get(operation);
-          if (!reconcile || !dispatchedKey) throw error;
-          const { abortSignal } = options;
-          abortSignal?.throwIfAborted();
-          await options.reauthorize?.();
-          abortSignal?.throwIfAborted();
-          const status = await reconcile({
-            idempotencyKey: dispatchedKey,
-            context: options.context,
-            abortSignal,
-          });
-          const resolution = resolveWrite(status);
-          if (resolution === 'conflict') throw error;
-          return resolution === 'completed' ? { status, outputOmitted: true } : { status };
-        }
-      },
-    };
   });
 }

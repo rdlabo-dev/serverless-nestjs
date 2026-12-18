@@ -481,7 +481,7 @@ import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } 
 import type { ExecutionConfig } from '../tools/confirmation.js';
 import { registrationKeys } from './settings.js';
 import { type HostAuthorized } from './admission.js';
-import { type ToolServices, type AgentOperation } from '../tools/registry.js';
+import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
@@ -531,7 +531,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
     stepSchema?: never;
     ephemeral?: never;
     output?: never;
-    onEvent?: import('../conversation/event-types.js').Observer;
+    onEvent?: import('../conversation/events.js').Observer;
     signal?: never;
     threadId?: never;
     memory?: never;
@@ -848,7 +848,7 @@ export type RunOptions<C extends object = object, Name extends string = string> 
 // agent/response.d.ts
 import { type Usage } from './turn.js';
 import { type ToolOperation } from '../tools/registry.js';
-import type { Observer as EventObserver } from '../conversation/event-types.js';
+import type { Observer as EventObserver } from '../conversation/events.js';
 import { type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
 import { type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
@@ -1111,7 +1111,7 @@ export type ConnectedPlan<Reply, Context extends object> = PlanBase<Reply, Conte
 import { type JsonBody } from '../transport/projection.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { type AgentErrorCode } from '../transport/errors.js';
-import { type TurnUsage, type TraceEntry } from '../usage/accounting.js';
+import { type TurnUsage } from '../usage/accounting.js';
 import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
 export declare const FinishReason: Readonly<{
     readonly Completed: 'completed';
@@ -1129,7 +1129,7 @@ export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
     outputTokens: number | null;
 };
 export type Budget = TokenBudget;
-export type Trace = readonly TraceEntry[];
+export type Trace = TurnAccounting['trace'];
 export interface TurnDetails {
     runId: string;
     text: string;
@@ -1805,11 +1805,12 @@ export declare function encryptedConversation(options: {
     save(bytes: Uint8Array): Promise<void>;
 }): ConversationStore;
 
-// conversation/event-types.d.ts
+// conversation/events.d.ts
 import type { Tier } from '../routing/route-model.js';
-import type { Sample } from '../usage/accounting.js';
+import type { Sample } from '../usage/sample.js';
 import type { FinishReason } from '../agent/turn.js';
 import type { AgentErrorCode } from '../transport/errors.js';
+import type { ToolStatus } from '../tools/outcomes.js';
 export type Step = {
     runId: string;
     stepId: number;
@@ -1819,7 +1820,6 @@ export type Step = {
 type Timing = Step & {
     durationMs: number;
 };
-import type { ToolStatus } from '../tools/arguments.js';
 export type StageStatus = 'completed' | 'failed' | 'cancelled';
 export type ProgressEvent = Readonly<(Step & {
     type: 'route.selected';
@@ -1890,9 +1890,17 @@ export type TraceTiming = Timing & {
     status: ToolStatus;
     targetStepId?: number;
 };
-
-// conversation/events.d.ts
-import type { AgentEvent, EventMetadata, ProgressEvent } from './event-types.js';
+export type TraceEntry = TraceTiming & ({
+    stage: 'route';
+    difficulty: Tier;
+    selected: Tier;
+    confidence?: number;
+} | {
+    stage: 'tool' | 'constraint';
+    name: string;
+} | (Readonly<Sample> & {
+    readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
+}));
 export type ThreadProgress = ProgressEvent & EventMetadata;
 type Live = ThreadProgress | (EventMetadata & {
     type: 'run.started';
@@ -1919,7 +1927,7 @@ export interface AssistantOptions<T extends object, Reply> {
 }
 
 // conversation/store.d.ts
-import { type BudgetStore, type TokenAllowance } from '../usage/budget.js';
+import { type BudgetStore } from '../usage/budget-store.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
 import type { Conversation } from '../context/conversation.js';
@@ -1956,10 +1964,10 @@ export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // conversation/thread.d.ts
+import type { Observer, StreamEvent } from './events.js';
 import { type Usage } from '../agent/turn.js';
 import type { TurnAccounting } from '../usage/budget.js';
 import { type NoRunLimits } from '../usage/invocation.js';
-import { type StreamEvent } from './events.js';
 interface StructuredOptions extends NoRunLimits {
     auth?: never;
     principal?: never;
@@ -2009,7 +2017,7 @@ export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
-export type { AgentEvent } from './conversation/event-types.js';
+export type { AgentEvent } from './conversation/events.js';
 export type { RequestContext, ToolPolicies } from './request/options.js';
 export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
@@ -2023,13 +2031,16 @@ export { FinishReason, type RunResult, type Usage, type Budget } from './agent/t
 export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/terminal.js';
 export { tool, type AgentTools } from './tools/registry.js';
-export { definePermissions, type PermissionCatalog, type PortableRead, type PortableAction, type PortableTools, type Tools, type ToolServices, type ToolOperation, } from './tools/registry.js';
+export { definePermissions, type PermissionCatalog } from './tools/access.js';
+export type { PortableRead, PortableAction, PortableTools, Tools, ToolServices, ToolOperation, } from './tools/registry.js';
 export { scopeGrant } from './access.js';
-export type { Rates, UsageStatus } from './usage/accounting.js';
+export type { Rates } from './usage/accounting.js';
+export type { UsageStatus } from './providers/contract.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
-export { monthlyBudget, memoryBudgetStore, reservedTurnTokens as reservedTokens } from './usage/budget.js';
-export type { BudgetStore } from './usage/budget.js';
+export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';
+export { memoryBudgetStore } from './usage/budget-store.js';
+export type { BudgetStore } from './usage/budget-store.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
@@ -2052,7 +2063,7 @@ export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
 // loop/turn.d.ts
 import { type BoundOptions } from '../tools/contract.js';
-import { type ToolCall } from '../tools/arguments.js';
+import type { ToolCall } from '../tools/call.js';
 export type Item = ({
     kind: 'call';
 } & ToolCall & {
@@ -2520,7 +2531,7 @@ export type RequestModel = {
     models: Record<Tier, string>;
 };
 export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized & NoRunLimits & {
-    onEvent?: import('../conversation/event-types.js').Observer;
+    onEvent?: import('../conversation/events.js').Observer;
 } & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> & RequestModel & {
     rates?: Rates;
     maxToolOutputBytes?: number;
@@ -2770,7 +2781,7 @@ export type { ToolCall } from './tools/call.js';
 
 // testing.d.ts
 import type { ThreadStore } from './conversation/thread-store.js';
-import { type BudgetStore } from './usage/budget.js';
+import type { BudgetStore } from './usage/budget-store.js';
 export interface StoreTestOptions {
     readonly requireLock?: boolean;
 }
@@ -2781,7 +2792,8 @@ export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStor
 
 // tools.d.ts
 import { z } from 'zod';
-export { guardReads, bindTools, type GuardedReads, previewReadOf as previewOf } from './tools/registry.js';
+export { guardReads, type GuardedReads, previewReadOf as previewOf } from './tools/registry.js';
+export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
@@ -2789,8 +2801,47 @@ export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 
-// tools/arguments.d.ts
-export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
+// tools/access.d.ts
+export declare const required: unique symbol;
+export type PermissionSource = {
+    isPermission?(value: string): boolean;
+};
+export interface PermissionCatalog<P extends string> {
+    isPermission(value: string): value is P;
+}
+export declare function definePermissions<const P extends Record<string, string>>(permissions: P): PermissionCatalog<P[keyof P]>;
+
+// tools/binding.d.ts
+import { type CalendarOptions } from './calendar.js';
+import { type ToolContext } from './terminal.js';
+import { ToolKind } from './define.js';
+import { type PermissionSource } from './access.js';
+import { type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
+type BindingOptions = {
+    auth?: PermissionSource | undefined;
+};
+export declare function bindTools<T extends PortableTools>(tools: T, options?: BindingOptions): ReturnType<typeof bindCatalog<ToolServices<T>>>;
+export declare function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
+declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
+    name: string;
+    kind: ToolKind;
+    title: string | undefined;
+    description: string;
+    parameters: object;
+    describe: ((visible: ReadonlySet<string>, requireApproval?: boolean) => string) | undefined;
+    permissions: readonly string[] | undefined;
+    enabled: (context: C) => boolean;
+    outputSchema: Record<string, unknown> | undefined;
+    permits: (granted?: readonly string[]) => boolean;
+    execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & {
+        calendar?: CalendarOptions;
+        permissions?: readonly string[];
+        reauthorize?: () => Promise<void>;
+        consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
+        onInvalidArguments?: (fields: string[]) => void;
+        onActionStart?: () => void;
+    }): Promise<unknown>;
+}[];
 
 // tools/builtins.d.ts
 import { z } from 'zod';
@@ -3097,6 +3148,9 @@ type Empty = Record<string, never>;
 export declare const emptyInput: StandardSchemaV1<Empty, Empty> & StandardJSONSchemaV1;
 export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;
 
+// tools/outcomes.d.ts
+export type ToolStatus = 'completed' | 'confirmation_required' | 'proposed' | 'rejected' | 'failed' | 'cancelled' | 'max_steps' | 'budget_exceeded';
+
 // tools/output.d.ts
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 export type Fields = Record<string, unknown>;
@@ -3118,7 +3172,8 @@ export type Projection<Result, Input = Fields> = {
 
 // tools/permissions.d.ts
 import { type CatalogOptions, type ScopedCatalog } from './collection.js';
-import { type bind, type delegated, required, type PortableAction, type PortableRead, type ToolOperation } from './registry.js';
+import { type bind, type delegated, type PortableAction, type PortableRead, type ToolOperation } from './registry.js';
+import { required } from './access.js';
 import type { ToolPreview } from './preview.js';
 interface Grants {
     readonly permissions: readonly [
@@ -3204,9 +3259,9 @@ import { emptyInput, type ToolInput, type ArgumentsOf } from './input.js';
 import { type ToolPreview } from './preview.js';
 import { pageToolResult } from './result-page.js';
 import { type GuardFields, type ReadGuard } from './guard.js';
-import { type CalendarOptions } from './calendar.js';
 import type { SchemaView } from './schema.js';
 import { type ToolContext } from './terminal.js';
+import { required } from './access.js';
 import { type Availability } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 export type PreviewPair = {
@@ -3243,10 +3298,6 @@ export type GuardedReads<T, C extends object> = {
     [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value, infer Protected> ? PortableRead<Services & C, Value | string, Protected> : never;
 };
 export declare function guardReads<C extends object, Fields extends GuardFields, T extends Record<string, PortableRead<never, unknown>>>(guard: ReadGuard<C, Fields>, tools: T): GuardedReads<T, C>;
-export declare const required: unique symbol;
-type PermissionSource = {
-    isPermission?(value: string): boolean;
-};
 declare const requiresContext: unique symbol;
 export declare const delegated: unique symbol;
 export interface AgentOperation<C extends object = object, Protected extends boolean = boolean> {
@@ -3317,35 +3368,6 @@ export declare function tool<S extends ToolInput | undefined = undefined, Result
     permissions?: never;
 }): ToolOperation<C extends object ? C : object, false>;
 export declare function previewReadOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
-export interface PermissionCatalog<P extends string> {
-    isPermission(value: string): value is P;
-}
-export declare function definePermissions<const P extends Record<string, string>>(permissions: P): PermissionCatalog<P[keyof P]>;
-type BindingOptions = {
-    auth?: PermissionSource | undefined;
-};
-export declare function bindTools<T extends PortableTools>(tools: T, options?: BindingOptions): ReturnType<typeof bindCatalog<ToolServices<T>>>;
-export declare function bindTools<C extends object>(tools: Record<string, ToolOperation<C>>, options?: BindingOptions): ReturnType<typeof bindCatalog<C>>;
-declare function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource): {
-    name: string;
-    kind: ToolKind;
-    title: string | undefined;
-    description: string;
-    parameters: object;
-    describe: ((visible: ReadonlySet<string>, requireApproval?: boolean) => string) | undefined;
-    permissions: readonly string[] | undefined;
-    enabled: (context: C) => boolean;
-    outputSchema: Record<string, unknown> | undefined;
-    permits: (granted?: readonly string[]) => boolean;
-    execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & {
-        calendar?: CalendarOptions;
-        permissions?: readonly string[];
-        reauthorize?: () => Promise<void>;
-        consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
-        onInvalidArguments?: (fields: string[]) => void;
-        onActionStart?: () => void;
-    }): Promise<unknown>;
-}[];
 
 // tools/rendering.d.ts
 import type { ToolInput } from './input.js';
@@ -3491,7 +3513,7 @@ export declare function screenTools(controls: readonly {
 
 // tools/terminal.d.ts
 import { type Availability, type BoundOptions } from './contract.js';
-import type { ToolCall } from './arguments.js';
+import type { ToolCall } from './call.js';
 export interface ToolDefinition<Context, Reply> extends BoundOptions {
     name: string;
     description: string;
@@ -3662,31 +3684,7 @@ export type ClientResult<T = {
 };
 
 // usage/accounting.d.ts
-import type { TraceTiming } from '../conversation/event-types.js';
-import type { FailureReason } from '../providers/failure.js';
-import type { Tier } from '../routing/route-model.js';
-import type { Repair } from '../loop/repair.js';
-import type { ModelUsage, UsageStatus } from '../providers/contract.js';
-export interface Sample extends ModelUsage {
-    stage: 'classify' | 'generate' | 'review' | 'compact';
-    model?: string;
-    difficulty?: Tier;
-    failure?: FailureReason;
-    retryAfterMs?: number;
-    verdict?: 'accept' | Repair;
-    costStatus?: UsageStatus;
-}
-export type TraceEntry = TraceTiming & ({
-    stage: 'route';
-    difficulty: Tier;
-    selected: Tier;
-    confidence?: number;
-} | {
-    stage: 'tool' | 'constraint';
-    name: string;
-} | (Readonly<Sample> & {
-    readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
-}));
+import type { Sample } from './sample.js';
 export interface TurnUsage {
     totalTokens: number;
     cost: number | null;
@@ -3701,11 +3699,8 @@ export type Rates = Record<string, {
     successRate?: number;
 }>;
 
-// usage/budget.d.ts
-import type { TokenBudget } from '../transport/wire.js';
-import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
-import { type Outcomes } from '../routing/outcomes.js';
-import type { TurnUsage, TraceEntry } from './accounting.js';
+// usage/budget-store.d.ts
+import type { Outcomes } from '../routing/outcomes.js';
 export interface MonthlyAccount {
     outcomes?: Outcomes;
     tokens: number;
@@ -3723,6 +3718,14 @@ export interface BudgetStore {
     update<T>(key: string, change: (account: MonthlyAccount) => T): Promise<T>;
 }
 export declare function memoryBudgetStore(): BudgetStore;
+
+// usage/budget.d.ts
+import type { TraceEntry } from '../conversation/events.js';
+import type { TokenBudget } from '../transport/wire.js';
+import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
+import { type Outcomes } from '../routing/outcomes.js';
+import type { TurnUsage } from './accounting.js';
+import { type MonthlyAccount, type BudgetStore } from './budget-store.js';
 export interface TurnAccounting<U = TurnUsage> {
     trace: readonly TraceEntry[];
     usage: U;
@@ -3908,7 +3911,7 @@ export declare function createBudget(options: {
 };
 
 // usage/records.d.ts
-import type { Sample, UsageStatus } from './accounting.js';
+import type { UsageStatus } from '../providers/contract.js';
 export interface UsageRecord {
     readonly id: string;
     readonly runId: string;
@@ -3964,6 +3967,21 @@ export declare function createReservationStore<Scope>({ update, holdTtlMs }: Sto
         usedTokens: number;
     } | undefined>;
 };
+
+// usage/sample.d.ts
+import type { FailureReason } from '../providers/failure.js';
+import type { Tier } from '../routing/route-model.js';
+import type { Repair } from '../loop/repair.js';
+import type { ModelUsage, UsageStatus } from '../providers/contract.js';
+export interface Sample extends ModelUsage {
+    stage: 'classify' | 'generate' | 'review' | 'compact';
+    model?: string;
+    difficulty?: Tier;
+    failure?: FailureReason;
+    retryAfterMs?: number;
+    verdict?: 'accept' | Repair;
+    costStatus?: UsageStatus;
+}
 
 // usage/summary.d.ts
 import type { RunResult, Usage } from '../agent/turn.js';
