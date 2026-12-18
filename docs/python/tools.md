@@ -126,7 +126,7 @@ async def ask_stock(db, model, question):
 Use async handlers for network I/O. Synchronous handlers run inline.
 Return JSON-compatible values and copy mutable buffers before returning.
 
-[Run the SQLite inventory example](examples.md) to see two reads in one turn.
+Compare [inventory lookups](examples.md#inspect-a-lookup) in the Playground.
 
 ## Select public fields
 

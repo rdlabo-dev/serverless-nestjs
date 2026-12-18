@@ -4,9 +4,6 @@ Let an external assistant check availability using the same tool as in-app
 chat. The assistant supplies the model. Use the [MCP package](../../sdk/typescript/mcp/README.md)
 to serve Streamable HTTP.
 
-The [table lookup](../../examples/typescript/tables.mjs) shows how an MCP client and
-in-app chat call the same read. Both return 7 pm or 8 pm for four guests.
-
 ## Share a permission rule
 
 Keep the [first conversation’s tools](README.md) in scope. Add the MCP

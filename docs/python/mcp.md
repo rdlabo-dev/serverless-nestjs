@@ -5,9 +5,6 @@ as in-app chat. The assistant supplies the model. The server uses the
 [official Python SDK](https://github.com/modelcontextprotocol/python-sdk)
 for stateless Streamable HTTP. For updates, [offer a versioned action](#offer-a-change). The app controls [approval and commit](confirmation.md).
 
-The [table lookup](../../examples/python/shared.py) shows how an MCP client and
-in-app chat call the same read. Both return 7 pm or 8 pm for four guests.
-
 Install the MCP extra from the repository root with Rust installed.
 Include `chat` if you also use the built-in Chat Completions provider.
 
@@ -120,4 +117,4 @@ Reuse the installed MCP SDK's async callbacks for `on_list_resources`,
 `on_get_prompt` and `on_completion`. Each receives the SDK request context
 and parameters. Check the authenticated principal in each callback,
 including direct reads and prompt requests. Tool grants do not authorize
-resource or prompt access. See the [server and client example](../../examples/python/shared.py).
+resource or prompt access.

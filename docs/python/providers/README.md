@@ -73,8 +73,7 @@ model and converts its response into Python values.
   (`{"text": "..."}`). Check it against the question, rubric and evidence.
   The `tools` mapping contains only the current offer. Annotated reads include
   `outputSchema`. Return `"accept"` or a correction verdict such as `"retry"`. Reserve
-  `"arguments"` for calls. The [SQLite example](../examples.md) always accepts its fixed
-  proposals. A live adapter needs an independent review.
+  `"arguments"` for calls. A live adapter needs an independent review.
 
 For a token limit, wrap each generation and review in
 `Metered(value, tokens)` from `agent_inside`. Without complete counts,

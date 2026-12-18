@@ -1,40 +1,36 @@
 # Examples
 
-Run `npm ci` at the repository root. The examples in this table use local data and scripted model responses.
+Open the [Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/)
+and choose **TypeScript** with **Mock model**. No API key is needed.
 
-| Start with | Run from the repository root | What to look for |
-| --- | --- | --- |
-| [Table availability](../../examples/typescript/tables.mjs) | `node examples/typescript/tables.mjs` | Chat and MCP both return 7 or 8 pm for four guests. |
-| [Booking change](../../examples/typescript/approval.mjs) | `node examples/typescript/approval.mjs` | Quote over MCP, confirm in the app and retry the same decision. Check that SQLite records one change. |
-| [Music library](../../examples/typescript/music.mjs) | `node examples/typescript/music.mjs` | Two listeners ask the same question. Chat and MCP each return the current listener’s last saved song. |
-| [Chat only](../../examples/typescript/example.mjs) | `npm run example` | The agent calls `stock` and answers with the count. |
-| [MCP only](../../examples/typescript/mcp.mjs) | `npm run example:mcp` | The official client lists and calls `stock` without a model. |
-| [Chat and MCP with shared tools](../../examples/typescript/support/inventory.mjs) | `npm run example && npm run example:mcp` | Both import the same `tools` map. Change the red count once and rerun both. |
-| [Chat and MCP with shared permissions](../../examples/typescript/shared.mjs) | `npm run example:shared` | A signed-in user and a scoped token use the same inventory policy. |
-| [Server and device history](../../examples/typescript/history.mjs) | `node examples/typescript/history.mjs` | Compare a fresh stock lookup with a prior answer retrieved after a page retry. |
-| [Restaurant order estimate](../../examples/typescript/restaurant/) | `node examples/typescript/restaurant/index.mjs` | Check an order estimate over HTTP and MCP with separate business and token budgets. |
+**Restaurant** checks availability for four guests automatically. Select
+**5 guests** and compare the two calls in **Inspector → Model**. The
+`guests` argument changes from 4 to 5. Only 8 pm remains available.
 
-For a server integration, try the [Workers AI handler with Hono](providers/cloudflare.md#use-the-handler-with-hono)
-or the [NestJS inventory demo](../../examples/typescript/serverless-nestjs/README.md#inventory-demo).
-Both guides include a local check with scripted model responses.
+In **Inventory**, compare **Red** (12), **Blue** (8) and **Rosé** (0).
 
-## Check shared permissions
+## Compare two reads
 
-The signed-in user and the scoped MCP token both see `red: 12 bottles`.
-Try a second read with `npm run example:shared -- shortage`. Both paths
-return `{"sku":"red","missing":8}` for a target of 20 bottles.
-To try your own lookup, add a read beside `shortage` in
-[staff-tools.mjs](../../examples/typescript/support/staff-tools.mjs) and pass its name after `--`.
-The scripted model sends `{ sku: 'red' }` to the selected read. Both reads require
-`inventory.read`. The MCP token grants only that permission.
+In **Shared**, compare **Stock red** (12 bottles) and **Shortage red**
+(8 more needed to reach 20). Both reads use the same simulated staff
+permission. **MCP** previews tool definitions without connecting to a server.
+
+## Inspect a correction
+
+Choose **Walkthrough**. The first question asks for red bottles.
+**Reviewer** shows the rejected proposal for blue and the correction to red.
+**Events** shows that the inventory tool ran only once.
+Select **Reserve** to see the request stop before any change is saved.
+
+To follow a correction in your app, [observe a run](api.md#observing-a-run).
+For a complete integration, see how the [restaurant app](restaurant.md) shares
+a stock lookup across chat, its own screen and MCP.
 
 ## Take the booking example to production
 
-The booking example has one guest and one
-booking. It uses an in-process HTTP client and a private directory. Each approval
-attempt reopens SQLite and reloads the thread in a fresh agent.
+For a booking change in your app, verify each boundary before allowing writes.
 
-| Boundary | Replace the demo with | Verify before launch |
+| Boundary | Implementation | Verify before launch |
 | --- | --- | --- |
 | Identity | [Resolve the session and current grants](http.md#per-user-tool-permissions) on each request. Bind the service to the selected booking. | A different user cannot quote or resume it. A view-only token cannot list or invoke the action. |
 | Confirmation | Display the target, changes and warnings in your UI. [Resume the stored command](confirmation.md) on an explicit decision. | Change the price before the click. The guest must see the new terms before saving. |
@@ -44,13 +40,3 @@ attempt reopens SQLite and reloads the thread in a fresh agent.
 Keep MCP read-only for this workflow. To allow confirmed writes through
 MCP, the [host must collect and consume its own approval](../../sdk/typescript/mcp/README.md#host-approval).
 The chat decision belongs to the original thread.
-
-## Inspect a correction
-
-In the [Playground](../../playground/README.md), choose **Walkthrough** and
-select **Check red**. In **Reviewer**, the first proposal uses blue and is
-rejected. In **Events**, only the corrected read runs.
-
-To follow a correction in your app, [observe a run](api.md#observing-a-run).
-For a complete integration, see how the [restaurant app](restaurant.md) shares
-a stock lookup across chat, its own screen and MCP.

@@ -8,8 +8,7 @@ mean defining them twice.
 Build in-app chat with TypeScript or Python. Both SDKs can serve the same
 reads over MCP.
 
-The [Playground guide](playground/README.md) shows how to inspect a tool
-call in TypeScript or Python, from the model’s arguments to the result.
+[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) with TypeScript or Python. No API key required.
 
 ## From questions to actions
 
@@ -32,8 +31,6 @@ operation ID and save the receipt in the same transaction as the booking change.
 Use your own `model` and a `venue` the caller can access. Live model calls may incur charges.
 
 ### TypeScript
-
-[Complete TypeScript example](docs/typescript/README.md) with a model and sample venue.
 
 ```sh
 npm install @agent-inside/core 'zod@^4.5.4'
@@ -60,8 +57,6 @@ console.log(result.text);
 ```
 
 ### Python
-
-[Complete Python example](docs/python/README.md) with a model and sample venue.
 
 ```sh
 # From the repository root with Rust installed
@@ -141,8 +136,7 @@ app = create_mcp_server(
 
 In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`
 streams progress over SSE. The answer arrives after review.
-The [Python inventory screen](examples/python/screen.py) uses
-[`agent.handle`](docs/python/api.md#agenthandle) to serve the same validated
+In Python, use [`agent.handle`](docs/python/api.md#agenthandle) to serve a validated
 stock card over JSON and SSE. Both SDKs support [approved changes over MCP](docs/sdk-differences.md).
 
 Agent Inside follows the MCP specifications for [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
