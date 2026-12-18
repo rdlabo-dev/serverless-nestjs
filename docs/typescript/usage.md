@@ -22,27 +22,28 @@ The default in-memory account store lives as long as the agent. It retains one r
 
 ## Per-user allowances
 
-Use the authenticated session's billing scope to resolve the plan on every turn.
-With `@agent-inside/auth`, the scope contains the principal marker, tenant ID and user ID.
-Read the current plan from trusted application state. Use zero for an unknown plan.
+Resolve the plan from the same private application context used by the tools.
+The callback runs after authorization on each turn, including recovery.
+When the app already loaded the member, read their allowance directly.
+For a separate database, the resolver can be asynchronous.
 
 ```ts
 import { authorizedTools, createAgent } from '@agent-inside/core';
 
-const secured = authorizedTools(auth, tools, ([, tenantId, userId]) => ({
-  budget: {
-    store: transactionalStore,
-    monthlyTokens: plans.get(tenantId)?.get(userId)?.monthlyTokens ?? 0,
-  },
-  limits: { maxSteps: 5 },
-}));
+const secured = authorizedTools(auth, tools, async ({ member }) => {
+  const plan = await subscriptions.current(member.id);
+  return {
+    budget: { store: transactionalStore, monthlyTokens: plan?.monthlyTokens ?? 0 },
+    limits: { maxSteps: 5 },
+  };
+});
 const agent = createAgent({ model, tools: secured });
 const turn = await agent.run(message, { principal, limits: { maxSteps: 3 } });
 ```
 
 A bound plan rejects a caller-supplied budget. Each limit uses the smaller value.
-For asynchronous plan lookup, the host can load the plan before each call and
-pass `budget` and `limits` directly to the run without binding a plan.
+A failed lookup stops the turn before inference. The authenticated session
+selects the account independently of the returned allowance.
 
 Reuse the same transactional store across processes. By default an allowance
 follows the billing scope. To pool users, specify a stable `budget.accountId`.

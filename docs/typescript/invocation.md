@@ -8,8 +8,10 @@ See the [type-checked example](invocation.mts) for the full setup.
 
 ```ts
 const agent = createAgent({ model, tools });
+const defaults = { instructions: 'Report exact counts.', onEvent: observe };
 
 const turn = await agent.run(message, {
+  ...defaults,
   limits: { maxSteps: 3, maxOutputTokens: 800 },
   budget: { accountId, limitTokens, usedTokens },
   signal: request.signal,
@@ -23,6 +25,7 @@ these options. Derive the account and ceilings on the server.
 
 | Limit | What it counts |
 | --- | --- |
+| `maxToolOutputBytes` | Byte ceiling for a tool response before paging. |
 | `maxSteps` | Generation attempts including drafts, corrections and transport retries. |
 | `maxTokens` | Admission across classification, generation, review and compaction. Zero disables model work. The last in-flight response may cross the threshold and is billed in full. |
 | `maxOutputTokens` | Per-generation provider cap, including summary generation. Custom direct transports must declare and implement support. |

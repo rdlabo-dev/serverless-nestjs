@@ -503,3 +503,10 @@ createAgent({ model: tiered, contextBytes: 8192 });
 // @ts-expect-error Authenticated HTTP calls require a principal.
 agent.handle(incoming);
 agent.handle(incoming, { principal });
+
+const meteredTools = authorizedTools(auth, tools, async context => {
+  // @ts-expect-error A plan receives the application's context, never a tuple of internal scope keys.
+  void context[0];
+  return { budget: { limitTokens: context.count('credits') } };
+});
+createAgent({ model: provider, tools: meteredTools }).run('stock', { principal });

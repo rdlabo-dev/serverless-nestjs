@@ -4,7 +4,7 @@ import asyncio
 import json
 import sys
 
-from agent_inside import Agent, Metered
+from agent_inside import Agent, Metered, action
 
 
 async def replay(case):
@@ -17,6 +17,7 @@ async def replay(case):
         calls.append("stock:" + sku)
         return 12 if sku == "red" else 4
 
+    @action()
     async def reserve(sku: str) -> str:
         calls.append("reserve:" + sku)
         return f"Reserved {sku}."
@@ -41,7 +42,7 @@ async def replay(case):
         approvals.append({"name": name, "args": args})
         return case.get("approved")
 
-    agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
+    agent = Agent(Provider(), tools=[stock, reserve], approve=approve)
     result = await agent.run(
         case["question"],
         max_parallel_reads=2,

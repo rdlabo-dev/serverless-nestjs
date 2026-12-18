@@ -82,13 +82,34 @@ class PendingJournal:
 
 
 class Journeys(unittest.IsolatedAsyncioTestCase):
+    async def test_one_catalog_preserves_tool_roles(self):
+        @action()
+        def write():
+            self.fail("unapproved write")
+
+        @proposal(enabled=True)
+        def draft():
+            self.fail("draft dispatched")
+
+        def lookup():
+            return "ok"
+
+        tools = [write, lookup, draft]
+        model = Model({"calls": [{"name": "draft", "args": {}}]})
+        result = await Agent(model, tools=tools).run("draft")
+        self.assertEqual(result.proposal["name"], "draft")
+        with self.assertRaises(TypeError):
+            read()(write)
+        with self.assertRaises(TypeError):
+            Agent(None, actions=[write])
+
     async def test_undeclared_booking_requires_clarification(self):
         model = Model(
             {"calls": [{"name": "update", "args": {"guests": 3, "booking": "B"}}]},
             {"text": "Which booking?", "reply": "question"},
         )
         ctx = dict(revision="v1", view=False, writes=[])
-        result = await Agent(model, actions=[update], contract_version="1").run(
+        result = await Agent(model, tools=[update], contract_version="1").run(
             "Change B", context=ctx, operation="B", journal=PendingJournal()
         )
         self.assertEqual(result.text, "Which booking?")
@@ -100,7 +121,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             store = memory_store()
             agent = Agent(
                 Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
-                actions=[update],
+                tools=[update],
                 contract_version="1",
                 storage=store,
             )
@@ -116,7 +137,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
             with patch.object(journal, "pending", interrupted), self.assertRaises(ConnectionError):
                 await thread.run("change", run_id="first", **options)
-            current = Agent(Model({"text": "hi"}), actions=[update], contract_version="2", storage=store)
+            current = Agent(Model({"text": "hi"}), tools=[update], contract_version="2", storage=store)
             ctx["edit"] = False
             resumed = current.resume_thread(thread.id, scope="owner")
             if committed:
@@ -134,7 +155,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
     async def test_replace_pending(self):
         agent = Agent(
             Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
-            actions=[update],
+            tools=[update],
             contract_version="1",
             storage=memory_store(),
         )
@@ -239,7 +260,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         )
         if case == "ambiguous":
             model = Model({"text": "どの予約ですか？"})
-        config = dict(actions=[change], contract_version="1", storage=store)
+        config = dict(tools=[change], contract_version="1", storage=store)
         agent = Agent(model, **config)
         thread = agent.start_thread(scope="shop")
         options = dict(journal=Journal(), operation="booking")
@@ -323,7 +344,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             with self.subTest(version=version, allowed=allowed):
                 store = memory_store()
                 model = Model({"calls": [{"name": "update", "args": {"guests": 4}}]})
-                agent = Agent(model, actions=[update], contract_version="1", storage=store)
+                agent = Agent(model, tools=[update], contract_version="1", storage=store)
                 thread = agent.start_thread(scope="owner")
                 journal = PendingJournal()
                 ctx = dict(revision="v1", view=False, writes=[])
@@ -332,7 +353,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(pending.finish_reason, "confirmation_required")
                 current = Agent(
                     Model({"text": "hello"}),
-                    actions=[update],
+                    tools=[update],
                     contract_version=version,
                     storage=store,
                 )
@@ -374,7 +395,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
         agent = Agent(
             Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
-            actions=[update],
+            tools=[update],
             contract_version="1",
             storage=store,
         )
@@ -407,7 +428,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             def generate(self, *args, **kwargs):
                 raise ConnectionError()
 
-        unused = Agent(Offline(), actions=[update], contract_version="1", storage=store)
+        unused = Agent(Offline(), tools=[update], contract_version="1", storage=store)
         new = unused.start_thread(scope="tenant")
         journal.saved = None
         options["operation"] = "unused"
@@ -441,14 +462,14 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
         options["operation"] = "another"
         request = {"calls": [{"name": "change", "args": {"guests": 3}}]}
-        first = Agent(Model(request), actions=[change], contract_version="1", storage=store)
+        first = Agent(Model(request), tools=[change], contract_version="1", storage=store)
         current = first.start_thread(scope="tenant")
         run_id = (await current.run("change", **options)).run_id
 
         def approve(record):
             return {"approved": record, "authorized": True, "valid": True, "revision": "v1"}
 
-        fresh = Agent(None, actions=[change], approve=approve, contract_version="1", storage=store)
+        fresh = Agent(None, tools=[change], approve=approve, contract_version="1", storage=store)
         journal.loads = 0
         with self.assertRaises(ConnectionError):
             await fresh.resume_thread(current.id, scope="tenant").recover(run_id, **options)
@@ -490,7 +511,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             return {"public": "reserved", "private": "internal"}
 
         model = Model({"calls": [{"name": "reserve", "args": {}}]})
-        agent = Agent(model, actions=[reserve], approve=lambda *_: True)
+        agent = Agent(model, tools=[reserve], approve=lambda *_: True)
         result = await agent.run("reserve")
         self.assertEqual(result.text, "reserved")
         self.assertNotIn("internal", str(result.trace))
@@ -516,7 +537,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
     async def test_preview_only(self):
         model = Model({"calls": [{"name": "preview_update", "args": {"guests": 4}}]}, {"text": "4 seats"})
-        agent = Agent(model, actions=[update], contract_version="1")
+        agent = Agent(model, tools=[update], contract_version="1")
         ctx = dict(revision="internal", view=True, edit=False, writes=[])
         self.assertEqual((await agent.run("What if four?", context=ctx)).text, "4 seats")
         self.assertEqual(list(model.requests[0]["tools"]), ["preview_update"])
@@ -534,7 +555,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
         journal = Journal()
         model = Model({"calls": [{"name": "update", "args": {"guests": 4}}]})
-        agent = Agent(model, actions=[update], contract_version="1")
+        agent = Agent(model, tools=[update], contract_version="1")
         ctx = dict(revision="private", view=False, writes=[])
         result = await agent.run("Change to four", operation="change-1", journal=journal, context=ctx)
         self.assertEqual(result.finish_reason, "confirmation_required")
@@ -571,7 +592,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             raise AssertionError("disabled")
 
         model = Model({"text": "private"})
-        agent = Agent(model, tools=[stock], proposals=[edit])
+        agent = Agent(model, tools=[stock, edit])
         thread = agent.start_thread(scope="owner")
         await thread.run("first", context={"member": True})
         self.assertEqual(list(model.requests[0]["tools"]), ["stock"])
@@ -638,11 +659,12 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(thread.snapshot()["prior"], [("quantity", '{"count":12}')])
 
     async def test_proposal_never_dispatches(self):
+        @proposal()
         def edit(guests: int):
             self.fail("proposals are not executable")
 
         call = {"name": "edit", "args": {"guests": 3}}
-        result = await Agent(Model({"calls": [call]}), proposals=[edit]).run("draft")
+        result = await Agent(Model({"calls": [call]}), tools=[edit]).run("draft")
         self.assertEqual(result.proposal, call)
         self.assertEqual(result.status, "interrupted")
 

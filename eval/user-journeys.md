@@ -539,3 +539,11 @@ On a new worker, keep the same holds and charges. After a plan change,
 check the current ceiling on the next turn, including approval and recovery.
 A missing contract, foreign credential or forged request must never grant
 access. Verify with call counts, usage receipts and the stored action.
+
+## Reuse a signed-in account and a mixed tool catalog
+
+Open two chats for one member, load the current plan from the authorized
+application context, change the plan and retry. A missing plan or revoked
+membership must stop inference. Both chats share spend. Attaching history
+must not reconnect the provider. In Python, register a lookup, draft and
+write together. Drafting never commits and the write still needs consent.

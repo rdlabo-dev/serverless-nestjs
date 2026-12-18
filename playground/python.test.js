@@ -21,7 +21,7 @@ def quote(guests: int):
 def change(guests: int, *, expected_version):
     raise AssertionError("A quote cannot write")
 
-agent = Agent(None, actions=[change], contract_version="1")
+agent = Agent(None, tools=[change], contract_version="1")
 json.dumps(await agent._operations.read("preview_change", {"guests": 3}, None))
 `);
   assert.deepEqual(JSON.parse(result), { summary: 'Change seats', changes: { guests: { after: 3 } } });

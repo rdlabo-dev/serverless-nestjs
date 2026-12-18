@@ -125,7 +125,7 @@ Old records remain subject to the host's retention policy.
 
 A per-run budget defaults to the tenant and user across scopes and membership
 versions. Set a stable `budget.accountId` for another billing unit. Use shared
-transactional storage for shared balances. A third argument to `authorizedTools` can resolve a budget from the billing scope for every run.
+transactional storage for shared balances. An optional callback on `authorizedTools` resolves the current budget from the authorized context. It can await the application’s subscription service.
 
 ## Personal tokens and existing OAuth servers
 

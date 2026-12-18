@@ -324,15 +324,16 @@ export interface AgentAuth<P, C extends object> {
 }
 
 // agent/create.d.ts
-import type { PlanResolver } from './request.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { type PortableAction, type PortableRead } from '../tools/registry.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ExecutionConfig } from '../types/approval.js';
+import { type AssistantStorage } from '../conversation/store.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from '../types/agent.js';
+import { type BudgetOptions, type PlanResolver } from './request.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
@@ -347,11 +348,6 @@ export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models'
 export interface AdapterModel<R = unknown> {
     [connectModel](settings: AdapterSettings): R;
 }
-type LocalHistory = {
-    storage?: {
-        conversations?: never;
-    } & import('../conversation/store.js').AssistantStorage;
-};
 type Catalog = Record<string, object>;
 type PortableEntry<T extends Catalog> = Extract<T[keyof T], AgentOperation<never>>;
 type Services<T extends Catalog> = [
@@ -360,33 +356,22 @@ type Services<T extends Catalog> = [
     never
 ] ? object : ToolServices<Record<string, PortableEntry<T>>>;
 type ProtectedTools = Record<string, AgentOperation<never>>;
-type Local<O> = O extends {
-    execution: ExecutionConfig;
-} ? false : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
-type ModeOf<O> = O extends {
-    execution: infer E extends ExecutionConfig;
-} ? E : undefined;
 type SingleName<N extends string, All = N> = N extends unknown ? [
     All
 ] extends [
     N
 ] ? string extends N ? false : true : false : never;
-type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [
+type LocalAgent<T extends Catalog, N extends string = keyof T & string> = [
     keyof T
 ] extends [
     never
-] ? Agent<Services<T>> : Extract<keyof O, 'budget' | 'storage'> extends never ? T extends Record<string, PortableRead<object, unknown>> ? ReadAgent : T extends Record<string, PortableAction<object>> ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>> : Agent<Services<T>> : Agent<Services<T>>;
-type CatalogAgent<O, T extends Catalog> = T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, ModeOf<O>> : Local<O> extends true ? Extract<T[keyof T], {
+] ? Agent : T extends Record<string, PortableRead<object, unknown>> ? ReadAgent : T extends Record<string, PortableAction<object>> ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>> : Agent<Services<T>>;
+type CatalogAgent<T extends Catalog> = T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, undefined> : Extract<T[keyof T], {
     readonly [requiresOwner]: true;
-}> extends never ? LocalAgent<O, T> : ScopedAgent<Services<T>, undefined> : ScopedAgent<Services<T>, ModeOf<O>>;
-type Registered<O> = O extends {
-    auth: AgentAuth<infer P, object>;
-} ? AuthenticatedAgent<P, ModeOf<O>> : O extends {
-    tools: infer T extends Catalog;
-} ? CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, ModeOf<O>>;
+}> extends never ? LocalAgent<T> : ScopedAgent<Services<T>, undefined>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type ModelFacts = Pick<DirectAssistantOptions, 'rates' | 'modelInputBytes'> & Pick<import('../conversation/store.js').AssistantStorage, 'modelHistory'>;
+type ModelFacts = Pick<DirectAssistantOptions, 'rates' | 'modelInputBytes'> & Pick<AssistantStorage, 'modelHistory'>;
 export type Definition<M, C, N extends string, Entry> = {
     model: M | (M & ModelFacts);
 } & (object extends C ? {
@@ -410,7 +395,7 @@ export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = {
     model: AgentOptions['model'];
     tools: AuthorizedTools<T, P>;
 };
-export declare function authorizedTools<T extends ProtectedTools, P>(auth: AgentAuth<P, ToolServices<NoInfer<T>>>, tools: T, plan?: PlanResolver): AuthorizedTools<T, P>;
+export declare function authorizedTools<T extends ProtectedTools, P, C extends object>(auth: AgentAuth<P, C & ToolServices<NoInfer<T>>>, tools: T, plan?: PlanResolver<NoInfer<C>>): AuthorizedTools<T, P>;
 type Entries<O> = O extends {
     tools: AuthorizedTools<infer T extends Catalog, unknown>;
 } ? T : O extends {
@@ -419,7 +404,7 @@ type Entries<O> = O extends {
 type Persistent<O, E extends ExecutionConfig | undefined> = O extends {
     tools: AuthorizedTools<unknown, infer P>;
 } ? AuthenticatedAgent<P, E> : ScopedAgent<Entries<O> extends OwnedCatalog<infer C> ? C & Services<Entries<O>> : Services<Entries<O>>, E>;
-export type ThreadStorage = Pick<import('../conversation/store.js').AssistantStorage, 'artifacts'> & {
+export type ThreadStorage = Pick<AssistantStorage, 'artifacts'> & {
     conversations: import('../conversation/thread-store.js').ThreadStore;
 };
 type LockedStorage = ThreadStorage & {
@@ -445,7 +430,7 @@ type Threads<O> = {
 };
 type Definitions<O> = O extends {
     tools: AuthorizedTools<unknown, infer P>;
-} ? AuthenticatedAgent<P> : Registered<O>;
+} ? AuthenticatedAgent<P> : CatalogAgent<Entries<O>>;
 export type AgentOf<O> = ([
     HasWrite<O>
 ] extends [
@@ -574,7 +559,7 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
     allowedTools?: never;
 }
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
-export type PlanResolver = (billingScope: readonly string[]) => UserPlan;
+export type PlanResolver<C extends object = object> = (context: C) => UserPlan | Promise<UserPlan>;
 export interface UserPlan {
     budget: RunBudget;
     limits?: InvocationLimits;

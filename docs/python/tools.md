@@ -13,6 +13,10 @@ def tables(guests: int) -> list[str]:
     return venue.find_tables(guests)
 ```
 
+Use one list for all roles, for example `tools=[tables, edit, update]`.
+Plain functions are reads. When migrating an existing list of writes or
+drafts, mark each function with `@action()` or `@proposal()` before registering it.
+
 Pass `tools=[tables]` to `Agent` or [serve the same lookup over MCP](mcp.md).
 The docstring describes the lookup and the parameter types define its input. The return type defines the public result.
 Register only functions the caller can use. Names must be unique.
@@ -36,7 +40,7 @@ def update(guests: int, *, context, expected_version):
     return context.booking.commit(guests, expected_version, context.operation_id)
 
 def build_agent(model, approve):
-    return Agent(model, actions=[update], contract_version="1", approve=approve)
+    return Agent(model, tools=[update], contract_version="1", approve=approve)
 ```
 
 For “What would four cost?”, call `await agent.run(question, context=ctx)`.
@@ -162,13 +166,14 @@ projection. Without one, reconciliation must return public text.
 ## Draft a change
 
 ```python
-from agent_inside import Agent
+from agent_inside import Agent, proposal
 
+@proposal()
 def edit(guests: int):
     """Propose a party size for the user to review."""
 
 def draft_agent(model):
-    return Agent(model, proposals=[edit])
+    return Agent(model, tools=[edit])
 ```
 
 A reviewed proposal returns `result.proposal` with `name` and `args`.

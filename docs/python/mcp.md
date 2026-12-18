@@ -86,7 +86,7 @@ def booking_server(agent):
     )
 ```
 
-With no `operation` resolver the adapter hides writes. Only versioned
+A request resolver returning a list exposes reads and drafts. Pass the versioned agent to include its approved preview reads. With no `operation` resolver the adapter hides writes. Only versioned
 actions are eligible. A direct call bypasses model inference. The resolver
 must bind a stable business ID and durable journal to the authenticated
 tenant, user and intended operation. Reuse them across retries, but never

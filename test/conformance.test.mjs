@@ -206,7 +206,7 @@ for (const channel of ['sdk', 'workers'])
       );
     }
 
-    for (const kind of ['dispatch', 'run', 'legacy']) {
+    for (const kind of ['dispatch', 'run', 'legacy', 'plan']) {
       test(kind + ' budget binds approval and lost-response recovery', async t => {
         const db = new DatabaseSync(':memory:');
         t.after(() => db.close());
@@ -241,10 +241,22 @@ for (const channel of ['sdk', 'workers'])
               : 'unknown';
           },
         });
-        function agent() {
+        const planned = kind === 'plan';
+        function agent(account) {
+          const tools = { [approval.tool]: action };
+          const auth = {
+            session: () => ({
+              scope: ['restaurant', 'staff'],
+              authorize: async () => ({
+                accessVersion: '1',
+                credentialVersion: '1',
+                context: { account },
+              }),
+            }),
+          };
           return createAgent({
             model: channel === 'workers' ? reservationProvider(log) : aiSdk(reservationProvider(log)),
-            tools: { [approval.tool]: action },
+            tools: planned ? authorizedTools(auth, tools, async ({ account }) => ({ budget: account })) : tools,
           }).threads(storage, { interrupts: true, version: '1' });
         }
         const limits = [{ metric: 'tool.dispatch', period: 'day', limit: 2, reserve: 1 }];
@@ -259,9 +271,9 @@ for (const channel of ['sdk', 'workers'])
           kind === 'dispatch'
             ? [createBudget({ scope: 'other', limits }), allowance('original'), undefined]
             : [allowance('other'), { accountId: 'original', monthlyTokens: 50000, store }, undefined];
-        const scope = ['restaurant', 'staff'];
-        const thread = agent().startThread({ scope });
-        const first = await thread.run('Update reservation 123', { budget });
+        const owner = planned ? { principal: 'staff' } : { scope: ['restaurant', 'staff'] };
+        const thread = agent(budget).startThread(owner);
+        const first = await thread.run('Update reservation 123', planned ? {} : { budget });
         assert.equal(first.finishReason, 'interrupted');
         const decision = { interruptId: first.interrupt.interruptId, approved: true };
         if (kind === 'legacy') {
@@ -270,7 +282,13 @@ for (const channel of ['sdk', 'workers'])
           assert.equal(source, 'run');
           interrupt.tokenScope = JSON.stringify(['agent', monthly, account]);
         }
-        const resume = account => agent().resumeThread(thread.id, { scope }).resume(decision, { budget: account });
+        const resume = account =>
+          agent(account)
+            .resumeThread(thread.id, owner)
+            .resume(decision, planned ? {} : { budget: account });
+        if (planned) {
+          await assert.rejects(resume(replacements.pop()), /Missing user budget/);
+        }
         const moved = () => resume(budget);
         const calls = log.length;
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');

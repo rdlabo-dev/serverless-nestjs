@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from agent_inside import Agent
+from agent_inside import Agent, action
 
 
 class Reservation:
@@ -30,6 +30,7 @@ class Reservation:
                 == 1
             )
 
+    @action()
     def reserve(self, sku: str):
         with self.db:
             self.db.execute("INSERT INTO reservations VALUES (?, ?)", (self.key, sku))
@@ -55,7 +56,7 @@ async def main(path):
         db.execute("CREATE TABLE requests(id TEXT PRIMARY KEY, claim TEXT NOT NULL)")
         db.execute("CREATE TABLE reservations(id TEXT PRIMARY KEY, sku TEXT NOT NULL)")
         request = Reservation(db, "order-1")
-        agent = Agent(Provider(), actions=[request.reserve], approve=lambda *_: True)
+        agent = Agent(Provider(), tools=[request.reserve], approve=lambda *_: True)
         try:
             await agent.run("Reserve red", journal=request)
         except OSError:
@@ -66,7 +67,7 @@ async def main(path):
     with closing(sqlite3.connect(path)) as db:
         request = Reservation(db, "order-1")
         # No model or approval callback is available after restart.
-        agent = Agent(None, actions=[request.reserve])
+        agent = Agent(None, tools=[request.reserve])
         assert (await agent.run("Reserve white", journal=request)).finish_reason == "thread_conflict"
         result = await agent.run("Reserve red", journal=request, max_tokens=0)
         assert result.text == "Reserved red." and result.usage.total_tokens == 0

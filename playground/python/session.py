@@ -12,7 +12,7 @@ class Session:
         self.source = source
         self.infer = infer
         module = importlib.import_module(source)
-        agent = Agent(self, tools=module.tools, actions=getattr(module, "actions", []))
+        agent = Agent(self, tools=module.tools)
         self.thread = agent.start_thread()
 
     async def definitions(self):

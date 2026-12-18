@@ -7,7 +7,7 @@ Start with the [table lookup](README.md#ask-about-a-table) for a runnable exampl
 ```python
 from agent_inside import Agent
 
-agent = Agent(model, reviewer=None, tools=(), actions=(), proposals=(),
+agent = Agent(model, reviewer=None, tools=(),
               approve=None, contract_version=None, storage=None)
 ```
 
@@ -16,9 +16,9 @@ or a [custom provider](providers/README.md#implement-the-provider). The model re
 by default. Pass `reviewer` to use a separate provider. `Agent(None)` can resume
 a journal without inference and raises `TypeError` if generation is needed.
 
-- `tools` registers [read functions](tools.md). Bind each to the caller’s authorized services.
+- `tools` registers [read functions](tools.md), writes and drafts together. Bind each to the caller’s authorized services.
 - Set `enabled` on `@read`, `@action` or `@proposal`. The predicate receives the private context and can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
-- `actions` registers writes. `proposals` registers [drafts](tools.md#draft-a-change). Names must be unique across all collections.
+- Plain functions are reads. Mark writes with `@action()` and [drafts](tools.md#draft-a-change) with `@proposal()`. Each name must be unique.
 - `storage` enables [durable threads](conversations.md#recover-after-a-restart) with host locking.
 - `approve(name, args)` must return `True` for an unversioned write to run.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only

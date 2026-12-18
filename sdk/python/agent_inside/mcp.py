@@ -12,7 +12,7 @@ from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from . import Agent
 from ._mcp_tools import tool_fields
-from ._tools import Operations
+from ._tools import Operations, tool_kind
 from ._turn import Turn, accepts_arguments
 from ._utils import _invoke, _wire
 
@@ -154,7 +154,12 @@ def create_mcp_server(
         try:
             private = await _invoke(context, ctx.request) if context else None
             source = tools if isinstance(tools, Agent) else await _invoke(tools, ctx.request)
-            operations = source._operations if isinstance(source, Agent) else Operations(source)
+            # Only a bound agent can supply the versioned approval contract.
+            operations = (
+                source._operations
+                if isinstance(source, Agent)
+                else Operations(fn for fn in source if tool_kind(fn) != "action")
+            )
             for key, spec in operations.specs.items():
                 if selected is not None and key != selected:
                     continue

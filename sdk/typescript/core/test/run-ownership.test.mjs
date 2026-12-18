@@ -34,10 +34,10 @@ test('one authenticated agent rechecks plan ceilings for every entry point', asy
   const auth = {
     session: user => ({
       scope: ['shop', user],
-      authorize: async () => ({ accessVersion: '1', credentialVersion: '1', context: {} }),
+      authorize: async () => ({ accessVersion: '1', credentialVersion: '1', context: { user } }),
     }),
   };
-  const tools = authorizedTools(auth, {}, ([, user]) => ({
+  const tools = authorizedTools(auth, {}, ({ user }) => ({
     budget: { store, monthlyTokens: budgets[user] },
     limits: { maxSteps: 2 },
   }));
@@ -75,11 +75,11 @@ test('a bound thread keeps its billing identity and ledger across storage handle
     session: ({ user }) => ({
       scope: ['room', user],
       billingScope: ['tenant', user],
-      authorize: async () => ({ accessVersion: '1', credentialVersion: '1', context: {} }),
+      authorize: async () => ({ accessVersion: '1', credentialVersion: '1', context: { user } }),
     }),
   };
-  const tools = authorizedTools(auth, {}, scope => ({
-    budget: { limitTokens: scope[1] === 'trial' ? 0 : 10000 },
+  const tools = authorizedTools(auth, {}, ({ user }) => ({
+    budget: { limitTokens: user === 'trial' ? 0 : 10000 },
   }));
   const agent = createAgent({ model, tools });
   const principal = { user: 'trial' };
@@ -127,7 +127,7 @@ test('a request can tighten the current plan but cannot raise its ceiling', asyn
   const auth = {
     session: user => ({
       scope: [user],
-      authorize: async () => ({ accessVersion: '1', credentialVersion: '1', context: {} }),
+      authorize: async () => ({ accessVersion: '1', credentialVersion: '1', context: { user } }),
     }),
   };
   const tools = authorizedTools(auth, {}, () => ({ budget: { limitTokens: 10000 }, limits: { maxTokens } }));
@@ -136,4 +136,72 @@ test('a request can tighten the current plan but cannot raise its ceiling', asyn
   maxTokens = 10000;
   assert.equal((await thread.run('hi', { limits: { maxTokens: 0 } })).errorCode, 'budget_exceeded');
   assert.equal((await thread.run('hi')).finishReason, 'completed');
+});
+
+test('attaching history never reconnects the model', () => {
+  let count = 0;
+  const provider = Object.assign(
+    () => {
+      count++;
+      return model;
+    },
+    { models: model.models },
+  );
+  const agent = createAgent({ model: provider });
+  agent.threads({ conversations: core.memoryThreadStore() });
+  agent.threads({ conversations: core.memoryThreadStore() });
+  assert.equal(count, 1);
+});
+test('load the plan from the current application context after authorization', async () => {
+  let allowed = true,
+    limit = 0,
+    loads = 0;
+  const auth = {
+    session: () => ({
+      scope: ['s'],
+      authorize: async () =>
+        allowed ? { context: { member: 'alice' }, credentialVersion: '1', accessVersion: '1' } : null,
+    }),
+  };
+  const tools = authorizedTools(auth, {}, async ({ member }) => {
+    loads++;
+    assert.equal(member, 'alice');
+    return { budget: { limitTokens: limit } };
+  });
+  const chat = createAgent({ model, tools }).startThread({ principal: 'a' });
+  assert.equal((await chat.run('hi')).errorCode, 'budget_exceeded');
+  limit = 10000;
+  assert.equal((await chat.run('hi')).finishReason, 'completed');
+  allowed = false;
+  assert.equal((await chat.run('hi')).errorCode, 'forbidden');
+  assert.equal(loads, 2);
+});
+
+test('missing and failed plans stop inference and cannot reuse a previous allowance', async () => {
+  let calls = 0;
+  const auth = {
+    session: () => ({
+      scope: ['shop'],
+      authorize: async () => ({ context: {}, accessVersion: '1', credentialVersion: '1' }),
+    }),
+  };
+  const failure = async () => {
+    throw Error('unavailable');
+  };
+  for (const plan of [failure, async () => null, async () => ({})]) {
+    const tools = authorizedTools(auth, {}, plan);
+    const agent = createAgent({
+      model: {
+        ...model,
+        transport() {
+          calls++;
+          return model.transport();
+        },
+      },
+      tools,
+    });
+    const result = await agent.run('hi', { principal: 'user' }).catch(error => ({ errorCode: error.message }));
+    assert.ok(result.errorCode);
+  }
+  assert.equal(calls, 0);
 });

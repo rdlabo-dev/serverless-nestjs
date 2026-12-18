@@ -89,7 +89,7 @@ export function checkPlacement(options: object, target: 'agent' | 'thread') {
   }
 }
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
-export type PlanResolver = (billingScope: readonly string[]) => UserPlan;
+export type PlanResolver<C extends object = object> = (context: C) => UserPlan | Promise<UserPlan>;
 export interface UserPlan {
   budget: RunBudget;
   limits?: InvocationLimits;
@@ -173,22 +173,7 @@ export function requestScope(options: {
           'scope' in startup ? startup.scope : null,
         ])
       : undefined;
-  return (session: ExecutionOptions, scope?: readonly string[], plan?: UserPlan): ResolvedRequest => {
-    checkLimitPlacement(session);
-    checkNoRequest(session);
-    checkNoStartupOptions(session);
-    if ('interrupts' in session) throw new TypeError('Configure execution with agent.threads');
-    if ('state' in session || 'save' in session)
-      throw new TypeError('Use storage.conversations to persist a conversation');
-    const { context, signal, instructions, onEvent } = session;
-    if (instructions !== undefined && typeof instructions !== 'string')
-      throw new TypeError('Expected instructions text');
-    if (onEvent !== undefined && typeof onEvent !== 'function') throw new TypeError('Expected an event observer');
-    if (plan && 'budget' in session) throw new TypeError('The server owns the budget');
-    const budget = plan ? plan.budget : session.budget;
-    if (plan && !budget) throw new TypeError('Missing user budget');
-    if ('context' in session && (!context || typeof context !== 'object' || Array.isArray(context)))
-      throw new TypeError('Expected a private request context');
+  function spending(budget: RunBudget | undefined, scope?: readonly string[]) {
     if (budget !== undefined && options.budget !== undefined) throw new TypeError('Supply one budget per turn');
     checkBudget(budget, options.managed ? 'turn' : 'response');
     if (budget && !('reserve' in budget) && 'scope' in budget)
@@ -202,18 +187,8 @@ export function requestScope(options: {
       : budget && 'reserve' in budget
         ? budget
         : undefined;
-    if ('allowedTools' in session) throw new TypeError('Use enabled on the tool instead of allowedTools');
-    const limits = mergeLimits(mergeLimits(options.limits, plan?.limits), session.limits);
-    const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
-    const output = session.output;
     return {
-      context,
-      calendar: calendarAnchor(session.calendar),
-      ephemeral: temporary(session.ephemeral),
-      signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
       allowance,
-      instructions,
-      onEvent,
       budgetScope: account
         ? JSON.stringify([
             account.scope === undefined ? 'agent' : 'run',
@@ -221,8 +196,36 @@ export function requestScope(options: {
             account.scope ?? null,
           ])
         : startupScope,
+    };
+  }
+  function resolve(session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest {
+    checkLimitPlacement(session);
+    checkNoRequest(session);
+    checkNoStartupOptions(session);
+    if ('interrupts' in session) throw new TypeError('Configure execution with agent.threads');
+    if ('state' in session || 'save' in session)
+      throw new TypeError('Use storage.conversations to persist a conversation');
+    const { context, signal, instructions, onEvent } = session;
+    if (instructions !== undefined && typeof instructions !== 'string')
+      throw new TypeError('Expected instructions text');
+    if (onEvent !== undefined && typeof onEvent !== 'function') throw new TypeError('Expected an event observer');
+    if ('context' in session && (!context || typeof context !== 'object' || Array.isArray(context)))
+      throw new TypeError('Expected a private request context');
+    if ('allowedTools' in session) throw new TypeError('Use enabled on the tool instead of allowedTools');
+    const limits = mergeLimits(options.limits, session.limits);
+    const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
+    const output = session.output;
+    return {
+      context,
+      calendar: calendarAnchor(session.calendar),
+      ephemeral: temporary(session.ephemeral),
+      signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
+      ...spending(session.budget, scope),
+      instructions,
+      onEvent,
       limits,
       output: output === undefined ? undefined : outputContract(output),
     };
-  };
+  }
+  return { resolve, spending };
 }

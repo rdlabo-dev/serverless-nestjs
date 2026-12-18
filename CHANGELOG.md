@@ -11,6 +11,9 @@
   Attach durable conversations with `agent.threads`. Pass instructions,
   limits, observers and unbound budgets per invocation.
   [Migrate existing settings](docs/typescript/tool-migration.md)
+- **Breaking Python change.** Register every function in `tools`. Mark writes
+  with `@action()` and drafts with `@proposal()` before moving them out of
+  `actions` and `proposals`. Undecorated functions are reads.
 - Python can resume conversations from snapshots or scoped storage, return
   typed answers through `result.output` and draft edits as proposals.
 - Both SDKs use the Rust runtime to page large tool results.

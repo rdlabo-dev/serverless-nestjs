@@ -112,6 +112,55 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await fetch("prompts/list"))["prompts"][0]["name"], "count")
             self.assertEqual((await fetch("prompts/get", name="count"))["messages"][0]["content"]["text"], "count")
 
+    async def test_mixed_catalog_keeps_drafts_inert_and_hides_unversioned_writes(self):
+        from agent_inside import action, proposal
+
+        @action()
+        def reserve():
+            self.fail("unversioned write")
+
+        @proposal()
+        def edit(guests: int):
+            self.fail("executed draft")
+
+        def tables():
+            return "available"
+
+        agent = Agent(None, tools=[tables, edit, reserve])
+        app = create_mcp_server("restaurant", tools=agent, allowed_hosts=["test"])
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client,
+            Client(streamable_http_client("https://test/mcp", http_client=client)) as mcp,
+        ):
+            self.assertEqual([t.name for t in (await mcp.list_tools()).tools], ["tables", "edit"])
+            result = await mcp.call_tool("edit", {"guests": 4})
+            self.assertEqual(result.structured_content, {"proposal": {"name": "edit", "args": {"guests": 4}}})
+            with self.assertRaises(MCPError):
+                await mcp.call_tool("reserve", {})
+
+    async def test_request_catalog_can_reuse_the_versioned_agents_functions(self):
+        from agent_inside import action
+
+        def tables():
+            return "available"
+
+        @action(preview=tables)
+        def reserve(*, expected_version):
+            self.fail("writes require the host journal")
+
+        tools = [tables, reserve]
+        Agent(None, tools=tools, contract_version="v1")
+        app = create_mcp_server("restaurant", tools=lambda request: tools, allowed_hosts=["test"])
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client,
+            Client(streamable_http_client("https://test/mcp", http_client=client)) as mcp,
+        ):
+            self.assertEqual([t.name for t in (await mcp.list_tools()).tools], ["tables"])
+            with self.assertRaises(MCPError):
+                await mcp.call_tool("reserve", {})
+
     async def test_chat_and_official_client(self):
         async with self.app.router.lifespan_context(self.app):
 
@@ -204,7 +253,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         agent = Agent(
             None,
-            actions=[update],
+            tools=[update],
             approve=approve,
             contract_version="1",
         )

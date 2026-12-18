@@ -60,12 +60,22 @@ def _context_args(fn, context):
     return _optional_keyword(fn, "context", context)
 
 
-def proposal(*, enabled):
+def tool_kind(fn):
+    return getattr(fn, "__agent_kind__", "read")
+
+
+def _mark(fn, kind, enabled):
+    if getattr(fn, "__agent_kind__", kind) != kind:
+        raise TypeError("Choose one tool role per function")
+    fn.__agent_kind__ = kind
+    fn.__agent_enabled__ = enabled
+
+
+def proposal(*, enabled=True):
     """Restrict a draft to the current application context."""
 
     def decorate(fn):
-        fn.__agent_proposal__ = True
-        fn.__agent_enabled__ = enabled
+        _mark(fn, "proposal", enabled)
         return fn
 
     return decorate
@@ -77,7 +87,7 @@ def read(*, enabled=True, to_model_output=None, paginate=False):
     def decorate(fn):
         if type(paginate) is not bool or (to_model_output is not None and not callable(to_model_output)):
             raise TypeError("Invalid read policy")
-        fn.__agent_enabled__ = enabled
+        _mark(fn, "read", enabled)
         fn.__agent_read__ = (to_model_output, paginate)
         return fn
 
@@ -107,7 +117,7 @@ def action(*, enabled=True, preview=None, preview_enabled=False, to_model_output
             raise TypeError("Invalid preview policy")
         if to_model_output is not None and not callable(to_model_output):
             raise TypeError("Invalid projection")
-        fn.__agent_enabled__ = enabled
+        _mark(fn, "action", enabled)
         fn.__agent_projection__ = to_model_output
         fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
         return fn
@@ -116,7 +126,7 @@ def action(*, enabled=True, preview=None, preview_enabled=False, to_model_output
 
 
 class Operations:
-    def __init__(self, tools, *, actions=(), proposals=(), approve=None, contract_version=None):
+    def __init__(self, tools, *, approve=None, contract_version=None):
         if contract_version is not None and (not isinstance(contract_version, str) or not contract_version.strip()):
             raise ValueError("Expected a nonempty contract version")
         self.versioned = contract_version is not None
@@ -127,52 +137,48 @@ class Operations:
         self._handlers = {}
         self.specs = {}
         catalog = []
-        for kind, functions in (("read", tools), ("action", actions), ("proposal", proposals)):
-            for fn in functions:
-                name = fn.__name__
-                if name in self._handlers:
-                    raise ValueError(f"Duplicate tool: {name}")
-                if hasattr(fn, "__agent_proposal__") and kind != "proposal":
-                    raise TypeError("Register proposals in proposals")
-                enabled = getattr(fn, "__agent_enabled__", True)
-                if type(enabled) is not bool and not callable(enabled):
-                    raise TypeError("Expected enabled to be a boolean or predicate")
-                self._enabled[name] = enabled
-                versioned = kind == "action" and self.versioned
-                if hasattr(fn, "__agent_projection__") and kind != "action":
-                    raise TypeError("Register actions in actions")
-                if hasattr(fn, "__agent_read__") and kind != "read":
-                    raise TypeError("Read policies require a read")
-                bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
-                tool = _describe(bound, kind, versioned)
-                preview = getattr(fn, "__agent_preview__", None)
-                if preview:
-                    if not versioned:
-                        raise TypeError("Register a previewed action in actions with contract_version")
-                    handler, visible = preview
-                    # The action owns the input schema. The preview only needs
-                    # to accept those same arguments, including explicit defaults.
-                    inspect.signature(handler).bind(**tool["parameters"]["properties"], **_context_args(handler, None))
-                    self._previews[name] = handler
-                    if visible is not False:
-                        key = "preview_" + name
-                        if key in self._handlers:
-                            raise ValueError(f"Duplicate tool: {key}")
-                        self._preview_reads.add(key)
-                        self._enabled[key] = visible
-                        self._handlers[key] = _bind_read(handler)
-                        self.specs[key] = {
-                            "kind": "read",
-                            "parameters": tool["parameters"],
-                            "description": f"Preview without applying changes. {tool['description']}",
-                        }
-                        catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
-                self.specs[name] = tool
-                self._handlers[name] = bound
-                entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
-                if versioned:
-                    entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
-                catalog.append(entry)
+        for fn in tools:
+            kind = tool_kind(fn)
+            name = fn.__name__
+            if name in self._handlers:
+                raise ValueError(f"Duplicate tool: {name}")
+            enabled = getattr(fn, "__agent_enabled__", True)
+            if type(enabled) is not bool and not callable(enabled):
+                raise TypeError("Expected enabled to be a boolean or predicate")
+            self._enabled[name] = enabled
+            versioned = kind == "action" and self.versioned
+            bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
+            tool = _describe(bound, kind, versioned)
+            preview = getattr(fn, "__agent_preview__", None)
+            if preview:
+                if tool_kind(preview[0]) != "read":
+                    raise TypeError("A preview must be a read")
+                if not versioned:
+                    raise TypeError("A previewed action requires contract_version")
+                handler, visible = preview
+                # The action owns the input schema. The preview only needs
+                # to accept those same arguments, including explicit defaults.
+                inspect.signature(handler).bind(**tool["parameters"]["properties"], **_context_args(handler, None))
+                self._previews[name] = handler
+                if visible is not False:
+                    key = "preview_" + name
+                    if key in self._handlers:
+                        raise ValueError(f"Duplicate tool: {key}")
+                    self._preview_reads.add(key)
+                    self._enabled[key] = visible
+                    self._handlers[key] = _bind_read(handler)
+                    self.specs[key] = {
+                        "kind": "read",
+                        "parameters": tool["parameters"],
+                        "description": f"Preview without applying changes. {tool['description']}",
+                    }
+                    catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
+            self.specs[name] = tool
+            self._handlers[name] = bound
+            entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
+            if versioned:
+                entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
+            catalog.append(entry)
         self.has_actions = any(item["kind"] == "action" for item in catalog)
         self.catalog = {item["name"]: item for item in catalog}
 

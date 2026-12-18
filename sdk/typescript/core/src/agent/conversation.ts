@@ -5,7 +5,7 @@ import { readTurn } from '../transport/input.js';
 import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
-import { checkLimitPlacement } from '../usage/invocation.js';
+import { checkLimitPlacement, mergeLimits } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
 import { decision, type ExecutionServices } from './interrupt.js';
@@ -15,7 +15,7 @@ import { RunContext } from './run-context.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
 import { start } from './input.js';
 import type { AgentInput } from '../types/input.js';
-import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
+import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth, type AuthorizedThread } from './authorization.js';
 import {
   enqueue,
   memoryThreadStore,
@@ -77,15 +77,44 @@ export function bindAgent(
   },
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
-  const resolve = requestScope(options);
+  const { resolve, spending } = requestScope(options);
   const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.availableTools);
     function resolveTurn(settings: ExecutionOptions) {
-      const plan = options.plan?.(Object.freeze([...billingScope!]));
-      if (options.plan && !plan) throw new TypeError('Missing user plan');
-      return resolve(settings, billingScope, plan);
+      if (options.plan && 'budget' in settings) throw new TypeError('The server owns the budget');
+      return resolve(settings, billingScope);
+    }
+    async function applyPlan(request: ResolvedRequest, session: AuthorizedThread) {
+      if (!options.plan) return;
+      if (!session.context) throw new InvalidAdmission('Missing authorized context');
+      const plan = await options.plan(session.context);
+      request.signal?.throwIfAborted();
+      const budget = plan?.budget;
+      if (!budget) throw new InvalidAdmission('Missing user budget');
+      Object.assign(request, spending(budget, billingScope));
+      session.budgetScope = request.budgetScope;
+      const limits = mergeLimits(request.limits, plan.limits);
+      if (limits?.timeoutMs !== undefined && limits.timeoutMs !== request.limits?.timeoutMs) {
+        const timeout = AbortSignal.timeout(limits.timeoutMs);
+        request.signal = session.signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+      }
+      request.limits = limits;
+    }
+    function executionForTurn(request: ResolvedRequest, kind: Submission['kind']) {
+      if (
+        request.limits?.maxOutputTokens !== undefined &&
+        runtime.supportsMaxOutputTokens === false &&
+        kind !== 'resume'
+      )
+        throw new InvalidAdmission('This provider does not support maxOutputTokens');
+      if (request.allowance && request.budgetScope === undefined) {
+        if (options.execution?.checkpoints)
+          throw new InvalidAdmission('Checkpoints require an identifiable token allowance');
+        if (options.reservationExecution) return options.reservationExecution(request.allowance);
+      }
+      return options.execution;
     }
     if (options.requiresScope && !scope)
       throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
@@ -104,15 +133,7 @@ export function bindAgent(
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
       const request = resolveTurn(settings);
-      if (request.allowance && request.budgetScope === undefined && options.execution?.checkpoints)
-        throw new TypeError('Checkpoints require an identifiable token allowance');
       if (options.delegates || parent) request.limits = { ...request.limits, maxParallelReads: 1 };
-      if (
-        request.limits?.maxOutputTokens !== undefined &&
-        runtime.supportsMaxOutputTokens === false &&
-        input.kind !== 'resume'
-      )
-        throw new InvalidAdmission('This provider does not support maxOutputTokens');
       // Capture grants and limits before awaiting an untrusted request body.
       if (input.kind === 'http') {
         const incoming = input.request.signal;
@@ -137,10 +158,7 @@ export function bindAgent(
       control?: Control,
       parent?: RunContext['observation'],
     ): Promise<RunResult> {
-      const execution =
-        request.allowance && request.budgetScope === undefined && options.reservationExecution
-          ? options.reservationExecution(request.allowance)
-          : options.execution;
+      let execution = options.plan ? options.execution : executionForTurn(request, input.kind);
       let command: RunCommand;
       if (input.kind === 'http') {
         const parsed = await readTurn(input.request, request.signal ?? input.request.signal);
@@ -168,7 +186,7 @@ export function bindAgent(
       let result: ConversationResult | undefined;
       let settled: TurnError | undefined;
       async function execute(run: RunContext): Promise<RunResult> {
-        const { observation, signal, request } = run;
+        const { observation, request } = run;
         observation.titles = titles;
         observation.interrupts = !!parent || !!execution?.interrupts;
         observation.requireApproval = !!(parent?.requireApproval || execution?.requireApproval);
@@ -182,6 +200,13 @@ export function bindAgent(
           execution?.checkpoints ? 'checkpoint' : undefined,
         );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
+        if (options.plan) {
+          await applyPlan(request, session);
+          execution = executionForTurn(request, input.kind);
+        }
+        observation.limits = request.limits;
+        observation.maxParallelReads = request.limits?.maxParallelReads;
+        const { signal } = run;
         const { key, context, activeNames } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
@@ -303,7 +328,7 @@ export function bindAgent(
               throw error;
             return run.finish(
               finishTurn(id, result ?? settled ?? (error instanceof TurnError ? error : undefined), {
-                errorCode: signal?.aborted ? 'cancelled' : 'internal_error',
+                errorCode: run.signal.aborted ? 'cancelled' : 'internal_error',
               }),
             );
           }
@@ -341,6 +366,7 @@ export function bindAgent(
         if (fresh) return false;
         const session = await loadAuthorized(store, lock, authorize, request, options.availableTools, 'discard');
         if (!session) return false;
+        await applyPlan(request, session);
         return discardCheckpoint(policy, store, session, runId);
       });
     }

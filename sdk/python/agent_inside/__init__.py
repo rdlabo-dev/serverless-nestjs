@@ -77,7 +77,7 @@ def _visible(history, plan):
 
 
 class Agent:
-    """Register typed reads in tools and writes in actions. Each run owns its turn."""
+    """Register reads, actions and proposals in tools. Each run owns its turn."""
 
     from ._http import handle
 
@@ -87,8 +87,6 @@ class Agent:
         *,
         reviewer=None,
         tools=(),
-        actions=(),
-        proposals=(),
         approve=None,
         contract_version=None,
         storage=None,
@@ -98,8 +96,6 @@ class Agent:
         self._reviewer = model if reviewer is None else reviewer
         self._operations = _Operations(
             tools,
-            actions=actions,
-            proposals=proposals,
             approve=approve,
             contract_version=contract_version,
         )

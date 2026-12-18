@@ -5,11 +5,11 @@ export function setupExample(file: Exclude<FileName, 'tools'>, language: 'ts' | 
   if (language === 'py') {
     if (file === 'agent')
       return `from agent_inside import Agent
-from tools import tools${demo === 'walkthrough' ? ', actions' : ''}
+from tools import tools
 
 
 def start(model):
-    agent = Agent(model, tools=tools${demo === 'walkthrough' ? ', actions=actions' : ''})
+    agent = Agent(model, tools=tools)
     return agent.start_thread()
 `;
 
