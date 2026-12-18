@@ -37,10 +37,10 @@ export function decision(input: InterruptDecision): InterruptDecision {
   return { interruptId, approved };
 }
 
-function append(count: number, state: Conversation | undefined, message: string, reply: string) {
+function append(state: Conversation | undefined, message: string, reply: string) {
   const history = restore(state) ?? { messages: [], observations: [] };
   const messages = [...history.messages, message, reply];
-  return snapshot({ ...history, messages }, count, state?.checkpoint);
+  return snapshot({ ...history, messages }, state?.checkpoint);
 }
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
@@ -55,7 +55,7 @@ export const executionKeys = {
 
 export function executionFor(
   settings: ExecutionMode | undefined,
-  { catalog, names, recentCount }: Runtime,
+  { catalog, names }: Runtime,
   store?: StateStore,
   budget?: unknown,
 ) {
@@ -111,7 +111,7 @@ export function executionFor(
   // acknowledges the write without reloading private results or running a model.
   const finishWrite = (key: StateKey, state: ThreadState, message: string, text: string) =>
     store.save(key, {
-      ...append(recentCount, state, message, text),
+      ...append(state, message, text),
       interrupt: state.interrupt,
     });
   return {
@@ -167,7 +167,7 @@ export function executionFor(
       observation.receipt = text;
       signal?.throwIfAborted();
       await store.save(key, {
-        ...append(recentCount, state, row?.message ?? 'Confirmed.', text),
+        ...append(state, row?.message ?? 'Confirmed.', text),
         ...(pending && {
           interrupt: { interruptId: pending.interruptId, state: resolution },
         }),
@@ -193,8 +193,8 @@ export function executionFor(
       };
       const next: ThreadState = {
         ...(journal
-          ? (state ?? snapshot({ messages: [] }, recentCount))
-          : append(recentCount, state, message, 'Awaiting confirmation. No action taken.')),
+          ? (state ?? snapshot({ messages: [] }))
+          : append(state, message, 'Awaiting confirmation. No action taken.')),
         execution: journal && {
           ...journal.row,
           totalTokens: journal.total(accounting.usage.totalTokens),
@@ -258,7 +258,7 @@ export function executionFor(
         const continuing = row && (status === 'claimed' || status === 'completed');
         const next: ThreadState = {
           ...(text && !continuing
-            ? append(recentCount, state, row?.message ?? (approved ? 'Confirmed.' : 'Declined.'), text)
+            ? append(state, row?.message ?? (approved ? 'Confirmed.' : 'Declined.'), text)
             : state),
           execution: continuing
             ? {

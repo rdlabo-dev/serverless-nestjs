@@ -150,7 +150,6 @@ export async function direct({
           kind: 'action',
           parameters,
           contractVersion: journal.version,
-          capabilities: { approval: true, preview: true },
         };
   });
   let turn;

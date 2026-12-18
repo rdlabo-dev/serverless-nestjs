@@ -1,7 +1,7 @@
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { operationReceipt } from '../tools/receipt.js';
 import type { bindOperation } from '../tools/define.js';
-import { recentWindow, type Conversation } from '../context/conversation.js';
+import type { Conversation } from '../context/conversation.js';
 import type { ModelFacts, ThreadExecution } from '../types/runtime.js';
 import { agentError } from '../transport/errors.js';
 import { budgetExceeded } from '../usage/budget.js';
@@ -80,8 +80,6 @@ export function textPlan(plan: TextPlan, catalog: readonly ReturnType<typeof bin
 }
 
 export function responseRunner(plan: BoundPlan) {
-  const count = recentWindow();
-
   async function runWithState(
     question: string,
     state: Conversation | undefined,
@@ -90,8 +88,6 @@ export function responseRunner(plan: BoundPlan) {
     tools = plan.tools,
   ): Promise<{ result: Outcome; next?: Conversation }> {
     const { observation, context, allowance } = request;
-    if (allowance && !('maxOutputTokens' in allowance))
-      throw new TypeError('Response reservations require maxOutputTokens');
     const base = allowance ? { ...plan, budget: allowance } : plan;
     const allowed = request.activeNames;
     const directReads =
@@ -109,7 +105,7 @@ export function responseRunner(plan: BoundPlan) {
           .filter(Boolean)
           .join('\n') || undefined,
     };
-    const { next, ...history } = prepareDialogue(state, question, count);
+    const { next, ...history } = prepareDialogue(state, question);
     const facts: Fact[] = [...(observation?.journal?.restored ?? [])];
     const result = await structuredRuntime<TextReply | Response, Context>({
       ...active,
@@ -127,7 +123,6 @@ export function responseRunner(plan: BoundPlan) {
   }
   return {
     runWithState,
-    recentCount: count,
     supportsMaxOutputTokens: plan.connection.supportsMaxOutputTokens,
   };
 }

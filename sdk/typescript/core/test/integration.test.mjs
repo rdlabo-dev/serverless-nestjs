@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, memoryBudgetStore, memoryThreadStore, tool, ToolKind } from '@agent-inside/core';
-import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured';
+import { reservedTokens } from '@agent-inside/core';
+import { ReplyTool } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -101,7 +102,7 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
     [key('large')]: { attempts: 9, accepted: 9, tokens: 50, cost: 0.1 },
   };
   let saved;
-  const budget = reservedResponseTokens({
+  const budget = reservedTokens({
     scope: 'org',
     period: () => 'month',
     limitTokens: 500,

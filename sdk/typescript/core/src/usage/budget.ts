@@ -5,7 +5,9 @@ import type { TokenBudget } from '../types/wire.js';
 import { checkLimitPlacement } from './invocation.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { agentError } from '../transport/errors.js';
-import { defaultMaxOutputTokens } from './limits.js';
+import type { Memory } from '../context/compaction.js';
+import type { InvocationLimits } from './invocation.js';
+import { checkAdmission, estimateTokens, defaultMaxOutputTokens } from './limits.js';
 import { mergeOutcomes, turnOutcomes, type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage } from '../types/usage.js';
 import { checkBudgetStore, memoryBudgetStore, type MonthlyAccount, type BudgetStore } from './budget-store.js';
@@ -14,17 +16,34 @@ export function budgetExceeded() {
   return agentError('budget_exceeded');
 }
 
-export interface TurnBudget extends Omit<ReservedBudget, 'maxOutputTokens'> {
-  maxTurnTokens: number;
-}
+export type ReservedBudget<Reply = Response> = ReservationLimits &
+  ({ maxTurnTokens: number; maxOutputTokens?: never } | { maxOutputTokens: number; maxTurnTokens?: never }) & {
+    /** Atomically reserve tokens; resolve `reply` to reject before inference. */
+    reserve(tokens: number): Promise<{ reply: Reply } | TokenGrant>;
+  };
 
-export interface ReservedBudget<Reply = Response> extends ReservationLimits {
-  /** Output cap used to size the reservation. */
-  maxOutputTokens: number;
-  /** Stop threshold checked between calls. An in-flight call can exceed it. */
-  maxTurnTokens?: number;
-  /** Atomically reserve tokens; resolve `reply` to reject before inference. */
-  reserve(tokens: number): Promise<{ reply: Reply } | TokenGrant>;
+// Size the hold before classification. Each adapter supplies its possible first requests.
+export async function reserve<Reply>(
+  budget: ReservedBudget<Reply>,
+  limit: number | undefined,
+  invocation: InvocationLimits | undefined,
+  requests: () => readonly unknown[],
+  memory?: Memory,
+) {
+  const { maxOutputTokens } = budget;
+  const tokens =
+    maxOutputTokens === undefined
+      ? budget.maxTurnTokens
+      : Math.max(
+          ...requests().map(input =>
+            estimateTokens(input, {
+              maxSteps: invocation?.maxSteps,
+              maxOutputTokens: Math.min(maxOutputTokens, invocation?.maxOutputTokens ?? Infinity),
+              memory,
+            }),
+          ),
+        );
+  return checkAdmission(await budget.reserve(Math.min(tokens, limit ?? Infinity)));
 }
 
 /** An accepted reservation; `settle` commits the turn's actual usage. */
@@ -84,19 +103,18 @@ function utcMonth(now?: () => Date) {
   return (now?.() ?? new Date()).toISOString().slice(0, 7);
 }
 
-interface MonthlyOptions extends HoldOptions, ReservationLimits {
+interface MonthlyOptions extends HoldOptions, NoBudgetLimits {
   usedTokens?: number;
   monthlyTokens?: number;
   monthlyUSD?: number;
   maxTurnTokens: number;
   reserveUSD?: number;
-  maxOutputTokens?: number;
   scope?: string;
   store?: BudgetStore;
 }
-/** A `TurnBudget` reserving against a UTC-monthly account; pair with a shared `BudgetStore` across workers. */
+/** A budget reserving against a UTC-monthly account; pair with a shared `BudgetStore` across workers. */
 export function monthlyBudget(options: MonthlyOptions) {
-  checkLimitPlacement(options, 'reservation');
+  checkLimitPlacement(options, 'budget');
   const { monthlyTokens, ...rest } = options;
   return createBudget({ ...rest, limitTokens: monthlyTokens }, () => utcMonth(options.now), false);
 }
@@ -112,7 +130,6 @@ function createBudget(
     usedTokens = 0,
     maxTurnTokens,
     reserveUSD = 0,
-    maxOutputTokens = defaultMaxOutputTokens,
     holdTtlMs = 15 * 60_000,
     scope = 'default',
     store = memoryBudgetStore(),
@@ -124,8 +141,6 @@ function createBudget(
     holdTtlMs < 1 ||
     !Number.isSafeInteger(maxTurnTokens) ||
     maxTurnTokens < 1 ||
-    !Number.isSafeInteger(maxOutputTokens) ||
-    maxOutputTokens < 1 ||
     (limitTokens === undefined && monthlyUSD === undefined) ||
     (limitTokens !== undefined && (!Number.isSafeInteger(limitTokens) || limitTokens < 0)) ||
     (monthlyUSD !== undefined && (!Number.isFinite(monthlyUSD) || monthlyUSD < 0 || reserveUSD <= 0)) ||
@@ -156,7 +171,6 @@ function createBudget(
   }
   return {
     maxTurnTokens,
-    maxOutputTokens,
     snapshot: () => account(accountKey(), row => structuredClone(row)),
     async reserve(requested: number) {
       if (!Number.isSafeInteger(requested) || requested < 1) throw new RangeError('Invalid reservation');
@@ -250,23 +264,22 @@ export type ReservationOptions<Scope> = ReservationLimits & {
   denied?: Record<'busy' | 'limit', object>;
 };
 
-// Managed turns reserve an explicit ceiling. Structured turns can estimate
-// the request from the actual prompt, tool catalog and output allowance.
-export function reservedTurnTokens<Scope>(
-  options: ReservationOptions<Scope> & { maxTurnTokens: number; maxOutputTokens?: never },
-) {
-  checkLimitPlacement(options, 'budget');
-  if (!Number.isSafeInteger(options.maxTurnTokens) || options.maxTurnTokens < 0)
-    throw new RangeError('Expected a nonnegative maxTurnTokens');
-  return { ...reservation(options), maxTurnTokens: options.maxTurnTokens };
-}
-
-/** A `ReservedBudget` over a transactional quota table, sized from `maxOutputTokens`. */
-export function reservedResponseTokens<Scope>(
-  options: ReservationOptions<Scope> & { maxOutputTokens?: number; maxTurnTokens?: never },
+/** Reserve a fixed turn ceiling or estimate a hold from the output allowance. */
+export function reservedTokens<Scope>(
+  options: ReservationOptions<Scope> &
+    ({ maxTurnTokens: number; maxOutputTokens?: never } | { maxOutputTokens?: number; maxTurnTokens?: never }),
 ) {
   checkLimitPlacement(options, 'reservation');
-  if ('maxTurnTokens' in options) throw new TypeError('Unsupported maxTurnTokens on response reservation');
+  if ('maxTurnTokens' in options) {
+    if (
+      'maxOutputTokens' in options ||
+      !Number.isSafeInteger(options.maxTurnTokens) ||
+      options.maxTurnTokens == null ||
+      options.maxTurnTokens < 0
+    )
+      throw new RangeError('Expected only a nonnegative maxTurnTokens for a fixed reservation');
+    return { ...reservation(options), maxTurnTokens: options.maxTurnTokens };
+  }
   const { maxOutputTokens = defaultMaxOutputTokens } = options;
   if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
     throw new RangeError('Expected a positive maxOutputTokens');

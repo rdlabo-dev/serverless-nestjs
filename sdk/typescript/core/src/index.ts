@@ -29,7 +29,7 @@ export { scopeGrant, tokenIssueScope } from './access.js';
 export type { UsageStatus } from './types/provider.js';
 export { ToolKind } from './tools/define.js';
 
-export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';
+export { monthlyBudget, reservedTokens } from './usage/budget.js';
 export { memoryBudgetStore } from './usage/budget-store.js';
 export type { BudgetStore } from './usage/budget-store.js';
 export { memoryThreadStore } from './conversation/thread-store.js';

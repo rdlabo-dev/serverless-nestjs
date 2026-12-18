@@ -167,7 +167,6 @@ Public
 Public
 
 - Outcomes
-- ReadTool
 - ReplyTool
 - TokenHold
 - TokenReport
@@ -177,7 +176,6 @@ Public
 - createReservationStore
 - mergeOutcomes
 - modelHistory
-- reservedResponseTokens
 
 ## @agent-inside/core/tools
 
@@ -260,7 +258,6 @@ export declare function scopeGrant(input: {
 import { actionDefinition, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { type AssistantStorage } from '../conversation/store.js';
-import { type DirectEntry } from './direct.js';
 import type { ModelFacts } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
 import type { Provider } from './structured.js';
@@ -288,7 +285,6 @@ export type Definition<M, C, N extends string, Entry> = {
     tools: Record<N, Entry>;
 });
 export interface ModelOptions<C extends object, N extends string> {
-    direct: Definition<Provider, C, N, DirectEntry<C>>;
     portable: Definition<Provider | AdapterModel, C, N, ToolOperation<C>>;
 }
 export type AgentOptions<C extends object = object, N extends string = string> = ModelOptions<C, N>[keyof ModelOptions<C, N>];
@@ -309,7 +305,7 @@ type Threads<O> = {
     threads(storage: ThreadStorage): ScopedAgent<ThreadContext<O>, undefined>;
     threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : unknown) & (E extends {
         checkpoints: true;
-    } ? Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never : unknown) & ([
+    } ? Entries<O> extends Record<string, ToolOperation<never>> ? unknown : never : unknown) & ([
         Action<O>
     ] extends [
         never
@@ -329,23 +325,16 @@ type AnyDefinition = AgentOptions | AgentOptions<never>;
 export declare function createAgent<const O extends {
     model: AgentOptions['model'];
     tools?: object;
-}>(input: O & (O extends {
-    tools: object;
-} ? (O extends AnyDefinition ? unknown : never) : unknown) & ExactKeys<O, {
+}>(input: O & (object extends O['tools'] ? unknown : O extends AnyDefinition ? unknown : never) & ExactKeys<O, {
     model: unknown;
     tools?: unknown;
 }>): AgentOf<O>;
-
-// agent/direct.d.ts
-import { type ToolOperation } from '../tools/registry.js';
-import type { bindOperation } from '../tools/define.js';
-export type DirectEntry<C extends object> = ToolOperation<C> | ReturnType<typeof bindOperation>;
 
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
 import { type CalendarOptions } from '../tools/calendar.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
-import { type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
+import { type TokenAllowance, type ReservedBudget } from '../usage/budget.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | {
     [key: string]: JsonValue;
 };
@@ -375,7 +364,7 @@ declare const runKeys: readonly [
 export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & {
     [K in (typeof runKeys)[number]]?: never;
 };
-export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
+export type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = RunBoundary & NoTopLevelLimits & {
     budget?: RunBudget | undefined;
@@ -402,7 +391,7 @@ export type RunOptions<C extends object = object> = ExecutionOptions<C> & OwnerO
 };
 
 // agent/structured.d.ts
-import type { JevDecision, Tier, StructuredTransport, StructuredQuery } from '../types/provider.js';
+import type { JevDecision, Tier, StructuredTransport } from '../types/provider.js';
 type Connection = {
     jev: JevDecision;
     transport: StructuredTransport;
@@ -1049,7 +1038,7 @@ export type { PortableRead, PortableAction, PortableTools, Tools, ToolServices, 
 export { scopeGrant, tokenIssueScope } from './access.js';
 export type { UsageStatus } from './types/provider.js';
 export { ToolKind } from './tools/define.js';
-export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';
+export { monthlyBudget, reservedTokens } from './usage/budget.js';
 export { memoryBudgetStore } from './usage/budget-store.js';
 export type { BudgetStore } from './usage/budget-store.js';
 export { memoryThreadStore } from './conversation/thread-store.js';
@@ -1297,9 +1286,8 @@ import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/sp
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './types/tool.js';
+export type { ToolDefinition, ToolDeclaration, ToolCall } from './types/tool.js';
 export { ReplyTool } from './tools/replies.js';
-export { reservedResponseTokens } from './usage/budget.js';
 export type { TokenReport } from './types/wire.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
@@ -2293,16 +2281,17 @@ import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage } from '../types/usage.js';
 import { type MonthlyAccount, type BudgetStore } from './budget-store.js';
-export interface TurnBudget extends Omit<ReservedBudget, 'maxOutputTokens'> {
+export type ReservedBudget<Reply = Response> = ReservationLimits & ({
     maxTurnTokens: number;
-}
-export interface ReservedBudget<Reply = Response> extends ReservationLimits {
+    maxOutputTokens?: never;
+} | {
     maxOutputTokens: number;
-    maxTurnTokens?: number;
+    maxTurnTokens?: never;
+}) & {
     reserve(tokens: number): Promise<{
         reply: Reply;
     } | TokenGrant>;
-}
+};
 export interface TokenGrant {
     grantedTokens?: number;
     settle(usage: TurnUsage): Promise<void | TokenBudget>;
@@ -2325,19 +2314,17 @@ export type TokenAllowance = (AllowanceOptions & {
     limitTokens: number;
     monthlyTokens?: never;
 }) | MonthlyTokens;
-interface MonthlyOptions extends HoldOptions, ReservationLimits {
+interface MonthlyOptions extends HoldOptions, NoBudgetLimits {
     usedTokens?: number;
     monthlyTokens?: number;
     monthlyUSD?: number;
     maxTurnTokens: number;
     reserveUSD?: number;
-    maxOutputTokens?: number;
     scope?: string;
     store?: BudgetStore;
 }
 export declare function monthlyBudget(options: MonthlyOptions): {
     maxTurnTokens: number;
-    maxOutputTokens: number;
     snapshot: () => Promise<MonthlyAccount>;
     reserve(requested: number): Promise<{
         reply: Response;
@@ -2365,10 +2352,13 @@ export type ReservationOptions<Scope> = ReservationLimits & {
     };
     denied?: Record<'busy' | 'limit', object>;
 };
-export declare function reservedTurnTokens<Scope>(options: ReservationOptions<Scope> & {
+export declare function reservedTokens<Scope>(options: ReservationOptions<Scope> & ({
     maxTurnTokens: number;
     maxOutputTokens?: never;
-}): {
+} | {
+    maxOutputTokens?: number;
+    maxTurnTokens?: never;
+})): {
     maxTurnTokens: number;
     reserve(tokens: number): Promise<{
         reply: Response;
@@ -2377,11 +2367,7 @@ export declare function reservedTurnTokens<Scope>(options: ReservationOptions<Sc
         reply?: undefined;
         settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
     }>;
-};
-export declare function reservedResponseTokens<Scope>(options: ReservationOptions<Scope> & {
-    maxOutputTokens?: number;
-    maxTurnTokens?: never;
-}): {
+} | {
     maxOutputTokens: number;
     reserve(tokens: number): Promise<{
         reply: Response;
@@ -2444,7 +2430,6 @@ export declare function createBudget(options: {
     now?: () => Date;
 }): {
     maxTurnTokens: number;
-    maxOutputTokens: number;
     reserve(requested: number): Promise<{
         reply: Response;
     } | {

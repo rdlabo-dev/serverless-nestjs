@@ -18,7 +18,6 @@ export interface ThreadExecution extends ResolvedRequest {
   observation?: Observation;
 }
 export interface Runtime {
-  readonly recentCount: number;
   supportsMaxOutputTokens?: boolean;
   mediaTiers?(media: MediaInput): import('./provider.js').Tier[];
   catalog: readonly { name: string; title?: string }[];

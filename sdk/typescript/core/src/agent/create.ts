@@ -6,7 +6,7 @@ import { executionFor, executionKeys } from './interrupt.js';
 import { checkModelHistory, resolveStorage, type AssistantStorage } from '../conversation/store.js';
 import { checkKeys, snapshotOptions } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
-import { directAssistant, isDirect, type DirectEntry } from './direct.js';
+import { directAssistant, isDirect } from './direct.js';
 
 import { bindAgent } from './conversation.js';
 import type { ModelFacts, Runtime } from '../types/runtime.js';
@@ -31,7 +31,6 @@ export type Definition<M, C, N extends string, Entry> = { model: M | (M & ModelF
   ? { tools?: Record<N, Entry> }
   : { tools: Record<N, Entry> });
 export interface ModelOptions<C extends object, N extends string> {
-  direct: Definition<Provider, C, N, DirectEntry<C>>;
   portable: Definition<Provider | AdapterModel, C, N, ToolOperation<C>>;
 }
 export type AgentOptions<C extends object = object, N extends string = string> = ModelOptions<C, N>[keyof ModelOptions<
@@ -53,7 +52,7 @@ type Threads<O> = {
       ExactKeys<E, ExecutionConfig> &
       (keyof Entries<O> extends never ? never : unknown) &
       (E extends { checkpoints: true }
-        ? Entries<O> extends Record<string, DirectEntry<never>>
+        ? Entries<O> extends Record<string, ToolOperation<never>>
           ? unknown
           : never
         : unknown) &
@@ -64,7 +63,7 @@ export type AgentOf<O> = Agent<ThreadContext<O>> & Threads<O>;
 type AnyDefinition = AgentOptions | AgentOptions<never>;
 export function createAgent<const O extends { model: AgentOptions['model']; tools?: object }>(
   input: O &
-    (O extends { tools: object } ? (O extends AnyDefinition ? unknown : never) : unknown) &
+    (object extends O['tools'] ? unknown : O extends AnyDefinition ? unknown : never) &
     ExactKeys<O, { model: unknown; tools?: unknown }>,
 ): AgentOf<O> {
   checkKeys(input, ['model', 'tools'], 'agent (model, tools)');
@@ -75,7 +74,7 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
   checkModelHistory(modelHistory, 'model.modelHistory');
   const settings = { tools: entries, rates, modelInputBytes, modelHistory } as AdapterSettings;
   const availableTools = toolAvailability(entries ?? {});
-  const { runtime, managed } = connect(model, settings);
+  const runtime = connect(model, settings);
   const accounts = memoryBudgetStore();
   function threads(storage: ThreadStorage, execution?: ExecutionConfig) {
     checkKeys(storage, ['conversations', 'artifacts'], 'thread storage');
@@ -89,7 +88,6 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
     const services = executionFor(execution, runtime, store);
     return bindAgent(runtime, {
       accounts,
-      managed,
       reservationExecution:
         execution && services?.interrupts ? budget => executionFor(execution, runtime, store, budget)! : undefined,
       storage,
@@ -102,8 +100,8 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
 
 function connect(model: AgentOptions['model'], settings: AdapterSettings) {
   if (model && typeof model === 'object' && connectModel in model && typeof model[connectModel] === 'function')
-    return { runtime: (model as AdapterModel<Runtime>)[connectModel](settings), managed: true };
+    return (model as AdapterModel<Runtime>)[connectModel](settings);
   const direct = { ...settings, provider: model };
   if (!isDirect(direct)) throw new TypeError('Expected a direct model or aiSdk(model)');
-  return { runtime: directAssistant(direct), managed: false };
+  return directAssistant(direct);
 }

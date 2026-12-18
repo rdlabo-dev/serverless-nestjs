@@ -49,7 +49,8 @@ optional warnings. It cannot consume approval. The preview function must
 be side-effect free and return only public fields plus a private revision.
 Omit `preview_enabled` to keep the entire preview private. If the preview
 function also has `@read(enabled=...)`, both checks must allow the public
-read. Permission to apply the change is separate. Use `@read(enabled=...)`,
+read. A public preview returns a single change summary, so omit `paginate=True`.
+Permission to apply the change is separate. Use `@read(enabled=...)`,
 `@action(enabled=...)` or `@proposal(enabled=...)` for application checks.
 Pass a boolean or a synchronous or asynchronous predicate receiving the private context.
 Plain functions remain available. A change to the available tools requires a new

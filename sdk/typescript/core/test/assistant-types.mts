@@ -70,6 +70,19 @@ const note = operation({ kind: ToolKind.Proposal, description: 'Note', inputSche
 const legacy = sdkTool({ inputSchema: base.inputSchema, execute: ({ sku }) => sku });
 // @ts-expect-error Executable SDK tools cannot be registered through the SDK model adapter.
 createAgent({ model: aiSdk(connection), tools: { legacy } });
+const raw = {
+  name: 'raw',
+  description: 'Stock',
+  parameters: {},
+  strict: true,
+  validate: () => true,
+  read: async () => 1,
+};
+// @ts-expect-error Direct providers also require reads registered with tool().
+createAgent({ model: provider, tools: { raw } });
+declare const optionalRaw: { model: Provider; tools?: { raw: typeof raw } };
+// @ts-expect-error Optional tool maps must also contain registered tools.
+createAgent(optionalRaw);
 const registry = { check, note };
 createAgent({ model: aiSdk(connection), tools: registry });
 createAgent({ model: aiSdk(preset), tools: registry });

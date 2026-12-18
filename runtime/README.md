@@ -513,10 +513,11 @@ The private step protocol accepts a name, optional description, kind and
 closed input schema (`parameters`). A read can
 run after review. A proposal ends with `stop: "proposal"` and the reviewed
 call for display. It never dispatches a handler. Only actions require
-approval. If supplied, `capabilities.approval` must agree with the kind.
-Only an action can enable `capabilities.preview`.
+approval. Only actions accept `contractVersion`. Setting it requires a
+preview and a revision check for both approval and claim. Pending and
+claimed records without a valid preview return `thread_conflict`.
 
-Supply `contractVersion` for previews. Apply defaults and transforms in
+Apply defaults and transforms in
 the host before proposing a call. Rust checks the resulting arguments
 against `parameters` before comparing duplicates or requesting review.
 Increment the version whenever the meaning of a saved call changes.
@@ -532,7 +533,7 @@ approval. On resume, recompute the preview from current business data. A
 changed preview stops with `confirmation_required` and a new pending record.
 Only object key order is ignored. Return the exact pending record under
 `approved`, with `authorized` and `valid` set from current permission and
-consent expiry checks, and the current revision for a preview. Repeat those
+consent expiry checks, and the current revision. Repeat those
 checks when claiming and return the atomically acquired claim under
 `claimed` with the same facts.
 

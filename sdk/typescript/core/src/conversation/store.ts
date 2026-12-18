@@ -8,8 +8,8 @@ import { fitMemory, memoryReserveBytes } from '../context/compaction.js';
 import type { Checkpoint } from '../context/compaction.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
 
-export function prepareDialogue(state: Conversation | undefined, question: string, count: number) {
-  const { restored, memory, recentStart: start } = prepareConversation(state, count);
+export function prepareDialogue(state: Conversation | undefined, question: string) {
+  const { restored, memory, recentStart: start } = prepareConversation(state);
   const messages = restored?.messages ?? [];
   if (messages.length % 2) throw new TypeError('Expected complete conversation turns');
   const visible = new Set<string>();
@@ -30,7 +30,7 @@ export function prepareDialogue(state: Conversation | undefined, question: strin
     next(message: string, checkpoint?: Checkpoint, tools: Fact[] = []) {
       const observations = [...(restored?.observations ?? [])];
       if (tools.length) observations.push({ role: 'assistant', turn: messages.length + 1, tools: currentFacts(tools) });
-      return snapshot({ observations, messages: [...messages, question, message] }, count, checkpoint);
+      return snapshot({ observations, messages: [...messages, question, message] }, checkpoint);
     },
   };
 }

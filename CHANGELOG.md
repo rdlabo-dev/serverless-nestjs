@@ -12,13 +12,18 @@
   limits, observers and budgets per invocation.
   Pass a plain tool map to chat and MCP. Publish forecasts with `previewOf`.
   Resolve effective OAuth grants into the caller's context before MCP dispatch.
-  Register business tools directly. Use `PortableTools` for the shared tool map.
+  Replace handwritten `ReadTool` objects with `tool()` for direct models.
+  Use `reservedTokens` from `@agent-inside/core` for both fixed and estimated
+  reservations. It replaces `reservedResponseTokens` from `/structured`.
+  Choose one of `maxTurnTokens` and `maxOutputTokens` for a reservation.
+  Monthly budgets use a fixed hold. Set generation limits on the run.
+  Use `PortableTools` for the shared tool map.
   Agent delegation and parent/root run IDs have been removed. Resolve pending
   delegated actions before upgrading. Snapshots containing delegated commands are rejected.
   Workspace `stepUp` receives the registered tool object. Compare it by identity.
   Old catalog configurations and unprocessed scope arrays are rejected.
   [Migrate existing settings](docs/typescript/tool-migration.md)
-- **Breaking Python change.** Register every function in `tools`. Published previews now use the preview function name. Mark writes
+- **Breaking Python change.** Register every function in `tools`. Published previews now use the preview function name. A public preview must pass both read and preview access checks and cannot use automatic pagination. Mark writes
   with `@action()` and drafts with `@proposal()` before moving them out of
   `actions` and `proposals`. Undecorated functions are reads.
   Implement `review` and optional `classify(question)` on the model provider.

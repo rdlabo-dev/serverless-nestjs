@@ -81,7 +81,7 @@ export class Journal {
         facts: [],
       },
     );
-    const base = state ?? snapshot({ messages: [] }, 6);
+    const base = state ?? snapshot({ messages: [] });
     return new Journal(policy, row, async execution => {
       await store.save(key, { ...base, execution: structuredClone(execution) });
       saved();

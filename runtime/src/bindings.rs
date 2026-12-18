@@ -139,7 +139,6 @@ impl Turn {
             || !self.catalog.iter().any(|tool| {
                 tool.name == call.name
                     && tool.kind == super::Kind::Action
-                    && tool.preview
                     && tool.contract_version.is_some()
                     && tool.accepts(&call.args)
             })

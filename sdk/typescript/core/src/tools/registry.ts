@@ -323,11 +323,6 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
     const operation = bindTool(name, entry, io);
     const pair = pairs.get(name);
     if (operation && pair) linkDescriptions(operation, pair);
-    if (!operation && 'parameters' in entry && !('inputSchema' in entry)) {
-      checkBoundTool(entry);
-      if (!('name' in entry) || entry.name !== name || !('validate' in entry) || typeof entry.validate !== 'function')
-        throw new TypeError('Expected a validated tool with a matching name: ' + name);
-    }
     return { name, entry, operation };
   });
 }

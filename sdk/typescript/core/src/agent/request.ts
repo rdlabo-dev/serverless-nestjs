@@ -12,7 +12,7 @@ import {
 import { outputContract, type OutputContract } from './output.js';
 import { checkKeys } from './admission.js';
 import type { BudgetStore } from '../usage/budget-store.js';
-import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
+import { tokenAllowance, type TokenAllowance, type ReservedBudget } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -59,7 +59,7 @@ const runKeys = [
 ] as const;
 const invocationKeys = [...runKeys, 'scope'];
 export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
-export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
+export type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = RunBoundary &
   NoTopLevelLimits & {
@@ -105,7 +105,7 @@ export interface ResolvedRequest {
   activeNames?: readonly string[];
   instructions?: string;
   onEvent?: import('../types/events.js').Observer;
-  allowance?: ReservedBudget | TurnBudget;
+  allowance?: ReservedBudget;
   signal?: AbortSignal;
 }
 
@@ -124,10 +124,10 @@ function checkContext(value: unknown) {
     throw new TypeError('Expected a private request context');
 }
 
-export function requestScope(options: { managed: boolean; accounts: BudgetStore }) {
+export function requestScope(options: { accounts: BudgetStore }) {
   const { accounts } = options;
   function spending(budget: RunBudget | undefined, scope?: readonly string[]) {
-    checkBudget(budget, options.managed ? 'turn' : 'response');
+    checkBudget(budget);
     if (!budget || 'reserve' in budget) return { allowance: budget };
     if ('scope' in budget) throw new TypeError('Use a token allowance with accountId');
     const account = allowanceOptions(budget, JSON.stringify(scope ?? []));

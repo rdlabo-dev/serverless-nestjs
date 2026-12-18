@@ -43,11 +43,11 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   /** Maximum infer→dispatch iterations. */
   maxSteps: number;
   /** Build the step's tool set and prompt input from the trajectory so far. */
-  query(step: number, items: readonly Item[]): Query;
+  query(step: number): Query;
   /** Derive the tool execution context for this step. */
-  context(query: Query, step: number): Context;
+  context(query: Query): Context;
   /** The one inference call for this step. */
-  infer(query: Query, step: number): Promise<Inference>;
+  infer(query: Query): Promise<Inference>;
   // Runs after deterministic checks, before local side effects or accepting a reply.
   review(proposal: { calls: ToolCall[] } | { answer: unknown }, query: Query): Promise<boolean>;
   /** Reply when inference produces no output at all. */

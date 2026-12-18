@@ -284,12 +284,12 @@ test('a custom transcript separates UI events, projected evidence and private di
 });
 
 test('external token holds settle only once under the original scope and billing period', async () => {
-  const { reservedResponseTokens } = await import('@agent-inside/core/structured');
+  const { reservedTokens } = await import('@agent-inside/core');
   const calls = [];
   let period = 'last',
     status = 'reserved';
-  assert.throws(() => reservedResponseTokens({ limit: 200 }), /Invalid token allowance/);
-  const budget = reservedResponseTokens({
+  assert.throws(() => reservedTokens({ limit: 200 }), /Invalid token allowance/);
+  const budget = reservedTokens({
     scope: 'team',
     period: () => period,
     limitTokens: 200,

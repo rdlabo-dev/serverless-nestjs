@@ -540,6 +540,18 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate tool: quote"):
                 Agent(None, tools=tools, contract_version="1")
 
+    def test_public_preview_rejects_paging_before_it_can_consume_a_business_cursor(self):
+        @read(paginate=True)
+        def quote(cursor: str):
+            self.fail("Registration must not call the preview")
+
+        @action(preview=quote, preview_enabled=True)
+        def change(cursor: str, *, expected_version):
+            self.fail("Registration must not change anything")
+
+        with self.assertRaisesRegex(TypeError, "paginate"):
+            Agent(None, tools=[change], contract_version="1")
+
     async def test_public_preview_respects_the_reads_own_availability(self):
         async def member(ctx):
             return ctx["member"]

@@ -124,7 +124,6 @@ for (const kind of ['workers', 'sdk']) {
       charges = [];
     const budget = {
       maxTurnTokens: 400,
-      maxOutputTokens: 300,
       async reserve(amount) {
         reservations.push(amount);
         return {
@@ -340,10 +339,9 @@ test('a failed generation and retry settle once even after unsubscribe and obser
 
 test('reservation factories retain supported caps and reject misplaced ceilings', async () => {
   const { monthlyBudget, reservedTokens } = await import('@agent-inside/core');
-  const { reservedResponseTokens } = await import('@agent-inside/core/structured');
   const options = { scope: 'shop', monthlyTokens: 100000, maxTurnTokens: 100 };
-  assert.equal(monthlyBudget({ ...options, maxOutputTokens: 11 }).maxOutputTokens, 11);
-  for (const factory of [monthlyBudget, reservedTokens, reservedResponseTokens]) {
+  assert.throws(() => monthlyBudget({ ...options, maxOutputTokens: 11 }), /maxOutputTokens/);
+  for (const factory of [monthlyBudget, reservedTokens]) {
     for (const mistake of [{ maxTokens: 0 }, { limits: { maxTokens: 0 } }])
       assert.throws(() => factory({ ...options, ...mistake }), /limit/i);
   }

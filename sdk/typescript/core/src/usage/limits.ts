@@ -1,22 +1,38 @@
-import { checkLimitPlacement } from './invocation.js';
+import type { Memory } from '../context/compaction.js';
+import { checkLimitPlacement, stepLimit } from './invocation.js';
 export const defaultMaxOutputTokens = 2400;
 
 function validCap(value: unknown, minimum = 0): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum;
 }
 
-export function checkBudget(value: unknown, mode: 'turn' | 'response' = 'response') {
+export function checkBudget(value: unknown) {
   if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
     throw new TypeError('Use budget: { limitTokens } for tokens or contextBytes for history size');
   if (!value) return;
   checkLimitPlacement(value, 'budget');
   if (!('reserve' in value)) return;
   if (typeof value.reserve !== 'function') throw new TypeError('Expected budget.reserve to be a function');
-  if (mode === 'turn') {
-    if (!('maxTurnTokens' in value) || !validCap(value.maxTurnTokens))
-      throw new TypeError('Turn reservations require a nonnegative maxTurnTokens');
-  } else if (!('maxOutputTokens' in value) || !validCap(value.maxOutputTokens, 1))
-    throw new TypeError('Response reservations require a positive maxOutputTokens');
+  const fixed = 'maxTurnTokens' in value;
+  const estimated = 'maxOutputTokens' in value;
+  if (fixed === estimated) throw new TypeError('Choose either maxTurnTokens or maxOutputTokens');
+  if (fixed && !validCap(value.maxTurnTokens)) throw new TypeError('Expected a nonnegative maxTurnTokens');
+  if (estimated && !validCap(value.maxOutputTokens, 1)) throw new TypeError('Expected a positive maxOutputTokens');
+}
+
+// A provisional concurrency allowance, never the charge. Use the same step
+// policy as the turn, with room for generation and review per step.
+export function estimateTokens(
+  first: unknown,
+  options: { maxOutputTokens: number; memory?: Memory; maxSteps?: number },
+) {
+  const { maxOutputTokens, memory } = options;
+  if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) throw new RangeError('Invalid output limit');
+  const steps = stepLimit(options.maxSteps);
+  if (!steps) return 0;
+  const bytes = new TextEncoder().encode(JSON.stringify([first, memory])).byteLength;
+  const allowance = 2 * steps * (bytes + 1024 + maxOutputTokens);
+  return allowance + (memory?.batch ? 16384 : 0);
 }
 
 export class InvalidAdmission extends TypeError {}

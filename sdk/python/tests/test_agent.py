@@ -67,7 +67,6 @@ class TurnReplayTests(unittest.TestCase):
                     "kind": "action",
                     "contractVersion": "1",
                     "parameters": data["parameters"],
-                    "capabilities": {"approval": True, "preview": True},
                 }
             ]
         )
@@ -85,6 +84,10 @@ class TurnReplayTests(unittest.TestCase):
         self.assertEqual(step(turn, "accept")["preview"], proposal)
         pending = step(turn, data["initialPreview"])["pending"]
         self.assertEqual(step(turn, False)["pending"], pending)
+        for state in ("pending", "claimed"):
+            old = dict(pending, state=state)
+            old.pop("previewResult")
+            self.assertEqual(begin(old)[1]["stop"], "thread_conflict")
         revision = data["initialPreview"]["revision"]
         for case in data["cases"]:
             with self.subTest(case=case["id"]):
@@ -653,7 +656,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def classify():
             return Metered(ProviderFailure("transient"), 7, {"cost": 0.03})
 
-        result = await Agent(classifier(classify)).run("ready", budget=account)
+        provider = classifier(classify)
+        provider.rates = {"classify": {"input": 1, "output": 2}}
+        result = await Agent(provider).run("ready", budget=account)
         self.assertEqual(result.finish_reason, "unavailable")
         self.assertEqual(account.snapshot["tokens"], 7)
         self.assertEqual(account.snapshot["usd"], "0.03")

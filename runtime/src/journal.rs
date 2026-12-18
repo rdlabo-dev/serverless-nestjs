@@ -55,7 +55,7 @@ impl Turn {
     }
 
     pub(super) fn preview_or_approve(&mut self, call: Call) -> Value {
-        if !self.tool(&call).preview {
+        if self.tool(&call).contract_version.is_none() {
             return self.approval_request(call);
         }
         let request = json!({"preview":call});
@@ -65,10 +65,8 @@ impl Turn {
 
     pub(super) fn approval_request(&mut self, call: Call) -> Value {
         let mut request = json!({"approve":call});
-        if self.tool(&call).contract_version.is_some() {
-            request["pending"] = self.record(&call, "pending");
-        }
         if let Some(diff) = &self.preview {
+            request["pending"] = self.record(&call, "pending");
             request["previewResult"] = diff.clone();
         }
         self.phase = Phase::Approve(call);
@@ -92,7 +90,7 @@ impl Turn {
             && self
                 .preview
                 .as_ref()
-                .is_none_or(|diff| input["revision"] == diff["revision"])
+                .is_some_and(|diff| input["revision"] == diff["revision"])
     }
 
     pub(super) fn record(&self, call: &Call, state: &str) -> Value {
@@ -134,11 +132,8 @@ impl Turn {
             return conflict;
         };
         let versioned = tool.contract_version.is_some();
-        if versioned && self.operation.is_none() {
-            return conflict;
-        }
-        if tool.preview {
-            if !valid_preview(&saved["previewResult"]) {
+        if versioned {
+            if self.operation.is_none() || !valid_preview(&saved["previewResult"]) {
                 return conflict;
             }
             self.preview = Some(saved["previewResult"].clone());
@@ -167,6 +162,8 @@ impl Turn {
         } else if saved.get("state").is_some()
             || saved.get("operation").is_some()
             || saved.get("budgetScope").is_some()
+            || saved.get("contractVersion").is_some()
+            || saved.get("previewResult").is_some()
         {
             return conflict;
         }

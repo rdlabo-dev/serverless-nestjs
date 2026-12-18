@@ -1,4 +1,3 @@
-import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../../examples/typescript/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -169,7 +168,18 @@ test('direct providers reject unmarked SDK tools and unsupported policies before
     { jev() {} },
     { guard: {} },
     { memory: {} },
-    { tools: { other: bindOperation({ ...stock, kind: 'read', name: 'stock', execute: () => 1 }) } },
+    {
+      tools: {
+        stock: {
+          name: 'stock',
+          description: stock.description,
+          parameters: z.toJSONSchema(stock.inputSchema),
+          strict: true,
+          validate: () => true,
+          read: async () => 1,
+        },
+      },
+    },
   ])
     assert.throws(() => createAgent({ model: provider, ...options }), TypeError);
   assert.equal(requests.length, 0);

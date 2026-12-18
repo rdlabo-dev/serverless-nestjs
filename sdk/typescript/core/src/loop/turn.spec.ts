@@ -18,8 +18,8 @@ it('only executes an offered tool with valid arguments', async () => {
     items,
     maxSteps: 3,
     context: () => ({ messages: [] }),
-    query: () => ({ tools: [{ ...lookup, terminal: true }] }),
-    infer: async (_, step) => ({
+    query: step => ({ step, tools: [{ ...lookup, terminal: true }] }),
+    infer: async ({ step }) => ({
       status: 'calls',
       calls: [
         {
@@ -47,11 +47,13 @@ it('only executes an offered tool with valid arguments', async () => {
 
 it('feeds a non-terminal result back and continues the turn', async () => {
   const steps: string[] = [];
+  const items: Item[] = [];
   const reply = await runTurn({
     ...reviewedTurn(),
+    items,
     maxSteps: 2,
     context: () => undefined,
-    query(_, items) {
+    query() {
       steps.push(JSON.stringify(items));
       return {
         tools: [
@@ -60,8 +62,8 @@ it('feeds a non-terminal result back and continues the turn', async () => {
         ],
       };
     },
-    infer: async (_, step) =>
-      step === 0
+    infer: async () =>
+      !items.length
         ? { status: 'calls', calls: [{ name: 'read', args: {} }], tokens: 1 }
         : { status: 'calls', calls: [{ name: 'answer', args: { text: '42 items' } }], tokens: 1 },
     answer: value => String(value),
@@ -485,8 +487,8 @@ describe('invalid and aborted calls', () => {
       ...reviewedTurn(),
       ...base,
       items,
-      infer: async (_query, step) =>
-        step === 0
+      infer: async () =>
+        !items.length
           ? {
               status: 'calls' as const,
               calls: [{ name: 'a', args: {}, invalid: true }],
@@ -796,8 +798,8 @@ it('records provider-executed-only steps without marking them invalid under sing
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
-    infer: async (_q, step) =>
-      step === 0
+    infer: async () =>
+      !items.length
         ? {
             status: 'calls' as const,
             calls: [{ name: 'web_search', args: {}, id: 'c1', providerExecuted: true, result: 'hits' }],

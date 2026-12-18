@@ -73,7 +73,8 @@ memory scoped to the authorized conversation.
 For UTC calendar months, `{ monthlyTokens: 500_000 }` retains automatic
 rollover. An opening balance applies only to the initial month. The two
 options use separate store keys. Use `monthlyBudget` for full-size
-reservations or a dollar limit.
+reservations or a dollar limit. To limit generated output with a monthly budget,
+set `limits.maxOutputTokens` on the run.
 
 ```js
 import { monthlyBudget } from '@agent-inside/core';
@@ -182,16 +183,12 @@ unknown. Reconcile with the account before retrying. A transport
 that fails before reporting usage may leave some charges unknown. The host
 owns quota reservations, persistence and settlement.
 
-For structured turns, the assistant estimates a temporary allowance for
-concurrent requests internally. It uses the configured
-step limit and accounts for a planned summary. Use the reported `usage` in
-`settle` for actual charges. The estimate does not enforce a hard token cap.
-
-For a transactional store, choose the reservation helper that matches the turn type.
-The root entry requires `reservedTokens({ store, scope, period, limitTokens, maxTurnTokens })`.
-The managed assistant reserves the per-turn ceiling. With `reservedResponseTokens` from `/structured`,
-`maxOutputTokens` defaults to 2,400, matching `workersProvider`. The runtime estimates
-each turn using the prompt, tools and output limit. Both APIs bind
+Use `reservedTokens` from `@agent-inside/core` with either model connection.
+Pass `store`, `scope`, `period` and `limitTokens`. Set `maxTurnTokens` for a fixed
+reservation. Otherwise, the runtime estimates a temporary hold using the input,
+tools, step limit and `maxOutputTokens` (default 2,400). This estimate is for
+concurrency control. Set `limits.maxOutputTokens` to limit generated output.
+Settle the reported usage against the same hold. The helper binds
 `store.reserve(scope, period, estimate, limit)` and
 `store.settle(scope, period, id, tokens)` to the same reservation.
 The store returns a reserved ID or a busy or limit status. Return

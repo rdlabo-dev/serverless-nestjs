@@ -62,12 +62,9 @@ function boundary(checkpoint: Checkpoint | undefined, length: number) {
   return Number.isSafeInteger(index) && index >= 0 && index < length && index % 2 === 1 ? index + 1 : 0;
 }
 
-export function recentWindow(count = 6) {
-  if (!Number.isSafeInteger(count) || count < 0) throw new RangeError('recentCount must be a nonnegative integer');
-  return count;
-}
+export const recentWindow = 6;
 
-export function snapshot(state: PackedTurns<Observation>, count: number, checkpoint?: Checkpoint): Conversation {
+export function snapshot(state: PackedTurns<Observation>, checkpoint?: Checkpoint, count = recentWindow): Conversation {
   const end = Math.max(0, state.messages.length - count);
   const pending = state.messages.slice(boundary(checkpoint, state.messages.length), end);
   return {
@@ -101,13 +98,13 @@ export function pastEvidence(rows: (Observation & { turn: number })[], budget = 
 
 export const contextBytes = 16384;
 
-export function prepareConversation(state: Conversation | undefined, count: number) {
+export function prepareConversation(state: Conversation | undefined) {
   const restored = restore(state);
   const turns: { id: string; text: string }[] = [];
   const messages = restored?.messages ?? [];
   for (let i = 1; i < messages.length; i += 2)
     turns.push({ id: String(i), text: JSON.stringify({ user: messages[i - 1], assistant: messages[i] }) });
-  const recentTurns = Math.ceil(count / 2);
+  const recentTurns = Math.ceil(recentWindow / 2);
   const memory = planCompaction(turns, state?.checkpoint, recentTurns);
   if (memory.batch?.ids)
     batchSources.set(

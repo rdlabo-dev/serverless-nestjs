@@ -52,7 +52,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
   let answer: unknown;
   let calls: ToolCall[] = [];
   let context: { value: Context } | undefined;
-  const resolved = () => (context ??= { value: options.context(query, step) }).value;
+  const resolved = () => (context ??= { value: options.context(query) }).value;
   const offered = (call: ToolCall) => query.tools.find(t => t.name === call.name);
   let value: unknown;
   let reply!: Reply;
@@ -146,10 +146,10 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         if (canceled()) return options.aborted();
         step = host.step();
         context = undefined;
-        query = options.query(step, items);
+        query = options.query(step);
         for (const tool of query.tools) checkBoundTool(tool);
         try {
-          result = await options.infer(query, step);
+          result = await options.infer(query);
         } catch (error) {
           if (canceled()) return options.aborted();
           throw error;

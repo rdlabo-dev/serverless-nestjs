@@ -56,7 +56,7 @@ export class Control {
     if (!this.instructions.length) return state;
     const history = restore(state)!;
     history.messages[history.messages.length - 2] = this.question(message);
-    return snapshot(history, state.recent.length, state.checkpoint);
+    return snapshot(history, state.checkpoint, state.recent.length);
   }
 }
 // The reviewer gets the question and corrections separately. Match by identity

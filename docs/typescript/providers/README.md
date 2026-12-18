@@ -48,7 +48,6 @@ Use [typed replies](../structured.md) for application-specific results.
 |                       | AI SDK models, OpenRouter, Vercel            | Direct Workers binding                                                                                                 |
 | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Application tools | Declare with Core `tool`                  | Declare the operation with `ToolKind`                                                                  |
-| Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../../examples/typescript/worker.mjs).
 Use `enabled` on application tools. For provider-executed tools, choose an agent with only the permitted tools before calling the provider.

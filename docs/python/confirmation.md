@@ -12,6 +12,8 @@ For [unversioned actions](api.md#agent), only a literal `True` from
 
 Set `contract_version` to bind every action on this agent to the preview
 the user approved. In this mode, `approve(pending)` receives the full preview.
+The journal must preserve the preview and its revision. Resuming a pending
+or claimed record without them returns `thread_conflict`.
 Each action accepts a keyword-only `expected_version`
 from the runtime. The model supplies only the business arguments.
 

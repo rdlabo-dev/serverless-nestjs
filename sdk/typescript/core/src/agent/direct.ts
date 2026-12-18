@@ -5,15 +5,12 @@ import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { ModelFacts, Runtime } from '../types/runtime.js';
-import type { bindOperation } from '../tools/define.js';
 import { responseRunner, textPlan, resolveModels } from './response.js';
 import type { Provider } from './structured.js';
 
-export type DirectEntry<C extends object> = ToolOperation<C> | ReturnType<typeof bindOperation>;
-
 type DirectAssistantOptions = ModelFacts & {
   provider: Provider;
-  tools?: Record<string, DirectEntry<object>>;
+  tools?: Record<string, ToolOperation<object>>;
 };
 
 export function isDirect(options: { provider?: unknown }): options is DirectAssistantOptions {
@@ -28,21 +25,18 @@ export function isDirect(options: { provider?: unknown }): options is DirectAssi
 export function directAssistant(options: DirectAssistantOptions): Runtime {
   if ('model' in options.provider) throw new TypeError('Choose one model provider or direct transport');
   const { tools, provider, ...plan } = options;
-  const catalog = toolEntries(tools === undefined ? {} : tools).map(({ entry, operation }) => {
-    const definition = operation ?? entry;
-    if (!('parameters' in definition) || 'inputSchema' in definition)
-      throw new TypeError('Direct providers require a portable tool with an explicit kind');
-    return definition;
+  const catalog = toolEntries(tools === undefined ? {} : tools).map(({ name, operation }) => {
+    if (!operation) throw new TypeError('Register direct model tools with tool(): ' + name);
+    return operation;
   });
   const names = catalog.map(tool => tool.name).sort();
   const settings = textPlan({ ...plan, provider, models: resolveModels(provider) }, catalog);
 
-  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
+  const { runWithState, supportsMaxOutputTokens } = responseRunner(settings);
   const typedTools = [...jsonReplies(), ...settings.tools.filter(tool => !replyKind(tool))];
   return {
     catalog,
     names,
-    recentCount,
     supportsMaxOutputTokens,
     async run(question, state, signal, thread) {
       signal?.throwIfAborted();
@@ -56,7 +50,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
         usage,
         trace,
         budget,
-        state: next ?? state ?? snapshot({ messages: [] }, recentCount),
+        state: next ?? state ?? snapshot({ messages: [] }),
       };
       if (reply instanceof Response) {
         const failure = responseFailure(reply);

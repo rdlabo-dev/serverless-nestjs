@@ -5,7 +5,8 @@ import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inputLimits } from '../../context/live-history.js';
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from './inference.js';
-import { checkAdmission, turnTokenLimit } from '../../usage/limits.js';
+import { reserve } from '../../usage/budget.js';
+import { turnTokenLimit } from '../../usage/limits.js';
 import { stepLimit } from '../../usage/invocation.js';
 import { repairs } from '../../loop/repair.js';
 import { languageInstructions } from '../../tools/replies.js';
@@ -100,7 +101,6 @@ function managedAssistant(
   checkNoRequest(options);
   const { catalog, hosted, names } = registerTools(options.tools);
   const limits = inputLimits(options.modelInputBytes);
-  const count = recentWindow();
   async function run(
     question: string,
     state?: Conversation,
@@ -150,11 +150,22 @@ function managedAssistant(
         reply: 'The assistant could not complete the request.',
         errorCode: 'exhausted' as const,
         maxStepsReached: true,
-        state: state ?? snapshot({ messages: [] }, count),
+        state: state ?? snapshot({ messages: [] }),
         usage: ledger.total(),
         trace: ledger.trace(),
       };
-    const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
+    const admission =
+      allowance && maxTurnTokens !== 0
+        ? await reserve(allowance, maxTurnTokens, invocation, () => [
+            {
+              question,
+              guidance,
+              history: state?.history.messages,
+              tools: active.map(({ name, description, parameters }) => ({ name, description, parameters })),
+              hosted: Object.keys(activeHosted),
+            },
+          ])
+        : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
       ledger,
@@ -168,7 +179,7 @@ function managedAssistant(
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
           signal?.throwIfAborted();
         }
-        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state, count);
+        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state);
         let checkpoint = memory.checkpoint;
         const selection = managedTools(
           active,
@@ -184,7 +195,7 @@ function managedAssistant(
           }),
           context: state?.recent.length
             ? {
-                recent: state.recent.slice(-count).map(jevMessage),
+                recent: state.recent.slice(-recentWindow).map(jevMessage),
               }
             : undefined,
         });
@@ -263,7 +274,7 @@ function managedAssistant(
         const usage = ledger.total();
         if (usage.budgetStopped) errorCode = 'budget_exceeded';
         if (signal?.aborted) errorCode = 'cancelled';
-        const next = errorCode ? (state ?? snapshot({ messages: [] }, count)) : snapshot(history, count, checkpoint);
+        const next = errorCode ? (state ?? snapshot({ messages: [] })) : snapshot(history, checkpoint);
         return {
           reply,
           state: next,
@@ -276,7 +287,7 @@ function managedAssistant(
       () => ({
         reply: 'The assistant is unavailable.',
         errorCode: 'unavailable',
-        state: state ?? snapshot({ messages: [] }, count),
+        state: state ?? snapshot({ messages: [] }),
         usage: ledger.total(),
         trace: ledger.trace(),
       }),
@@ -285,7 +296,7 @@ function managedAssistant(
     if (balance) result.budget = balance;
     return result;
   }
-  return { catalog, names, run, recentCount: count, mediaTiers: mediaRouter(models, media, reviewer) };
+  return { catalog, names, run, mediaTiers: mediaRouter(models, media, reviewer) };
 }
 
 export function managedRuntime(options: ConnectedOptions): Runtime {

@@ -59,7 +59,6 @@ function commandFor(message: AgentInput | Request): Submission {
 export function bindAgent(
   runtime: Runtime,
   options: {
-    managed: boolean;
     accounts: import('../usage/budget-store.js').BudgetStore;
     reservationExecution?: (budget: object) => ExecutionServices;
 

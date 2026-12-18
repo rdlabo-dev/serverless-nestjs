@@ -317,11 +317,11 @@ test('an independent reviewer preserves the generation preset output limit capab
 
 test('estimated external reservations stop on unknown usage and settle the full hold', async t => {
   const { createAgent } = await import('@agent-inside/core');
-  const { reservedResponseTokens } = await import('@agent-inside/core/structured');
+  const { reservedTokens } = await import('@agent-inside/core');
   const model = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
   let reserved;
   const settled = [];
-  const budget = reservedResponseTokens({
+  const budget = reservedTokens({
     scope: 'team',
     period: () => 'month',
     limitTokens: 1000000,

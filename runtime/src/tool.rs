@@ -25,15 +25,6 @@ fn supplied<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 // A flattened map forces JSON object syntax instead of serde's positional
 // struct form. Reject any leftover keys when compiling the contract.
 #[derive(Deserialize)]
-struct Capabilities {
-    approval: bool,
-    #[serde(default)]
-    preview: bool,
-    #[serde(flatten)]
-    unknown: BTreeMap<String, serde::de::IgnoredAny>,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Definition {
     name: String,
@@ -42,8 +33,6 @@ struct Definition {
     #[serde(default, rename = "description")]
     _description: String,
     parameters: Value,
-    #[serde(default, deserialize_with = "supplied")]
-    capabilities: Option<Capabilities>,
     #[serde(default, deserialize_with = "supplied")]
     contract_version: Option<String>,
     #[serde(flatten)]
@@ -55,7 +44,6 @@ struct Definition {
 pub struct Tool {
     pub name: String,
     pub kind: Kind,
-    pub preview: bool,
     pub contract_version: Option<String>,
     parameters: Schema,
 }
@@ -67,24 +55,10 @@ impl TryFrom<Definition> for Tool {
         if !def.unknown.is_empty() {
             return Err("unknown tool field");
         }
-        let action = def.kind == Kind::Action;
-        let preview = match def.capabilities {
-            None => false, // Legacy actions still require approval via their kind.
-            Some(caps)
-                if caps.unknown.is_empty()
-                    && caps.approval == action
-                    && (!caps.preview || action) =>
-            {
-                caps.preview
-            }
-            Some(_) => return Err("invalid capabilities"),
-        };
-        match &def.contract_version {
-            Some(version) if version.trim().is_empty() => return Err("empty contract version"),
-            None if preview => {
-                return Err("missing contract version");
-            }
-            _ => {}
+        if let Some(version) = &def.contract_version
+            && (def.kind != Kind::Action || version.trim().is_empty())
+        {
+            return Err("expected a nonempty contract version on an action");
         }
         let Some(parameters @ Schema::Object(_)) = Schema::parse(&def.parameters) else {
             return Err("expected closed parameters");
@@ -92,7 +66,6 @@ impl TryFrom<Definition> for Tool {
         Ok(Self {
             name: def.name,
             kind: def.kind,
-            preview,
             contract_version: def.contract_version,
             parameters,
         })
@@ -172,17 +145,15 @@ mod tests {
     #[test]
     fn catalog_accepts_proposals_and_versioned_actions() {
         for kind in ["proposal", "read", "action"] {
-            let def = json!({"name":"stock","kind":kind,"description":"Check stock","parameters":parameters(&[]),
-                "capabilities":{"approval":kind == "action"}});
+            let def = json!({"name":"stock","kind":kind,"description":"Check stock","parameters":parameters(&[])});
             let tool = from_value::<Tool>(def).unwrap();
             assert_eq!(tool.kind == Kind::Proposal, kind == "proposal");
-            assert!(!tool.preview);
+            assert!(tool.contract_version.is_none());
         }
         let action = json!({"name":"reserve","kind":"action",
             "parameters":parameters(&[("sku","string")]),
-            "capabilities":{"approval":true,"preview":true},"contractVersion":"v1"});
+            "contractVersion":"v1"});
         let tool = from_value::<Tool>(action).unwrap();
-        assert!(tool.preview);
         assert_eq!(tool.contract_version.as_deref(), Some("v1"));
         assert!(tool.accepts(&json!({"sku":"red"})));
         assert!(!tool.accepts(&json!({"sku":false})));
@@ -202,6 +173,7 @@ mod tests {
             assert!(from_value::<Tool>(def.clone()).is_err());
         }
         def["parameters"] = parameters(&[]);
+        def["kind"] = json!("action");
         for version in [json!(""), json!("  "), json!(42), Value::Null] {
             def["contractVersion"] = version;
             assert!(from_value::<Tool>(def.clone()).is_err());
@@ -209,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_rejects_ambiguous_shapes_and_inconsistent_capabilities() {
+    fn catalog_rejects_ambiguous_shapes_and_non_action_versions() {
         assert!(from_value::<Tool>(json!(["x", "read", {}])).is_err());
         assert!(serde_json::from_str::<Tool>(r#"["x","read","description",{}]"#).is_err());
         let def = json!({"name":"stock","kind":"read","parameters":parameters(&[])});
@@ -226,26 +198,14 @@ mod tests {
             invalid[key] = Value::Null;
             assert!(from_value::<Tool>(invalid).is_err(), "{key}");
         }
-        for kind in ["proposal", "read", "action"] {
-            let approval = kind == "action";
-            for caps in [
-                json!({}),
-                json!([approval]),
-                json!([approval, false]),
-                json!({"approval":!approval}),
-                json!({"approval":approval,"unknown":false}),
-                json!({"approval":approval,"preview":null}),
-                json!({"approval":approval,"preview":true}),
-            ] {
-                let mut invalid = def.clone();
-                invalid["kind"] = json!(kind);
-                invalid["capabilities"] = caps;
-                if !approval {
-                    invalid["contractVersion"] = json!("v1");
-                }
-                assert!(from_value::<Tool>(invalid.clone()).is_err(), "{invalid}");
-            }
+        for kind in ["proposal", "read"] {
+            let invalid =
+                json!({"name":"x","kind":kind,"parameters":parameters(&[]),"contractVersion":"v1"});
+            assert!(from_value::<Tool>(invalid).is_err());
         }
+        let retired = json!({"name":"x","kind":"action","parameters":parameters(&[]),
+            "contractVersion":"v1","capabilities":{"approval":true,"preview":false}});
+        assert!(from_value::<Tool>(retired).is_err());
     }
 }
 

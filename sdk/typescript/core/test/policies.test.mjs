@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { createAgent, tool } from '@agent-inside/core';
+import { createAgent, monthlyBudget, reservedTokens, tool } from '@agent-inside/core';
 import { runtime } from '../dist/wasm.js';
 import { runTurn } from '../dist/loop/turn.js';
 
@@ -54,24 +54,50 @@ test('request admission cannot silently disappear on a non-custom request', () =
   assert.throws(() => createAgent({ model: structured, allow }), /allow/);
 });
 
-test('reservation adapters need the cap used by their entry point', async () => {
-  const reserve = async () => ({ reply: new Response(null, { status: 429 }) });
-  for (const budget of [{ reserve }, { reserve, maxOutputTokens: 512 }, { maxTurnTokens: 100, reserve: true }])
-    await assert.rejects(
-      createAgent({ model: aiSdk(provider) }).run('hi', { budget, limits: { maxTokens: 10 } }),
-      /reserve|maxTurnTokens/,
-    );
-  await assert.rejects(
-    createAgent({ model: structured }).run('hi', { budget: { reserve, maxTurnTokens: 100 } }),
-    /maxOutputTokens/,
-  );
-  await assert.rejects(
-    createAgent({ model: aiSdk(provider) }).run('hi', {
-      budget: { reserve, maxTurnTokens: Infinity },
-      limits: { maxTokens: 10 },
-    }),
-    /maxTurnTokens/,
-  );
+test('monthly reservations require the full turn allowance even on a short request', async () => {
+  for (const model of [aiSdk(provider), structured]) {
+    const budget = monthlyBudget({ monthlyTokens: 50000, usedTokens: 40000, maxTurnTokens: 12000 });
+    const result = await createAgent({ model }).run('hi', { budget, limits: { maxSteps: 1 } });
+    assert.equal(result.finishReason, 'budget_exceeded');
+    assert.deepEqual((await budget.snapshot()).holds, {});
+  }
+});
+
+test('both model paths accept fixed and estimated reservations before inference', async () => {
+  for (const model of [aiSdk(provider), structured]) {
+    const agent = createAgent({ model });
+    for (const caps of [{ maxTurnTokens: 100 }, { maxOutputTokens: 512 }]) {
+      const holds = [];
+      const budget = reservedTokens({
+        ...caps,
+        scope: 'shop',
+        period: () => 'month',
+        limitTokens: 100000,
+        store: {
+          async reserve(scope, period, tokens) {
+            holds.push(tokens);
+            return { status: 'limit' };
+          },
+          settle: unexpected,
+        },
+      });
+      const denied = await agent.run('hi', { budget });
+      assert.equal(denied.finishReason, 'budget_exceeded');
+      assert.equal(holds.length, 1);
+      if ('maxTurnTokens' in caps) assert.equal(holds[0], 100);
+      else assert.ok(holds[0] > 512);
+      await agent.run('hi', { budget, limits: { maxTokens: 10 } });
+      assert.equal(holds[1], 10);
+    }
+    for (const budget of [
+      { reserve: unexpected },
+      { reserve: unexpected, maxTurnTokens: Infinity },
+      { reserve: unexpected, maxOutputTokens: 0 },
+      { reserve: unexpected, maxOutputTokens: 10, maxTurnTokens: 100 },
+      { maxTurnTokens: 100, reserve: true },
+    ])
+      await assert.rejects(agent.run('hi', { budget }), /reserve|maxTurnTokens|maxOutputTokens/);
+  }
 });
 
 test('invalid grants fail before routing, valid denials preserve the response', async () => {

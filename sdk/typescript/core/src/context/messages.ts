@@ -28,7 +28,7 @@ export function messageHistory(
     async load(key) {
       if (owner !== undefined) throw new Error('Create a new message history for each run');
       owner = key;
-      return threadSnapshot.encode(snapshot({ messages }, 6, checkpoint));
+      return threadSnapshot.encode(snapshot({ messages }, checkpoint));
     },
     async save(key, state) {
       if (owner !== key) throw new Error('Unexpected conversation');

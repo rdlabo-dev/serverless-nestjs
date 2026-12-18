@@ -225,7 +225,6 @@ agent.run('red', { ...settings, budget: { limitTokens: 100, maxTurnTokens: 10 } 
 
 const adapter = {
   maxTurnTokens: 100,
-  maxOutputTokens: 30,
   async reserve() {
     return { reply: new Response() };
   },

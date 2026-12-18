@@ -170,7 +170,10 @@ class Operations:
                         raise ValueError(f"Duplicate tool: {key}")
                     self._preview_reads.add(key)
                     self._enabled[key] = (visible, _availability(handler))
-                    self._handlers[key] = _bind_read(handler)
+                    bound_preview = _bind_read(handler)
+                    if bound_preview.paginate:
+                        raise TypeError("A public preview cannot use paginate")
+                    self._handlers[key] = bound_preview
                     self.specs[key] = {
                         "kind": "read",
                         "parameters": tool["parameters"],
@@ -181,7 +184,7 @@ class Operations:
             self._handlers[name] = bound
             entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
             if versioned:
-                entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
+                entry["contractVersion"] = contract_version
             catalog.append(entry)
         self.has_actions = any(item["kind"] == "action" for item in catalog)
         self.catalog = {item["name"]: item for item in catalog}

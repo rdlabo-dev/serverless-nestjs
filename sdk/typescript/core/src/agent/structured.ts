@@ -6,7 +6,7 @@ import type { OutputContract } from './output.js';
 import { Observation } from '../conversation/observation.js';
 import { applyGrant, withSettlement } from '../usage/settlement.js';
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
-import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
+import { checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { outputLimit } from '../context/page-evidence.js';
 import { structuredTools } from './structured-tools.js';
 import type { ModelHistory } from '../routing/outcomes.js';
@@ -17,10 +17,10 @@ import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { decisions } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
-import type { JevDecision, Tier, StructuredTransport, StructuredQuery } from '../types/provider.js';
+import type { JevDecision, Tier, StructuredTransport } from '../types/provider.js';
 import { routeForTurn } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
-import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
+import { reserve, type ReservedBudget, type TokenGrant } from '../usage/budget.js';
 import type { Rates } from '../types/usage.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
@@ -42,21 +42,6 @@ export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Contex
     exhausted(reason?: 'budget'): Reply;
     aborted(): Reply;
   };
-
-// A provisional concurrency allowance, never the charge. Use the same step
-// policy as ask(), with room for generation and review per step.
-export function estimateStructuredTokens(
-  first: StructuredQuery,
-  options: { maxOutputTokens: number; memory?: Memory; maxSteps?: number },
-) {
-  const { maxOutputTokens, memory } = options;
-  if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) throw new RangeError('Invalid output limit');
-  const steps = stepLimit(options.maxSteps);
-  if (!steps) return 0;
-  const bytes = new TextEncoder().encode(JSON.stringify([first, memory])).byteLength;
-  const allowance = 2 * steps * (bytes + 1024 + maxOutputTokens);
-  return allowance + (memory?.batch ? 16384 : 0);
-}
 
 type Connection = { jev: JevDecision; transport: StructuredTransport; limitedModels?: Record<Tier, string> };
 /** Builds the `{jev, transport}` connection once per model-id set. */
@@ -97,7 +82,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
   const { invocationLimits: invocation, outputContract: output } = config;
   const { automatic, limitedModels, limits, jev, transport } = config.connection;
   const models = invocation?.maxOutputTokens && limitedModels ? limitedModels : config.connection.models;
-  checkBudget(config.budget, 'response');
+  checkBudget(config.budget);
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   const maxSteps = stepLimit(invocation?.maxSteps);
   const outputBytes = outputLimit(invocation?.maxToolOutputBytes);
@@ -118,18 +103,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
       const classification = turnQuestions(plan, config.dialogue);
       let grant: TokenGrant | undefined;
       if (maxSteps && config.budget && !signal?.aborted && ledger.canStart()) {
-        const { budget } = config;
-        // Estimate before classification, using the largest initial tool selection.
-        const estimate = Math.max(
-          ...plan.estimates().map(query =>
-            estimateStructuredTokens(query, {
-              memory: config.memory,
-              maxOutputTokens: Math.min(budget.maxOutputTokens, invocation?.maxOutputTokens ?? Infinity),
-              maxSteps,
-            }),
-          ),
-        );
-        const admission = checkAdmission(await budget.reserve(Math.min(estimate, maxTurnTokens ?? Infinity)));
+        const admission = await reserve(config.budget, maxTurnTokens, invocation, plan.estimates, config.memory);
         if ('reply' in admission)
           return {
             denied: true,

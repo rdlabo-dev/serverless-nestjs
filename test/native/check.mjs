@@ -43,7 +43,6 @@ const actions = JSON.stringify([
     kind: 'action',
     contractVersion: '1',
     parameters,
-    capabilities: { approval: true, preview: true },
   },
 ]);
 const call = { name: tool, args: input };
@@ -75,6 +74,9 @@ assert.deepEqual(preview.preview, call);
 assert.deepEqual(approval.pending, pending);
 assert.deepEqual(claim.claim, claimed);
 for (const saved of [pending, claimed]) {
+  const incomplete = { ...saved };
+  delete incomplete.previewResult;
+  assert.equal(resume(incomplete, 'shop')[0].stop, 'thread_conflict');
   for (const scope of [undefined, 'other']) assert.equal(resume(saved, scope)[0].stop, 'thread_conflict');
 }
 const recovery = resume(claimed, 'shop', { status: 'completed', text: 'Updated' });

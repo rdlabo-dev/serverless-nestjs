@@ -489,7 +489,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const run = reply =>
       agent.run('red', {
         scope: ['local'],
-        budget: { maxTurnTokens: 100, maxOutputTokens: 100, reserve: async () => ({ reply }) },
+        budget: { maxTurnTokens: 100, reserve: async () => ({ reply }) },
       });
     const turn = await run(denial);
     assert.equal(turn.errorCode, 'forbidden');
@@ -1190,7 +1190,6 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     }
     const adapter = {
       maxTurnTokens: 100,
-      maxOutputTokens: 20,
       async reserve() {
         reservations++;
         throw Error();

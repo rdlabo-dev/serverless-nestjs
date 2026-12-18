@@ -704,31 +704,27 @@ fn only_machine_signals_authorize_a_bounded_generation_retry() {
 #[test]
 fn reservation_contract() {
     let schema = json!({"type":"object","properties":{"day":{"type":"string"},"guests":{"type":"integer"}},"required":["day","guests"],"additionalProperties":false});
-    let catalog = |kind: &str, version: &str| {
-        json!([{"name":"reserve","kind":kind,"contractVersion":version,"parameters":schema,"capabilities":{"approval":kind=="action","preview":kind=="action"}}]).to_string()
+    let catalog = |version: &str| {
+        json!([{"name":"reserve","kind":"action","contractVersion":version,"parameters":schema}])
+            .to_string()
     };
     let call = json!({"name":"reserve","args":{"day":"2026-12-17","guests":3}});
     let begin = |saved: Value| json!({"value":null,"operation":"booking-1","journal":{"question":"2 to 3","saved":saved}});
-    let mut missing = start(4, &catalog("action", "v1")).unwrap();
+    let mut missing = start(4, &catalog("v1")).unwrap();
     missing.advance(Value::Null).unwrap();
     assert_eq!(
         missing.advance(json!({"calls":[call]})).unwrap_err(),
         "missing operation"
     );
-    let propose = |kind: &str| {
-        let mut t = start(4, &catalog(kind, "v1")).unwrap();
-        step(&mut t, begin(Value::Null));
-        assert_eq!(
-            step(&mut t, json!({"value":{"calls":[call]}}))["review"],
-            call
-        );
-        let next = step(&mut t, json!({"value":"accept"}));
-        assert!(next.get("execute").is_none());
-        (t, next)
-    };
-    assert_eq!(propose("proposal").1["proposal"], call);
-    let (mut t, preview) = propose("action");
+    let mut t = start(4, &catalog("v1")).unwrap();
+    step(&mut t, begin(Value::Null));
+    assert_eq!(
+        step(&mut t, json!({"value":{"calls":[call]}}))["review"],
+        call
+    );
+    let preview = step(&mut t, json!({"value":"accept"}));
     assert_eq!(preview["preview"], call);
+    assert!(preview.get("execute").is_none() && preview.get("approve").is_none());
     let diff = json!({"revision":"r1","summary":"Change guests","changes":{"guests":{"before":2,"after":3}}});
     let approval = step(&mut t, json!({"value":diff}));
     assert_eq!(approval["approve"], call);
@@ -736,24 +732,39 @@ fn reservation_contract() {
     let pending = step(&mut t, json!({"value":false}))["pending"].clone();
     assert_eq!(pending["call"], call);
     assert_eq!(pending["contractVersion"], "v1");
+    for state in ["pending", "claimed"] {
+        let mut old = pending.clone();
+        old["state"] = json!(state);
+        old.as_object_mut().unwrap().remove("previewResult");
+        assert_eq!(
+            step(&mut start(4, &catalog("v1")).unwrap(), begin(old.clone()))["stop"],
+            "thread_conflict"
+        );
+        old["previewResult"] = diff.clone();
+        old["previewResult"]
+            .as_object_mut()
+            .unwrap()
+            .remove("revision");
+        assert_eq!(
+            step(&mut start(4, &catalog("v1")).unwrap(), begin(old))["stop"],
+            "thread_conflict"
+        );
+    }
     let mut invalid = pending.clone();
     invalid["call"]["args"]["guests"] = json!("3");
     assert_eq!(
-        step(
-            &mut start(4, &catalog("action", "v1")).unwrap(),
-            begin(invalid)
-        )["stop"],
+        step(&mut start(4, &catalog("v1")).unwrap(), begin(invalid))["stop"],
         "thread_conflict"
     );
     assert_eq!(
         step(
-            &mut start(4, &catalog("action", "v2")).unwrap(),
+            &mut start(4, &catalog("v2")).unwrap(),
             begin(pending.clone())
         )["stop"],
         "thread_conflict"
     );
     let resume = || {
-        let mut t = start(4, &catalog("action", "v1")).unwrap();
+        let mut t = start(4, &catalog("v1")).unwrap();
         assert_eq!(step(&mut t, begin(pending.clone()))["preview"], call);
         assert_eq!(step(&mut t, json!({"value":diff}))["previewResult"], diff);
         t
@@ -784,6 +795,7 @@ fn reservation_contract() {
     );
     for invalid in [
         json!(true),
+        json!({"claimed":claim,"authorized":true,"valid":true}),
         json!({"claimed":claim,"authorized":false,"valid":true,"revision":"r1"}),
         json!({"claimed":claim,"authorized":true,"valid":true,"revision":"r2"}),
     ] {
@@ -806,7 +818,7 @@ fn reservation_contract() {
         updates += 1;
     }
     assert_eq!(guests, 3);
-    let mut recovered = start(4, &catalog("action", "v1")).unwrap();
+    let mut recovered = start(4, &catalog("v1")).unwrap();
     let result = step(&mut recovered, begin(claim));
     assert_eq!(result["reconcile"], call);
     updates += result["execute"].as_array().map_or(0, Vec::len);
@@ -853,8 +865,7 @@ fn approval_replay_revalidates_before_claim_and_checks_version_at_commit() {
     .unwrap();
     let catalog = json!([{
         "name":data["tool"],"kind":"action","contractVersion":"1",
-        "parameters":data["parameters"],
-        "capabilities":{"approval":true,"preview":true}
+        "parameters":data["parameters"]
     }])
     .to_string();
     let call = json!({"name":data["tool"],"args":data["input"]});

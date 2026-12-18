@@ -162,7 +162,6 @@ for (const limit of [1, 2]) {
         scope,
         budget: {
           maxTurnTokens: budget.maxTurnTokens,
-          maxOutputTokens: budget.maxOutputTokens,
           async reserve(n) {
             const g = await budget.reserve(n);
             return { grantedTokens: g.grantedTokens, settle: g.settle };

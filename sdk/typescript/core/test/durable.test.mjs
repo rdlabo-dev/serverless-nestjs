@@ -447,7 +447,6 @@ test('reject misplaced transcripts, misspelled settings and unrecoverable reserv
   assert.throws(() => createAgent({ ...options, execution: { ...execution, ttl: 1 } }), /ttl/);
   const budget = {
     maxTurnTokens: 100,
-    maxOutputTokens: 30,
     async reserve() {
       throw Error('unused');
     },

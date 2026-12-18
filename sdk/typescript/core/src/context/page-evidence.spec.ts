@@ -14,8 +14,8 @@ it('does not bring superseded pages back on the next turn or erase other queries
     result: { text: 'FRESH', nextCursor: null, restarted: true },
   };
   const journal = [old, other, fresh];
-  const saved = prepareDialogue(undefined, 'stock', 6).next('ok', undefined, journal);
-  const next = JSON.stringify(prepareDialogue(saved, 'again', 6));
+  const saved = prepareDialogue(undefined, 'stock').next('ok', undefined, journal);
+  const next = JSON.stringify(prepareDialogue(saved, 'again'));
   expect(next).not.toContain('STALE');
   expect(next).toContain('FRESH');
   expect(next).toContain('OTHER');

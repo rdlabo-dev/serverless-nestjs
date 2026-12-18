@@ -111,6 +111,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | Previous API or pattern | Migration |
 | --- | --- |
 | AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core`. Do not spread an SDK object into the definition. |
+| Handwritten `ReadTool` objects passed to direct models | Register `tool({ kind: ToolKind.Read, description, inputSchema, execute })` from `@agent-inside/core`. Use the map key for the name. Move validation into `inputSchema`. The handler receives parsed arguments directly. |
 | `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
 | `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
 | Implicit kind or handler-free write | Use `ToolKind.Read`, `ToolKind.Action` or `ToolKind.Proposal` from `@agent-inside/core`. Proposals have no handler and never execute. |
