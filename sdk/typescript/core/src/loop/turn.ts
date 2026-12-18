@@ -30,16 +30,16 @@ export function invalidCallIds(ids: readonly (string | undefined)[]) {
 // record every call, output and answer in items, and repeat until a terminal
 // result, a plain answer, step exhaustion, provider failure, or cancellation.
 // Cancellation is checked between steps, after sampling, before each
-// execution, and after execution, finalize, and answer — work that completes
+// execution, and after execution and answer — work that completes
 // after the signal is recorded in the trajectory but never becomes the reply;
 // `aborted` produces that reply, falling back to `exhausted` when unset. A
-// rejection thrown by infer, execute, finalize, or answer while the signal is
+// rejection thrown by infer, execute, or answer while the signal is
 // set takes the same path; other thrown errors propagate. execute returns the
 // result, or undefined to reject the call for a retry; a thrown error is the
 // caller's responsibility. Call items carry the emitting step so renderers
 // can reconstruct one inference's calls into a single message.
 /** Run one turn: infer → meter → validate → review → dispatch, until a reply or `maxSteps`. */
-export async function runTurn<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }>(
+export async function runTurn<Context, Reply, Query extends { tools: readonly TurnTool<Context>[] }>(
   options: TurnOptions<Context, Reply, Query>,
 ): Promise<Reply> {
   const { core: host, id } = options.runtime;
@@ -57,7 +57,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
   const resolved = () => (context ??= { value: options.context(query, step) }).value;
   const offered = (call: ToolCall) => query.tools.find(t => t.name === call.name);
   let value: unknown;
-  let executedTool!: TurnTool<Context, Reply>;
   let reply!: Reply;
 
   function output(call: ToolCall, result?: unknown, error?: string) {
@@ -252,7 +251,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       case Command.Execute: {
         const call = calls[host.cursor()];
         const tool = offered(call)!;
-        executedTool = tool;
         items.push({ kind: 'call', ...call, step });
         let started = false;
         value = undefined;
@@ -282,8 +280,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
             options.control?.seal();
             reply = await options.answer(answer);
           } else {
-            const tool = executedTool;
-            reply = tool.finalize ? await tool.finalize(value, resolved()) : (value as Reply);
+            reply = value as Reply;
           }
         } catch (error) {
           if (canceled()) return aborted();

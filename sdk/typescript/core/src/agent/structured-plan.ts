@@ -11,7 +11,7 @@ function data(value: object) {
   return { role: 'user' as const, content: JSON.stringify(value) };
 }
 
-export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) {
+export function preparePlan<C>(plan: StructuredPlan<C>, question: string) {
   const dialogue = plan.dialogue?.length ? plan.dialogue : [{ role: 'user' as const, content: question }];
   const current = dialogue.at(-1);
   const candidates = plan.directReads?.tools ?? [];

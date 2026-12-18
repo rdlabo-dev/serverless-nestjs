@@ -1,5 +1,4 @@
 import { preserveEvidence } from '../context/live-evidence.js';
-import { runtime } from '../wasm.js';
 import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
@@ -50,7 +49,7 @@ export function turnGeneration(options: {
   signal?: AbortSignal;
 }) {
   const { steps, ledger, live, limits, signal } = options;
-  const gate = generationGate(steps, ledger.canStart, signal, options.maxRetries, options.core);
+  const gate = generationGate(options.core, steps, ledger.canStart, signal, options.maxRetries);
   return {
     core: options.core,
     get remaining() {
@@ -100,11 +99,11 @@ export function wait(ms: number, signal?: AbortSignal) {
 // Per turn, default to one recovery at the inference boundary. Never wrap a tool,
 // a reviewer, or the whole turn in a retry. Both attempts consume work.
 export function generationGate(
+  core: Runtime,
   steps: number,
   canStart: () => boolean,
   signal?: AbortSignal,
   retries = 1,
-  core = runtime().core,
 ) {
   core.budget(steps, retries);
   const allowed = () => core.remaining() > 0 && !signal?.aborted && canStart();

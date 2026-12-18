@@ -16,12 +16,11 @@ export type Item =
   | { kind: 'answer'; value: unknown; rejected?: boolean };
 
 // A tool is executable only while offered on this step. `terminal` marks a
-// tool whose result completes the turn — through finalize, or as the reply
-// itself when finalize is absent. A non-terminal result is fed back through
+// tool whose result is the reply. A non-terminal result is fed back through
 // the item list for the next step. The description/parameters/strict fields
 // carry the wire metadata a transport serializes; the loop itself only
 // needs the name.
-export interface TurnTool<Context, Reply> extends BoundOptions {
+export interface TurnTool<Context> extends BoundOptions {
   name: string;
   description?: string;
   parameters?: object;
@@ -30,11 +29,10 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
   // Validate the entire proposed batch before executing any local operation.
   validate?(call: ToolCall): boolean | Promise<boolean>;
   execute(call: ToolCall, context: Context): Promise<unknown>;
-  finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
 }
 
 // The options a single turn runs under.
-export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
+export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context>[] }> {
   runtime: ReturnType<typeof import('../wasm.js').runtime>;
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];

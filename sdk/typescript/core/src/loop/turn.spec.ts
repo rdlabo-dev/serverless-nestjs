@@ -399,7 +399,7 @@ describe('cancellation', () => {
       ...base,
       context,
       query: () => ({
-        tools: [{ name: 'a', terminal: true, execute, finalize: async () => 'final' }],
+        tools: [{ name: 'a', terminal: true, execute }],
       }),
       infer: async () => ({ status: 'calls', calls: [{ args: undefined, name: 'a' }], tokens: 1 }),
     });
@@ -576,7 +576,7 @@ describe('invalid and aborted calls', () => {
   });
 });
 
-it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (%s)', async outcome => {
+it.each(['resolve', 'reject'])('stops on cancellation during terminal execution (%s)', async outcome => {
   const abort = new AbortController();
   const reply = await runTurn({
     ...reviewedTurn(),
@@ -594,8 +594,7 @@ it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (
         {
           name: 'a',
           terminal: true,
-          execute: async () => 'raw',
-          async finalize() {
+          async execute() {
             abort.abort();
             if (outcome === 'reject') throw new DOMException('The operation was aborted', 'AbortError');
             return 'finalized';
@@ -848,29 +847,4 @@ it('does not enable parallel reads for a NaN limit at the JS boundary', async ()
     unavailable: () => 'offline',
   });
   expect(read).not.toHaveBeenCalled();
-});
-
-it('finalizes with the executed tool even if the host replaces its catalog during execution', async () => {
-  const tools = [
-    {
-      name: 'reserve',
-      terminal: true,
-      async execute() {
-        tools[0] = { ...tools[0], finalize: () => 'replacement' };
-        return 'receipt';
-      },
-      finalize: (result: unknown) => String(result),
-    },
-  ];
-  const reply = await runTurn({
-    ...reviewedTurn(),
-    maxSteps: 1,
-    query: () => ({ tools }),
-    context: () => ({}),
-    infer: async () => ({ status: 'calls', calls: [{ name: 'reserve', args: {} }], tokens: 1 }),
-    answer: String,
-    exhausted: () => 'exhausted',
-    unavailable: () => 'offline',
-  });
-  expect(reply).toBe('receipt');
 });

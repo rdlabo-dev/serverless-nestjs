@@ -1,3 +1,4 @@
+import { runtime } from '../wasm.js';
 import { turnProgress } from './progress.js';
 import { it, expect, vi } from 'vitest';
 import { generationGate } from './generation.js';
@@ -14,14 +15,14 @@ it('normalizes SDK error envelopes and Retry-After headers', () => {
 it('does not schedule a timer for unsafe or out-of-range JS delays', async () => {
   for (const retryAfterMs of [NaN, Infinity]) {
     const infer = vi.fn(async () => ({ ...transient, retryAfterMs }));
-    await generationGate(3, () => true).run(infer, () => false);
+    await generationGate(runtime().core, 3, () => true).run(infer, () => false);
     expect(infer).toHaveBeenCalledOnce();
   }
 });
 it('cancels a bounded retry-after wait', async () => {
   const controller = new AbortController();
   const infer = vi.fn(async () => ({ ...transient, reason: 'rate_limit' as const, retryAfterMs: 1000 }));
-  const turn = generationGate(3, () => true, controller.signal).run(infer, () => false);
+  const turn = generationGate(runtime().core, 3, () => true, controller.signal).run(infer, () => false);
   await Promise.resolve();
   controller.abort();
   await turn;
@@ -30,12 +31,12 @@ it('cancels a bounded retry-after wait', async () => {
 
 it('never coerces an invalid provider reason into a replayable one', async () => {
   const infer = vi.fn(async () => ({ ...transient, reason: ['transient'] }) as unknown as Inference);
-  await generationGate(2, () => true).run(infer, () => false);
+  await generationGate(runtime().core, 2, () => true).run(infer, () => false);
   expect(infer).toHaveBeenCalledOnce();
 });
 
 it('shares one retry when concurrent host requests wake from the same delay', async () => {
-  const gate = generationGate(8, () => true);
+  const gate = generationGate(runtime().core, 8, () => true);
   const infer = vi.fn(async () => ({ ...transient, retryAfterMs: 5 }));
   await Promise.all([gate.run(infer, () => false), gate.run(infer, () => false)]);
   await gate.run(infer, () => false);

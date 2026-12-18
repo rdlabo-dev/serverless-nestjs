@@ -45,7 +45,7 @@ export function recordedTools(
 
 export function normalizeTools(tools: readonly AssistantTool[], hosted: ToolSet = {}) {
   const sdkTools: ToolSet = Object.assign(Object.create(null), hosted);
-  const turnTools: TurnTool<ModelContext, string>[] = [];
+  const turnTools: TurnTool<ModelContext>[] = [];
   const projections = new Map<string, Pick<AssistantTool, 'retain' | 'references'>>();
   for (const definition of tools) {
     sdkTools[definition.name] = offerOnly(definition);
@@ -53,7 +53,7 @@ export function normalizeTools(tools: readonly AssistantTool[], hosted: ToolSet 
       projections.set(definition.name, { retain: definition.retain, references: definition.references });
     }
     if (definition.execute) {
-      const bound = definition as TurnTool<ModelContext, string>;
+      const bound = definition as TurnTool<ModelContext>;
       if (isOperation(definition)) {
         turnTools.push({
           ...bound,

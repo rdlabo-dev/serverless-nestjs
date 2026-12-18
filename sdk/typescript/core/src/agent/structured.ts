@@ -26,7 +26,7 @@ import type { Rates } from '../types/usage.js';
 import { structuredInference } from '../loop/structured-inference.js';
 import { turnQuestions } from '../routing/questions.js';
 
-export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Context, Reply> &
+export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Context> &
   (Record<never, never> extends Context ? { context?: Context } : { context: Context }) & {
     connection: ReturnType<typeof prepareStructured>;
     invocationLimits?: InvocationLimits;
@@ -223,7 +223,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           if (ephemeral) messages.push(ephemeral);
           return messages.concat(input.slice(start), control?.instructions ?? []);
         }
-        const selection = structuredTools<Context, Reply>({
+        const selection = structuredTools<Context>({
           observation,
           metadata: route.metadata,
           plan,

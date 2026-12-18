@@ -13,9 +13,9 @@ import type { StructuredQuery } from '../types/provider.js';
 
 // The active selection, evidence and repair requests belong to one turn.
 // Only registered lookups can supply facts for a subsequent step.
-export function structuredTools<Context extends object, Reply>(options: {
+export function structuredTools<Context extends object>(options: {
   observation: import('../conversation/observation.js').Observation;
-  plan: ReturnType<typeof preparePlan<Context, Reply>>;
+  plan: ReturnType<typeof preparePlan<Context>>;
   metadata?: Record<string, string | undefined>;
   progress: ReturnType<typeof decisions>['progress'];
   review: ReturnType<typeof decisions>['review'];

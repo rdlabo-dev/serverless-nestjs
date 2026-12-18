@@ -61,11 +61,7 @@ export async function runModelTurn(text: string, state: PackedTurns<Observation>
   let history: ModelMessage[] | undefined;
   let modelForAttempt: ((attempt: number) => LanguageModel) | undefined;
   const items: Item[] = [];
-  const reply = await runTurn<
-    ModelContext,
-    string,
-    { tools: TurnTool<ModelContext, string>[]; messages: ModelMessage[] }
-  >({
+  const reply = await runTurn<ModelContext, string, { tools: TurnTool<ModelContext>[]; messages: ModelMessage[] }>({
     runtime: progress.runtime,
     items,
     maxSteps: options.maxSteps,
