@@ -17,7 +17,6 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
   const candidates = plan.directReads?.tools ?? [];
   const byName = new Map(candidates.map(tool => [tool.name, tool]));
   const authorized = new Set<object>(candidates);
-  if (candidates.length && plan.required) throw new TypeError('Choose directReads or a required tool');
   const readOnly = plan.tools.every(t => authorized.has(t) || replyKind(t));
   const readQuestion = lookupQuestion(candidates, readOnly);
   for (const tool of authorized) checkBoundTool(tool);
@@ -35,7 +34,6 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
               .filter(Boolean)
               .join(' '),
           ),
-          ...(plan.data ? [data(plan.data)] : []),
           ...dialogue,
         ],
       }
@@ -48,12 +46,12 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
         input: [...alternative.input, data({ rejectedRead })],
       };
     const read = metadata.read ? byName.get(metadata.read) : undefined;
-    const correction = attempt ? (plan.retryInstructions ?? prompts.retryStep) : '';
+    const correction = attempt ? prompts.retryStep : '';
     const text = [plan.instructions, correction].filter(Boolean).join(' ');
     return {
       tools: read ? [read] : plan.tools,
-      required: read?.name ?? plan.required,
-      input: [...(text ? [system(text)] : []), ...(plan.data ? [data(plan.data)] : []), ...dialogue],
+      required: read?.name,
+      input: [...(text ? [system(text)] : []), ...dialogue],
     };
   }
   return {

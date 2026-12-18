@@ -1,35 +1,28 @@
-import type { Memory, CompactionOptions } from './compaction.js';
+import type { Memory } from './compaction.js';
 import { readChoice } from '../routing/jev.js';
 import type { ChoiceQuestion } from '../types/provider.js';
 
 // Only server-packed exchanges have trusted speaker boundaries. Arbitrary transcript
 // projections must never be reinterpreted as user statements by inspecting their JSON.
-export const batchSources = new WeakMap<
-  NonNullable<Memory['batch']>,
-  {
-    users: string[];
-    countTokens?: CompactionOptions['countTokens'];
-  }
->();
+export const batchSources = new WeakMap<NonNullable<Memory['batch']>, string[]>();
 export const maxStatements = 8;
 export const maxStatementLength = 1024;
 
 export function retention(memory: Memory) {
   const batch = memory.batch!;
-  const source = batchSources.get(batch);
+  const users = batchSources.get(batch);
   const statements = [...(memory.checkpoint?.constraints ?? [])];
   let position = 0,
     offset = 0;
   return {
-    countTokens: source?.countTokens,
     statements,
     review(turns: readonly string[]) {
       const questions: Record<string, ChoiceQuestion> = {};
       const candidates = new Map<string, string>();
-      if (source)
+      if (users)
         for (const [index, turn] of turns.entries()) {
           const key = 'retain_' + index;
-          const user = source.users[position]!;
+          const user = users[position]!;
           // A split exchange may be reviewed across multiple bounded prompts.
           offset += turn.length;
           if (offset === batch.turns[position]?.length) {

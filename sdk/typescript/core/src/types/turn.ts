@@ -27,10 +27,7 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
   parameters?: object;
   strict?: boolean;
   terminal?: boolean;
-  // Optional argument check applied when the step's verdicts are fixed —
-  // a failing call is recorded 'invalid' without dispatching, so 'each'
-  // never runs a sibling ahead of its rejection. When absent, argument
-  // validation inside execute stays the tool's own concern.
+  // Validate the entire proposed batch before executing any local operation.
   validate?(call: ToolCall): boolean | Promise<boolean>;
   execute(call: ToolCall, context: Context): Promise<unknown>;
   finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
@@ -38,6 +35,7 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
 
 // The options a single turn runs under.
 export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
+  runtime: ReturnType<typeof import('../wasm.js').runtime>;
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
   onRejected?: (reason: import('./events.js').Rejection) => void;
@@ -52,12 +50,8 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   context(query: Query, step: number): Context;
   /** The one inference call for this step. */
   infer(query: Query, step: number): Promise<Inference>;
-  /** Metered tokens after every inference call. */
-  usage(tokens: number): void;
-  /** Called once per tool dispatch with the tool name. */
-  onTool?(name: string): void;
   // Runs after deterministic checks, before local side effects or accepting a reply.
-  review?(proposal: { calls: ToolCall[] } | { answer: unknown }, query: Query): Promise<boolean>;
+  review(proposal: { calls: ToolCall[] } | { answer: unknown }, query: Query): Promise<boolean>;
   /** Reply when inference produces no output at all. */
   unavailable(): Reply;
   /** Reply when the step limit is reached without an accepted result. */
@@ -68,12 +62,4 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   aborted?(): Reply;
   /** Cancellation for inference and tool execution. */
   signal?: AbortSignal;
-  // 'single' (default): the step must propose exactly one call or nothing
-  // executes — multiple calls are rejected as 'invalid'. Provider-executed
-  // calls are not local proposals and do not count toward the limit; a
-  // provider-invalidated call still does. 'each' dispatches every offered
-  // call in order — the valid subset may execute while siblings are
-  // recorded as errors (partial execution is its contract), but the whole
-  // response is always validated before the first tool runs.
-  dispatch?: 'single' | 'each';
 }

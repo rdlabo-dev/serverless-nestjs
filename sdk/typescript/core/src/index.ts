@@ -27,7 +27,6 @@ export type {
 } from './tools/registry.js';
 export { scopeGrant, tokenIssueScope } from './access.js';
 export type { UsageStatus } from './types/provider.js';
-export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
 
 export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';

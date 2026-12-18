@@ -6,10 +6,10 @@ import { executionFor, executionKeys } from './interrupt.js';
 import { checkModelHistory, resolveStorage, type AssistantStorage } from '../conversation/store.js';
 import { checkKeys, snapshotOptions } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
-import { directAssistant, isDirect, type ModelFacts, type DirectEntry } from './direct.js';
+import { directAssistant, isDirect, type DirectEntry } from './direct.js';
 
 import { bindAgent } from './conversation.js';
-import type { Runtime } from '../types/runtime.js';
+import type { ModelFacts, Runtime } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
 import type { StructuredPreset as Provider } from './structured.js';
 export type { Provider };

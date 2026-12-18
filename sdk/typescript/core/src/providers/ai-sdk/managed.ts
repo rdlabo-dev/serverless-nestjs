@@ -1,13 +1,12 @@
 import { mediaRouter, type MediaReviewer, type MediaSupport } from './media.js';
-import type { ThreadExecution, Runtime } from '../../types/runtime.js';
+import type { ThreadExecution, Runtime, ModelFacts } from '../../types/runtime.js';
 
 import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
-import { inputLimits, type ModelInputBytes } from '../../context/live-history.js';
+import { inputLimits } from '../../context/live-history.js';
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from './inference.js';
 import { checkAdmission, turnTokenLimit } from '../../usage/limits.js';
 import { stepLimit } from '../../usage/invocation.js';
-import type { ModelHistory } from '../../routing/outcomes.js';
 import { repairs } from '../../loop/repair.js';
 import { languageInstructions } from '../../tools/replies.js';
 import { isRead, evidenceInstructions } from '../../tools/reads.js';
@@ -16,21 +15,19 @@ import { registerTools, type AssistantTools } from './registry.js';
 import { BudgetDenied } from '../../transport/http.js';
 import type { ConversationResult } from '../../transport/http.js';
 import { prepareConversation, snapshot, recentWindow } from '../../context/conversation.js';
-import type { Conversation, Observation } from '../../context/conversation.js';
+import type { Conversation } from '../../context/conversation.js';
 export type { Conversation } from '../../context/conversation.js';
 import type { LanguageModel } from 'ai';
-import { modelAssistant } from './model-session.js';
-import type { AiAssistantOptions } from './model-session.js';
-import { compactionThresholds, type CompactionOptions } from '../../context/compaction.js';
+import { runModelTurn } from './model-session.js';
 import { createJevClassifier, jevMessage } from '../../routing/jev.js';
 import type { JevDecision, Tier } from '../../types/provider.js';
 import { optionalPrice } from '../../usage/cost.js';
-import { checkReviewMode, decisions, type ReviewMode } from '../../loop/decisions.js';
+import { decisions } from '../../loop/decisions.js';
 import { applyGrant, withSettlement } from '../../usage/settlement.js';
 import type { Rates } from '../../types/usage.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
-interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'recall'> {
+interface ManagedOptions extends WithoutRequest, ModelFacts {
   tools?: AssistantTools;
   sdkTools?: never;
   system?: never;
@@ -41,21 +38,8 @@ interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observa
   provider?: never;
   /** One model per tier; routing escalates from `routine` when review or retries call for it. */
   models: Record<Tier, LanguageModel>;
-  /** Bytes for the packed conversation envelope sent to the model. @default 16384 */
-  contextBytes?: number;
-  /** Optional UTF-8 JSON message limits keyed by model id, excluding tool schemas. */
-  modelInputBytes?: ModelInputBytes;
   /** Jev classification and review callback. Send only authorized context. */
   jev: JevDecision;
-  /** Per-model prices for cost-aware routing. */
-  rates?: Rates;
-  /** Optional record of model usage and reviewer decisions. */
-  modelHistory?: ModelHistory;
-  /** Messages kept verbatim in `state.recent`. Prompt selection depends on context limits. @default 6 */
-  recentCount?: number;
-  compaction?: CompactionOptions;
-  /** Proposal review policy (`'all'` by default). Independent of classification. */
-  review?: ReviewMode;
 }
 
 /** A connection supplying models, the Jev decision function and optional pricing. */
@@ -114,14 +98,9 @@ function managedAssistant(
   }
   if (options.sdkTools !== undefined) throw new TypeError('Register all tools in the tools map with tool()');
   checkNoRequest(options);
-  checkReviewMode(options.review);
   const { catalog, hosted, names } = registerTools(options.tools);
-  const compaction = compactionThresholds(options.compaction);
   const limits = inputLimits(options.modelInputBytes);
-  const count = recentWindow(options.recentCount);
-  const contextBytes = options.contextBytes ?? 16384;
-  if (!Number.isSafeInteger(contextBytes) || contextBytes < 1)
-    throw new RangeError('Expected a positive contextBytes limit');
+  const count = recentWindow();
   async function run(
     question: string,
     state?: Conversation,
@@ -157,7 +136,6 @@ function managedAssistant(
       question,
       {
         jev: options.jev.bind(options),
-        review: options.review,
         hasAttachments: !!thread?.media,
         mediaReview: decide && thread?.media ? { decide, parts: thread.media.parts } : undefined,
         rates,
@@ -190,12 +168,7 @@ function managedAssistant(
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
           signal?.throwIfAborted();
         }
-        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(
-          state,
-          count,
-          contextBytes,
-          compaction,
-        );
+        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state, count);
         let checkpoint = memory.checkpoint;
         const selection = managedTools(
           active,
@@ -209,12 +182,11 @@ function managedAssistant(
             questions: { read: readQuestion },
             minimumConfidence: { read: routingConfidence.read },
           }),
-          context:
-            count && state?.recent.length
-              ? {
-                  recent: state.recent.slice(-Math.min(count, 6)).map(jevMessage),
-                }
-              : undefined,
+          context: state?.recent.length
+            ? {
+                recent: state.recent.slice(-count).map(jevMessage),
+              }
+            : undefined,
         });
         let errorCode: ConversationResult['errorCode'];
         function failure(fallback: 'exhausted' | 'unavailable') {
@@ -244,69 +216,54 @@ function managedAssistant(
         const system = [guidance, ledger.observation.approvalEvidence, thread?.output?.instructions]
           .filter(Boolean)
           .join('\n');
-        const assistant = modelAssistant<Observation>(
-          {
-            tools: active,
-            hosted: activeHosted,
-            context: thread?.context,
-            system,
-            contextBytes,
-            maxToolOutputBytes: invocation?.maxToolOutputBytes,
-            pack: {
-              maxTextLength: Number.MAX_SAFE_INTEGER,
-              startsTurn: (_text, entry) => typeof entry === 'string' || entry.context.role !== 'assistant',
-            },
-            recall: options.recall,
-            routing: {
-              models,
-              eligible: thread?.media?.tiers,
-              rates,
-              onRoute: ledger.route,
-
-              async classify(question, prior) {
-                const result = await decide(question, prior);
-                const { control, journal } = ledger.observation;
-                if (!thread?.media && !journal?.restored.length && !control?.instructions.length)
-                  progress.selectRead(result?.metadata.read);
-                return result;
-              },
-            },
-            maxSteps,
-            // The SDK sends system guidance separately from the message history.
-            review: (proposal, messages) =>
-              selection.review(proposal, [{ role: 'system', content: system }, ...messages]),
-            exhausted: () => failure('exhausted'),
-            unavailable: () => failure('unavailable'),
-            async infer({ model, system, messages, tools, signal }) {
-              if (model === undefined) throw new Error('Missing routed model');
-              if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
-              const correction = progress.repair?.reason;
-              const offered = selection.offer(tools);
-              if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
-                return { status: 'unavailable', tokens: 0 };
-              const instructions = [system, correction && repairs[correction], progress.readFeedback]
-                .filter(Boolean)
-                .join(' ');
-              return offered.restrict(await inference.generate(model, messages, instructions, offered));
-            },
-          },
-          progress,
-          ledger.observation,
-          {
-            start: () => dialogueStart(checkpoint, !!options.recall),
-            project: (first, bytes, recalled) => projectHistory(first, bytes, checkpoint, recalled),
-          },
-          thread?.media,
-        );
-        const session = assistant.open(restored);
         checkpoint = await advance(memory, signal, inference.summarize);
-        const reply = await session.send(question, { signal });
+        const { reply, history } = await runModelTurn(question, restored, {
+          progress,
+          observation: ledger.observation,
+          signal,
+          media: thread?.media,
+          start: dialogueStart(checkpoint),
+          project: (first, bytes) => projectHistory(first, bytes, checkpoint),
+          tools: active,
+          hosted: activeHosted,
+          context: thread?.context,
+          maxToolOutputBytes: invocation?.maxToolOutputBytes,
+          routing: {
+            models,
+            eligible: thread?.media?.tiers,
+            rates,
+            onRoute: ledger.route,
+
+            async classify(question, prior) {
+              const result = await decide(question, prior);
+              const { control, journal } = ledger.observation;
+              if (!thread?.media && !journal?.restored.length && !control?.instructions.length)
+                progress.selectRead(result?.metadata.read);
+              return result;
+            },
+          },
+          maxSteps,
+          // The SDK sends system guidance separately from the message history.
+          review: (proposal, messages) =>
+            selection.review(proposal, [{ role: 'system', content: system }, ...messages]),
+          exhausted: () => failure('exhausted'),
+          unavailable: () => failure('unavailable'),
+          async infer(model, messages, tools) {
+            if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
+            const correction = progress.repair?.reason;
+            const offered = selection.offer(tools);
+            if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
+              return { status: 'unavailable', tokens: 0 };
+            const instructions = [system, correction && repairs[correction], progress.readFeedback]
+              .filter(Boolean)
+              .join(' ');
+            return offered.restrict(await inference.generate(model, messages, instructions, offered));
+          },
+        });
         const usage = ledger.total();
         if (usage.budgetStopped) errorCode = 'budget_exceeded';
         if (signal?.aborted) errorCode = 'cancelled';
-        const next = errorCode
-          ? (state ?? snapshot({ messages: [] }, count))
-          : snapshot(session.state(), count, checkpoint);
+        const next = errorCode ? (state ?? snapshot({ messages: [] }, count)) : snapshot(history, count, checkpoint);
         return {
           reply,
           state: next,

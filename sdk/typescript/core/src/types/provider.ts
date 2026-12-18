@@ -62,10 +62,8 @@ export type DecisionProvider = (
 export type JevDecision = DecisionProvider;
 
 // One inference step. Tokens are charged for every status.
-// - 'calls': dispatch each offered call in order; an empty list just means
-//   the model produced nothing executable and the turn moves to the next step.
-//   A terminal tool result ends the turn; other results and rejections are
-//   recorded as output items.
+// - 'calls': review one local operation or an eligible batch of parallel reads.
+//   Provider-executed calls are recorded separately. A terminal result ends the turn.
 // - 'answer': a final answer emitted outside a tool call.
 // - 'unavailable': the provider produced no output at all.
 export type Inference = ModelUsage &

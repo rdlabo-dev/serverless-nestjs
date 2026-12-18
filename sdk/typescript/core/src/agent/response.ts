@@ -2,13 +2,12 @@ import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { operationReceipt } from '../tools/receipt.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
-import type { ThreadExecution } from '../types/runtime.js';
+import type { ModelFacts, ThreadExecution } from '../types/runtime.js';
 import { agentError } from '../transport/errors.js';
 import { budgetExceeded } from '../usage/budget.js';
 import { observations } from '../tools/reads.js';
 import type { Fact, Observer } from '../tools/reads.js';
 import { prepareDialogue } from '../conversation/store.js';
-import { compactionThresholds } from '../context/compaction.js';
 import { isOperation } from '../tools/terminal.js';
 import type { ReadTool } from '../types/tool.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
@@ -31,7 +30,7 @@ type BoundPlan = Omit<
   ConnectedPlan<TextReply | Response, Context>,
   'context' | 'unavailable' | 'aborted' | 'exhausted'
 >;
-export type TextPlan = Pick<BoundPlan, 'provider' | 'models' | 'modelInputBytes' | 'rates' | 'modelHistory'>;
+type TextPlan = ModelFacts & { provider: StructuredProvider; models: Record<Tier, string> };
 
 export function resolveModels(provider: StructuredProvider): Record<Tier, string> {
   const { routine, reasoning, advanced } = provider.models ?? {};
@@ -72,15 +71,15 @@ export function textPlan(plan: TextPlan, catalog: readonly ReturnType<typeof bin
   }
   const lookups = reads.map(answerRead);
   return {
-    ...plan,
+    connection: prepareStructured(plan),
+    rates: plan.rates,
+    modelHistory: plan.modelHistory,
     ...(reads.length && { instructions: evidenceInstructions, directReads: { tools: lookups } }),
     tools: [...tools, ...lookups, ...operations],
   };
 }
 
 export function responseRunner(plan: BoundPlan) {
-  const compaction = compactionThresholds();
-  const prepared = prepareStructured(plan);
   const count = recentWindow();
 
   async function runWithState(
@@ -110,19 +109,16 @@ export function responseRunner(plan: BoundPlan) {
           .filter(Boolean)
           .join('\n') || undefined,
     };
-    const { next, ...history } = prepareDialogue(state, question, count, compaction);
+    const { next, ...history } = prepareDialogue(state, question, count);
     const facts: Fact[] = [...(observation?.journal?.restored ?? [])];
-    const result = await structuredRuntime<TextReply | Response, Context>(
-      {
-        ...active,
-        ...history,
-        context: { [observations]: facts, context },
-        aborted: () => agentError('cancelled'),
-        exhausted: reason => (reason === 'budget' ? budgetExceeded() : agentError('exhausted')),
-        unavailable: () => agentError('unavailable'),
-      },
-      prepared,
-    ).ask(question, signal, observation);
+    const result = await structuredRuntime<TextReply | Response, Context>({
+      ...active,
+      ...history,
+      context: { [observations]: facts, context },
+      aborted: () => agentError('cancelled'),
+      exhausted: reason => (reason === 'budget' ? budgetExceeded() : agentError('exhausted')),
+      unavailable: () => agentError('unavailable'),
+    }).ask(question, signal, observation);
     const { reply, usage, checkpoint } = result;
     if (!(reply instanceof Response) && !signal?.aborted && usage.calls.length > 0 && !usage.budgetStopped) {
       return { result, next: next(reply.message, checkpoint, facts) };
@@ -132,6 +128,6 @@ export function responseRunner(plan: BoundPlan) {
   return {
     runWithState,
     recentCount: count,
-    supportsMaxOutputTokens: !!prepared.limitedModels || plan.provider.supportsMaxOutputTokens === true,
+    supportsMaxOutputTokens: plan.connection.supportsMaxOutputTokens,
   };
 }

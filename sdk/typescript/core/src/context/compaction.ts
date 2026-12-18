@@ -27,13 +27,12 @@ export interface Memory {
 }
 
 /** Start compaction when either threshold is reached outside the recent window. */
-export interface CompactionOptions {
+export interface TranscriptThresholds {
   /** Complete older turns, counting corrections with their question. @default 6 */
   turns?: number;
   /** UTF-8 bytes of serialized older turns, including delimiters. @default 4096 */
   bytes?: number;
-  /** Optional local tokenizer for the routine model's serialized history message. */
-  countTokens?: (message: string, model: string) => number;
+  countTokens?: never;
 }
 
 export const maxSummaryLength = 1200;
@@ -42,27 +41,16 @@ const batchBytes = 12288;
 
 const encoder = new TextEncoder();
 
-type Thresholds = Required<Pick<CompactionOptions, 'turns' | 'bytes'>>;
-export function compactionThresholds(
-  options: CompactionOptions = {},
-): Thresholds & Pick<CompactionOptions, 'countTokens'> {
+type Thresholds = Required<Pick<TranscriptThresholds, 'turns' | 'bytes'>>;
+export function transcriptThresholds(options: TranscriptThresholds = {}): Thresholds {
   if (!options || typeof options !== 'object' || Array.isArray(options))
     throw new TypeError('Expected compaction options');
+  if ('countTokens' in options) throw new TypeError('Unsupported compaction.countTokens. Use turns or bytes.');
   const { turns = 6, bytes = 4096 } = options;
   for (const [key, value] of Object.entries({ turns, bytes }))
     if (!Number.isSafeInteger(value) || value < 1)
       throw new RangeError('compaction.' + key + ' must be a positive integer');
-  const { countTokens } = options;
-  if (countTokens !== undefined && typeof countTokens !== 'function')
-    throw new TypeError('Expected compaction.countTokens function');
-  return { turns, bytes, ...(countTokens && { countTokens }) };
-}
-
-export type TranscriptThresholds = Pick<CompactionOptions, 'turns' | 'bytes'> & { countTokens?: never };
-export function transcriptThresholds(options?: TranscriptThresholds): Thresholds {
-  if (options && 'countTokens' in options)
-    throw new TypeError('Configure compaction.countTokens on the agent with stored conversations');
-  return compactionThresholds(options);
+  return { turns, bytes };
 }
 
 interface PlanOptions {
@@ -174,34 +162,13 @@ export function* summaryParts(turns: readonly string[]) {
 }
 
 // Compare the actual escaped model message, including its JSON envelope.
-export function measureHandoff(
-  memory: Memory,
-  candidate: Checkpoint,
-  model?: string,
-  count?: CompactionOptions['countTokens'],
-) {
+export function measureHandoff(memory: Memory, candidate: Checkpoint) {
   const wire = (checkpoint?: Checkpoint) => JSON.stringify(background(resumeMemory(memory, checkpoint)) ?? null);
   const before = wire(memory.checkpoint),
     after = wire(candidate);
   const beforeBytes = encoder.encode(before).length,
     afterBytes = encoder.encode(after).length;
   const shrinks = candidate.through !== memory.checkpoint?.through && afterBytes < beforeBytes;
-  if (model && count) {
-    try {
-      const beforeTokens = count(before, model),
-        afterTokens = count(after, model);
-      if ([beforeTokens, afterTokens].every(n => Number.isSafeInteger(n) && n > 0))
-        return {
-          beforeBytes,
-          afterBytes,
-          beforeTokens,
-          afterTokens,
-          accepted: shrinks && afterTokens < beforeTokens,
-        };
-    } catch {
-      /* A local tokenizer is optional. Fall back to the byte guard. */
-    }
-  }
   return { beforeBytes, afterBytes, accepted: shrinks };
 }
 export function smallerHandoff(memory: Memory, candidate: Checkpoint) {

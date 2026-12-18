@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createJevClassifier } from './jev.js';
 import { openRouterJev } from '../providers/openrouter/decisions.js';
-import { runtime } from '../loop/runtime.js';
+import { runtime } from '../wasm.js';
 import { routeForTurn } from './route-model.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };

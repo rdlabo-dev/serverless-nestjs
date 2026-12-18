@@ -2,20 +2,14 @@ import { currentFacts } from '../context/page-evidence.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
 import type { Fact } from '../tools/reads.js';
-import { prepareConversation, snapshot, pastEvidence } from '../context/conversation.js';
+import { contextBytes, prepareConversation, snapshot, pastEvidence } from '../context/conversation.js';
 import type { Conversation } from '../context/conversation.js';
 import { fitMemory, memoryReserveBytes } from '../context/compaction.js';
-import type { Checkpoint, CompactionOptions } from '../context/compaction.js';
+import type { Checkpoint } from '../context/compaction.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
 
-export function prepareDialogue(
-  state: Conversation | undefined,
-  question: string,
-  count: number,
-  compaction?: CompactionOptions,
-) {
-  const budget = 16384;
-  const { restored, memory, recentStart: start } = prepareConversation(state, count, budget, compaction);
+export function prepareDialogue(state: Conversation | undefined, question: string, count: number) {
+  const { restored, memory, recentStart: start } = prepareConversation(state, count);
   const messages = restored?.messages ?? [];
   if (messages.length % 2) throw new TypeError('Expected complete conversation turns');
   const visible = new Set<string>();
@@ -28,7 +22,7 @@ export function prepareDialogue(
   // The server already holds the compaction source. Only the prompt backlog
   // needs to fit the context window; never discard the next batch here.
   const { batch, ...backlog } = memory;
-  const pending = fitMemory(backlog, visible, budget - memoryReserveBytes(memory));
+  const pending = fitMemory(backlog, visible, contextBytes - memoryReserveBytes(memory));
   dialogue.push({ role: 'user', content: question });
   return {
     dialogue,

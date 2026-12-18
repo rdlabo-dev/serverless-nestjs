@@ -4,14 +4,13 @@ import { snapshot } from '../context/conversation.js';
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { toolEntries, type ToolOperation } from '../tools/registry.js';
-import type { Runtime } from '../types/runtime.js';
+import type { ModelFacts, Runtime } from '../types/runtime.js';
 import type { bindOperation } from '../tools/define.js';
-import { responseRunner, textPlan, resolveModels, type TextPlan } from './response.js';
+import { responseRunner, textPlan, resolveModels } from './response.js';
 import type { StructuredPreset } from './structured.js';
 
 export type DirectEntry<C extends object> = ToolOperation<C> | ReturnType<typeof bindOperation>;
 
-export type ModelFacts = Pick<TextPlan, 'rates' | 'modelInputBytes' | 'modelHistory'>;
 type DirectAssistantOptions = ModelFacts & {
   provider: StructuredPreset;
   tools?: Record<string, DirectEntry<object>>;

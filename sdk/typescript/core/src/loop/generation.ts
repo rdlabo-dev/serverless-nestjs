@@ -1,5 +1,5 @@
 import { preserveEvidence } from '../context/live-evidence.js';
-import { runtime } from './runtime.js';
+import { runtime } from '../wasm.js';
 import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';

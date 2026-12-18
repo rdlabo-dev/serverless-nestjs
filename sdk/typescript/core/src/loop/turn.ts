@@ -2,7 +2,6 @@ import { stepLimit } from '../usage/invocation.js';
 import policy from './policy.js';
 import type { TurnTool, TurnOptions } from '../types/turn.js';
 import { Command, Verdict, Reason } from './abi.js';
-import { binding, runtime } from './runtime.js';
 import { discardedCalls } from '../providers/inference.js';
 import type { Inference } from '../types/provider.js';
 import { hasUndeclaredFields } from '../tools/schema.js';
@@ -43,8 +42,7 @@ export function invalidCallIds(ids: readonly (string | undefined)[]) {
 export async function runTurn<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }>(
   options: TurnOptions<Context, Reply, Query>,
 ): Promise<Reply> {
-  const shared = (options as { [binding]?: ReturnType<typeof runtime> })[binding];
-  const { core: host, id } = shared ?? runtime();
+  const { core: host, id } = options.runtime;
   host.start(stepLimit(options.maxSteps));
   const items = options.items ?? [];
   const canceled = () => options.signal?.aborted === true;
@@ -101,7 +99,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       calls.filter(c => c.providerExecuted !== true).length,
       options.maxParallelReads ?? policy.defaultParallelReads,
       reads,
-      options.dispatch === 'each',
     );
     const checked = await Promise.all(
       calls.map(async (call, i) => {
@@ -160,7 +157,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
           if (canceled()) return aborted();
           throw error;
         }
-        options.usage(result.tokens);
         calls = result.status === 'calls' ? result.calls : [];
         answer = result.status === 'answer' ? result.answer : undefined;
         command = host.sampled(
@@ -174,12 +170,12 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       case Command.RecordAnswer:
         items.push({ kind: 'answer', value: answer });
-        command = host.recorded_answer(canceled(), !!options.review);
+        command = host.recorded_answer(canceled());
         break;
       case Command.ReviewAnswer: {
         let accepted;
         try {
-          accepted = await options.review!({ answer }, query);
+          accepted = await options.review({ answer }, query);
         } catch (error) {
           if (canceled()) return aborted();
           throw error;
@@ -201,7 +197,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       case Command.Validate: {
         calls = calls.map(call => dispatchCall(call, 'agent', options.calendar));
         const undeclaredOperation = await validate();
-        command = host.validated(canceled(), stale(), !!options.review, undeclaredOperation);
+        command = host.validated(canceled(), stale(), undeclaredOperation);
         if (!canceled() && !stale()) {
           const reasons = {
             [Reason.None]: undefined,
@@ -222,7 +218,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
             : calls.filter((_, i) => host.verdict(i) === Verdict.Execute);
         let accepted = false;
         try {
-          if (!canceled() && !stale()) accepted = await options.review!({ calls: group }, query);
+          if (!canceled() && !stale()) accepted = await options.review({ calls: group }, query);
         } catch (error) {
           if (!canceled()) throw error;
         }
@@ -240,8 +236,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         try {
           await readBatch(calls, step, items, async call => {
             if (canceled() || stale()) return;
-            options.onTool?.(call.name);
-            if (!canceled() && !stale()) return offered(call)!.execute(call, ctx);
+            return offered(call)!.execute(call, ctx);
           });
         } catch (error) {
           if (!canceled()) throw error;
@@ -266,7 +261,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
           if (!canceled()) {
             started = true;
             if (!(lookup in tool) && !isRead(tool)) options.control?.seal();
-            options.onTool?.(call.name);
           }
           if (canceled()) output(call, undefined, 'skipped');
           else {

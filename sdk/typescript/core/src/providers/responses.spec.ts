@@ -1,3 +1,4 @@
+import { runtime } from '../wasm.js';
 import { runTurn } from '../loop/turn.js';
 import { describe, expect, it, vi } from 'vitest';
 import { responsesTransport } from './responses.js';
@@ -12,8 +13,10 @@ describe('required tool execution', () => {
     ['another offered tool instead of the required one', [call('another')]],
   ])('rejects %s before executing any handler', async (_, output) => {
     const execute = vi.fn(async () => 'executed');
-    const usage = vi.fn();
+    const review = vi.fn(async () => true);
     const reply = await runTurn({
+      runtime: runtime(),
+      review,
       maxSteps: 1,
       query: () => ({
         tools: [
@@ -22,19 +25,25 @@ describe('required tool execution', () => {
         ],
       }),
       context: () => undefined,
-      infer: () =>
-        responsesTransport(async () => ({ status: 'completed', usage: { total_tokens: 7 }, output }))({
+      async infer() {
+        const result = await responsesTransport(async () => ({
+          status: 'completed',
+          usage: { total_tokens: 7 },
+          output,
+        }))({
           ...query,
           required: 'lookup',
-        }),
-      usage,
+        });
+        expect(result.tokens).toBe(7);
+        return result;
+      },
       answer: value => String(value),
       exhausted: () => 'clarify',
       unavailable: () => 'unavailable',
     });
     expect(reply).toBe('clarify');
     expect(execute).not.toHaveBeenCalled();
-    expect(usage.mock.calls).toEqual([[7]]);
+    expect(review).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { runtime } from '../loop/runtime.js';
+import { runtime } from '../wasm.js';
 import { routeForTurn } from './route-model.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };

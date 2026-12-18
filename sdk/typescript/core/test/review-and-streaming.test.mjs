@@ -37,7 +37,7 @@ function makeDirectProvider({ onDecide, onGenerate, prefer }) {
   });
 }
 
-test('invalid review mode throws TypeError on construction', () => {
+test('agent registration rejects attempts to change the review policy', () => {
   const model = makeDirectProvider({
     onGenerate: async () => ({ status: 'calls', calls: [], tokens: 1 }),
   });
@@ -59,7 +59,7 @@ test('invalid review mode throws TypeError on construction', () => {
   assert.throws(() => createAgent(Object.assign(options, { model })), /review/);
 });
 
-test('reviews reads, answers and writes by default', async () => {
+test('reviews reads, answers and writes', async () => {
   const readStock = tool({
     kind: 'read',
     description: 'Read stock price',
@@ -119,23 +119,27 @@ test('reviews reads, answers and writes by default', async () => {
   assert.equal(writes, 1);
 });
 
-test('review: off skips reviewer during history compaction', async () => {
-  let reviewCalls = 0;
-  const driver = decisions('next', {
-    review: 'off',
-    async jev() {
-      reviewCalls++;
-      return { tokens: 1, answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } } };
-    },
+for (const choice of ['accept', 'retry']) {
+  test('history compaction requires an accepted summary: ' + choice, async () => {
+    let reviews = 0;
+    const driver = decisions('next', {
+      async jev({ state, questions }) {
+        assert.ok(questions.review);
+        assert.equal(state.summary, 'Stock was 12 bottles.');
+        reviews++;
+        return { tokens: 1, answers: { review: { type: 'choice', choice, confidence: 1 } } };
+      },
+    });
+    const previous = { through: 't0', summary: 'Stock pending.' };
+    const memory = {
+      checkpoint: previous,
+      batch: { through: 't1', turns: ['User asked about stock and got 12 bottles.'.repeat(5)] },
+    };
+    const checkpoint = await driver.checkpoint(memory, undefined, async () => 'Stock was 12 bottles.');
+    assert.equal(reviews, 1);
+    assert.deepEqual(checkpoint, choice === 'accept' ? { through: 't1', summary: 'Stock was 12 bottles.' } : previous);
   });
-  const memory = {
-    batch: { through: 't1', turns: ['User asked about stock and got 12 bottles.'] },
-  };
-  const checkpoint = await driver.checkpoint(memory, undefined, async () => 'Stock was 12 bottles.');
-  assert.equal(reviewCalls, 0);
-  assert.equal(checkpoint?.through, 't1');
-  assert.equal(checkpoint?.summary, 'Stock was 12 bottles.');
-});
+}
 
 test('AI SDK reviews the write proposal before dispatch', async () => {
   let reviewCalls = 0;

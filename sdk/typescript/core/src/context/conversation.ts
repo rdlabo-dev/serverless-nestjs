@@ -2,7 +2,7 @@ import { jsonBytes } from './outputs.js';
 import { batchSources } from './retention.js';
 import { liveHistory } from './live-history.js';
 import { planCompaction, fitPending } from './compaction.js';
-import type { Checkpoint, CompactionOptions } from './compaction.js';
+import type { Checkpoint } from './compaction.js';
 import { indexObservations, type PackedTurns } from './history.js';
 
 /** Non-text context attached to a turn: rendered role, tool outcomes, app-only references. */
@@ -82,16 +82,14 @@ export function snapshot(state: PackedTurns<Observation>, count: number, checkpo
 }
 
 // Keep only a suffix of complete, dated observations. References stay app-only.
-export function pastEvidence(rows: (Observation & { turn: number })[], budget = 8192, selected?: Set<number>) {
+export function pastEvidence(rows: (Observation & { turn: number })[], budget = 8192) {
   const pastObservations = [];
   let used = jsonBytes({ pastObservations: [] });
   // Retain the structured path's 4 KiB target, permitting a larger latest observation.
   for (const { turn, tools } of rows.filter(row => row.tools?.length).sort((a, b) => b.turn - a.turn)) {
-    if (selected && !selected.has(turn)) continue;
     const row = { historicalEvidence: { turn, tools } };
     used += jsonBytes(row) + (pastObservations.length ? 1 : 0);
-    if (selected && used > budget) return;
-    if (!selected && used > Math.min(budget, pastObservations.length ? 4096 : 8192)) break;
+    if (used > Math.min(budget, pastObservations.length ? 4096 : 8192)) break;
     pastObservations.push(row);
   }
   if (pastObservations.length)
@@ -101,52 +99,36 @@ export function pastEvidence(rows: (Observation & { turn: number })[], budget = 
     };
 }
 
-export function prepareConversation(
-  state: Conversation | undefined,
-  count: number,
-  budget: number,
-  compaction?: CompactionOptions,
-) {
+export const contextBytes = 16384;
+
+export function prepareConversation(state: Conversation | undefined, count: number) {
   const restored = restore(state);
   const turns: { id: string; text: string }[] = [];
   const messages = restored?.messages ?? [];
   for (let i = 1; i < messages.length; i += 2)
     turns.push({ id: String(i), text: JSON.stringify({ user: messages[i - 1], assistant: messages[i] }) });
-  const memory = planCompaction(turns, state?.checkpoint, {
-    recentTurns: Math.ceil(count / 2),
-    compaction: compaction && { turns: compaction.turns, bytes: compaction.bytes },
-  });
-
+  const recentTurns = Math.ceil(count / 2);
+  const memory = planCompaction(turns, state?.checkpoint, recentTurns);
   if (memory.batch?.ids)
-    batchSources.set(memory.batch, {
-      users: memory.batch.ids.map(id => messages[Number(id) - 1]!),
-      countTokens: compaction?.countTokens,
-    });
+    batchSources.set(
+      memory.batch,
+      memory.batch.ids.map(id => messages[Number(id) - 1]!),
+    );
   const live = liveHistory();
-  const recentStart = Math.max(
-    boundary(memory.checkpoint, messages.length),
-    messages.length - 2 * Math.ceil(count / 2),
-  );
-  const dialogueStart = (checkpoint?: Checkpoint, search = false) =>
-    Math.max(boundary(checkpoint, messages.length), search && !memory.incomplete ? 0 : recentStart);
-  function projectHistory(first: number, packedBytes: number, checkpoint?: Checkpoint, recalled?: Set<number>) {
+  const recentStart = Math.max(boundary(memory.checkpoint, messages.length), messages.length - 2 * recentTurns);
+  const dialogueStart = (checkpoint?: Checkpoint) => Math.max(boundary(checkpoint, messages.length), recentStart);
+  function projectHistory(first: number, packedBytes: number, checkpoint?: Checkpoint) {
     const start = memory.incomplete ? recentStart : boundary(checkpoint, messages.length);
     const omitted = turns.slice(start / 2, first / 2);
-    const tail = fitPending(omitted, 3 * budget);
-    // An explicit recall policy may have reserved space for a non-contiguous match.
-    const pending =
-      recalled && tail.incomplete
-        ? omitted.filter((turn, i) => i >= omitted.length - tail.pending.length || recalled.has(Number(turn.id)))
-        : tail.pending;
+    const { pending, incomplete } = fitPending(omitted, 3 * contextBytes);
     const prefix = live.render({
       checkpoint,
       pending,
-      incomplete: memory.incomplete || pending.length < omitted.length,
+      incomplete: memory.incomplete || incomplete,
     });
     const evidence = pastEvidence(
       (restored?.observations ?? []).filter(row => row.turn < first && (!memory.incomplete || row.turn >= recentStart)),
-      budget - packedBytes,
-      recalled,
+      contextBytes - packedBytes,
     );
     const context = prefix ? [prefix] : [];
     if (evidence) context.push(evidence);

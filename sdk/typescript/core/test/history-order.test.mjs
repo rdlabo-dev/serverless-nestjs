@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { messageHistory } from '@agent-inside/core';
-import { managedRuntime } from '../dist/providers/ai-sdk/managed.js';
-import { threadSnapshot } from '../dist/context/snapshot.js';
+import { createAgent, messageHistory } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { actionSdk } from './action-fixture.mjs';
 
-async function render(turns, question, checkpoint, contextBytes, recall) {
+async function render(turns, question, checkpoint) {
   const rows = turns.map((content, i) => ({ id: String(i), content, role: i % 2 ? 'assistant' : 'user' }));
   const history = messageHistory(rows, checkpoint);
   const provider = actionSdk([]);
@@ -19,28 +18,15 @@ async function render(turns, question, checkpoint, contextBytes, recall) {
       warnings: [],
     };
   };
-  const runtime = managedRuntime({ provider, contextBytes, recall, tools: {} });
-  const state = threadSnapshot.decode(await history.conversations.load(history.threadId));
-  const reply = await runtime.run(question, state);
+  const agent = createAgent({ model: aiSdk(provider) }).threads({ conversations: history.conversations });
+  const reply = await agent.run(question, { scope: ['reader'], threadId: history.threadId });
   assert.equal(reply.errorCode, undefined);
   return prompt;
 }
 
-test('an explicit search can restore a parcel number outside the default tail', async () => {
-  const turns = ['My parcel number is 123', 'ok', 'later', 'x'.repeat(1750), 'other', 'y'.repeat(1750), 'recent', 'ok'];
-  const tail = await render(turns, 'parcel?', undefined, 1000);
-  assert.match(tail, /missingHistory/);
-  assert.doesNotMatch(tail, /My parcel number is 123/);
-  const prompt = await render(turns, 'parcel?', undefined, 1000, {
-    activeBudget: 500,
-    searchable: entry => (typeof entry === 'string' ? entry : entry.text),
-  });
-  assert.match(prompt, /My parcel number is 123/);
-});
-
 for (const checkpoint of [true, false]) {
   test(
-    'recalled prose respects corrections ' + (checkpoint ? 'after a checkpoint' : 'in pending history'),
+    'conversation history respects corrections ' + (checkpoint ? 'after a checkpoint' : 'in pending history'),
     async () => {
       const turns = [
         'France only',
@@ -54,12 +40,7 @@ for (const checkpoint of [true, false]) {
         'recent',
         'value'.repeat(900),
       ];
-      const prompt = await render(
-        turns,
-        'France?',
-        checkpoint ? { through: '3', summary: 'Italy only' } : undefined,
-        16384,
-      );
+      const prompt = await render(turns, 'France?', checkpoint ? { through: '3', summary: 'Italy only' } : undefined);
       assert.match(prompt, /Italy only/);
       if (checkpoint) assert.doesNotMatch(prompt, /France only/);
       else {
@@ -70,30 +51,8 @@ for (const checkpoint of [true, false]) {
   );
 }
 
-test('an unavailable correction never leaves its original request behind', async () => {
-  const prompt = await render(
-    [
-      'France only',
-      'French',
-      'Correction to Italy only',
-      'Italian',
-      'later',
-      'x'.repeat(1750),
-      'other',
-      'y'.repeat(1750),
-      'recent',
-      'ok',
-    ],
-    'France?',
-    undefined,
-    1000,
-  );
-  assert.match(prompt, /missingHistory/);
-  assert.doesNotMatch(prompt, /France only/);
-});
-
 test('a keyword hit cannot revive a superseded request across a gap', async () => {
-  const turns = [
+  const turns = detail => [
     'Ship to London',
     'Got it',
     'Another topic',
@@ -101,17 +60,17 @@ test('a keyword hit cannot revive a superseded request across a gap', async () =
     'Correction: send it to Leeds',
     'Got it',
     'later',
-    'x'.repeat(1750),
+    detail,
     'other',
-    'y'.repeat(1750),
+    'y'.repeat(25000),
     'recent',
     'ok',
   ];
   for (const question of ['Ship to which city?', 'Where should it go?']) {
-    const prompt = await render(turns, question, undefined, 1000);
+    const prompt = await render(turns('x'.repeat(25000)), question);
     assert.match(prompt, /missingHistory/);
-    assert.doesNotMatch(prompt, /London/);
-    const withCorrection = await render(turns, question, undefined, 1250);
+    assert.doesNotMatch(prompt, /London|Leeds/);
+    const withCorrection = await render(turns('short'), question);
     assert.match(withCorrection, /Leeds/);
   }
 });

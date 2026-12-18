@@ -1,12 +1,11 @@
-import { bindOperation } from '../dist/tools/define.js';
+import { offlineProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 import { tool as sdkTool } from 'ai';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgent, tool } from '@agent-inside/core';
-import { modelAssistant } from '../dist/providers/ai-sdk/model-session.js';
-import { registerTools } from '../dist/providers/ai-sdk/registry.js';
+import { runtime } from '../dist/wasm.js';
 import { runTurn } from '../dist/loop/turn.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -98,41 +97,37 @@ test('invalid grants fail before routing, valid denials preserve the response', 
   assert.equal(turn.finishReason, 'budget_exceeded');
 });
 
-for (const mode of ['named', 'portable']) {
-  test(mode + ' session tools run reads and enforce action approval', async () => {
-    let reads = 0,
-      approvals = 0,
-      writes = 0;
-    const stock = {
-      kind: 'read',
-      description: 'Stock',
-      inputSchema: raw.inputSchema,
-      execute: () => ++reads,
-    };
-    const reserve = {
-      ...raw,
-      approval: 'required',
-      preview() {
-        approvals++;
-        return { revision: '1', summary: 'Reserve', changes: {} };
-      },
-      execute: () => ++writes,
-    };
-    const tools =
-      mode === 'named'
-        ? [bindOperation({ ...stock, name: 'stock' }), bindOperation({ ...reserve, name: 'reserve' })]
-        : { stock: tool(stock), reserve: tool(reserve) };
-    async function infer({ step }) {
-      return step < 2
-        ? { status: 'calls', tokens: 1, calls: [{ name: ['stock', 'reserve'][step], args: {} }] }
-        : { status: 'answer', tokens: 1, answer: 'done' };
-    }
-    await modelAssistant({ tools: Array.isArray(tools) ? tools : registerTools(tools).catalog, infer })
-      .open()
-      .send('reserve');
-    assert.deepEqual({ reads, approvals, writes }, { reads: 1, approvals: 1, writes: 0 });
+test('a reviewed read does not authorize the following action', async () => {
+  const calls = [];
+  const stock = tool({
+    kind: 'read',
+    description: 'Stock',
+    inputSchema: raw.inputSchema,
+    execute() {
+      calls.push('read');
+      return 1;
+    },
   });
-}
+  const reserve = tool({
+    ...raw,
+    preview() {
+      calls.push('preview');
+      return raw.preview();
+    },
+    execute: () => calls.push('write'),
+  });
+  const steps = ['stock', 'reserve'];
+  const model = offlineProvider('other', () => {
+    const toolName = steps.shift();
+    return toolName
+      ? { type: 'tool-call', toolCallId: toolName, toolName, input: '{}' }
+      : { type: 'text', text: 'Confirmation required.' };
+  });
+  const agent = createAgent({ model: aiSdk(model), tools: { stock, reserve } });
+  const result = await agent.run('Check stock and reserve');
+  assert.equal(result.finishReason, 'completed');
+  assert.deepEqual(calls, ['read', 'preview']);
+});
 
 test('screen registration never ignores an obsolete authorization callback', () => {
   for (const allow of [false, () => false, async () => false])
@@ -163,7 +158,13 @@ test('managed and structured grants settle once even if the cap is invalid', asy
 
 test('approval metadata cannot be discarded by a dynamic step or an SDK wrapper', async () => {
   await assert.rejects(
-    runTurn({ maxSteps: 1, query: () => ({ tools: [{ name: 'reserve', ...raw }] }), infer: unexpected }),
+    runTurn({
+      runtime: runtime(),
+      review: unexpected,
+      maxSteps: 1,
+      query: () => ({ tools: [{ name: 'reserve', ...raw }] }),
+      infer: unexpected,
+    }),
     /tool/i,
   );
   let writes = 0;

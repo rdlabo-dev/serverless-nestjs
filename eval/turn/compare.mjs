@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 import { packTurns } from '../../sdk/typescript/core/dist/context/history.js';
-import { runtime as turnRuntime } from '../../sdk/typescript/core/dist/loop/runtime.js';
+import { runtime as turnRuntime } from '../../sdk/typescript/core/dist/wasm.js';
 import { compactResult } from '../../sdk/typescript/core/dist/context/live-evidence.js';
 import { routeForTurn } from '../../sdk/typescript/core/dist/routing/route-model.js';
 

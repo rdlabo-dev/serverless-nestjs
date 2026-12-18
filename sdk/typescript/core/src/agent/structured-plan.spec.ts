@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { structuredRuntime } from './structured.js';
+import { createAgent, tool, ToolKind } from '../index.js';
+import prompts from '../loop/prompts.js';
+import { prepareStructured, structuredRuntime } from './structured.js';
 import { replyTools } from '../tools/replies.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { JevDecision, StructuredTransport } from '../types/provider.js';
@@ -16,7 +18,6 @@ const jev: JevDecision = async ({ questions }) => ({
 });
 const fallback = defineTerminalTool('clarify', 'Ask', z.object({}), () => 'clarify');
 const common = {
-  models,
   tools: [fallback],
   instructions: 'base',
   exhausted: () => 'exhausted',
@@ -30,6 +31,29 @@ function call(name: string, args: unknown = {}) {
   };
 }
 
+it('binds the provider once while reviewing each proposed action without granting approval', async () => {
+  const decide = vi.fn(jev);
+  const transport = vi.fn<StructuredTransport>(async () => call('reserve'));
+  const connect = vi.fn(() => ({ jev: decide, transport }));
+  const execute = vi.fn(() => 'written');
+  const reserve = tool({
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: z.strictObject({}),
+    approval: 'required',
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    execute,
+  });
+  const agent = createAgent({ model: Object.assign(connect, { models }), tools: { reserve } });
+  for (const message of ['Reserve one', 'Reserve another']) {
+    const result = await agent.run(message);
+    expect(result.text).toContain('Confirmation required');
+  }
+  expect(connect).toHaveBeenCalledOnce();
+  expect(decide.mock.calls.filter(([request]) => request.questions.review)).toHaveLength(2);
+  expect(execute).not.toHaveBeenCalled();
+});
+
 it('uses the default tools for an unknown classification and adds retry instructions once', async () => {
   const transport = vi
     .fn<StructuredTransport>()
@@ -37,13 +61,15 @@ it('uses the default tools for an unknown classification and adds retry instruct
     .mockResolvedValueOnce(call('clarify'));
   const result = await structuredRuntime<string>({
     ...common,
-    provider: { transport, jev: async () => ({ tokens: 1, answers: { review: choice('accept') } }) },
-    retryInstructions: 'try again',
+    connection: prepareStructured({
+      models,
+      provider: { transport, jev: async () => ({ tokens: 1, answers: { review: choice('accept') } }) },
+    }),
   }).ask('stock?');
   expect(result.reply).toBe('clarify');
   expect(transport.mock.calls[1][0]).toMatchObject({
     model: 'large',
-    input: [{ content: 'base try again' }, { content: 'stock?' }],
+    input: [{ content: 'base ' + prompts.retryStep }, { content: 'stock?' }],
     tools: [{ name: 'clarify' }],
   });
 });
@@ -52,7 +78,7 @@ it('declines before classification or inference', async () => {
   const transport = vi.fn<StructuredTransport>();
   const result = await structuredRuntime<string>({
     ...common,
-    provider: { jev: decision, transport },
+    connection: prepareStructured({ models, provider: { jev: decision, transport } }),
     budget: { maxOutputTokens: 20, reserve: async () => ({ reply: 'denied' }) },
   }).ask('stock?');
   expect(result).toMatchObject({ reply: 'denied', usage: { totalTokens: 0 } });
@@ -64,14 +90,17 @@ it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
   const assistant = structuredRuntime<string>({
     ...common,
     budget: { maxOutputTokens: 10, reserve: async () => ({ settle }) },
-    provider: {
-      jev,
-      async transport() {
-        if (mode === 'throw') throw new Error('offline');
-        controller.abort();
-        return call('clarify');
+    connection: prepareStructured({
+      models,
+      provider: {
+        jev,
+        async transport() {
+          if (mode === 'throw') throw new Error('offline');
+          controller.abort();
+          return call('clarify');
+        },
       },
-    },
+    }),
   });
   const reply = assistant.ask('stock?', controller.signal);
   if (mode === 'throw') await expect(reply).rejects.toMatchObject({ cause: new Error('offline') });
@@ -104,7 +133,7 @@ it('classifies with the six preceding projected messages and the current questio
   const assistant = structuredRuntime<string>({
     ...common,
     dialogue,
-    provider: { jev: decide, transport: async () => call('clarify') },
+    connection: prepareStructured({ models, provider: { jev: decide, transport: async () => call('clarify') } }),
   });
   await assistant.ask('8');
   expect(decide.mock.calls[0]?.[0].state).toEqual({
@@ -134,7 +163,7 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     ...common,
     tools: [fallback],
     directReads: { tools: reads },
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
   const result = await assistant.ask('sales?');
   expect(result.reply).toBe('right');
@@ -170,7 +199,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
   const lookup = defineTerminalTool('lookup', 'Lookup', z.object({}), () => 'read');
   const assistant = structuredRuntime<string>({
     ...common,
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     directReads: { tools: [lookup] },
   });
   expect((await assistant.ask('stock?')).reply).toBe('clarify');
@@ -178,7 +207,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
   await expect(
     structuredRuntime<string>({
       ...common,
-      provider: { jev, transport },
+      connection: prepareStructured({ models, provider: { jev, transport } }),
       directReads: { tools: [lookup, lookup] },
     }).ask('stock?'),
   ).rejects.toThrow('unique');
@@ -202,7 +231,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     invocationLimits: { maxSteps: 2 },
     tools: [fallback, ask],
     directReads: { tools: [stock] },
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
   expect((await assistant.ask('stock?')).reply).toBe('exhausted');
   expect(read).not.toHaveBeenCalled();
@@ -228,7 +257,7 @@ it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', asyn
   const agent = structuredRuntime<string>({
     ...common,
     invocationLimits: { maxSteps },
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     directReads: { tools: [read] },
   });
   expect((await agent.ask('Stock on day 2?')).reply).toBe('offline');
@@ -247,7 +276,11 @@ it('never executes rejected parameters repeated with reordered keys', async () =
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
-  const assistant = structuredRuntime<string>({ ...common, tools: [stock], provider: { transport, jev: decide } });
+  const assistant = structuredRuntime<string>({
+    ...common,
+    tools: [stock],
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
+  });
   expect((await assistant.ask('stock on day 2?')).reply).toBe('exhausted');
   expect(read).not.toHaveBeenCalled();
   expect(decide).toHaveBeenCalledTimes(2);
@@ -275,7 +308,7 @@ it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply
     ...common,
     tools: [...replies.tools, fallback],
     directReads: { tools: [stock] },
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
   expect((await assistant.ask('stock?')).reply).toMatchObject({ message: 'Check the date' });
   expect(read).not.toHaveBeenCalled();
@@ -299,7 +332,7 @@ it('does not authorize a custom operation named ask_user during a restricted loo
     ...common,
     tools: [custom],
     directReads: { tools: [stock] },
-    provider: { jev: decide, transport },
+    connection: prepareStructured({ models, provider: { jev: decide, transport } }),
   }).ask('stock?');
   expect(result.reply).toBe('exhausted');
   expect(transport).toHaveBeenCalledOnce();
@@ -323,7 +356,7 @@ it('restricts a lookup repair to reads in the current selection', async () => {
     ...common,
     tools: [stock, action],
     directReads: { tools: [stock, hidden] },
-    provider: { jev: decide, transport },
+    connection: prepareStructured({ models, provider: { jev: decide, transport } }),
   }).ask('stock?');
   expect(result.reply).toBe('verified');
   expect(transport.mock.calls[1]![0]).toMatchObject({ model: 'small', tools: [{ name: 'stock' }] });
@@ -349,7 +382,7 @@ it('keeps a revision of a clarification inside the reply path', async () => {
     tools: [ask],
     directReads: { tools: [stock] },
     invocationLimits: { maxSteps: 3 },
-    provider: { jev: decide, transport },
+    connection: prepareStructured({ models, provider: { jev: decide, transport } }),
   }).ask('stock?');
   expect(result.reply).toMatchObject({ message: 'Which day?' });
   expect(transport.mock.calls.map(([q]) => q.required)).toEqual(['stock', 'ask_user', 'ask_user']);
@@ -376,7 +409,7 @@ it('keeps clarification available after a rejected direct read is replanned', as
     tools: [ask],
     directReads: { tools: reads },
     invocationLimits: { maxSteps: 4 },
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   }).ask('sales?');
   expect(result.reply).toMatchObject({ message: 'Which day?' });
   expect(transport.mock.calls[2]![0].tools.map(t => t.name)).toEqual(['ask_user']);
@@ -389,7 +422,10 @@ it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the ex
     ...common,
     tools: [tool],
     invocationLimits: { maxTokens: 4 },
-    provider: { jev, transport: async () => call(tool.name, { message: 'approved' }) },
+    connection: prepareStructured({
+      models,
+      provider: { jev, transport: async () => call(tool.name, { message: 'approved' }) },
+    }),
   }).ask('stock?');
   expect(result.reply).toMatchObject({ message: 'approved' });
   expect(result.usage.totalTokens).toBe(4);
@@ -403,7 +439,7 @@ it('never treats an operation with a reply name as budget-free', async () => {
     ...common,
     tools: [tool],
     invocationLimits: { maxTokens: 4 },
-    provider: { jev, transport: async () => call(tool.name) },
+    connection: prepareStructured({ models, provider: { jev, transport: async () => call(tool.name) } }),
   }).ask('stock?');
   expect(result.usage.budgetStopped).toBe(true);
   expect(execute).not.toHaveBeenCalled();
@@ -416,7 +452,7 @@ it.each([
   const execute = vi.fn(() => 'ran');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), execute);
   const collision = defineTerminalTool(name, 'Custom operation', z.object({}), execute);
-  const transport = vi.fn<StructuredTransport>(async ({ required }) => call(required!));
+  const transport = vi.fn<StructuredTransport>(async () => call('stock'));
   const decide = vi
     .fn(jev)
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
@@ -424,8 +460,7 @@ it.each([
   const result = await structuredRuntime({
     ...common,
     tools: [stock, collision],
-    required: 'stock',
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   }).ask('stock?');
   expect(result.reply).toBe('exhausted');
   expect(transport).toHaveBeenCalledOnce();
@@ -452,7 +487,7 @@ it('compares rejected calls after trimming, defaults and stripping unknown field
     ...common,
     invocationLimits: { maxSteps: 2 },
     tools: [stock],
-    provider: { transport, jev: decide },
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   }).ask('red stock?');
   expect(result.reply).toBe('exhausted');
   expect(decide.mock.calls[1]![0].state.proposal).toEqual({
@@ -472,7 +507,11 @@ it('rebuilds only pending context after overflow and reviews the exact retry inp
     return call('clarify');
   };
   const decide = vi.fn(jev);
-  const result = await structuredRuntime({ ...common, provider: { transport, jev: decide }, memory }).ask('current');
+  const result = await structuredRuntime({
+    ...common,
+    connection: prepareStructured({ models, provider: { transport, jev: decide } }),
+    memory,
+  }).ask('current');
   expect(result.reply).toBe('clarify');
   expect(prompts[0]).toContain(older);
   expect(prompts[1]).not.toContain(older);
@@ -496,7 +535,7 @@ it('settles a charged transient failure without retrying beyond the grant', asyn
   const settle = vi.fn();
   const result = await structuredRuntime({
     ...common,
-    provider: { jev, transport },
+    connection: prepareStructured({ models, provider: { jev, transport } }),
     budget: { maxOutputTokens: 10, reserve: async () => ({ grantedTokens: 4, settle }) },
   }).ask('current');
   expect(result.usage).toMatchObject({ budgetStopped: true, totalTokens: 4 });
@@ -514,9 +553,12 @@ it('refits pending turns when a repair selects a smaller model window', async ()
   };
   const result = await structuredRuntime({
     ...common,
-    provider: { jev, transport },
+    connection: prepareStructured({
+      models,
+      modelInputBytes: { small: 16000, medium: 2000 },
+      provider: { jev, transport },
+    }),
     memory,
-    modelInputBytes: { small: 16000, medium: 2000 },
   }).ask('current');
   expect(result.reply).toBe('clarify');
   expect(requests.map(x => x.model)).toEqual(['small', 'medium']);
@@ -530,8 +572,7 @@ it('never removes mandatory input to force a fit', async () => {
   const transport = vi.fn<StructuredTransport>();
   const result = await structuredRuntime({
     ...common,
-    provider: { jev, transport },
-    modelInputBytes: { small: 128 },
+    connection: prepareStructured({ models, modelInputBytes: { small: 128 }, provider: { jev, transport } }),
   }).ask('€'.repeat(90));
   expect(transport).not.toHaveBeenCalled();
   expect(result.reply).toBe('offline');
@@ -557,7 +598,7 @@ it.each([undefined, 2])(
       tools: [replyTools().ask],
       directReads: { tools: [read] },
       invocationLimits: { maxSteps },
-      provider: { transport, jev: decide },
+      connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     }).ask('stock?');
     expect(execute).not.toHaveBeenCalled();
     expect(transport).toHaveBeenCalledTimes(maxSteps ?? 3);

@@ -58,6 +58,17 @@ it.each([0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects inval
     expect(() => planCompaction([], undefined, { compaction: { [key]: value } })).toThrow('compaction.' + key);
 });
 
+it('rejects an unsupported tokenizer without reading it or suggesting an agent setting', () => {
+  const compaction = Object.create({
+    get countTokens() {
+      throw new Error('unexpected getter');
+    },
+  });
+  expect(() => planCompaction([], undefined, { compaction })).toThrow(
+    'Unsupported compaction.countTokens. Use turns or bytes.',
+  );
+});
+
 it('never bypasses a caller veto when switching to named options', () => {
   const turns = [{ id: 'a', text: 'older' }];
   expect(planCompaction(turns, undefined, { recentTurns: 0, compaction: { turns: 1 } }, false).batch).toBeUndefined();

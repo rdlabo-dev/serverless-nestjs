@@ -12,9 +12,10 @@ import { structuredTools } from './structured-tools.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import { preparePlan } from './structured-plan.js';
 import type { StructuredPlan, StructuredStep } from '../types/structured-plan.js';
+import { contextBytes } from '../context/conversation.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
-import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
+import { decisions } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision, Tier, StructuredTransport, StructuredQuery } from '../types/provider.js';
 import { routeForTurn } from '../routing/route-model.js';
@@ -27,8 +28,7 @@ import { turnQuestions } from '../routing/questions.js';
 
 export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Context, Reply> &
   (Record<never, never> extends Context ? { context?: Context } : { context: Context }) & {
-    provider: StructuredProvider;
-    models: Record<Tier, string>;
+    connection: ReturnType<typeof prepareStructured>;
     invocationLimits?: InvocationLimits;
     outputContract?: OutputContract;
     /** Per-model prices for cost-aware routing. */
@@ -37,14 +37,6 @@ export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Contex
     modelHistory?: ModelHistory;
     /** Packed conversation memory carried into each prompt. */
     memory?: Memory;
-    /** IDs already in the dialogue. Deduplicates pending history and does not control access. */
-    visibleTurnIds?: ReadonlySet<string>;
-    /** Whether earlier context exists beyond the current message. */
-    hasPriorContext?: boolean;
-    /** Optional UTF-8 JSON message limits keyed by model id, excluding tool schemas. */
-    modelInputBytes?: ModelInputBytes;
-    /** Proposal review policy (`'all'` by default). Independent of classification. */
-    review?: ReviewMode;
     budget?: ReservedBudget<Reply>;
     unavailable(): Reply;
     exhausted(reason?: 'budget'): Reply;
@@ -80,18 +72,18 @@ export type StructuredPreset = StructuredProvider & { models: Record<Tier, strin
 
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
 export function prepareStructured(settings: {
-  review?: ReviewMode;
   provider: StructuredProvider;
   models: Record<Tier, string>;
   modelInputBytes?: ModelInputBytes;
 }) {
-  checkReviewMode(settings.review);
   const limits = inputLimits(settings.modelInputBytes);
   const { provider, models } = settings;
   const connection = typeof provider === 'function' ? provider(models) : provider;
   if (typeof connection?.jev !== 'function' || typeof connection.transport !== 'function')
     throw new TypeError('A structured provider must supply jev and transport');
   return {
+    models,
+    supportsMaxOutputTokens: !!connection.limitedModels || provider.supportsMaxOutputTokens === true,
     limits,
     automatic: automaticClassification in connection && connection[automaticClassification] === true,
     limitedModels: connection.limitedModels,
@@ -102,11 +94,10 @@ export function prepareStructured(settings: {
 
 export function structuredRuntime<Reply, Context extends object = Record<never, never>>(
   config: ConnectedPlan<Reply, Context>,
-  prepared?: ReturnType<typeof prepareStructured>,
 ) {
   const { invocationLimits: invocation, outputContract: output } = config;
-  const { automatic, limitedModels, limits, jev, transport } = prepared ?? prepareStructured(config);
-  const models = invocation?.maxOutputTokens && limitedModels ? limitedModels : config.models;
+  const { automatic, limitedModels, limits, jev, transport } = config.connection;
+  const models = invocation?.maxOutputTokens && limitedModels ? limitedModels : config.connection.models;
   checkBudget(config.budget, 'response');
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   const maxSteps = stepLimit(invocation?.maxSteps);
@@ -121,13 +112,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(
-        question,
-        { jev, rates: config.rates, review: config.review, maxTurnTokens },
-        observation,
-        signal,
-        output,
-      );
+      } = decisions(question, { jev, rates: config.rates, maxTurnTokens }, observation, signal, output);
       const plan = preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan.currentQuestion, observation.control), ...args);
@@ -203,7 +188,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           },
           question,
           {
-            hasPriorContext: config.hasPriorContext ?? classification.hasPriorContext,
+            hasPriorContext: classification.hasPriorContext,
           },
         );
         const live = liveHistory();
@@ -214,10 +199,10 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           limits,
         });
         const generate = inference.generator(route.modelForAttempt, generation);
-        const restored = resumeMemory(config.memory, checkpoint, config.visibleTurnIds);
+        const restored = resumeMemory(config.memory, checkpoint);
         // A rejected oversized batch remains in storage. Bound its prompt fallback too.
         if (config.memory?.batch && checkpoint?.through !== config.memory.batch.through && restored.pending) {
-          const fitted = fitPending(restored.pending, 16384);
+          const fitted = fitPending(restored.pending, contextBytes);
           restored.pending = fitted.pending;
           restored.incomplete ||= fitted.incomplete;
         }
@@ -249,7 +234,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           signal,
         });
         return runTurn<Context & StructuredStep, Reply, ReturnType<typeof selection.query>>({
-          ...progress.binding,
+          runtime: progress.runtime,
           maxSteps,
           signal,
           control: observation.control,
@@ -268,7 +253,6 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
               return { status: 'unavailable', tokens: 0 };
             return generate(query, progress.generation());
           },
-          usage() {}, // The inference adapter already recorded usage.
           review: selection.review,
           context() {
             return { ...config.context, abortSignal: signal } as Context & StructuredStep;

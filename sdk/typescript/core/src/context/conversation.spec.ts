@@ -11,7 +11,7 @@ it('round-trips pending originals and a verbatim tail across a checkpoint withou
   expect(saved.recent).toEqual(messages.slice(4));
   const state = JSON.parse(JSON.stringify(saved));
   expect(restore(state)?.messages).toEqual([...saved.history.messages.slice(0, 2), ...messages.slice(2)]);
-  const { projectHistory } = prepareConversation(state, 2, 16384);
+  const { projectHistory } = prepareConversation(state, 2);
   const prefix = JSON.stringify(projectHistory(4, 100, checkpoint));
   expect(prefix).toContain(messages[2]);
   expect(prefix).not.toContain(messages[4]);
@@ -51,7 +51,7 @@ it('keeps prior quantities as dated evidence when a new summary covers the origi
     },
     2,
   );
-  const { projectHistory, dialogueStart } = prepareConversation(saved, 4, 16384);
+  const { projectHistory, dialogueStart } = prepareConversation(saved, 4);
   const checkpoint = { through: '1', summary: 'Stock checked' };
   expect(dialogueStart(checkpoint)).toBe(2);
   const prefix = projectHistory(2, 100, checkpoint);
@@ -75,7 +75,7 @@ it('keeps a large latest observation alone and never falls back to a stale value
       0,
     );
     const { dialogue } = prepareDialogue(saved, 'stock?', 0);
-    const { projectHistory } = prepareConversation(saved, 0, 16384);
+    const { projectHistory } = prepareConversation(saved, 0);
     for (const prompt of [dialogue, projectHistory(4, 100)]) {
       expect(JSON.stringify(prompt)).not.toMatch(/obsolete|private/);
       expect(JSON.stringify(prompt).includes('x'.repeat(size))).toBe(size === 4500);
@@ -83,20 +83,24 @@ it('keeps a large latest observation alone and never falls back to a stale value
   }
 });
 
-it('keeps an explicitly selected evidence group whole within the remaining budget', () => {
+it('keeps the newest evidence that fits after packing the conversation', () => {
   const saved = snapshot(
     {
       messages: ['earlier', 'ok', 'update', 'ok'],
       observations: [1, 3].map(turn => ({
         turn,
-        tools: [{ name: 'stock', args: {}, result: 'x'.repeat(2300) }],
+        tools: [{ name: 'stock', args: {}, result: 'x'.repeat(1500) }],
       })),
     },
     0,
   );
-  const { projectHistory } = prepareConversation(saved, 0, 16384);
-  const selected = new Set([1, 3]);
-  const view = (used: number) => JSON.stringify(projectHistory(4, used, undefined, selected));
+  const { projectHistory } = prepareConversation(saved, 0);
+  const view = (used: number) =>
+    projectHistory(4, used)
+      .map(row => row.content)
+      .join('');
   expect(view(500)).toMatch(/historicalEvidence.*historicalEvidence/);
-  expect(view(13000)).not.toContain('historicalEvidence');
+  expect(view(14000)).toContain('"turn":3');
+  expect(view(14000)).not.toContain('"turn":1');
+  expect(view(16000)).not.toContain('historicalEvidence');
 });
