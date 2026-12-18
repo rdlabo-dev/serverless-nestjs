@@ -33,8 +33,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-      - run: python3 -m pip install ruff==0.17.8
+      - run: python3 -m pip install ruff==0.17.8 grimp==3.21
       - run: ruff check && ruff format --check
+      - run: python3 sdk/python/check_imports.py
       - run: npm ci
       - run: node --test eval/journeys/*.test.mjs
       - name: Test and build the browser demos
@@ -52,6 +53,8 @@ jobs:
       - run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           rustup default 1.100.1
+          cargo install cargo-arc --version 0.6.2 --locked --debug
+          sh runtime/check-imports.sh
           cargo clippy --locked --manifest-path runtime/Cargo.toml --all-targets
           sh runtime/npm.sh --check
       - if: steps.bindgen.outputs.cache-hit != 'true'
