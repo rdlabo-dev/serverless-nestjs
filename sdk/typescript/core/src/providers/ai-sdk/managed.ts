@@ -154,17 +154,23 @@ function managedAssistant(
         usage: ledger.total(),
         trace: ledger.trace(),
       };
+    const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state);
     const admission =
       allowance && maxTurnTokens !== 0
-        ? await reserve(allowance, maxTurnTokens, invocation, () => [
-            {
-              question,
-              guidance,
-              history: state?.history.messages,
-              tools: active.map(({ name, description, parameters }) => ({ name, description, parameters })),
-              hosted: Object.keys(activeHosted),
-            },
-          ])
+        ? await reserve(
+            allowance,
+            maxTurnTokens,
+            invocation,
+            () => [
+              {
+                question,
+                guidance,
+                tools: active.map(({ name, description, parameters }) => ({ name, description, parameters })),
+                hosted: Object.keys(activeHosted),
+              },
+            ],
+            memory,
+          )
         : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
@@ -179,7 +185,6 @@ function managedAssistant(
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
           signal?.throwIfAborted();
         }
-        const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state);
         let checkpoint = memory.checkpoint;
         const selection = managedTools(
           active,

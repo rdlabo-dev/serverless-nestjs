@@ -1,4 +1,4 @@
-import type { Memory } from '../context/compaction.js';
+import { background, resumeMemory, type Memory } from '../context/compaction.js';
 import { checkLimitPlacement, stepLimit } from './invocation.js';
 export const defaultMaxOutputTokens = 2400;
 
@@ -30,7 +30,7 @@ export function estimateTokens(
   if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) throw new RangeError('Invalid output limit');
   const steps = stepLimit(options.maxSteps);
   if (!steps) return 0;
-  const bytes = new TextEncoder().encode(JSON.stringify([first, memory])).byteLength;
+  const bytes = new TextEncoder().encode(JSON.stringify([first, background(resumeMemory(memory))])).byteLength;
   const allowance = 2 * steps * (bytes + 1024 + maxOutputTokens);
   return allowance + (memory?.batch ? 16384 : 0);
 }

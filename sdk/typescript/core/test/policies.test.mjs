@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { createAgent, monthlyBudget, reservedTokens, tool } from '@agent-inside/core';
+import { createAgent, messageHistory, monthlyBudget, reservedTokens, tool } from '@agent-inside/core';
 import { runtime } from '../dist/wasm.js';
 import { runTurn } from '../dist/loop/turn.js';
 
@@ -61,6 +61,29 @@ test('monthly reservations require the full turn allowance even on a short reque
     assert.equal(result.finishReason, 'budget_exceeded');
     assert.deepEqual((await budget.snapshot()).holds, {});
   }
+});
+
+test('AI SDK reservations exclude messages already covered by a summary', async () => {
+  const agent = createAgent({ model: aiSdk(provider) });
+  const holds = [];
+  const budget = {
+    maxOutputTokens: 512,
+    async reserve(tokens) {
+      holds.push(tokens);
+      return { reply: new Response(null, { status: 429 }) };
+    },
+  };
+  for (const covered of [2, 102]) {
+    const rows = Array.from({ length: covered + 6 }, (_, i) => ({
+      id: String(i),
+      role: i % 2 ? 'assistant' : 'user',
+      content: i < covered ? 'x'.repeat(500) : 'same',
+    }));
+    const { conversations, threadId } = messageHistory(rows, { through: String(covered - 1), summary: 'same' });
+    await agent.threads({ conversations }).run('hello', { threadId, scope: ['shop'], budget });
+  }
+  assert.equal(holds.length, 2);
+  assert.equal(holds[1], holds[0]);
 });
 
 test('both model paths accept fixed and estimated reservations before inference', async () => {
