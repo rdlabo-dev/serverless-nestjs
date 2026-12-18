@@ -1,4 +1,5 @@
-import { trackParallelReads, type ToolCall } from '../tools/arguments.js';
+import { trackParallelReads } from '../tools/outcomes.js';
+import type { ToolCall } from '../tools/call.js';
 import type { Item } from './turn.js';
 
 // Only publication is ordered. I/O starts immediately for all eligible reads.

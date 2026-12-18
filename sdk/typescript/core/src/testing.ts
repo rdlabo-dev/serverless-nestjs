@@ -4,7 +4,8 @@ import { createAgent } from './agent/create.js';
 import type { ThreadStore } from './conversation/thread-store.js';
 import { defineProvider } from './provider.js';
 import { tool } from './tools/registry.js';
-import { monthlyBudget, type BudgetStore } from './usage/budget.js';
+import { monthlyBudget } from './usage/budget.js';
+import type { BudgetStore } from './usage/budget-store.js';
 
 export interface StoreTestOptions {
   /** Require `withLock` to be implemented (recommended for multi-worker stores). */

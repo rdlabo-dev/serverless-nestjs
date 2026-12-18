@@ -2,12 +2,13 @@ import { publicUsage, type Usage } from './turn.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
-import { required, delegated, toolAvailability, toolEntries, type ToolOperation } from '../tools/registry.js';
+import { required, toolAvailability } from '../tools/access.js';
+import { delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
 import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
-import type { Observer as EventObserver } from '../conversation/event-types.js';
+import type { Observer as EventObserver } from '../conversation/events.js';
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from './conversation.js';
 import { checkNoRequest, snapshotPlan } from './admission.js';
@@ -379,8 +380,6 @@ function connect<Reply extends object>(
   );
 }
 
-// Send only the application reply and checkpoint. Model traffic and metering
-// stay server-side. A denial before the first progress event keeps its status.
 // The host owns the authenticated turn. handleAssistant supplies the provider.
 /** A `ResponsePlan` built per request by `configure` — the user message plus the authorized turn. */
 export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & { message: string };

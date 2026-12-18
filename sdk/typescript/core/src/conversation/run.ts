@@ -1,3 +1,4 @@
+import type { Observer, StreamSignal } from './events.js';
 import { usageSummary } from '../usage/cost.js';
 import { Pause } from '../tools/confirmation.js';
 import { failureReason, type FinishReason } from '../agent/turn.js';
@@ -5,8 +6,6 @@ import { responseCode, type AgentErrorCode } from '../transport/errors.js';
 import { BudgetDenied } from '../transport/http.js';
 import { StructuredThreadError } from './thread-error.js';
 import { Observation } from './observation.js';
-import type { Observer } from './event-types.js';
-import type { StreamSignal } from './events.js';
 
 interface Outcome {
   usage: { totalTokens: number | null; budgetStopped?: boolean };

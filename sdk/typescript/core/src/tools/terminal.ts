@@ -25,11 +25,12 @@ import {
   resumable,
 } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
-import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
+import { checkReadOutput, toolOutcomes } from './outcomes.js';
+import { snapshotArguments, agentInput, callCalendar } from './arguments.js';
 import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
 import { available, type Availability, checkNoPermissions, type BoundOptions } from './contract.js';
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
-import type { ToolCall } from './arguments.js';
+import type { ToolCall } from './call.js';
 
 // A catalog tool defined from an object schema. The definition is provider-neutral:
 // name, description, and parameters as JSON Schema; each protocol adapter

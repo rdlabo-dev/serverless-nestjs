@@ -6,10 +6,11 @@ import { restore, snapshot, type Conversation } from '../context/conversation.js
 import {
   pendingApproval,
   recovery,
-  type StateStore,
+  type ExecutionCheckpoint,
   type ThreadState,
   type Receipt,
-} from '../conversation/thread-store.js';
+} from '../conversation/thread-state.js';
+import type { StateStore } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import {
@@ -235,7 +236,7 @@ export function executionFor(
       context: object | undefined,
       signal: AbortSignal | undefined,
       observation: Observation,
-      restoreMedia: (row: import('../conversation/checkpoint.js').ExecutionCheckpoint) => Promise<boolean>,
+      restoreMedia: (row: ExecutionCheckpoint) => Promise<boolean>,
       budgetScope?: string,
     ) {
       const command = state.interrupt;

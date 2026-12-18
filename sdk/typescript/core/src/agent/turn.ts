@@ -2,7 +2,7 @@ import { usageSummary } from '../usage/cost.js';
 import { projectedResponse, type JsonBody } from '../transport/projection.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
-import { tokenTotal, type TurnUsage, type TraceEntry } from '../usage/accounting.js';
+import { tokenTotal, type TurnUsage } from '../usage/accounting.js';
 import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
 
 export const FinishReason = Object.freeze({
@@ -40,7 +40,7 @@ export function publicUsage(usage?: TurnUsage): Usage {
 }
 
 export type Budget = TokenBudget;
-export type Trace = readonly TraceEntry[];
+export type Trace = TurnAccounting['trace'];
 
 export interface TurnDetails {
   /** Original execution ID. Keep server-side for recovery. */

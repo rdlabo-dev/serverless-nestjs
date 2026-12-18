@@ -1,5 +1,6 @@
 import { currentFacts } from '../context/page-evidence.js';
-import { checkBudgetStore, type BudgetStore, type TokenAllowance } from '../usage/budget.js';
+import { checkBudgetStore, type BudgetStore } from '../usage/budget-store.js';
+import type { TokenAllowance } from '../usage/budget.js';
 import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
 import type { Fact } from '../tools/reads.js';

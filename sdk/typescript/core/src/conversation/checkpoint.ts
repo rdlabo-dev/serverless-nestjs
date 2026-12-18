@@ -3,22 +3,10 @@ import type { Item } from '../loop/turn.js';
 import { snapshot } from '../context/conversation.js';
 import { encode, resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';
-import { signature, type ToolCall } from '../tools/arguments.js';
-import type { ThreadState, StateStore } from './thread-store.js';
-
-export interface ExecutionCheckpoint {
-  attachment?: import('./artifacts.js').AttachmentRef;
-  runId: string;
-  version: string;
-  message: string;
-  expiresAt: number;
-  totalTokens: number;
-  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
-  budgetScope?: string;
-  facts: Fact[];
-  replayFrom?: number;
-  write?: { name: string; key: string; state: 'claimed' | 'completed' };
-}
+import { signature } from '../tools/arguments.js';
+import type { ToolCall } from '../tools/call.js';
+import type { ExecutionCheckpoint, ThreadState } from './thread-state.js';
+import type { StateStore } from './thread-store.js';
 
 // Durable state contains only JSON evidence and receipts, never the live
 // provider, service context, authentication grants or raw action results.

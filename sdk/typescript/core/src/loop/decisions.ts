@@ -13,7 +13,8 @@ import { measureHandoff, summaryInstructions, summaryParts, maxSummaryLength } f
 import { readChoice } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import { usageLedger } from '../usage/accounting.js';
-import type { Rates, Sample } from '../usage/accounting.js';
+import type { Rates } from '../usage/accounting.js';
+import type { Sample } from '../usage/sample.js';
 
 /** Proposal review policy, independent of classification and constraint routing. */
 export type ReviewMode = 'all' | 'writes' | 'off';

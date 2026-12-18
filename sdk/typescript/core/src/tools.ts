@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { cursorDescription, cursorLimit } from './tools/result-page.js';
 
-export { guardReads, bindTools, type GuardedReads, previewReadOf as previewOf } from './tools/registry.js';
+export { guardReads, type GuardedReads, previewReadOf as previewOf } from './tools/registry.js';
+export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './tools/terminal.js';
 export { nextCalendarDay, formatDate, includesLocalTime } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';

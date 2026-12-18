@@ -3,7 +3,8 @@ import { createToolCatalog } from './permissions.js';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { formatToolError } from './catalog.js';
-import { bindTools, guardReads, tool, type PortableRead } from './registry.js';
+import { bindTools } from './binding.js';
+import { guardReads, tool, type PortableRead } from './registry.js';
 import { prepareReads } from '../request/policies.js';
 import { draftReply, formatReply } from './rendering.js';
 

@@ -1,6 +1,7 @@
 import type { RunResult } from '../agent/turn.js';
 import { streamResponse } from '../transport/delivery.js';
-import { streamTurn, type StreamSignal } from './events.js';
+import { streamTurn } from './stream.js';
+import type { StreamSignal } from './events.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 
 // A single owner per streamed invocation. New input invalidates outstanding

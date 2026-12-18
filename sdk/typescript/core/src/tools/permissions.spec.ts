@@ -2,7 +2,9 @@ import { ToolKind } from './define.js';
 import { expect, expectTypeOf, test } from 'vitest';
 import { z } from 'zod';
 import { createToolCatalog, type ToolRegistration } from './permissions.js';
-import { agentPermissions, bindTools, definePermissions, tool, type PortableRead } from './registry.js';
+import { agentPermissions, definePermissions } from './access.js';
+import { bindTools } from './binding.js';
+import { tool, type PortableRead } from './registry.js';
 import type { ToolContext } from './terminal.js';
 
 type Inventory = { stock: number };

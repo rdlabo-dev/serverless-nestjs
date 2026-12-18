@@ -87,7 +87,7 @@ export type RequestModel =
 
 export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized &
   NoRunLimits & {
-    onEvent?: import('../conversation/event-types.js').Observer;
+    onEvent?: import('../conversation/events.js').Observer;
   } & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> &
   RequestModel & {
     /** Per-model prices for cost-aware routing. */

@@ -1,50 +1,78 @@
-import type { AgentEvent, EventMetadata, ProgressEvent } from './event-types.js';
+import type { Tier } from '../routing/route-model.js';
+import type { Sample } from '../usage/sample.js';
+import type { FinishReason } from '../agent/turn.js';
+import type { AgentErrorCode } from '../transport/errors.js';
+import type { ToolStatus } from '../tools/outcomes.js';
+
+export type Step = { runId: string; stepId: number; startedAt: number; parentStepId?: number };
+type Timing = Step & { durationMs: number };
+export type StageStatus = 'completed' | 'failed' | 'cancelled';
+export type ProgressEvent = Readonly<
+  | (Step & { type: 'route.selected'; difficulty: Tier; selected: Tier })
+  | (Step & { type: 'stage.started'; stage: Sample['stage'] })
+  | (Timing & {
+      type: 'stage.completed';
+      stage: Sample['stage'];
+      model?: string;
+      tokens: number;
+      status: StageStatus;
+    })
+  | (Step & { type: 'tool.started'; name: string; title?: string })
+  | (Timing & { type: 'tool.completed'; name: string; title?: string; status: ToolStatus })
+  | (Step & {
+      type: 'review.completed';
+      targetStepId: number;
+      verdict: NonNullable<Sample['verdict']> | 'unavailable';
+    })
+>;
+/** Metadata only. No thread identifiers, inputs, outputs or exception messages. */
+export type Rejection = 'unavailable' | 'invalid_arguments' | 'multiple_calls' | 'review_rejected' | 'budget_exceeded';
+export interface EventMetadata {
+  readonly runId: string;
+  readonly rootRunId: string;
+  readonly parentRunId?: string;
+  readonly sequence: number;
+  readonly timestamp: number;
+}
+export type AgentEvent = EventMetadata & EventBody;
+export type EventBody =
+  | ProgressEvent
+  | Readonly<
+      | { type: 'usage.recorded'; runId: string; entry: import('../usage/records.js').UsageRecord }
+      | { type: 'tool.rejected'; runId: string; reason: Rejection }
+      | { type: 'interrupt.created'; runId: string }
+      | {
+          type: 'interrupt.resolved';
+          runId: string;
+          resolution: 'approved' | 'declined' | 'expired' | 'invalidated';
+        }
+      | { type: 'run.started'; runId: string; startedAt: number }
+      | {
+          type: 'run.completed';
+          runId: string;
+          startedAt: number;
+          durationMs: number;
+          status: FinishReason;
+          errorCode?: AgentErrorCode;
+          totalTokens: number | null;
+        }
+    >;
+export type Observer = (event: AgentEvent) => void;
+export type TraceTiming = Timing & { status: ToolStatus; targetStepId?: number };
+
+export type TraceEntry = TraceTiming &
+  (
+    | { stage: 'route'; difficulty: Tier; selected: Tier; confidence?: number }
+    | { stage: 'tool' | 'constraint'; name: string }
+    | (Readonly<Sample> & {
+        readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
+      })
+  );
 
 /** Live progress within a turn. */
 export type ThreadProgress = ProgressEvent & EventMetadata;
 
-// Consumption is optional. Work starts immediately, in submission order.
 // Events carry no tool arguments, private observations or unreviewed drafts.
 type Live = ThreadProgress | (EventMetadata & { type: 'run.started'; threadId: string | null });
 export type StreamSignal = Live | Extract<AgentEvent, { type: 'run.completed' }>;
 export type StreamEvent<T> = Live | (EventMetadata & { type: 'run.completed'; result: T });
-export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Promise<T>) {
-  const pending: StreamEvent<T>[] = [];
-  let wake: (() => void) | undefined;
-  let finished = false;
-  let end: EventMetadata | undefined;
-  const result = start(event => {
-    if (event.type === 'run.completed') {
-      const { runId, rootRunId, sequence, timestamp } = event;
-      end = { runId, rootRunId, sequence, timestamp };
-      return;
-    }
-    pending.push(event);
-    wake?.();
-  });
-  const finish = () => {
-    finished = true;
-    wake?.();
-  };
-  result.then(turn => {
-    // Preflight errors have a result ID but never enter the run lifecycle.
-    if (!end && turn && typeof turn === 'object' && 'runId' in turn && typeof turn.runId === 'string') {
-      const { runId } = turn;
-      end = { runId, rootRunId: runId, sequence: 1, timestamp: Date.now() };
-    }
-    finish();
-  }, finish);
-  async function* events(): AsyncGenerator<StreamEvent<T>> {
-    while (!finished || pending.length) {
-      if (pending.length) yield pending.shift()!;
-      else
-        await new Promise<void>(resolve => {
-          wake = resolve;
-        });
-    }
-    const turn = await result;
-    if (!end) throw new Error('Missing run completion');
-    yield Object.freeze({ type: 'run.completed' as const, result: turn, ...end });
-  }
-  return { events: events(), result };
-}
