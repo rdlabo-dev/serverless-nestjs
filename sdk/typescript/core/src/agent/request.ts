@@ -10,7 +10,7 @@ import {
   type InvocationLimits,
 } from '../usage/invocation.js';
 import { outputContract, type OutputContract } from './output.js';
-import { checkKeys, type HostAuthorized } from './admission.js';
+import { checkKeys } from './admission.js';
 import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
@@ -44,7 +44,7 @@ interface OwnerOptions {
   scope?: readonly string[];
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
-type RunBoundary = Omit<HostAuthorized, 'scope'> & { storage?: never };
+type RunBoundary = { [K in 'auth' | 'principal' | 'permissions' | 'allowedTools' | 'storage']?: never };
 const runKeys = [
   'calendar',
   'ephemeral',

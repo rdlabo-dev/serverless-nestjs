@@ -259,18 +259,6 @@ export declare function scopeGrant(input: {
     canDelegate: boolean;
 };
 
-// agent/admission.d.ts
-declare const accessKeys: readonly [
-    'auth',
-    'principal',
-    'permissions',
-    'allowedTools',
-    'scope'
-];
-export type HostAuthorized = {
-    [K in (typeof accessKeys)[number]]?: never;
-};
-
 // agent/create.d.ts
 import { actionDefinition, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import type { ExecutionConfig } from '../types/approval.js';
@@ -376,7 +364,6 @@ export declare function outputContract(schema: ModelSchema): {
 import type { ModelSchema } from '../schema.js';
 import { type CalendarOptions } from '../tools/calendar.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
-import { type HostAuthorized } from './admission.js';
 import { type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | {
     [key: string]: JsonValue;
@@ -389,8 +376,8 @@ export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 interface OwnerOptions {
     scope?: readonly string[];
 }
-type RunBoundary = Omit<HostAuthorized, 'scope'> & {
-    storage?: never;
+type RunBoundary = {
+    [K in 'auth' | 'principal' | 'permissions' | 'allowedTools' | 'storage']?: never;
 };
 declare const runKeys: readonly [
     'calendar',
