@@ -24,7 +24,7 @@ If middleware already loaded the current shop, pass it as `{ context }` to
 `null` when omitted. A field in the request body cannot supply it.
 
 Return the authorized context for this turn to share the app's existing
-checks with `enabled`, the guard and the lookup. For example, a staff-only
+checks with `enabled` and the lookup. For example, a staff-only
 screen can use this callback.
 
 ```ts
@@ -43,15 +43,15 @@ Supply the public reply fields your client expects. The handler sends JSON
 with `meta.threadId` set to `null` and zero tokens, even when the client
 accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
-- `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate read tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
+- `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
 - `facts` contains public routing hints. Use `selection: { kind: "invoice" }` for a selected record even on the first turn. The runtime does not infer selection from field names.
 - Set `timeZone` once for calendar-aware requests. A trusted `calendar.today` or `calendar.timeZone` in `prepare` overrides the defaults for this turn. Tools and model input use the same date anchor. Keep `today` and `timeZone` out of your data to use these defaults.
-- Keep only public fields in `data` and `sharedData`. Every generation can see both, including retries. Values in `data` override shared defaults.
+- Keep only public fields in `data`. Every generation can see these fields, including retries.
 - For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
 - When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier and model. Tool handlers receive validated input and the host context. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
-- Set `enabled: ctx => ctx.canRead` on the stock tool. Any enabled read can be selected directly or offered after an uncertain classification. Rethrow permission failures in `onToolError`.
+- Set `enabled: ctx => ctx.canRead` on the stock tool. Any enabled read can be selected directly or offered after an uncertain classification.
 - For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
-- Set `instructions` and an optional shorter `readInstructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
+- Set `instructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
 - By default, acknowledgements follow the same language instructions as other replies.
 - Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response on follow-up turns.
 - Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
@@ -64,80 +64,29 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
 ## Register a catalog once
 
-Set `enabled` on each shared read. Apply shared input guards before formatting the result for the screen.
-Keep screen-only tools such as `previousCount` in the screen map.
+Register the same read on the screen and over MCP. Supply the authenticated
+principal through each host. Keep private services in `context`.
 
 ```ts
-import { createAgent, formatReply, formatToolError } from '@agent-inside/core';
-import { guardReads } from '@agent-inside/core/tools';
-import { screenReply } from '@agent-inside/core/structured';
-import { createMcpServer } from '@agent-inside/mcp';
-
-const shared = guardReads(shopGuard, { inventory });
-const agent = createAgent({
-  model: provider,
-  tools: {
-    inventory: formatReply(shared.inventory, value =>
-      screenReply(typeof value === 'string' ? value : value.sku + ' has ' + value.count + ' bottles left.')),
-    previousCount,
-  },
-  request: {
-    schema, prepare,
-    onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
-  },
-});
-const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared });
+const tools = { inventory };
+const agent = createAgent({ model, tools, request: { schema, prepare } });
+const mcp = createMcpServer({ name: 'shop', version: '1', tools });
 app.all('/mcp', requireMcpAuth, c => mcp.handle(c.req.raw, { context: c.get('principal') }));
 ```
 
-For a read returning `{ sku: 'red', count: 12 }`, MCP receives those two fields.
-Chat displays “red has 12 bottles left.” The formatter runs without another
-model call. Keep private fields out of the read result even if the chat
-formatter ignores them.
+For a [read with an output schema](tools.md#restrict-a-screen-to-the-current-shop),
+MCP returns the validated record. The screen uses that record as evidence
+for a reviewed answer. Only include fields safe for both recipients.
+MCP clients with a progress token receive the public tool label.
 
-Pass the authenticated principal to both `prepare` and MCP. Both paths
-check `enabled` and run the same guard. Renderers and `onToolError` apply
-only to chat. When the MCP client supplies a progress token, it receives
-the public tool label. Progress details stay in chat.
+With automatic pagination, MCP receives pages. The screen uses the complete
+validated result together with public turn data. If their combined size exceeds `maxToolOutputBytes`, the screen returns
+`exhausted` without repeating the read or sending its contents to the model.
+It never drafts from a partial page.
 
-Pass a map of tool names to `formatToolError`. Each value is either a reply
-function receiving `(error, context)` or a policy with `{ when, report, message }`.
-Failures for tools without a handler propagate.
-Only a synchronous `when(error)` returning true enables the fallback.
-Core calls the optional `report(error, context)` once and formats
-`message(context)` even if reporting fails. Let authorization failures
-propagate. Avoid sending exception details to the model.
-
-For cards and buttons, return [typed data](structured.md) and render it
-in the app. Select public fields and authorize links on the server before
-sending them to the client.
-
-## Share reads without sharing the chat response
-
-Wrap a portable read in `formatReply` for deterministic text or
-`draftReply` for a reviewed model draft. Use `guardReads` from
-`@agent-inside/core/tools` to validate a shared field on every path.
-The guard receives the authenticated context. The operation receives only its own arguments.
-Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
-
-```ts
-const shared = guardReads({
-  fields: { shop: z.string() },
-  check: ({ shop }, context: Shop) => shop === context.name ? undefined : 'Select this shop first.',
-}, { stock });
-
-const chat = {
-  stock: formatReply(shared.stock, result =>
-    screenReply(typeof result === 'string' ? result : String(result.quantity))),
-};
-```
-
-A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
-Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
-Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
-Tool-level `enabled` applies to both chat and MCP. For a screen-only read such as `previousCount`, set `enabled: ctx => !!ctx.previous` on the read.
-Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
-The supplied dialogue stays visible. Filter it by authorized scope before submission.
+For a screen read without an output schema, a string goes through `reply`
+and an application reply is returned directly. A missing result requests
+a retry. Use `stepSchema` to inherit the message length limit.
 
 ## Custom requests
 
@@ -186,9 +135,7 @@ or edits to distinct inputs. The UI confirms proposals and enforces
 authorization on submission. The `screenStep()` schema from
 `@agent-inside/core/context/schema` describes the reply shape.
 
-`configure` may return an early HTTP Response. Pass only server-selected
-options and authorized tools into the plan. The handler accepts the same
-`stream`, `defer` and `errorStatus` delivery options as `assistant.handle`.
+Return a 4xx or 5xx `Response` from `prepare` to stop before inference.
 
 ## Structured replies in the restaurant app
 

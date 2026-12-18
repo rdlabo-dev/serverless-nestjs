@@ -408,7 +408,9 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
               ...options.context,
               abortSignal: signal,
               compose,
-              ...(plan && { answer: plan.answerFor(compose, outputBytes, output?.instructions) }),
+              ...(plan && {
+                answer: plan.answerFor(compose, outputBytes, () => progress.core.compose(), output?.instructions),
+              }),
             } as Context & AnswerStep;
           },
           unavailable: () =>

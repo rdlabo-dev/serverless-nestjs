@@ -141,10 +141,8 @@ export async function run(id, channel, live) {
         prepare: () => ({
           message,
           context: current,
-          sharedData: { screen: 'ワイン詳細' },
-          ...(ambiguous
-            ? { data: { candidates: ['月丘 赤', '月丘 白'] } }
-            : { selection: { kind: 'wine', load: async ctx => (ctx.allowed ? { wine } : undefined) } }),
+          data: { screen: 'ワイン詳細', ...(ambiguous && { candidates: ['月丘 赤', '月丘 白'] }) },
+          ...(!ambiguous && { selection: { kind: 'wine', load: async ctx => (ctx.allowed ? { wine } : undefined) } }),
         }),
       },
     }).plan({ message });

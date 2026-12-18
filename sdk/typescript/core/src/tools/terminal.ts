@@ -162,9 +162,6 @@ function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
   };
 }
 
-// Keep host authorization callbacks off the public invocation object.
-export const readGrants = new WeakMap<ToolContext<unknown>, () => Promise<void>>();
-
 export function defineRead<S extends ToolInput, Name extends string, Facts>(
   name: Name,
   description: string,
@@ -195,10 +192,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     read(call, ctx) {
       const options = executionContext(ctx, call.id);
       const snapshot = io === 'model' && agentInput(call) !== undefined ? call : undefined;
-      const reauthorize = toolOutcomes.get(call)?.reauthorize;
-      if (!reauthorize) return execute(call, { options, snapshot });
-      readGrants.set(options, reauthorize);
-      return execute(call, { options, snapshot }).finally(() => readGrants.delete(options));
+      return execute(call, { options, snapshot });
     },
   };
 }

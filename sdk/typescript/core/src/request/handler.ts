@@ -30,14 +30,7 @@ import { replyResponse } from '../transport/http.js';
 
 export interface RequestCatalog<Reply extends object, Context extends object = object> extends Pick<
   RequestPlanOptions<BoundRead<Reply>>,
-  | 'sharedData'
-  | 'data'
-  | 'maxLength'
-  | 'maxFields'
-  | 'maxValueLength'
-  | 'descriptions'
-  | 'instructions'
-  | 'readInstructions'
+  'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'descriptions' | 'instructions'
 > {
   /** Tools offered this turn: reads, proposals and reply tools. */
   tools: readonly BoundRead<Reply>[];
@@ -203,8 +196,7 @@ export function bindRequestHandler<
         controls: input.controls,
         format: options.format,
         closing,
-        reads: sources.filter(tool => !tool.presentation),
-        tools: sources.filter(tool => tool.presentation),
+        reads: sources,
       }),
       ...conversationContext({ history, context, selected, isolated, source: input }),
     };
@@ -221,7 +213,7 @@ export function bindRequestHandler<
     return {
       ...settings,
       async read(name, args) {
-        const tool = sources.find(source => source.name === name && !source.presentation);
+        const tool = sources.find(source => source.name === name);
         if (!tool) throw new TypeError('Unavailable read: ' + name);
         const call = { name, args };
         if (tool.validate && !(await tool.validate(call))) return;

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
 import { lookup } from './inventory.mjs';
 
@@ -7,7 +8,10 @@ function canRead({ canReadInventory = false } = {}) {
   return canReadInventory;
 }
 export const tools = createToolCatalog({
-  stock: { tool: tool({ ...lookup, enabled: canRead }), scopes: [Scope.Read] },
+  stock: {
+    tool: tool({ ...lookup, outputSchema: z.object({ sku: z.string(), count: z.number() }), enabled: canRead }),
+    scopes: [Scope.Read],
+  },
   shortage: {
     scopes: [Scope.Read],
     tool: tool({

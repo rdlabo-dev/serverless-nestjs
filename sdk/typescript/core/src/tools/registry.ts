@@ -9,10 +9,8 @@ import {
 } from './output.js';
 import { emptyInput, fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
-import { pageToolResult, pageCursor } from './result-page.js';
-import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
+import { pageToolResult, pagedInput } from './result-page.js';
 import type { SchemaView } from './schema.js';
-import { readGrants } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
 import { availability, availabilityOf, scopes } from './access.js';
 import {
@@ -47,86 +45,18 @@ declare const readInput: unique symbol;
 export const readDefinition = Symbol('portable read');
 export interface PortableRead<
   C extends object,
-  R,
+  Value,
   S extends ToolInput = ToolInput,
-  Value = R,
+  Validated extends boolean = boolean,
 > extends ToolOperation<C> {
   readonly [readInput]?: { schema: S; value: Value };
   readonly [readDefinition]: {
     [previewRead]?: boolean;
+    readonly validated: Validated;
     description: string;
     inputSchema: ToolInput;
-    prepare?(
-      args: Record<string, unknown>,
-      context: C,
-      signal?: AbortSignal,
-    ): Promise<{ input: Record<string, unknown> } | { blocked: string }>;
-    execute(input: unknown, options: ToolContext<C>): R | Promise<R>;
+    execute(input: unknown, options: ToolContext<C>): Value | Promise<Value>;
   };
-}
-
-export type GuardedReads<T, C extends object> = {
-  [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value>
-    ? PortableRead<Services & C, Value | string>
-    : never;
-};
-
-/** Apply a shared input check once, before registering reads with chat or MCP. */
-export function guardReads<
-  C extends object,
-  Fields extends GuardFields,
-  T extends Record<string, PortableRead<never, unknown>>,
->(guard: ReadGuard<C, Fields>, tools: T): GuardedReads<T, C>;
-export function guardReads(
-  guard: ReadGuard<object, GuardFields>,
-  tools: Record<string, PortableRead<object, unknown>>,
-) {
-  if (requiresOwner in tools) throw new TypeError('Apply guards before binding a catalog owner');
-  return Object.fromEntries(
-    toolEntries(tools, 'input').map(({ name, entry, operation }) => {
-      if (requiresOwner in entry) throw new TypeError('Apply guards before binding a catalog owner');
-      const source = entry[readDefinition];
-      if (!source || !operation || !('read' in operation)) throw new TypeError('Only reads can be guarded: ' + name);
-      const bound = bindGuard(name, source.inputSchema, guard);
-      async function prepare(args: Record<string, unknown>, context: object, signal?: AbortSignal) {
-        const checked = await bound.prepare(args, context, signal);
-        if ('blocked' in checked) return checked;
-        return source.prepare ? source.prepare(checked.input, context, signal) : { input: checked.input };
-      }
-      // Chat runs prepare before reporting progress. Protocol callers use the same check inline.
-      const wrapped = register({
-        kind: ToolKind.Read,
-        title: entry.title,
-        enabled: availabilityOf(entry),
-        description: source.description,
-        inputSchema: bound.schema,
-        [previewRead]: source[previewRead],
-        async execute(args: unknown, request: ToolContext<unknown>) {
-          const checked = await prepare(
-            args as Record<string, unknown>,
-            request.context as object,
-            request.abortSignal,
-          );
-          if ('blocked' in checked) return checked.blocked;
-          const reauthorize = readGrants.get(request);
-          if (reauthorize) await reauthorize();
-          request.abortSignal?.throwIfAborted();
-          return source.execute(checked.input, request as ToolContext<object>);
-        },
-      });
-      return [
-        name,
-        definitionOf(
-          {
-            ...wrapped,
-            ...(entry[scopes] && { [scopes]: entry[scopes] }),
-            [readDefinition]: Object.freeze({ ...source, inputSchema: bound.schema, prepare }),
-          },
-          definitions.get(wrapped)!,
-        ),
-      ];
-    }),
-  );
 }
 
 export function portableRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
@@ -206,8 +136,11 @@ export function tool<
   Output = FinalOutput<Result>,
   Raw = unknown,
 >(
-  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate?: false; permissions?: never },
-): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
+    outputSchema: StandardSchemaV1<Raw, Output>;
+    permissions?: never;
+  },
+): PortableRead<C extends object ? C : object, Output, InputOf<S>, true>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
@@ -215,8 +148,8 @@ export function tool<
   Output = FinalOutput<Result>,
   Raw = unknown,
 >(
-  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate: boolean; permissions?: never },
-): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, InputOf<S>, Output>;
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { permissions?: never },
+): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
@@ -319,9 +252,10 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
+  const validated = 'outputSchema' in options;
   // Validate the public result once, before pagination. Catalog reads keep this
   // handler without exposing the model's cursor to the application.
-  if ('outputSchema' in options) {
+  if (validated) {
     if (options.kind === ToolKind.Read && typeof options.execute === 'function' && options.outputSchema) {
       const { outputSchema, execute, ...rest } = options;
       options = { ...rest, execute: checkedOutput(outputSchema, execute) };
@@ -341,7 +275,7 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
     const { inputSchema, execute } = definition;
     if (typeof execute !== 'function') throw new TypeError('A tool needs an execute handler');
     if (fieldNames(inputSchema).includes('cursor')) throw new TypeError('Use either paginate or a native cursor');
-    definition.inputSchema = extendInput(inputSchema, { cursor: pageCursor }, 'explicit paging');
+    definition.inputSchema = pagedInput(inputSchema);
     definition.execute = async (args: unknown, request: ToolContext<unknown>) => {
       const { cursor, ...input } = args as Record<string, unknown>;
       return pageToolResult(await execute(input, request), typeof cursor === 'string' ? cursor : null);
@@ -353,7 +287,7 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
   return definitionOf(
     {
       ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
-      ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
+      ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze({ ...options, validated }) }),
       [availability]: definition.enabled,
 
       [publicOutput]: output,

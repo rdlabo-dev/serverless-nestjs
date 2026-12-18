@@ -1,3 +1,6 @@
+import type { z } from 'zod';
+import type { CalendarOptions } from './calendar.js';
+import { calendarInputs, objectShape, parseArguments, type ToolInput } from './input.js';
 import type { ModelSchema } from '../schema.js';
 import { policy } from '../wasm.js';
 
@@ -45,4 +48,44 @@ export async function pageToolResult<T>(value: T, cursor?: string | null) {
     nextCursor: end === source.length ? null : version + ':' + end,
     restarted: !!cursor && !resume,
   };
+}
+
+// The cursor is transport metadata. Keep it outside the application's schema.
+export function pagedInput(schema: ToolInput): ToolInput {
+  if (schema['~standard'].vendor === 'zod') {
+    const def = (schema as unknown as z.ZodObject).def;
+    if (def?.type === 'object' && (def.checks?.length || (def.catchall && def.catchall._zod.def.type !== 'never')))
+      throw new TypeError('Use explicit paging for object-wide checks or open schemas');
+  }
+  function bind(calendar?: CalendarOptions): ToolInput {
+    return {
+      '~standard': {
+        vendor: 'agent-inside',
+        version: 1,
+        jsonSchema: {
+          input(options) {
+            const base = objectShape(schema, options.libraryOptions);
+            return { ...base, properties: { ...base.properties, cursor: shape() } };
+          },
+          output() {
+            throw new TypeError('Paging describes input only');
+          },
+        },
+        async validate(value) {
+          if (!value || typeof value !== 'object' || Array.isArray(value))
+            return { issues: [{ message: 'Expected object' }] };
+          const { cursor, ...args } = value as Record<string, unknown>;
+          const checked = await pageCursor['~standard'].validate(cursor);
+          if (checked.issues) return { issues: [{ path: ['cursor'], message: 'Invalid cursor' }] };
+          const parsed = await parseArguments(schema, args, calendar);
+          if (!parsed.success) return { issues: parsed.issues };
+          if (Object.hasOwn(parsed.data, 'cursor')) throw new TypeError('Cursor conflicts with transformed input');
+          return { value: { ...parsed.data, cursor: checked.value } };
+        },
+      },
+    };
+  }
+  const extended = bind();
+  calendarInputs.set(extended, bind);
+  return extended;
 }

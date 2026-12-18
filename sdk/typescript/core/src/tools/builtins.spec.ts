@@ -1,7 +1,5 @@
 import { expect, expectTypeOf, it } from 'vitest';
 import { currentSelection, previousRead } from './builtins.js';
-import { prepareReads } from '../request/reads.js';
-import { formatReply } from './rendering.js';
 import { bindTools } from './binding.js';
 
 it('only exposes the current display name from the calling request', async () => {
@@ -41,11 +39,8 @@ it('formats the resolved value of an asynchronous projection', async () => {
     history: (ctx: typeof context) => ctx.rows,
     project: async row => ({ count: row ?? 0 }),
   });
-  const reply = (message: string) => ({ message });
-  const formatted = formatReply(recall, value => {
-    expectTypeOf(value).toEqualTypeOf<{ count: number }>();
-    return reply(String(value.count));
-  });
-  const [read] = await prepareReads({ tools: { recall: formatted }, reply })(context);
-  expect(await read!.execute({ name: 'recall', args: { readTurn: 0 } }, {})).toEqual(reply('12'));
+  const [read] = bindTools({ recall });
+  const result = await read!.execute({ readTurn: 0 }, { context });
+  expectTypeOf(recall).toMatchTypeOf<import('./registry.js').PortableRead<typeof context, { count: number }>>();
+  expect(result).toEqual({ count: 12 });
 });

@@ -130,7 +130,7 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
 });
 
 it('reconsiders a rejected read only among authorized reads', () => {
-  const plan = requestPlan({ reads: [stock], sharedData: { day: 'today' }, data: { stock: 1 } });
+  const plan = requestPlan({ reads: [stock], data: { day: 'today', stock: 1 } });
   const prepared = preparePlan(plan, 'stock?');
   expect(prepared.prepare(0, { read: 'stock' }).required).toBe('stock');
   prepared.reconsiderRead('stock');
@@ -138,7 +138,7 @@ it('reconsiders a rejected read only among authorized reads', () => {
   expect(retry.required).toBeUndefined();
   expect(retry.tools).toEqual([stock]);
   expect(JSON.stringify(retry.input)).toContain('today');
-  expect(() => requestPlan({ reads: [stock], tools: [stock] })).toThrow(TypeError);
+  expect(() => requestPlan({ reads: [stock, stock] })).toThrow(TypeError);
   expect(() => requestPlan({ reads: [{ ...stock, presentation: true }] })).toThrow(TypeError);
 });
 it('shares the token allowance across HTTP requests and keeps tenant scopes separate', async () => {
@@ -176,12 +176,9 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
   expect(transport).toHaveBeenCalledTimes(3);
 });
 
-it('offers a proposal only as a general tool and never as a grounded read', () => {
+it('rejects a proposal registered as a grounded read', () => {
   const draft = defineProposal('draft', 'Propose changes', z.strictObject({}));
   expect(() => requestPlan({ reads: [draft] })).toThrow(TypeError);
-  const plan = requestPlan({ reads: [stock], tools: [draft] });
-  expect(plan.tools).toContain(draft);
-  expect(plan.directReads.tools).toEqual([stock]);
 });
 
 it('derives reads, screen actions, models and accounting from a validated request', async () => {
@@ -268,46 +265,21 @@ it('keeps scoped services private, forwards progress and preserves errors and ca
     stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.object({ shop: z.number() }), execute }),
   };
   const reply = (message: string) => ({ message });
-  const onError = vi.fn(() => ({ message: 'Unavailable' }));
+
   const bind = prepareReads({ tools, reply });
   const services = { shop: 1, privateKey: 'secret' };
   const [one] = bind(services);
-  const [two] = prepareReads({ tools, reply, onToolError: onError })({ shop: 2 });
+  const [two] = bind({ shop: 2 });
   const [strict] = bind({ shop: 2 });
   const progress = vi.fn(async () => {});
   const call = { name: 'stock', args: { shop: 2 } };
   expect(JSON.stringify(one)).not.toContain('secret');
   expect(await one!.execute(call, { progress })).toEqual({ message: '1' });
   expect(progress).toHaveBeenCalledWith('inventory');
-  expect(await two!.execute(call, {})).toEqual({ message: 'Unavailable' });
+  await expect(two!.execute(call, {})).rejects.toThrow('denied');
   await expect(strict!.execute(call, {})).rejects.toThrow('denied');
   await expect(two!.execute(call, { abortSignal: AbortSignal.abort() })).rejects.toThrow();
   expect(execute).toHaveBeenCalledTimes(3);
-  expect(onError).toHaveBeenCalledOnce();
-});
-
-it('keeps presentation tools off direct read paths by default', async () => {
-  const card = tool({
-    kind: ToolKind.Read,
-    description: 'Display card',
-    inputSchema: z.strictObject({}),
-    execute: () => 'card',
-  });
-  const assistant = createAgent({
-    model: { models, jev: decide, transport: generate },
-    tools: {},
-    request: {
-      schema: z.object({ message: z.string() }),
-      reply: message => ({ message }),
-      presentation: (_, context) => (context ? { card } : undefined),
-      prepare: ({ message }) => ({ message, context: {} }),
-    },
-  });
-  const plan = await assistant.plan({ message: 'display' });
-  if (plan instanceof Response) throw Error('Expected a plan');
-  expect(plan.directReads?.tools).toEqual([]);
-  expect(plan.tools.map(t => t.name)).toContain('card');
-  await expect(plan.read('card', {})).rejects.toThrow('Unavailable read');
 });
 
 it('binds only enabled reads and projects the visible dialogue', async () => {
@@ -405,38 +377,6 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
   expect(execute).toHaveBeenCalledOnce();
   expect(JSON.stringify(transport.mock.calls)).toContain('Read inventory');
   expect(JSON.stringify([body, transport.mock.calls])).not.toContain('private-owner');
-});
-
-it('offers only explicit renderers without scope and rejects collisions even with disabled tools', async () => {
-  const card = tool({
-    kind: ToolKind.Read,
-    description: 'Read',
-    inputSchema: z.strictObject({}),
-    execute: () => 'display',
-  });
-  const app = createAgent({
-    model: { models, jev: decide, transport: generate },
-    tools: { stock: card },
-    request: {
-      schema: z.object({ message: z.string() }),
-      reply: message => ({ message }),
-      prepare: ({ message }) => ({ message, context: null }),
-      presentation: ({ message }) => ({
-        [message]: tool({
-          kind: ToolKind.Read,
-          description: 'Display',
-          inputSchema: z.strictObject({}),
-          execute: () => 'display',
-        }),
-      }),
-    },
-  });
-  const plan = await app.plan({ message: 'card' });
-  if (plan instanceof Response) throw Error('Expected plan');
-  expect(plan.directReads?.tools).toEqual([]);
-  expect(plan.tools.map(t => t.name)).not.toContain('stock');
-  expect(plan.tools.find(t => t.name === 'card')?.presentation).toBe(true);
-  await expect(app.plan({ message: 'stock' })).rejects.toThrow('Duplicate presentation tool');
 });
 
 it('projects prior dialogue before routing and generation without interpreting application field names', async () => {
@@ -542,7 +482,7 @@ it.each(['selected', 'unselected', 'denied', 'retry'])('sends only public screen
       prepare: () => ({
         message: 'stock?',
         context: mode === 'denied' ? null : { credential: 'private-key' },
-        sharedData: { screen: 'Shop' },
+        data: { screen: 'Shop' },
         ...(mode === 'selected'
           ? { selection: { kind: 'product', load: async () => ({ label: 'public-wine' }) } }
           : {}),

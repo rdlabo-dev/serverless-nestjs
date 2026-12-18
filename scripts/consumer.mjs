@@ -336,10 +336,7 @@ try {
       `,
       );
       const screen = toolExample('Restrict a screen to the current shop');
-      writeFileSync(
-        join(cwd, 'screen.mts'),
-        screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });",
-      );
+      writeFileSync(join(cwd, 'screen.mts'), screen + '\nexport { tool, stock };');
       copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];

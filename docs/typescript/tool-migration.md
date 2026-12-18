@@ -50,7 +50,7 @@ deprecation period, compatibility adapter or intermediate package release.
 ## Core imports
 
 Import `tool`, `ToolKind`, `createToolCatalog` and shared types
-from `@agent-inside/core`. Keep `bindTools`, `guardReads` and `previewOf` in
+from `@agent-inside/core`. Keep `bindTools` and `previewOf` in
 `@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
 Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
@@ -127,17 +127,32 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
 | `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
 | Tool permission maps | Define `enabled` on each tool. Return trusted context from the host. |
-| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share a map of reads. Apply `guardReads` for shared input checks. Put `formatReply`, `draftReply` and `formatToolError` on the screen side. |
+| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share the same read map between the screen and MCP. |
 
 Reply plans reject `branches` and `routes`. Each plan has one set of tools.
 
-Screen agents reject `request.policies` and a `lookup` returned by `prepare`.
-All enabled reads share one set of model-visible data and can be selected
-directly. If you relied on per-topic isolation, reference-only sources,
-or different fallback tools, keep the previous version until all reads
-can safely share those inputs and candidates. A description cannot enforce
-these boundaries. Renderers returned by `request.presentation` run outside
-the shared guard, including when the context is null.
+Screen agents reject `policies`, `lookup`, `guard`, `presentation`,
+`onToolError`, `readInstructions` and `sharedData`. Use the existing application
+input schema, authorization checks and business operation. All enabled reads
+can be selected directly and share the turn's public `data` and `instructions`.
+
+Remove imports of `guardReads`, `draftReply`, `formatReply`, `formatToolError`,
+`ChatRead`, `DraftRead` and `FormattedRead`. Pass the application read directly.
+
+Prefer `typeof stock` for a registered read. If you annotate `PortableRead`
+directly, the second type argument is the complete result before paging.
+The fourth now tracks output validation. Let `tool()` infer it.
+`ScreenReply` names the default screen response.
+
+A screen now uses the validated output of a read with `outputSchema` as
+model evidence. Check the fields before upgrading, especially if a previous
+formatter hid some of them. An existing screen reply without an output
+schema still goes directly to the app. There is no per-tool formatting
+or exception mapping layer.
+
+Keep the previous version if the application depends on a shared guard,
+a renderer outside the authorized catalog, separate evidence per topic,
+or restricted fallback sources. Do not drop those checks during migration.
 
 Keep the AI SDK model connection through `@agent-inside/core/ai-sdk`. Its provider-hosted tools cannot require SDK approval. Use a local action for operations that need runtime enforcement. Core tool definitions work without installing `ai`.
 

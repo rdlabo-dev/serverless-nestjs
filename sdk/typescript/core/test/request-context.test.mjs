@@ -22,8 +22,7 @@ const input = { memory: { checkpoint: { through: 'a', summary: 'unrelated histor
 for (const transcript of [undefined, { read: () => ({ latest: 'hello', history: [] }) }]) {
   test('prepare returns only typed immediate successes or HTTP errors, transcript=' + !!transcript, async () => {
     const data = { message: 'Select a shop', budget: 42 };
-    const screen = prepare =>
-      createAgent({ model: provider, tools: {}, request: { ...base, transcript, prepare, presentation: assert.fail } });
+    const screen = prepare => createAgent({ model: provider, tools: {}, request: { ...base, transcript, prepare } });
     function send(agent, accept) {
       return agent.handle(
         new Request('https://app.test', {
@@ -76,12 +75,6 @@ test('host context stays request-local and separate from transcript input and pu
     tools: { stock },
     request: {
       ...base,
-      guard: {
-        fields: {},
-        check(_, context) {
-          assert.equal(context, staff);
-        },
-      },
       prepare: (_, context) => ({ context, message: 'stock' }),
     },
   });
@@ -348,18 +341,17 @@ test('one business clock for screen reads, with explicit evidence boundaries', a
         message: 'stock?',
         context: { credentials: 'secret' },
         calendar: { today: '2026-01-02' },
-        data: { record: 42 },
-        sharedData: { events: ['opened'] },
+        data: { record: 42, events: ['opened'] },
+
         facts: { active: true },
         instructions: 'General.',
-        readInstructions: 'Read rules.',
       }),
     },
   }).plan({});
   const common = { today: '2026-01-02', timeZone: 'Asia/Tokyo', events: ['opened'] };
   assert.deepEqual(plan.data, { ...common, record: 42, controls: [] });
   assert.deepEqual(plan.classification.context, { active: true });
-  assert.ok(plan.directReads.instructions.endsWith('Read rules.'));
+  assert.ok(plan.instructions.endsWith('General.'));
   assert.ok(!JSON.stringify(plan).includes('secret'));
 });
 
@@ -407,7 +399,7 @@ test('request defaults respect class settings and never infer sharing from trans
 
     transcript = { read: () => ({ latest: 'Q', history: [], screenEvents: events, events }) };
     instructions = 'Default';
-    readInstructions = 'Short';
+
     prepare() {
       return {
         context: {},
@@ -549,3 +541,119 @@ test('legacy reply selections never silently widen the fallback tool set', () =>
     }
   }
 });
+
+test('retired screen settings cannot silently change access or disclosure', async () => {
+  const prepare = () => ({ message: 'stock?', context: {} });
+  for (const key of ['guard', 'onToolError', 'presentation', 'readInstructions', 'sharedData']) {
+    const request = Object.assign(Object.create({ [key]: undefined }), base, { prepare });
+    assert.throws(() => createAgent({ model: provider, tools: {}, request }), new RegExp(key));
+    const agent = createAgent({
+      model: provider,
+      tools: {},
+      request: {
+        ...base,
+        prepare: () => ({ ...prepare(), [key]: {}, selection: { kind: 'stock', load: assert.fail } }),
+      },
+    });
+    await assert.rejects(agent.plan({}), new RegExp(key));
+  }
+});
+
+test('screen drafts use only the validated output of a shared operation', async () => {
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Check stock',
+    inputSchema: z.object({ sku: z.string().trim() }),
+    outputSchema: z.object({ count: z.number() }),
+    execute: ({ sku }) => ({ count: sku.length, internal: 'private' }),
+  });
+  const agent = createAgent({
+    model: provider,
+    tools: { stock },
+    request: { ...base, prepare: () => ({ message: 'stock?', context: {} }) },
+  });
+  const evidence = await (await agent.plan({})).read('stock', { sku: ' abc ' });
+  const reply = await evidence.resolve(async (_, facts) => {
+    assert.deepEqual(facts, { count: 3 });
+    return 'Three';
+  });
+  assert.deepEqual(reply, { message: 'Three' });
+});
+
+for (const oversized of [false, true])
+  test(
+    oversized
+      ? 'a screen never drafts from a partial page when validated evidence exceeds the limit'
+      : 'a screen carries public turn data and instructions into the draft and its review',
+    async () => {
+      const prompts = [];
+      let reads = 0;
+      const model = workersProvider(
+        {
+          async run(_, body) {
+            prompts.push(JSON.stringify(body));
+            if (body.questions) {
+              const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+              const answers = body.questions.difficulty
+                ? { difficulty: choice('routine'), read: choice('stock') }
+                : { review: choice('accept') };
+              return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
+            }
+            const name = body.tools.some(tool => tool.name === 'stock') ? 'stock' : 'answer_question';
+            return {
+              status: 'completed',
+              output: [
+                {
+                  type: 'function_call',
+                  name,
+                  arguments: JSON.stringify(name === 'stock' ? {} : { message: '1 carton' }),
+                },
+              ],
+              usage: { total_tokens: 5 },
+            };
+          },
+        },
+        'offline',
+      );
+      const stock = tool({
+        kind: ToolKind.Read,
+        description: 'Check stock',
+        paginate: true,
+        outputSchema: z.object({ items: z.array(z.string()) }),
+        execute() {
+          reads++;
+          return { items: Array(oversized ? 2000 : 1).fill('public-item'), secret: 'private-canary' };
+        },
+      });
+      const agent = createAgent({
+        model,
+        tools: { stock },
+        request: {
+          maxToolOutputBytes: 128,
+          instructions: 'Preserve carton units',
+          schema: z.object({}),
+          prepare: () => ({
+            message: 'Check stock',
+            context: { secret: 'private-context' },
+            data: { unit: 'carton-unit' },
+          }),
+        },
+      });
+      const response = await agent.run({});
+      assert.equal(reads, 1);
+      assert.doesNotMatch(prompts.join(''), /private-canary|private-context/);
+      if (oversized) {
+        assert.equal(response.errorCode, 'exhausted');
+        assert.doesNotMatch(response.text, /1 carton/);
+        assert.doesNotMatch(prompts.join(''), /public-item/);
+      } else {
+        assert.equal(response.text, '1 carton');
+        const drafts = prompts.filter(prompt => prompt.includes('public-item'));
+        assert.equal(drafts.length, 2);
+        for (const prompt of drafts) {
+          assert.match(prompt, /Preserve carton units/);
+          assert.match(prompt, /carton-unit/);
+        }
+      }
+    },
+  );

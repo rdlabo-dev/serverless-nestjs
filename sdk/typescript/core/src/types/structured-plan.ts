@@ -43,7 +43,6 @@ export interface StructuredPlan<Context, Reply> {
   // proposal may be reconsidered within this set, never across all tools.
   directReads?: {
     tools: readonly Tool<Context, Reply>[];
-    instructions?: string;
   };
   /** Progress callback for the interpret and answer stages. */
   onProgress?(stage: 'interpret' | 'answer'): Promise<void>;

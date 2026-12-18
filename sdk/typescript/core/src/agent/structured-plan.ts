@@ -78,9 +78,8 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
         input: [...alternative.input, data({ rejectedRead })],
       };
     const read = metadata.read ? byName.get(metadata.read) : undefined;
-    const instructions = read ? (reads?.instructions ?? plan.instructions) : plan.instructions;
     const correction = attempt ? (plan.retryInstructions ?? prompts.retryStep) : '';
-    const text = [instructions, correction].filter(Boolean).join(' ');
+    const text = [plan.instructions, correction].filter(Boolean).join(' ');
     return {
       tools: read ? [read] : plan.tools,
       required: read?.name ?? plan.required,
@@ -112,12 +111,16 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     answerFor(
       compose: StructuredStep['compose'],
       outputBytes: number,
+      onOverflow: () => void,
       outputInstructions?: string,
     ): AnswerStep['answer'] {
       return async (instructions, facts, options) => {
         // A draft requires all its facts. Let Evidence use its app-provided
         // fallback instead of asking the model to guess at omitted values.
-        if (jsonBytes(facts) > outputBytes) return;
+        if (jsonBytes(facts) > outputBytes) {
+          onOverflow();
+          return;
+        }
         await progress?.('answer');
         const history = options?.includeQuestion === false ? dialogue.slice(0, -1) : dialogue;
         return compose(

@@ -473,11 +473,6 @@ Automatic paging accepts closed or stripping object schemas with field-level
 checks. For whole-object refinements, open objects or custom cursors, use
 `pageToolResult` explicitly so transport fields cannot satisfy a business rule.
 
-Adding fields through `guardReads` requires a closed object with field-level
-validation. For whole-object rules, declare all fields explicitly, refine only
-the business fields, and authorize the target against context inside `execute`.
-A guard with empty fields sees only an empty object and the context.
-
 ### Action identity and notifications
 
 Keep approved action inputs plain JSON after schema transforms. Use arrays for
@@ -528,7 +523,7 @@ For a normal conversation with the protected `stock` tool below, pass `auth` to
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-import { draftReply, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
@@ -551,7 +546,7 @@ type CurrentAccess = () => Promise<{ shop: Shop } | null>;
 export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
   return createAgent({
     model: workersProvider(ai, gateway),
-    tools: { stock: draftReply(stock, { instructions: 'Explain the current stock.' }) },
+    tools: { stock },
     request: {
       schema: z.object({ message: z.string().trim().min(1) }),
       async prepare({ message }) {
@@ -559,32 +554,18 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, currentAc
         if (!access) return new Response('Forbidden', { status: 403 });
         return { message, context: access.shop };
       },
-      reply: (message, details) => ({ message, fields: [], action: null, ...details }),
-      guard: {
-        fields: { shop: z.string().nullable() },
-        check({ shop: requested }, current: Shop) {
-          if (requested !== null && requested !== current.name) return 'Select that shop first.';
-        },
-      },
     },
   });
 }
 ```
 
-The shared `stock` tool returns only public facts such as `{ stock: 12 }`.
-Register it directly with MCP or an agent. On a screen, `draftReply` passes those
-facts to a reviewed draft and formats the accepted text with `reply`. Set
-`includeQuestion: false` to omit the latest question from the draft input.
-The screen guard runs before the read. A guard refusal skips drafting.
-Use `fromEvidence` directly only in screen-specific or structured handlers.
-Evidence cannot be serialized as a tool result.
+The authenticated shop service owns the lookup. Only register it when the
+current shop is the intended target. If the request can name another shop,
+use the application's existing target check before returning stock.
 
-Return fresh context from `prepare`. Disabled reads are excluded before routing.
-Portable actions and proposals cannot run on this read-only path.
-
-Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. To check only a subset of reads, apply `guardReads` to those tools before registration. It supports a text refusal. Keep `request.guard` for a structured refusal across all reads.
-
-Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
+The screen uses the validated `{ stock: 12 }` as evidence for a reviewed
+answer. The same tool returns the record directly over MCP. Return fresh
+context from `prepare` on every turn. See [custom requests](screen.md#custom-requests).
 
 ### Reviewing related reads
 

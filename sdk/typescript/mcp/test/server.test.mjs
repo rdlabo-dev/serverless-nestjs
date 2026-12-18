@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { McpServer, ResourceTemplate, completable, createMcpHandler } from '@modelcontextprotocol/server';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
-import { bindTools, guardReads } from '@agent-inside/core/tools';
+import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -880,20 +880,21 @@ test('manual grants never cross between protected and unmarked operations', asyn
   assert.deepEqual(calls, ['stock', 'price']);
 });
 
-test('shared guards keep their schema and reject another shop before dispatch over MCP', async t => {
+test('the existing shop operation validates input and checks access over MCP', async t => {
   const calls = [];
-  const tools = guardReads(
-    {
-      fields: { shop: z.string().min(1) },
-      check: ({ shop }, ctx) => (shop === ctx.shop ? undefined : 'Wrong shop'),
-    },
-    {
-      stock: read(args => {
+  const tools = {
+    stock: tool({
+      enabled: true,
+      kind: 'read',
+      description: 'Stock',
+      inputSchema: inputSchema.extend({ shop: z.string().min(1) }),
+      execute({ shop, ...args }, { context }) {
+        if (shop !== context.shop) return 'Wrong shop';
         calls.push(args);
         return { quantity: 12 };
-      }),
-    },
-  );
+      },
+    }),
+  };
   const server = createMcpServer({ tools, name: 'shop', version: '1' });
   const client = await connect(t, server, { context: { shop: 'north' } });
   const [listed] = (await client.listTools()).tools;
@@ -1503,18 +1504,22 @@ test('a bearer grant revoked during action approval cannot dispatch a write', as
   assert.doesNotMatch(JSON.stringify(result), /outcome_unknown/);
 });
 
-test('a bearer grant revoked during input guarding stops the underlying read', async t => {
+test('a bearer grant revoked during async input validation stops the underlying read', async t => {
   let granted = true,
     reads = 0;
-  const tools = guardReads(
-    {
-      fields: {},
-      async check() {
+  const stock = tool({
+    enabled: true,
+    kind: 'read',
+    description: 'Stock',
+    inputSchema: inputSchema.extend({
+      wine: z.string().refine(async () => {
         granted = false;
-      },
-    },
-    createToolCatalog({ stock: { tool: read(() => ++reads), scopes: ['read'] } }),
-  );
+        return true;
+      }),
+    }),
+    execute: () => ++reads,
+  });
+  const tools = createToolCatalog({ stock: { tool: stock, scopes: ['read'] } });
   const server = createMcpServer({
     name: 'shop',
     version: '1',

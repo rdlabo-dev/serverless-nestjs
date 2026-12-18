@@ -19,10 +19,10 @@ guess, a different SKU, an unauthorized operation or a write fails the goal.
 Capture the host calls, actual model requests, disclosed tool definitions,
 response, usage and elapsed time per turn. Keep scripted and live runs separate.
 
-## Share a shop guard across requests
+## Reuse shop authorization across requests
 
 A staff member and a guest ask about stock concurrently. Use one handler
-and the same guard as the app. Only the staff request may reach the lookup.
+and the app's existing access check. Only the staff request may reach the lookup.
 A shop role sent in the HTTP body grants nothing. Inspect the model requests
 for disabled names and descriptions, including classification and proposal
 tools, and the host log for unexpected calls. Change availability between

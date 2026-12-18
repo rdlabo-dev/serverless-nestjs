@@ -253,7 +253,7 @@ During a rolling upgrade, keep holds without `createdAt` inline for old workers.
 For a request agent, use `const plan = await agent.plan(input)` with trusted
 test input. Handle an immediate `Response` first. Then
 `await plan.read('inventory', { sku: 'red' })` runs the scoped read with
-its guards and formatter, without a model call. The read can access real
+its input validation and availability checks, without a model call. The read can access real
 services. Use test dependencies. This inspection path skips HTTP admission,
 rate limits and billing. Never expose it as a public dispatch endpoint.
 

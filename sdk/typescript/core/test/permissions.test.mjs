@@ -255,7 +255,6 @@ test('screen factories reject misplaced policies before preparing any reads', as
         schema: config.schema,
         reply: message => ({ message }),
         prepare: () => Object.assign(Object.create(access), input, { context: {} }),
-        presentation: () => assert.fail('unexpected tool registration'),
       },
     });
     await assert.rejects(screen.plan(input), /Unsupported access/);
@@ -456,31 +455,23 @@ test('a Workers read cannot use the membership that offered it after revocation'
   assert.equal(result.errorCode, 'forbidden');
 });
 
-test('a grant revoked while checking a shared input guard stops the underlying read', async () => {
-  const { guardReads } = await import('@agent-inside/core/tools');
+test('a grant revoked during async input validation stops the underlying read', async () => {
   let granted = true,
     reads = 0;
   const auth = createAuth({ authorize: async () => (granted ? policy : null) });
-  const guarded = guardReads(
-    {
-      fields: {},
-      async check() {
+  const stock = tool({
+    enabled: true,
+    kind: 'read',
+    description: 'Stock',
+    inputSchema: z.object({
+      sku: z.string().refine(async () => {
         granted = false;
-      },
-    },
-    createToolCatalog({
-      stock: {
-        tool: tool({
-          enabled: true,
-          kind: 'read',
-          description: 'Stock',
-          inputSchema: z.object({ sku: z.string() }),
-          execute: ({ sku }) => ({ sku, count: ++reads }),
-        }),
-      },
+        return true;
+      }),
     }),
-  );
-  const result = await createAgent({ provider, auth, tools: guarded }).run('red', { principal });
+    execute: () => ++reads,
+  });
+  const result = await createAgent({ provider, auth, tools: { stock } }).run('red', { principal });
   assert.equal(granted, false);
   assert.equal(reads, 0);
   assert.equal(result.errorCode, 'forbidden');

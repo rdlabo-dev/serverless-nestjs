@@ -331,7 +331,7 @@ a model, and `/testing` to check application stores.
 
 | Task | Import from |
 | --- | --- |
-| Bind a tool map, derive a preview or guard reads | `/tools` |
+| Bind a tool map or derive a preview | `/tools` |
 | Return typed application data | [`/structured`](structured.md) |
 | Store transcripts or validate checkpoints | [`/context`, `/context/schema`](context.md) |
 | Check a verified permission snapshot with `scopeGrant` | `@agent-inside/core` |

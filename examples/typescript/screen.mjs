@@ -1,5 +1,5 @@
 import { createAgent } from '@agent-inside/core';
-import { draftReply } from '@agent-inside/core';
+
 import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
 import { tools } from './support/staff-tools.mjs';
@@ -8,7 +8,7 @@ import { tools } from './support/staff-tools.mjs';
 export function inventoryScreen(provider, authorize) {
   return createAgent({
     model: provider,
-    tools: { stock: draftReply(tools.stock, { instructions: 'Report the exact stock count and SKU.' }) },
+    tools: { stock: tools.stock },
     request: {
       schema: z.strictObject({ message: z.string().trim().min(1) }),
       async prepare({ message }) {

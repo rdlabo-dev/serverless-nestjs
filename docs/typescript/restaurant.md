@@ -11,7 +11,7 @@ The [chat and MCP example](../../examples/typescript/shared.mjs) uses one [inven
 for both entry points. Both clients return the count for the same SKU.
 
 For a custom screen, [inventoryScreen](../../examples/typescript/screen.mjs) uses the same lookup.
-`draftReply` supplies drafting instructions without changing the data returned to MCP.
+The screen drafts its answer from the same validated fields that MCP returns.
 Use a structured provider such as [Workers AI](providers/cloudflare.md).
 The offline chat fixture uses AI SDK models and cannot run this screen handler.
 

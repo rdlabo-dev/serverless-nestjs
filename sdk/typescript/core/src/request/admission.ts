@@ -1,4 +1,4 @@
-import { checkHostAccess, snapshotOptions } from '../agent/admission.js';
+import { checkHostAccess, snapshotOptions, retiredSettings } from '../agent/admission.js';
 import type { PreparedTurn } from './transcript.js';
 import { agentError } from '../transport/errors.js';
 import { checkPlanLimits } from '../usage/invocation.js';
@@ -7,7 +7,7 @@ import { resolveSelection } from './selection.js';
 
 /** Validate the host's turn before any record loader or tool policy runs. */
 export async function admitTurn({ request, dialogue }: PreparedTurn, budget: PreparedTurn['request']['budget']) {
-  if ('lookup' in request) throw new TypeError('Unsupported request setting: lookup');
+  for (const key of retiredSettings) if (key in request) throw new TypeError('Unsupported request setting: ' + key);
   checkHostAccess(request);
   checkPlanLimits(request);
   const { context, facts, calendar, selection, ...settings } = snapshotOptions(request, [
@@ -16,7 +16,6 @@ export async function admitTurn({ request, dialogue }: PreparedTurn, budget: Pre
     'context',
     'calendar',
     'facts',
-
     'history',
     'isolated',
     'selected',
@@ -24,19 +23,16 @@ export async function admitTurn({ request, dialogue }: PreparedTurn, budget: Pre
     'budget',
     'constraints',
     'instructions',
-
     'data',
-    'sharedData',
     'maxLength',
     'maxFields',
     'maxValueLength',
     'descriptions',
-    'readInstructions',
   ]);
   const message = dialogue?.message ?? settings.message;
   if (typeof message !== 'string' || !message.trim()) return agentError('invalid_request');
   const turn = { ...settings, message, history: dialogue?.history ?? settings.history };
-  if (dialogue?.screenEvents?.length) turn.sharedData = { screenEvents: dialogue.screenEvents, ...turn.sharedData };
+  if (dialogue?.screenEvents?.length) turn.data = { screenEvents: dialogue.screenEvents, ...turn.data };
   checkBudget(turn.budget);
   if (budget !== undefined && turn.budget !== undefined) throw new TypeError('Supply one budget per turn');
   if (context !== null && (!context || typeof context !== 'object'))
@@ -51,7 +47,6 @@ export async function admitTurn({ request, dialogue }: PreparedTurn, budget: Pre
     turn,
     context,
     facts,
-
     calendar,
     selectedRecord: record?.kind,
     selectionInstructions: selection?.instructions,

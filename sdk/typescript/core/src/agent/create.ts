@@ -64,8 +64,7 @@ type PublicSettings =
     >
   | keyof import('./admission.js').WithoutRequest
   | 'prepare'
-  | 'reply'
-  | 'presentation';
+  | 'reply';
 export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
   tools?: unknown;
   budget?: unknown;
@@ -282,12 +281,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
-  if (
-    options.prepare !== undefined ||
-    options.reply !== undefined ||
-    options.presentation !== undefined ||
-    options.stepSchema !== undefined
-  )
+  if (options.prepare !== undefined || options.reply !== undefined || options.stepSchema !== undefined)
     throw new TypeError('Supply schema, prepare and reply together');
   const snapshot = snapshotOptions(options, registrationKeys);
   const { auth, onEvent, limits, execution, timeZone, ...config } = snapshot;

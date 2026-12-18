@@ -61,9 +61,8 @@ export { immediateReply, type ImmediateReply } from './request/immediate.js';
 
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
+export type { Step as ScreenReply } from './tools/controls.js';
 export { messageHistory } from './context/messages.js';
-export { formatToolError } from './tools/catalog.js';
-export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';

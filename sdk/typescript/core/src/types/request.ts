@@ -8,7 +8,7 @@ export type RequestContext<C extends object, R extends object, Facts extends obj
   /** A public record kind, never an ID. Loading its evidence isolates broader memory by default. */
   selection?: { kind: string; instructions?: string; load?: (context: C) => Promise<object | undefined> };
   calendar?: import('../tools/calendar.js').CalendarOptions;
-  /** Null disables scoped access and defaults to isolated memory. Only explicitly supplied presentation tools remain. */
+  /** Null disables scoped access and defaults to isolated memory. No application reads are offered. */
   context: C | null;
 
   /** Model-visible routing hints for this request; never private data. */

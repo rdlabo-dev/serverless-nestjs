@@ -52,11 +52,11 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
   readonly [name: string]: CatalogTool<C>;
 }
 
-type ReadInput<D> = D extends PortableRead<never, unknown, infer S, unknown> ? StandardSchemaV1.InferInput<S> : never;
-type ReadValue<D> = D extends PortableRead<never, unknown, ToolInput, infer V> ? NonNullable<V> : never;
+type ReadInput<D> = D extends PortableRead<never, unknown, infer S> ? StandardSchemaV1.InferInput<S> : never;
+type ReadValue<D> = D extends PortableRead<never, infer V> ? NonNullable<V> : never;
 
 export interface ScopedCatalog<C extends object> {
-  read<D extends PortableRead<C, unknown, ToolInput, unknown>>(
+  read<D extends PortableRead<C, unknown>>(
     definition: D,
     input: ReadInput<D>,
     services: C,
@@ -275,7 +275,7 @@ export function ownedCatalog<C extends object>(
     rules.push(rule);
   }
   return {
-    async read<D extends PortableRead<C, unknown, ToolInput, unknown>>(
+    async read<D extends PortableRead<C, unknown>>(
       definition: D,
       input: ReadInput<D>,
       services: C,

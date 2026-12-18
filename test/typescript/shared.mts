@@ -1,16 +1,8 @@
-import {
-  createAgent,
-  tool,
-  formatToolError,
-  formatReply,
-  type ChatRead,
-  type Provider,
-  type ToolContext,
-} from '@agent-inside/core';
+import { createAgent, tool, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
 import { replyTools } from '@agent-inside/core/structured';
 import { createToolCatalog, ToolKind } from '@agent-inside/core';
-import { guardReads } from '@agent-inside/core/tools';
+
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -23,6 +15,7 @@ export const tools = createToolCatalog({
       enabled: true,
       kind: ToolKind.Read,
       description: 'Look up stock',
+      outputSchema: z.object({ sku: z.string(), count: z.number() }),
       inputSchema: z.object({ sku: z.string() }),
       execute: ({ sku }, { context }: ToolContext<{ count: number }>) => ({ sku, count: context.count }),
     }),
@@ -42,43 +35,17 @@ export const mcp = createMcpServer(options);
 declare const provider: Provider;
 export const agent = createAgent({ model: provider, tools, auth });
 
-type Context = { count: number };
-type Reply = { message: string };
-export const stock = formatReply(tools.inventory, value => ({ message: String(value.count) }));
-export const chatTools = { inventory: stock, local: stock } as const satisfies Record<string, ChatRead<Context, Reply>>;
-export const chat = {
-  tools: chatTools,
-  onToolError: formatToolError<Context, Reply>({ inventory: () => ({ message: 'Unavailable' }) }),
-};
 // @ts-expect-error Only explicitly shared entries exist.
 void tools.local;
-// @ts-expect-error A business record needs a chat formatter.
-tools.inventory satisfies ChatRead<Context, Reply>;
-createMcpServer({ name: 'inventory', version: '1', tools: { inventory: stock.source } }).handle(
-  new Request('https://example.com'),
-  { context: { count: 1 } },
-);
-
-// A consumer can publish a typed wrapper without naming private Core modules.
-export const checked = guardReads(
-  {
-    fields: { shop: z.string() },
-    check() {
-      return undefined;
-    },
-  },
-  tools,
-);
 export const replies = replyTools();
-export const guarded = guardReads(
-  {
-    fields: { shop: z.string() },
-    check({ shop }) {
-      return shop || undefined;
-    },
-  },
+export const screen = createAgent({
+  model: provider,
   tools,
-);
+  request: {
+    schema: z.object({ message: z.string() }),
+    prepare: ({ message }) => ({ message, context: { count: 12 } }),
+  },
+});
 const definition = { description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
 export const read = tool({ ...definition, kind: ToolKind.Read, execute: ({ sku }) => sku });
 export const write = tool({
@@ -88,8 +55,9 @@ export const write = tool({
   execute: () => true,
 });
 export const proposal = tool({ ...definition, kind: ToolKind.Proposal });
+const original = tools.inventory;
 // @ts-expect-error Catalog entries are fixed at registration.
-tools.inventory = stock.source;
+tools.inventory = original;
 
 import { asTool, type ReadAgent, type ActionAgent } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';

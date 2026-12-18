@@ -109,9 +109,8 @@ The client is a development dependency used for examples and tests.
 ## Share a read with a screen
 
 Return only fields the external client may see, for example `{ stock: 12 }`.
-Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tools.md) in
-the screen configuration to draft a reply from those fields. Returning
-`fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
+Use the same read with an `outputSchema` on a screen. The screen drafts
+an answer from the validated fields. MCP returns those fields directly.
 
 ## Display the server and its tools
 

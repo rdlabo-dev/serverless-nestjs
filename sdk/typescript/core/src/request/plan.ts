@@ -15,25 +15,17 @@ type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
   confirmation?: unknown;
 };
 
-export type RequestPlanOptions<Read extends ScreenDefinition, Extra extends ScreenDefinition = Read> = NonNullable<
-  Parameters<typeof screenTools>[1]
-> & {
+export type RequestPlanOptions<Read extends ScreenDefinition> = NonNullable<Parameters<typeof screenTools>[1]> & {
   /** Interactive elements the model may propose; never executed by the model. */
   controls?: Parameters<typeof screenTools>[0];
   /** Model-visible facts for the default screen selection. */
   data?: object;
-  /** Explicit public evidence shared across screen operations. */
-  sharedData?: object;
   /** Domain-specific step instructions appended to the built-in screen guidance. */
   instructions?: string;
-  /** Guidance for direct reads. */
-  readInstructions?: string;
   /** Authorized side-effect-free reads offered to the model. */
   reads?: readonly Read[];
   /** Tool that closes the exchange on a thank-you (returns its fixed reply). */
-  closing?: Extra;
-  /** Additional tools offered alongside reads and replies. */
-  tools?: readonly Extra[];
+  closing?: Read;
 };
 
 function guidance(controls: boolean, domain?: string): string {
@@ -60,12 +52,10 @@ export function acknowledgementTool<R extends object>(reply: R) {
 }
 
 /** Build the read/proposal/reply tool set and instructions for a screen turn without wiring a request handler. */
-export function requestPlan<Read extends ScreenDefinition = never, Extra extends ScreenDefinition = never>(
-  options: RequestPlanOptions<Read, Extra>,
-) {
+export function requestPlan<Read extends ScreenDefinition = never>(options: RequestPlanOptions<Read>) {
   const screen = screenTools(options.controls ?? [], options);
   const reads = options.reads ?? [];
-  const tools = [...screen.tools, ...reads, ...(options.closing ? [options.closing] : []), ...(options.tools ?? [])];
+  const tools = [...screen.tools, ...reads, ...(options.closing ? [options.closing] : [])];
   if (new Set(tools.map(tool => tool.name)).size !== tools.length || tools.some(tool => !tool.name.trim()))
     throw new TypeError('Expected unique tool names');
   const replies = new Set<string>(Object.values(ReplyTool));
@@ -75,9 +65,9 @@ export function requestPlan<Read extends ScreenDefinition = never, Extra extends
   return {
     tools,
     instructions: guidance(controls, options.instructions),
-    data: { ...options.sharedData, ...options.data, controls: screen.controls },
+    data: { ...options.data, controls: screen.controls },
     maxAnswerLength: screen.maxAnswerLength,
-    directReads: { tools: reads, instructions: guidance(controls, options.readInstructions ?? options.instructions) },
+    directReads: { tools: reads },
   };
 }
 

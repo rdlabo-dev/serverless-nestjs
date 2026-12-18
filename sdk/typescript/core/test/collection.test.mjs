@@ -1,4 +1,4 @@
-import { extendInput } from '../dist/tools/guard.js';
+import { pagedInput } from '../dist/tools/result-page.js';
 import { hasUndeclaredFields, toolSchema } from '../dist/tools/schema.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { tool, createToolCatalog } from '@agent-inside/core';
-import { guardReads, approvedAction, bindTools } from '@agent-inside/core/tools';
+import { approvedAction, bindTools } from '@agent-inside/core/tools';
 
 test('every matching property schema checks nested targets', () => {
   const schema = {
@@ -156,9 +156,10 @@ test('a preprocessor may synthesize a missing required field in a regular union'
 });
 
 test('adapter fields preserve closed model inputs and the original MCP view', async () => {
-  const schema = z.object({ change: z.object({ guests: z.int() }) }).transform(input => input);
-  const guarded = extendInput(schema, { scope: z.object({ shop: z.string() }) }, 'guard');
-  const extended = extendInput(guarded, { cursor: z.string().optional() }, 'paging');
+  const schema = z
+    .object({ change: z.object({ guests: z.int() }), scope: z.object({ shop: z.string() }) })
+    .transform(input => input);
+  const extended = pagedInput(schema);
   const quote = defineTerminalTool('quote', 'Quote', extended, input => input);
   const args = { change: { guests: 3 }, scope: { shop: 'A' } };
   assert.equal(await quote.validate({ name: 'quote', args }), true);
@@ -578,17 +579,6 @@ test('paged reads authorize each request and trusted composition keeps the origi
   }
 });
 
-test('guard fields cannot satisfy a business predicate or enter a catchall', async () => {
-  const guard = { fields: { venue: z.string() }, check() {} };
-  const stock = inputSchema => tool({ kind: 'read', inputSchema, description: 'Search', execute: args => args });
-  const schema = z.strictObject({ query: z.string().optional() }).refine(v => Object.values(v).some(Boolean));
-  for (const shape of [schema, z.looseObject({}), z.object({}).catchall(z.string())]) {
-    assert.throws(() => guardReads(guard, { search: stock(shape) }), /explicit guard fields/);
-  }
-  const [read] = bindTools(guardReads({ ...guard, fields: {} }, { search: stock(schema) }));
-  assert.equal(await read.execute({}, { context: {} }), undefined);
-});
-
 test('permissioned portable reads page after validation and recheck access', async () => {
   const received = [];
   let transforms = 0;
@@ -612,8 +602,8 @@ test('permissioned portable reads page after validation and recheck access', asy
       }),
     },
   });
-  const [read] = bindTools(guardReads({ fields: { shop: z.string() }, check() {} }, { stock }));
-  const input = { sku: ' red ', shop: 'a' };
+  const [read] = bindTools({ stock });
+  const input = { sku: ' red ' };
   const access = { context: { allowed: true } };
   const first = await read.execute(input, access);
   assert.ok(first.nextCursor);
@@ -647,17 +637,16 @@ test('paging preserves rejection of incompatible policies on both registration p
   }
 });
 
-test('paging and guards preserve literal-only calendar schemas', async () => {
+test('paging preserves literal-only calendar schemas', async () => {
   const read = {
     kind: 'read',
     description: 'Schedule',
     execute: input => input,
     inputSchema: z.strictObject({ date: z.iso.date() }).meta({ relative: false }),
   };
-  const guarded = guardReads({ fields: { shop: z.string() }, check() {} }, { schedule: tool(read) });
-  for (const tools of [guarded, { schedule: tool({ ...read, paginate: true }) }]) {
+  for (const tools of [{ schedule: tool(read) }, { schedule: tool({ ...read, paginate: true }) }]) {
     const [bound] = bindTools(tools);
-    const input = tools === guarded ? { shop: 'a' } : {};
+    const input = {};
     assert.equal(await bound.execute({ ...input, date: 'today' }, { context: {} }), undefined);
     assert.deepEqual(await bound.execute({ ...input, date: '2026-12-14' }, { context: {} }), {
       date: '2026-12-14',
@@ -797,11 +786,11 @@ test('disabling automatic paging leaves native cursors intact', async () => {
   }
 });
 
-test('strict Valibot reads isolate guard and paging fields and use the request calendar', async () => {
+test('strict Valibot reads isolate paging fields', async () => {
   const v = await import('valibot');
   const { toStandardJsonSchema } = await import('@valibot/to-json-schema');
   const received = [];
-  const dates = [];
+
   const { stock } = createToolCatalog({
     stock: {
       tool: tool({
@@ -824,25 +813,14 @@ test('strict Valibot reads isolate guard and paging fields and use the request c
       }),
     },
   });
-  const [read] = bindTools(
-    guardReads(
-      {
-        fields: { day: z.iso.date() },
-        check({ day }) {
-          dates.push(day);
-        },
-      },
-      { stock },
-    ),
-  );
-  const args = { day: 'today', sku: ' red ' };
-  const access = { context: {}, calendar: { today: '2026-12-15' } };
+  const [read] = bindTools({ stock });
+  const args = { sku: ' red ' };
+  const access = { context: {} };
   const first = await read.execute(args, access);
   assert.ok(first.nextCursor);
   assert.equal((await read.execute({ ...args, cursor: first.nextCursor }, access)).nextCursor, null);
   assert.equal(await read.execute({ ...args, extra: 1 }, access), undefined);
   assert.deepEqual(received, [{ sku: 'red' }, { sku: 'red' }]);
-  assert.deepEqual(dates, ['2026-12-15', '2026-12-15']);
 });
 
 test('calendar dates resolve before an object-level transform', async () => {
@@ -918,28 +896,6 @@ test('output schemas require a supported execution path', async () => {
   assert.throws(() => tool({ ...options, kind: 'proposal' }), /outputSchema/);
 });
 
-test('a missing guard field cannot become a credential through coercion', async () => {
-  const search = tool({
-    kind: 'read',
-    description: 'Search',
-    inputSchema: z.object({ nested: z.object({ id: z.string() }) }),
-    execute: () => assert.fail('Missing scope'),
-  });
-  for (const scope of [z.coerce.string(), z.unknown()]) {
-    const [operation] = bindTools(
-      guardReads(
-        {
-          fields: { scope },
-          check: () => assert.fail('Invalid input reached authorization'),
-        },
-        { search },
-      ),
-    );
-    assert.equal(operation.parameters.additionalProperties, undefined);
-    assert.equal(await operation.execute({ nested: { id: '1' } }, {}), undefined);
-  }
-});
-
 test('a rounded negative delta does not discard the completed action projection', async () => {
   const [operation] = bindTools({
     adjust: tool({
@@ -952,23 +908,6 @@ test('a rounded negative delta does not discard the completed action projection'
     }),
   });
   assert.deepEqual(await operation.execute({}, {}), { status: 'completed', id: 'stock', delta: 0 });
-});
-
-test('recursive guard fields keep their own schema root alongside a page cursor', () => {
-  const scope = z.object({
-    get children() {
-      return z.array(scope);
-    },
-  });
-  const search = tool({
-    kind: 'read',
-    paginate: true,
-    description: 'Search',
-    inputSchema: z.object({}),
-    execute: () => [],
-  });
-  const [operation] = bindTools(guardReads({ fields: { scope }, check() {} }, { search }));
-  assert.equal(operation.parameters.properties.scope.properties.children.items.$ref, '#/properties/scope');
 });
 
 test('action projections cannot flatten private nested objects or evaluate getters', async () => {
@@ -1030,8 +969,7 @@ test('structured plans reject owned maps and extracted entries before discovery'
     assert.throws(() => createStructuredAgent({ models, provider, tools }), /owner/);
 });
 
-test('screen renderers and input guards cannot remove a catalog owner requirement', async () => {
-  const { formatReply, draftReply } = await import('@agent-inside/core');
+test('screen reads cannot remove a catalog owner requirement', async () => {
   const { prepareReads } = await import('../dist/request/reads.js');
   const options = { authorize: assert.fail };
   const secret = tool({
@@ -1043,11 +981,7 @@ test('screen renderers and input guards cannot remove a catalog owner requiremen
   });
   const catalog = createToolCatalog({ secret: { tool: secret } }, options);
   const read = catalog.tools.secret;
-  const guard = { fields: {}, check: assert.fail };
-  for (const entry of [read, formatReply(read, assert.fail), draftReply(read, { instructions: 'Explain' })])
-    assert.throws(() => prepareReads({ tools: { secret: entry }, reply: assert.fail }), /owner/);
-  for (const tools of [createToolCatalog({}, options).tools, catalog.tools, { secret: read }])
-    assert.throws(() => guardReads(guard, tools), /owner/);
+  assert.throws(() => prepareReads({ tools: { secret: read }, reply: assert.fail }), /owner/);
 });
 
 test('an owner-bound catalog rejects a second receipt consumer at registration', () => {
