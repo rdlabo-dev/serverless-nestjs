@@ -6,7 +6,9 @@ import { mount } from './python/mount.js';
 export async function pythonRuntime() {
   const py = await loadPyodide();
   await init({ module_or_path: await readFile('python/turn_bg.wasm') });
-  await mount(py, core, path => readFile(path.replace('agent_inside/', '../sdk/python/agent_inside/').replace('examples/', ''), 'utf8'));
+  await mount(py, core, path =>
+    readFile(path.replace('agent_inside/', '../sdk/python/agent_inside/').replace('examples/', ''), 'utf8'),
+  );
   return py.globals.get('Session');
 }
 
@@ -22,6 +24,8 @@ export async function localPythonSession(id, provider) {
     async ask(question) {
       return JSON.parse(await session.ask(question, 'null', ''));
     },
-    close() { session.destroy(); },
+    close() {
+      session.destroy();
+    },
   };
 }

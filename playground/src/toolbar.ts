@@ -1,3 +1,4 @@
+import { form, FormField, pattern, required } from '@angular/forms/signals';
 import { output, viewChild, ElementRef, Component, DestroyRef, inject, input, model, signal } from '@angular/core';
 import { MatSelectModule } from '@angular/material/select';
 import { connect } from '../run.js';
@@ -10,10 +11,14 @@ export type Demo = keyof typeof demos;
 
 @Component({
   selector: 'app-toolbar',
-  imports: [MatSelectModule, Icon],
+  imports: [FormField, MatSelectModule, Icon],
   templateUrl: './toolbar.html',
 })
 export class Toolbar {
+  readonly secret = form(signal(''), field => {
+    required(field);
+    pattern(field, /\S/);
+  });
   readonly active = input.required<string>();
   readonly changeProvider = output<Connection>();
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
@@ -29,12 +34,12 @@ export class Toolbar {
     this.dialog().nativeElement.showModal();
   }
 
-  async useKey(input: HTMLInputElement) {
+  async useKey() {
     const name = this.selection();
     this.connecting.set(true);
     try {
-      const pending = connect(name, input.value);
-      input.value = '';
+      const pending = connect(name, this.secret().value());
+      this.secret().reset('');
       const provider = await pending;
       this.changeProvider.emit({ name, provider });
       this.dialog().nativeElement.close();

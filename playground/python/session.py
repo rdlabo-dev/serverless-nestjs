@@ -1,7 +1,8 @@
-import json
-from time import perf_counter
 import importlib
+import json
 from dataclasses import asdict
+from time import perf_counter
+
 from agent_inside import Agent, Metered
 
 
@@ -13,11 +14,19 @@ class Session:
         agent = Agent(self, tools=module.tools, actions=getattr(module, "actions", []))
         self.thread = agent.start_thread()
         # Static preview of the modern protocol's read definitions. No MCP requests.
-        self.definitions = json.dumps([
-            dict(name=name, description=spec["description"], inputSchema=spec["parameters"],
-                 outputSchema=spec.get("outputSchema"), annotations={"readOnlyHint": True})
-            for name, spec in agent._tools.items() if spec["kind"] == "read"
-        ])
+        self.definitions = json.dumps(
+            [
+                dict(
+                    name=name,
+                    description=spec["description"],
+                    inputSchema=spec["parameters"],
+                    outputSchema=spec.get("outputSchema"),
+                    annotations={"readOnlyHint": True},
+                )
+                for name, spec in agent._tools.items()
+                if spec["kind"] == "read"
+            ]
+        )
 
     async def request(self, **data):
         reply = json.loads(await self.infer(json.dumps(data)))
@@ -32,7 +41,9 @@ class Session:
         if results:
             self.trace["result"] = results[0]
         if self.infer is not None:
-            return await self.request(question=question, history=history, tools=self.trace["model"], system=system, tier=tier)
+            return await self.request(
+                question=question, history=history, tools=self.trace["model"], system=system, tier=tier
+            )
         if self.source == "walkthrough" and question == "Use six":
             text = "Six bottles would remain."
         elif self.source == "walkthrough" and question == "Cases":
@@ -43,9 +54,9 @@ class Session:
         elif self.source == "tables":
             text = " or ".join(results[0]) if results[0] else "No tables available tonight."
         elif self.name == "shortage":
-            text = f'{results[0]["sku"]}: {results[0]["missing"]} more needed.'
+            text = f"{results[0]['sku']}: {results[0]['missing']} more needed."
         else:
-            text = f'{results[0]["count"]} {self.args["sku"]} bottles in stock.'
+            text = f"{results[0]['count']} {self.args['sku']} bottles in stock."
         return Metered({"text": text}, 7)
 
     async def review(self, question, proposal, *, rubric, tools, history):
@@ -64,8 +75,10 @@ class Session:
         self.args, self.name = json.loads(args), name
         guide = self.source == "walkthrough"
         self.correct = guide and question in ("Check red", "How many red bottles are in stock?")
-        if guide and question == "Use six" and not any(
-            answer == "12 red bottles in stock." for _, answer in self.thread.snapshot()["prior"]
+        if (
+            guide
+            and question == "Use six"
+            and not any(answer == "12 red bottles in stock." for _, answer in self.thread.snapshot()["prior"])
         ):
             return "null"
         self.trace = dict(model=[], reviews=[], events=[])
@@ -81,9 +94,13 @@ class Session:
                 event["durationMs"] = (perf_counter() - started.pop(key)) * 1000
             self.trace["events"].append(event)
 
-        reply = await self.thread.run(question, routing=routing, max_steps=5,
-                                      max_tokens=0 if guide and question == "Budget" else 12000,
-                                      on_event=observe)
+        reply = await self.thread.run(
+            question,
+            routing=routing,
+            max_steps=5,
+            max_tokens=0 if guide and question == "Budget" else 12000,
+            on_event=observe,
+        )
         for event in self.trace["events"]:
             if event["type"] == "run.completed":
                 event["totalTokens"] = reply.usage.total_tokens

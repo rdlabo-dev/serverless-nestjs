@@ -12,10 +12,14 @@ export function pythonSession(id, provider) {
     async ask(question) {
       const args = provider ? null : demo.parse(question);
       if (!provider && !args) return null;
-      const name = id === 'walkthrough' && question === 'Reserve' ? 'reserve'
-        : id === 'shared' && /^shortage /i.test(question) ? 'shortage' : Object.keys(demo.tools)[0];
-      worker ??= new Worker('./python/worker.js', { type:'module' });
-      return new Promise((resolve,reject) => {
+      const name =
+        id === 'walkthrough' && question === 'Reserve'
+          ? 'reserve'
+          : id === 'shared' && /^shortage /i.test(question)
+            ? 'shortage'
+            : Object.keys(demo.tools)[0];
+      worker ??= new globalThis.Worker('./python/worker.js', { type: 'module' });
+      return new Promise((resolve, reject) => {
         const finish = () => {
           worker.onmessage = worker.onerror = null;
         };
@@ -29,9 +33,9 @@ export function pythonSession(id, provider) {
           if (data.input) {
             try {
               const value = await infer(provider, data.input);
-              worker.postMessage({ type:'response', value });
+              worker.postMessage({ type: 'response', value });
             } catch {
-              worker.postMessage({ type:'response', error:true });
+              worker.postMessage({ type: 'response', error: true });
             }
           } else {
             finish();
@@ -39,7 +43,7 @@ export function pythonSession(id, provider) {
             else resolve(data.result);
           }
         };
-        worker.postMessage({thread,source,question,args:JSON.stringify(args),name,live:!!provider});
+        worker.postMessage({ thread, source, question, args: JSON.stringify(args), name, live: !!provider });
       });
     },
   };

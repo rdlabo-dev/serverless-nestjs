@@ -1,7 +1,10 @@
 import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
-const inventory = new Map([['red', 12], ['blue', 8]]);
+const inventory = new Map([
+  ['red', 12],
+  ['blue', 8],
+]);
 const permissions = ['inventory.read'];
 const inputSchema = z.strictObject({ sku: z.string() });
 
@@ -11,9 +14,7 @@ export const auth = {
     return {
       scope: ['shop', user],
       async authorize() {
-        return user === 'alice'
-          ? { context: {}, permissions, accessVersion: '1', credentialVersion: '1' }
-          : null;
+        return user === 'alice' ? { context: {}, permissions, accessVersion: '1', credentialVersion: '1' } : null;
       },
     };
   },

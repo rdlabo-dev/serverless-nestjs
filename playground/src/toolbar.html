@@ -34,23 +34,23 @@
   </a>
 </header>
 
-<dialog #dialog class="key-dialog" (cancel)="connecting() && $event.preventDefault()" (close)="secret.value = ''">
+<dialog #dialog class="key-dialog" (cancel)="connecting() ? $event.preventDefault() : true" (close)="secret().reset('')">
   <h2>{{ selection() === 'Vercel' ? 'Vercel AI Gateway' : selection() }}</h2>
   @if (selection() === 'ChatGPT') {
     @if (local) {
       <p>Use your ChatGPT plan for routing, review and replies. Signing in starts a new conversation.</p>
-      <form method="post" action="/auth/start"><button>Continue with ChatGPT</button></form>
+      <form method="post" action="/auth/start"><button type="submit">Continue with ChatGPT</button></form>
     } @else {
       <p>ChatGPT plan access requires the local Playground. Run <code>npm run chatgpt</code> in the playground directory after setup.</p>
       <a href="https://developers.openai.com/siwc/token-sharing-open-source" target="_blank" rel="noopener">OpenAI sign-in requirements ↗</a>
     }
   }
-  <form [hidden]="selection() === 'ChatGPT'" (submit)="$event.preventDefault(); useKey(secret)" autocomplete="off">
+  <form [hidden]="selection() === 'ChatGPT'" (submit)="$event.preventDefault(); useKey()" autocomplete="off">
     <p>Sending a message shares this conversation, tool schemas and results with {{ selection() }}. Each turn can make several paid requests.</p>
-    <label>API key<input #secret type="password" autocomplete="off" spellcheck="false" required placeholder="Paste a temporary key" /></label>
+    <label>API key<input [formField]="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a temporary key" /></label>
     <p>In memory only. Select Mock model or reload to disconnect. Use a key with a spending limit.</p>
-    <button [disabled]="connecting()">Use {{ selection() }}</button>
+    <button type="submit" [disabled]="connecting() || secret().invalid()">Use {{ selection() }}</button>
   </form>
   <p role="alert">{{ error() }}</p>
-  <button [disabled]="connecting()" (click)="dialog.close()">Cancel</button>
+  <button type="button" [disabled]="connecting()" (click)="dialog.close()">Cancel</button>
 </dialog>

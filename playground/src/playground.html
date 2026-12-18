@@ -1,4 +1,4 @@
-<app-toolbar [active]="active()" (changeProvider)="changeProvider($event); message.value = ''" [language]="language()" (languageChange)="changeLanguage($event); message.value = ''" [demo]="demoId()" [busy]="!!pending()" (demoChange)="start($event); message.value = ''" />
+<app-toolbar [active]="active()" (changeProvider)="changeProvider($event); draft().reset('')" [language]="language()" (languageChange)="changeLanguage($event); draft().reset('')" [demo]="demoId()" [busy]="!!pending()" (demoChange)="start($event); draft().reset('')" />
 <main class="grid gap-3.5 px-[2vw] pb-[2vw] max-[901px]:flex max-[901px]:flex-col max-[901px]:px-3">
   <section class="source" [class.expanded]="expanded() === 'code'">
     <div class="bar">
@@ -33,7 +33,7 @@
         </mat-select>
       }
       <button class="icon ml-auto" title="New conversation" aria-label="New conversation" [disabled]="!!pending()"
-        (click)="clear(); message.value = ''; message.focus()"><app-icon name="reset" /></button>
+        (click)="clear(); draft().reset(''); message.focus()"><app-icon name="reset" /></button>
     </div>
     <div #log role="log" class="flex-1 overflow-auto px-5 py-1 max-sm:px-3">
       @for (turn of turns(); track turn) {
@@ -52,15 +52,15 @@
     <div class="px-3 pt-2 max-sm:px-1">
       <div class="suggestions flex gap-2 mb-2 max-sm:gap-1">
         @for (suggestion of demo().suggestions; track suggestion) {
-          <button [attr.aria-disabled]="!!pending()" (click)="active() === 'Mock model' ? ask(suggestion) : (message.value = suggestion)">
+          <button type="button" [disabled]="!!pending()" (click)="active() === 'Mock model' ? ask(suggestion) : draft().value.set(suggestion)">
             <app-icon [name]="demo().icon" />{{ suggestion }}
           </button>
         }
       </div>
-      <form class="flex items-center gap-2 rounded-full p-1" (submit)="$event.preventDefault(); ask(message.value); message.value = ''; message.focus()">
-        <input #message class="min-w-0 flex-1 pl-4" aria-label="Message" autocomplete="off"
-          [placeholder]="demo().placeholder" [readOnly]="!!pending()" maxlength="1000" required>
-        <button class="size-10 rounded-full" aria-label="Send" [disabled]="!!pending()"><app-icon name="send" /></button>
+      <form class="flex items-center gap-2 rounded-full p-1" (submit)="$event.preventDefault(); ask(draft().value()); draft().reset(''); message.focus()">
+        <input #message [formField]="draft" class="min-w-0 flex-1 pl-4" aria-label="Message" autocomplete="off"
+          [placeholder]="demo().placeholder" [readOnly]="!!pending()">
+        <button class="size-10 rounded-full" type="submit" aria-label="Send" [disabled]="!!pending() || draft().invalid()"><app-icon name="send" /></button>
       </form>
       <footer class="text-center mt-1.5">{{ active() === 'Mock model' ? 'Scripted replies · Local data · No API key' : active() + ' · Send uses your account · Mock model disconnects' }}</footer>
     </div>

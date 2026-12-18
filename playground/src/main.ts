@@ -1,4 +1,15 @@
-import { Component, ElementRef, Injector, afterNextRender, computed, inject, resource, signal, viewChild } from '@angular/core';
+import { form, FormField, maxLength, pattern, required } from '@angular/forms/signals';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  resource,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
@@ -18,27 +29,34 @@ type Panel = 'code' | 'inspector';
 
 @Component({
   selector: 'app-root',
-  imports: [Toolbar, Code, Copy, Icon, MatSelectModule, MatButtonToggleModule],
+  imports: [FormField, Toolbar, Code, Copy, Icon, MatSelectModule, MatButtonToggleModule],
   templateUrl: './playground.html',
   host: { '(window:keydown.escape)': 'expanded.set(null)' },
 })
 class Playground {
+  readonly draft = form(signal(''), field => {
+    required(field);
+    maxLength(field, 1000);
+    pattern(field, /\S/);
+  });
   private readonly injector = inject(Injector);
   private readonly log = viewChild.required<ElementRef<HTMLElement>>('log');
   readonly language = signal<Language>('ts');
   readonly demoId = signal<Demo>('restaurant');
   readonly demo = computed(() => demos[this.demoId()]);
-  readonly name = computed(() => ['shared', 'walkthrough'].includes(this.demoId()) ? this.demoId() : Object.keys(this.demo().tools)[0]);
+  readonly name = computed(() =>
+    ['shared', 'walkthrough'].includes(this.demoId()) ? this.demoId() : Object.keys(this.demo().tools)[0],
+  );
   readonly active = signal('Mock model');
   private provider?: Connection['provider'];
   private localId = '';
-  readonly models = signal<{ slug:string; display_name:string }[]>([]);
+  readonly models = signal<{ slug: string; display_name: string }[]>([]);
   readonly slug = signal('');
   private session!: ReturnType<typeof createSession>;
 
   changeProvider({ name, provider }: Connection) {
     if (this.localId) {
-      void fetch('/logout', { method:'POST', headers:{ Authorization:'Bearer ' + this.localId } }).catch(() => {});
+      void fetch('/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + this.localId } }).catch(() => {});
       this.localId = '';
       this.models.set([]);
     }
@@ -73,17 +91,22 @@ class Playground {
   readonly expanded = signal<Panel | null>(null);
   readonly detail = computed(() => {
     const tab = this.tab();
-    if (tab === 'MCP') return inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]);
+    if (tab === 'MCP')
+      return inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]);
     const entry = this.selected();
     return entry && inspect(entry.trace, tab);
   });
 
   async ngOnInit() {
-    if (location.search === '?connected' && location.hostname === '127.0.0.1' && document.querySelector('meta[name="local-auth"]')) {
+    if (
+      location.search === '?connected' &&
+      location.hostname === '127.0.0.1' &&
+      document.querySelector('meta[name="local-auth"]')
+    ) {
       history.replaceState(null, '', '/');
       this.pending.set('Connecting to ChatGPT…');
       try {
-        const response = await fetch('/auth/claim', { method:'POST' });
+        const response = await fetch('/auth/claim', { method: 'POST' });
         if (!response.ok) throw Error();
         const { id, models } = await response.json();
         this.localId = id;
@@ -94,7 +117,9 @@ class Playground {
         this.clear();
         this.notice.set('ChatGPT session expired. Sign in again.');
         return;
-      } finally { this.pending.set(''); }
+      } finally {
+        this.pending.set('');
+      }
     }
     this.start(this.demoId());
   }
@@ -107,21 +132,32 @@ class Playground {
   start(id: Demo) {
     this.demoId.set(id);
     this.clear();
-    if (this.active() === "Mock model") void this.ask(this.demo().question);
+    if (this.active() === 'Mock model') void this.ask(this.demo().question);
   }
 
   clear() {
     const thread = crypto.randomUUID();
-    this.session = this.localId ? {
-      ask: async (question: string) => {
-        const response = await fetch('/ask', {
-          method:'POST', headers:{ Authorization:'Bearer ' + this.localId, 'Content-Type':'application/json' },
-          body:JSON.stringify({ demo:this.demoId(), language:this.language(), slug:this.slug(), thread, question }),
-        });
-        if (!response.ok) throw Error();
-        return response.json();
-      },
-    } : this.language() === 'py' ? pythonSession(this.demoId(), this.provider) : createSession(this.demoId(), this.provider);
+    this.session = this.localId
+      ? {
+          ask: async (question: string) => {
+            const response = await fetch('/ask', {
+              method: 'POST',
+              headers: { Authorization: 'Bearer ' + this.localId, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                demo: this.demoId(),
+                language: this.language(),
+                slug: this.slug(),
+                thread,
+                question,
+              }),
+            });
+            if (!response.ok) throw Error();
+            return response.json();
+          },
+        }
+      : this.language() === 'py'
+        ? pythonSession(this.demoId(), this.provider)
+        : createSession(this.demoId(), this.provider);
     this.turns.set([]);
     this.runs.set([]);
     this.runIndex.set(-1);
@@ -129,12 +165,11 @@ class Playground {
   }
 
   expand(panel: Panel) {
-    this.expanded.update(current => current === panel ? null : panel);
+    this.expanded.update(current => (current === panel ? null : panel));
   }
 
   async ask(value: string) {
     const question = value.trim();
-    if (!question || this.pending()) return;
     this.pending.set(question);
     this.runIndex.set(-1);
     this.notice.set('');
@@ -156,10 +191,13 @@ class Playground {
     }
     this.turns.update(turns => [...turns, turn]);
     this.pending.set('');
-    afterNextRender(() => {
-      const log = this.log().nativeElement;
-      log.scrollTop = log.scrollHeight;
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        const log = this.log().nativeElement;
+        log.scrollTop = log.scrollHeight;
+      },
+      { injector: this.injector },
+    );
   }
 }
 

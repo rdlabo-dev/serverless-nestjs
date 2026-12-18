@@ -1,7 +1,10 @@
 import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
-const inventory = new Map([['red', 12], ['blue', 8]]);
+const inventory = new Map([
+  ['red', 12],
+  ['blue', 8],
+]);
 
 export const tools = {
   stock: tool({

@@ -15,18 +15,32 @@ export async function infer(provider, input) {
   const messages = [];
   const evidence = [];
   for (const [i, row] of history.entries()) {
-    if (row.user !== undefined) messages.push({ role:'user', content:row.user }, { role:'assistant', content:row.assistant });
-    if (row.results) evidence.push({ calls:history[i-1].proposal.calls, results:row.results });
+    if (row.user !== undefined)
+      messages.push({ role: 'user', content: row.user }, { role: 'assistant', content: row.assistant });
+    if (row.results) evidence.push({ calls: history[i - 1].proposal.calls, results: row.results });
   }
-  messages.push({ role:'user', content:question });
-  if (evidence.length) messages.push({ role:'user', content:JSON.stringify({evidence}) });
+  messages.push({ role: 'user', content: question });
+  if (evidence.length) messages.push({ role: 'user', content: JSON.stringify({ evidence }) });
   const result = await generateText({
-    model: provider.model(provider.models[tier] ?? provider.models.routine), system, messages,
-    tools: Object.fromEntries(tools.map(tool => [tool.name, {
-      description:tool.description, inputSchema:jsonSchema(tool.inputSchema),
-    }])),
-    abortSignal:signal, maxRetries:0, maxOutputTokens:limits.maxOutputTokens,
+    model: provider.model(provider.models[tier] ?? provider.models.routine),
+    system,
+    messages,
+    tools: Object.fromEntries(
+      tools.map(tool => [
+        tool.name,
+        {
+          description: tool.description,
+          inputSchema: jsonSchema(tool.inputSchema),
+        },
+      ]),
+    ),
+    abortSignal: signal,
+    maxRetries: 0,
+    maxOutputTokens: limits.maxOutputTokens,
   });
-  const calls = result.toolCalls.map(call => ({ name:call.toolName, args:call.input }));
-  return JSON.stringify({ value:calls.length ? { calls } : { text:result.text }, tokens:result.usage.totalTokens ?? null });
+  const calls = result.toolCalls.map(call => ({ name: call.toolName, args: call.input }));
+  return JSON.stringify({
+    value: calls.length ? { calls } : { text: result.text },
+    tokens: result.usage.totalTokens ?? null,
+  });
 }

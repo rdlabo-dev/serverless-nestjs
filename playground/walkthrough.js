@@ -21,6 +21,8 @@ export const tools = {
       summary: 'Reserve one ' + sku + ' bottle?',
       changes: { [sku]: { after: 1 } },
     }),
-    execute: () => { throw Error('This walkthrough never writes'); },
+    execute: () => {
+      throw Error('This walkthrough never writes');
+    },
   }),
 };

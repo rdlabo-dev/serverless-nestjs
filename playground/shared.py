@@ -1,4 +1,5 @@
 from typing import TypedDict
+
 from agent_inside import authorized_tools
 
 
@@ -26,5 +27,6 @@ def shortage(sku: str) -> Shortage:
 permission = ["inventory.read"]
 tools = authorized_tools(
     {stock: permission, shortage: permission},
-    current=permission, scopes=permission,
+    current=permission,
+    scopes=permission,
 )

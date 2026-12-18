@@ -3,7 +3,7 @@ import init, * as core from './turn.js';
 import { mount } from './mount.js';
 
 async function boot() {
-  const py = await loadPyodide({ indexURL:new URL('../pyodide/', import.meta.url).href });
+  const py = await loadPyodide({ indexURL: new URL('../pyodide/', import.meta.url).href });
   await init();
   await mount(py, core, async path => {
     const response = await fetch('../' + path);
@@ -17,11 +17,11 @@ let create, session, thread, pending;
 function infer(input) {
   return new Promise((resolve, reject) => {
     pending = { resolve, reject };
-    postMessage({ input });
+    globalThis.postMessage({ input });
   });
 }
 
-self.onmessage = async ({ data }) => {
+globalThis.onmessage = async ({ data }) => {
   if (data.type === 'response') {
     if (data.error) pending.reject(Error('Provider unavailable'));
     else pending.resolve(data.value);
@@ -36,8 +36,8 @@ self.onmessage = async ({ data }) => {
       thread = data.thread;
     }
     const result = await session.ask(data.question, data.args, data.name);
-    postMessage({ result: JSON.parse(result) });
+    globalThis.postMessage({ result: JSON.parse(result) });
   } catch {
-    postMessage({ error:true });
+    globalThis.postMessage({ error: true });
   }
 };

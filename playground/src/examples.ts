@@ -1,9 +1,10 @@
 export const files = ['tools', 'agent', 'mcp'] as const;
-export type FileName = typeof files[number];
+export type FileName = (typeof files)[number];
 
 export function setupExample(file: Exclude<FileName, 'tools'>, language: 'ts' | 'py', demo: string) {
   if (language === 'py') {
-    if (file === 'agent') return `from agent_inside import Agent
+    if (file === 'agent')
+      return `from agent_inside import Agent
 from tools import tools${demo === 'walkthrough' ? ', actions' : ''}
 
 
@@ -25,7 +26,8 @@ app = create_mcp_server(
   }
 
   const shared = demo === 'shared';
-  if (file === 'agent') return `import { createAgent } from '@agent-inside/core';
+  if (file === 'agent')
+    return `import { createAgent } from '@agent-inside/core';
 import { type AiSdkConnection } from '@agent-inside/core/ai-sdk';
 import { ${shared ? 'auth, ' : ''}tools } from './tools';
 

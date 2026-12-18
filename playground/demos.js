@@ -41,26 +41,40 @@ export const demos = {
     },
   },
   shared: {
-    tools: shared, auth, source: 'shared',
-    question: 'Stock red', placeholder: 'Stock or shortage by SKU…',
+    tools: shared,
+    auth,
+    source: 'shared',
+    question: 'Stock red',
+    placeholder: 'Stock or shortage by SKU…',
     prompt: 'Check stock or the number missing from 20.',
     hint: 'Try “Stock red” or “Shortage blue”.',
-    suggestions: ['Stock red', 'Shortage red', 'Shortage blue'], icon: 'wine',
+    suggestions: ['Stock red', 'Shortage red', 'Shortage blue'],
+    icon: 'wine',
     parse(text) {
       const m = /^(?:(stock|shortage) )?([a-z0-9_-]+)$/i.exec(text.trim());
       return m && { sku: m[2].toLowerCase() };
     },
     answer(_, result) {
-      return result.sku + ('missing' in result ? ': ' + result.missing + ' more needed.' : ': ' + result.count + ' in stock.');
+      return (
+        result.sku +
+        ('missing' in result ? ': ' + result.missing + ' more needed.' : ': ' + result.count + ' in stock.')
+      );
     },
   },
   walkthrough: {
-    tools: walkthrough, source: 'walkthrough',
-    question: 'How many red bottles are in stock?', placeholder: 'Choose a step above…',
+    tools: walkthrough,
+    source: 'walkthrough',
+    question: 'How many red bottles are in stock?',
+    placeholder: 'Choose a step above…',
     prompt: 'Start with Check red to see the Reviewer correct a wrong SKU.',
     hint: 'Start with Check red, then choose Use six, Cases, Reserve or Budget.',
-    suggestions: ['Check red', 'Use six', 'Cases', 'Reserve', 'Budget'], icon: 'wine',
-    parse(text) { return this.suggestions.includes(text) || text === this.question ? { sku: 'red' } : null; },
-    answer(_, result) { return result.count + ' red bottles in stock.'; },
+    suggestions: ['Check red', 'Use six', 'Cases', 'Reserve', 'Budget'],
+    icon: 'wine',
+    parse(text) {
+      return this.suggestions.includes(text) || text === this.question ? { sku: 'red' } : null;
+    },
+    answer(_, result) {
+      return result.count + ' red bottles in stock.';
+    },
   },
 };

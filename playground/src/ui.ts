@@ -21,8 +21,17 @@ const paths = {
 
 @Component({
   selector: 'app-icon',
-  template: `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  template: `<svg
+    aria-hidden="true"
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
     <path [attr.d]="path()" />
   </svg>`,
 })
@@ -50,21 +59,37 @@ export class Copy {
   }
 }
 
-const pattern = /('[^']*'|"(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:import|from|const|export|return|if|def|raise|else|function|type|for|in)\b|\b\d+\b|\b\w+(?=\()|ToolKind|Read)/g;
+const pattern =
+  /('[^']*'|"(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:import|from|const|export|return|if|def|raise|else|function|type|for|in)\b|\b\d+\b|\b\w+(?=\()|ToolKind|Read)/g;
 
 @Component({
   selector: 'app-code',
-  template: `<pre tabindex="0" [scrollTop]="0" [class.wrap]="wrap()">@for (line of lines(); track $index) {<span class="line">@for (part of line; track $index) {<span [class]="part.kind">{{part.text}}</span>}</span>}</pre>`,
+  template: `<pre
+    tabindex="0"
+    [scrollTop]="0"
+    [class.wrap]="wrap()"
+  >@for (line of lines(); track $index) {<span class="line">@for (part of line; track $index) {<span [class]="part.kind">{{part.text}}</span>}</span>}</pre>`,
   host: { class: 'min-h-0 flex flex-col' },
 })
 export class Code {
   readonly text = input.required<string>();
   readonly wrap = input(false);
-  readonly lines = computed(() => this.text().trimEnd().split('\n').map(line =>
-    line.split(pattern).map((text, index) => ({
-      text,
-      kind: index % 2 === 0 ? '' : /^['"]/.test(text) ? 'string'
-        : /^(import|from|const|export|return|if|def|raise|else|function|type|for|in)$/.test(text) ? 'keyword' : 'fn',
-    }))
-  ));
+  readonly lines = computed(() =>
+    this.text()
+      .trimEnd()
+      .split('\n')
+      .map(line =>
+        line.split(pattern).map((text, index) => ({
+          text,
+          kind:
+            index % 2 === 0
+              ? ''
+              : /^['"]/.test(text)
+                ? 'string'
+                : /^(import|from|const|export|return|if|def|raise|else|function|type|for|in)$/.test(text)
+                  ? 'keyword'
+                  : 'fn',
+        })),
+      ),
+  );
 }
