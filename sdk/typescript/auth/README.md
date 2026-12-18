@@ -406,8 +406,7 @@ its reserve operation to be disclosed for the selected warehouse.
 ```ts
 function stepUp(context, name) {
   if (name !== 'reserve' || !context.canRequestReservations) return;
-  const entry = catalog.inspect(context, true).find(item => item.rule.name === name);
-  if (entry?.visible) return entry.rule.scopes;
+  return catalog.inspect(name, context);
 }
 ```
 

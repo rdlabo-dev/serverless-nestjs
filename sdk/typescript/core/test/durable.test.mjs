@@ -440,7 +440,7 @@ test('reject misplaced transcripts, misspelled settings and unrecoverable reserv
   };
   const execution = { version: 'v1', checkpoints: true };
   const options = { provider, tools, execution, storage: { conversations: lockedStore() } };
-  assert.throws(() => createAgent({ provider, transcript: {} }), /request schema/);
+  assert.throws(() => createAgent({ provider, transcript: {} }), /transcript/);
   assert.throws(() => createAgent({ provider, limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
   assert.throws(() => createAgent({ ...options, execution: { ...execution, ttl: 1 } }), /ttl/);
   const budget = {

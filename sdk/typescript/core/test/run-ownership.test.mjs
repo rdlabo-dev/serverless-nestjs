@@ -117,3 +117,18 @@ test('a failed context refresh cannot reuse a prior turn or fall back to public 
   }
   assert.equal(calls, 1);
 });
+
+test('unknown settings are rejected without invoking getters', async () => {
+  const agent = createAgent({ model });
+  const options = Object.create(
+    Object.defineProperty({}, 'maxStpes', {
+      get() {
+        throw new Error('unknown getter read');
+      },
+    }),
+  );
+  assert.throws(() => createAgent(Object.assign(Object.create(options), { model })), /maxStpes/);
+  assert.throws(() => agent.startThread(options), /maxStpes/);
+  await assert.rejects(agent.run('hi', options), /maxStpes/);
+  await assert.rejects(agent.startThread().runStreamed('hi', options).result, /maxStpes/);
+});

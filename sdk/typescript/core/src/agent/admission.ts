@@ -10,40 +10,20 @@ export const retiredSettings = [
   'presentation',
 ] as const;
 
-// Public agent registration never accepts a caller-supplied execution plan.
-const orchestrationKeys = [
-  'modelHistory',
-  'recentCount',
-  'compaction',
-  'review',
-  'request',
-  'replies',
-  'reply',
-  'prepare',
-  'facts',
-  'selection',
-  'selected',
-  'isolated',
-  'constraints',
-  'acknowledgement',
-  'descriptions',
-  'stepSchema',
-  'directReads',
-  'required',
-  'answerTools',
-  'routing',
-  'classification',
-  'hasPriorContext',
-  'needsReasoning',
-  'retryInstructions',
-  'reasoningSignal',
-  'branches',
-  'routes',
-  'topic',
-  'shareEvents',
-] as const;
-export function checkOrchestration(input: object) {
-  for (const key of orchestrationKeys) if (key in input) throw new TypeError('Unsupported agent setting: ' + key);
+// Include non-enumerable and inherited settings without evaluating accessors.
+export function checkKeys(options: object, keys: readonly string[], target: string) {
+  if (!options || typeof options !== 'object' || Array.isArray(options))
+    throw new TypeError('Expected ' + target + ' options');
+  for (
+    let current: object | null = options;
+    current && current !== Object.prototype;
+    current = Object.getPrototypeOf(current)
+  ) {
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (current !== options && key === 'constructor') continue;
+      if (!keys.includes(key)) throw new TypeError('Unsupported ' + target + ' setting: ' + key);
+    }
+  }
 }
 
 const admissionKeys = ['allow', 'schema', 'transcript'] as const;

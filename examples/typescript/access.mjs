@@ -14,15 +14,8 @@ const notes = tool({
     return context.notes;
   },
 });
-const personal = createToolCatalog(
-  { notes: { tool: notes } },
-  {
-    async authorize(_, input, session) {
-      if (!session.signedIn) throw new Error('Sign in');
-    },
-  },
-);
-console.log(await personal.read(notes, {}, { signedIn: true, notes: ['Remember the demo'] }));
+const [personal] = bindTools({ notes });
+console.log(await personal.execute({}, { context: { signedIn: true, notes: ['Remember the demo'] } }));
 
 // This app can share projects. The host provides current membership and scopes.
 const expense = tool({
@@ -79,13 +72,6 @@ const session = {
   expenses: new Map(),
 };
 const input = { project: 'design', amount: 35 };
-assert.deepEqual(
-  team
-    .inspect(session, false)
-    .filter(row => row.allowed)
-    .map(row => row.rule.name),
-  ['projects', 'preview_submit'],
-);
 const [forecast, submit] = bindTools(team.tools).filter(tool => tool.name !== 'projects');
 const viewer = team.access(session);
 assert.equal((await forecast.execute(input, viewer)).changes.submitted.after, 35);
@@ -93,11 +79,7 @@ await assert.rejects(forecast.execute({ ...input, project: 'private' }, viewer),
 session.grants.pop();
 await assert.rejects(forecast.execute(input, viewer), /disabled/);
 session.grants.push('projects.read');
-function decision() {
-  return team.inspect(session, true).find(entry => entry.rule.name === 'submit');
-}
-assert.deepEqual(decision().missingScopes, ['expenses.submit']);
-console.log('Missing scopes', decision().missingScopes);
+assert.deepEqual(team.inspect('submit', session), ['projects.read', 'expenses.submit']);
 
 // Simulate a new grant and a limit change during an approval round trip.
 session.grants.push('expenses.submit');
@@ -105,13 +87,6 @@ const access = team.access(session, async () => {
   session.limit = 20;
   return 'demo-receipt';
 });
-assert.deepEqual(
-  team
-    .inspect(session, true)
-    .filter(row => row.allowed)
-    .map(row => row.rule.name),
-  ['projects', 'preview_submit', 'submit'],
-);
 await assert.rejects(submit.execute(input, access), /outside policy/);
 assert.equal(session.expenses.size, 0);
 console.log('Limit changed before dispatch. No expense submitted.');

@@ -62,8 +62,7 @@ const restricted = createWorkspaceHandler({
   stepUp(context, name) {
     if (name === 'details') return ['catalog.detail'];
     if (name === 'list') return ['catalog.read'];
-    const decision = catalog.inspect(context, true).find(entry => entry.rule.name === name);
-    if (decision?.visible) return decision.rule.scopes;
+    return catalog.inspect(name, context);
   },
   restrictions: {
     scopes: ['catalog.read', 'catalog.detail'],

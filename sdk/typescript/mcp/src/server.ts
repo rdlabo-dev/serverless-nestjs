@@ -63,8 +63,7 @@ export function createMcpServer<T extends PortableTools, C extends object>(
           catalog.access(context, approve),
           challenge &&
             (async name => {
-              const entry = catalog.inspect(context, !!approve).find(item => item.rule.name === name);
-              if (entry?.visible && entry.missingScopes?.length) return challenge(name);
+              if (catalog.inspect(name, context)) return challenge(name);
             }),
         );
       },

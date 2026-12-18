@@ -154,8 +154,7 @@ These descriptions guide selection. They cannot establish the user's intent.
 Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
 
-For a custom name, a standalone forecast, or a read passed to
-`catalog.read`, derive `quote: previewOf(updateBooking)` before registration. It inherits the action’s `enabled`. Import `previewOf` from `@agent-inside/core/tools`.
+For a custom name or a standalone forecast, derive `quote: previewOf(updateBooking)` before registration. It inherits the action’s `enabled`. Import `previewOf` from `@agent-inside/core/tools`.
 Explicit aliases have independent descriptions.
 
 The read runs the same input validation, approval policy and preview. It
@@ -324,11 +323,9 @@ in the request and verify the record, unit and business constraints in the tool.
 ## Share a catalog across requests
 
 Use `enabled` for checks that depend on the current user.
-For access that depends on the target record, supply a second argument to
-`createToolCatalog`. This form binds the tools to the authenticated owner.
-Keep user data and services in the request context. The owner-scoped form
-accepts reads and actions. Register each read once to keep its direct
-invocation bound to one permission policy.
+Check record ownership in the service that loads or changes the record.
+For a workspace that shares one target check across tools, pass it as the
+second argument to `createToolCatalog`. This form accepts reads and actions.
 
 ```ts
 import { ToolKind, createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
@@ -377,19 +374,22 @@ Omitting the per-request approval callback makes the catalog read-only.
 A catalog permission is an application policy label. The host authenticates the
 caller and decides which business records they can access.
 
-If your chat already selects a read, pass its registered definition to
-`await catalog.read(stock, { sku: 'red' }, services)`. This checks the schema,
-visibility and live permissions in the same scope as MCP. Use the original
-definition object. Copies, unregistered reads and actions are rejected.
-Project only the fields the answer needs before passing the result to a model.
+For a direct call use the same bound operation as the adapters.
 
-For a shared business calendar, set `calendar: services => ({ timeZone: services.timeZone })`
-on the catalog. Both `catalog.read` and `catalog.access` use it, including the
-MCP catalog adapter. Set `today` only when the business date is explicitly known.
+```ts
+import { bindTools } from '@agent-inside/core/tools';
+
+const [lookup] = bindTools(catalog.tools);
+const result = await lookup.execute({ sku: 'red' }, catalog.access(services));
+```
+
+The binding applies validation, availability, target checks and pagination.
+For a shared calendar set `calendar: services => ({ timeZone: services.timeZone })`
+on the catalog. Chat and MCP use it through `catalog.access`.
 
 For a user who can edit just one of several shops, use these checks.
 
-1. `visible(rule, services)` checks whether any shop allows the operation.
+1. The tool's `enabled(services)` checks whether any shop allows the operation.
 2. `authorize(rule, input, services)` checks the specific shop and throws on
    denial. Return nothing on success. Any returned value, including a boolean,
    fails the check. The optional `scope(services, work)` can route those reads to the
@@ -463,9 +463,7 @@ A missing page cannot support a complete total.
 
 For a read returning a large JSON value, set `paginate: true` on
 its definition. Chat and MCP tools then accept an optional `cursor` and
-return the same pages. Trusted `catalog.read` calls still validate and
-authorize the original input and return the complete result. Leave this
-option off for native cursors. For a custom read, use `pageCursor` from
+return the same pages as a direct binding. Leave this option off for native cursors. For a custom read, use `pageCursor` from
 `@agent-inside/core/tools` as the schema for the `cursor` field.
 Automatic paging accepts closed or stripping object schemas with field-level
 checks. For whole-object refinements, open objects or custom cursors, use
@@ -485,7 +483,7 @@ decisions in the authorization and approval callbacks.
 Set `outputSchema` on a portable read to validate or transform its result
 before paging, history or delivery to chat and MCP. The schema can be any
 Standard Schema validator, including asynchronous ones. A failed validation
-withholds the result. A trusted `catalog.read` gets the validated, unpaged value.
+withholds the result.
 
 ```ts
 const stock = tool({

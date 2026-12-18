@@ -5,6 +5,7 @@ import { readTurn } from '../transport/input.js';
 import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
+import { checkKeys } from './admission.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
@@ -33,7 +34,6 @@ import type { AssistantStorage } from '../conversation/store.js';
 import { BudgetDenied, type ConversationResult } from '../transport/http.js';
 import { responseCode } from '../transport/errors.js';
 import {
-  checkPlacement,
   requestScope,
   owner,
   type ResolvedRequest,
@@ -318,23 +318,7 @@ export function bindAgent(
       checkLimitPlacement(settings);
       const policy = options.execution?.checkpoints;
       if (id === null || !scope || !policy || !runId || typeof runId !== 'string') return false;
-      if (
-        [
-          'threadId',
-          'scope',
-          'principal',
-          'permissions',
-          'allowedTools',
-          'calendar',
-          'onEvent',
-          'instructions',
-          'ephemeral',
-          'limits',
-          'output',
-        ].some(key => key in settings)
-      )
-        throw new TypeError('Invalid discard options');
-
+      checkKeys(settings, ['context', 'signal', 'budget'], 'discard');
       const request = resolve(settings, scope);
       const { signal } = request;
       const lock = threadKey(id, scope);
@@ -352,7 +336,8 @@ export function bindAgent(
 
   function thread(id: string, fresh: boolean, identity: ThreadOptions) {
     if (id === null) throw new TypeError('A thread requires an ID');
-    checkPlacement(identity, 'thread');
+    checkLimitPlacement(identity);
+    checkKeys(identity, ['scope'], 'thread');
     const { submit, discard } = open(id, fresh, identity);
     async function run(
       message: AgentInput | Request,

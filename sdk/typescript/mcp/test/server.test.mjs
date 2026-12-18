@@ -1108,7 +1108,7 @@ test('the catalog resolves the same business date for host reads and MCP', async
     const ctx = { today };
     const input = { date: 'today' };
     const client = await connect(t, server, ctx);
-    assert.deepEqual(await catalog.read(sales, input, ctx), { date: today });
+    assert.deepEqual(await bindTools(catalog.tools)[0].execute(input, catalog.access(ctx)), { date: today });
     assert.deepEqual((await call(client, 'sales', input)).structuredContent, { date: today });
   }
 });
@@ -1254,14 +1254,14 @@ test('project grants, discovery and dynamic expense approval share one catalog',
   const list = async () => (await client.listTools()).tools.map(tool => tool.name);
   assert.deepEqual(await list(), ['projects']);
   assert.deepEqual(visibleNames(catalog, catalog.access(ctx, approve)), await list());
-  const expense = () => catalog.inspect(ctx, true).find(entry => entry.rule.name === 'expense');
-  assert.deepEqual(expense().missingScopes, ['expenses.submit']);
+  const expense = () => catalog.inspect('expense', ctx);
+  assert.deepEqual(expense(), ['projects.read', 'expenses.submit']);
   await assert.rejects(call(client, 'private'), /Unknown tool/);
   await assert.rejects(call(client, 'expense', { amount: 10 }), /Unknown tool/);
   ctx.scopes.push('expenses.submit');
   assert.deepEqual(await list(), ['projects', 'expense']);
-  assert.equal(expense().allowed, true);
-  assert.equal(catalog.inspect(ctx, false).find(x => x.rule.name === 'expense').approvalUnavailable, true);
+  assert.equal(expense(), undefined);
+  assert.ok(!visibleNames(catalog, catalog.access(ctx)).includes('expense'));
   const rejected = await call(client, 'expense', { amount: 60 });
   assert.equal(rejected.isError, true);
   assert.doesNotMatch(JSON.stringify(rejected), /projects/);
@@ -1331,7 +1331,7 @@ test('personal notes need no resource model and normal discovery needs no extra 
     (await client.listTools()).tools.map(x => x.name),
     ['notes'],
   );
-  assert.deepEqual(await catalog.read(note, {}, {}), ['one']);
+  assert.deepEqual((await call(client, 'notes', {})).structuredContent, { result: ['one'] });
   assert.throws(() => createToolCatalog({ notes: { ...notes, scopes: [] } }, policy));
   const scopes = ['notes.read'];
   const restricted = createToolCatalog(
@@ -1342,13 +1342,14 @@ test('personal notes need no resource model and normal discovery needs no extra 
     },
   );
   scopes.length = 0;
-  assert.throws(() => restricted.inspect({}, false), /Invalid granted scopes/);
+  assert.throws(() => restricted.inspect('notes', {}), /Invalid granted scopes/);
   assert.deepEqual(visibleNames(restricted, restricted.access({ grants: null })), ['notes']);
   const context = { grants: ['notes.read'] };
-  assert.deepEqual(await restricted.read(note, {}, context), ['one']);
+  const [operation] = bindTools(restricted.tools);
+  assert.deepEqual(await operation.execute({}, restricted.access(context)), ['one']);
   context.grants = [];
   assert.deepEqual(visibleNames(restricted, restricted.access(context)), []);
-  await assert.rejects(restricted.read(note, {}, context), /disabled/);
+  await assert.rejects(operation.execute({}, restricted.access(context)), /disabled/);
 });
 
 test('legacy read-only discovery does not invoke action predicates', async () => {
@@ -1378,8 +1379,9 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
   test('only registered, denied operations can request OAuth step-up ' + (mode.pin ?? mode), async t => {
     const catalog = createToolCatalog(
       {
-        stock: { tool: read(() => 'ok') },
+        stock: { scopes: ['workspace.read'], tool: read(() => 'ok') },
         update: {
+          scopes: ['workspace.write'],
           tool: tool({
             enabled: true,
             kind: 'action',
@@ -1395,7 +1397,6 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       },
       {
         grantedScopes: c => c.scopes,
-        defaultScopes: { read: ['workspace.read'], action: ['workspace.write'] },
 
         async authorize() {},
       },

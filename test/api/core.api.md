@@ -494,9 +494,7 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
 import { type CalendarOptions } from '../tools/calendar.js';
-import { type NoStartupOptions } from './settings.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
-import { type WithoutRequest } from './admission.js';
 import { type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | {
     [key: string]: JsonValue;
@@ -509,29 +507,31 @@ export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 interface OwnerOptions {
     scope?: readonly string[];
 }
-export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRequest, NoTopLevelLimits {
-    onEvent?: never;
-    instructions?: never;
-    permissions?: never;
+type NoAccessOverrides = {
     principal?: never;
-    threadId?: never;
-    calendar?: never;
-    ephemeral?: never;
-    limits?: never;
-    output?: never;
-    interrupts?: never;
-    budget?: never;
-    signal?: never;
-    context?: never;
+    permissions?: never;
     allowedTools?: never;
-}
+    auth?: never;
+    storage?: never;
+};
+declare const runKeys: readonly [
+    'calendar',
+    'ephemeral',
+    'context',
+    'signal',
+    'threadId',
+    'instructions',
+    'onEvent',
+    'limits',
+    'output',
+    'budget'
+];
+export type ThreadOptions = OwnerOptions & NoAccessOverrides & NoTopLevelLimits & {
+    [K in (typeof runKeys)[number]]?: never;
+};
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
-export type ExecutionOptions<C extends object = object> = NoStartupOptions & WithoutRequest & NoTopLevelLimits & {
-    principal?: never;
-    permissions?: never;
-    allowedTools?: never;
-    interrupts?: never;
+export type ExecutionOptions<C extends object = object> = NoAccessOverrides & NoTopLevelLimits & {
     budget?: RunBudget | undefined;
     instructions?: string;
     onEvent?: import('../types/events.js').Observer;
@@ -594,7 +594,6 @@ export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'dir
 };
 
 // agent/settings.d.ts
-import type { NoTopLevelLimits } from '../usage/invocation.js';
 export declare const sharedSettings: readonly [
     'instructions',
     'threads',
@@ -606,37 +605,6 @@ export declare const sharedSettings: readonly [
     'modelInputBytes',
     'maxToolOutputBytes'
 ];
-export declare const registrationKeys: readonly [
-    "instructions",
-    "threads",
-    "storage",
-    "budget",
-    "rates",
-    "maxSteps",
-    "maxTurnTokens",
-    "modelInputBytes",
-    "maxToolOutputBytes",
-    "limits",
-    "execution",
-    "onEvent",
-    "auth",
-    "tools",
-    "model",
-    "provider",
-    "models",
-    "reviewer",
-    "timeZone",
-    "contextBytes",
-    "recall",
-    "system",
-    "jev",
-    "infer",
-    "sdkTools"
-];
-type StartupKey = Exclude<(typeof registrationKeys)[number], 'budget' | 'limits' | 'instructions' | 'onEvent' | keyof NoTopLevelLimits>;
-export type NoStartupOptions = {
-    [K in StartupKey]?: never;
-};
 
 // agent/structured.d.ts
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
@@ -1731,9 +1699,8 @@ export declare function includesLocalTime(time: string, from: string | null, to:
 
 // tools/collection.d.ts
 import { requiresOwner } from './contract.js';
-import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { CalendarOptions } from './calendar.js';
-import { type PreviewPair, type PortableRead, type ToolOperation } from './registry.js';
+import { type PreviewPair, type ToolOperation } from './registry.js';
 import { ToolKind } from './define.js';
 interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>> {
     readonly [requiresOwner]: true;
@@ -1759,26 +1726,15 @@ interface Rule {
 export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
     readonly [name: string]: CatalogTool<C>;
 }
-type ReadInput<D> = D extends PortableRead<never, unknown, infer S> ? StandardSchemaV1.InferInput<S> : never;
-type ReadValue<D> = D extends PortableRead<never, infer V> ? NonNullable<V> : never;
 export interface ScopedCatalog<C extends object> {
-    read<D extends PortableRead<C, unknown>>(definition: D, input: ReadInput<D>, services: C, signal?: AbortSignal): Promise<ReadValue<D> | null>;
     tools: CatalogTools<C>;
-    rules: readonly Rule[];
-    inspect(services: C, canApprove: boolean): readonly {
-        rule: Readonly<Rule>;
-        allowed: boolean;
-        visible: boolean;
-        approvalUnavailable: boolean;
-        missingScopes: readonly string[] | null;
-    }[];
+    inspect(name: string, services: C): readonly string[] | undefined;
     access(services: C, approve?: CatalogRequest<C>['approve']): CatalogAccess<C>;
 }
 export interface CatalogOptions<C extends object> {
     calendar?(services: C): CalendarOptions;
     scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
     grantedScopes?(services: C): readonly string[] | null;
-    defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
     authorize(rule: Readonly<Rule>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }
 

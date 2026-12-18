@@ -11,7 +11,7 @@ import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor, executionKeys } from './interrupt.js';
 import { resolveStorage, type AssistantStorage } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
-import { checkOrchestration, snapshotOptions } from './admission.js';
+import { checkKeys, snapshotOptions } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
@@ -19,7 +19,7 @@ import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntr
 import { bindAgent } from './conversation.js';
 import type { Runtime } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
-import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
+import { allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 export type { Provider };
@@ -72,7 +72,6 @@ type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 // Only the internal transport fixtures accept raw connections and startup settings.
 type RuntimeSettings = {
   tools?: Catalog;
-
   limits?: InvocationLimits;
   execution?: ExecutionConfig;
   budget?: BudgetOptions | TurnBudget | import('../usage/budget.js').ReservedBudget;
@@ -151,14 +150,9 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
     ExactKeys<O, { model: unknown; tools?: unknown }> &
     ([HasWrite<O>] extends [never] ? unknown : { tools: MatchingNames<Entries<O>> }),
 ): AgentOf<O> {
-  checkOrchestration(input);
-  if ('provider' in input) throw new TypeError('Use createAgent({ model }) instead of provider');
-  for (const key of registrationKeys)
-    if (key !== 'model' && key !== 'tools' && key in input) throw new TypeError('Unsupported agent setting: ' + key);
-  for (const key of Object.getOwnPropertyNames(input))
-    if (key !== 'model' && key !== 'tools') throw new TypeError('Unsupported agent setting: ' + key);
+  checkKeys(input, ['model', 'tools'], 'agent (model, tools)');
   const { model, tools } = input;
-  checkPlacement(input, 'agent');
+
   const entries = tools && !Array.isArray(tools) && typeof tools === 'object' ? { ...tools } : tools;
   const { rates, modelInputBytes, modelHistory } = model as ModelFacts;
   const options = {
@@ -200,10 +194,9 @@ function registerAgent<Connection extends { budget?: unknown }>(
   connect: (config: Connection) => Runtime,
 ) {
   const options = input as RuntimeSettings;
-  checkOrchestration(options);
-  checkPlacement(options, 'agent');
-  if ('onUsage' in options) throw new TypeError('Use turn.usage or the run.completed event');
-  if ('interrupts' in options) throw new TypeError('Configure execution with agent.threads');
+  checkLimitPlacement(options);
+  checkKeys(options, registrationKeys, 'agent');
+
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use agent.threads for history and context at run time');
 

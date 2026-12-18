@@ -1,7 +1,7 @@
 import { encode } from '../utils/json.js';
 import type { ModelSchema } from '../schema.js';
 import { calendarAnchor, type CalendarOptions } from '../tools/calendar.js';
-import { checkNoStartupOptions, type NoStartupOptions } from './settings.js';
+
 import {
   checkLimitPlacement,
   type NoTopLevelLimits,
@@ -10,7 +10,7 @@ import {
   type InvocationLimits,
 } from '../usage/invocation.js';
 import { outputContract, type OutputContract } from './output.js';
-import { checkNoRequest, type WithoutRequest } from './admission.js';
+import { checkKeys } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
@@ -45,54 +45,33 @@ interface OwnerOptions {
   scope?: readonly string[];
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
-export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRequest, NoTopLevelLimits {
-  onEvent?: never;
-  instructions?: never;
-  permissions?: never;
+type NoAccessOverrides = {
   principal?: never;
-  threadId?: never;
-  calendar?: never;
-  ephemeral?: never;
-  limits?: never;
-  output?: never;
-  interrupts?: never;
-  budget?: never;
-  signal?: never;
-  context?: never;
+  permissions?: never;
   allowedTools?: never;
-}
-const runOnly = ['calendar', 'ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
-const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
-const threadForbidden = [
+  auth?: never;
+  storage?: never;
+};
+const runKeys = [
+  'calendar',
+  'ephemeral',
+  'context',
+  'signal',
+  'threadId',
   'instructions',
   'onEvent',
-  'interrupts',
   'limits',
   'output',
-  ...runOnly,
   'budget',
-  'permissions',
-];
-export function checkPlacement(options: object, target: 'agent' | 'thread') {
-  checkLimitPlacement(options);
-  checkNoRequest(options);
-  if (target === 'thread') checkNoStartupOptions(options);
-  const keys = target === 'agent' ? agentForbidden : threadForbidden;
-  for (const key of keys) {
-    if (!(key in options)) continue;
-    if (key === 'permissions') throw new TypeError('Use enabled on the tool');
-    throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
-  }
-}
+] as const;
+const invocationKeys = [...runKeys, 'scope'];
+export type ThreadOptions = OwnerOptions &
+  NoAccessOverrides &
+  NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
-export type ExecutionOptions<C extends object = object> = NoStartupOptions &
-  WithoutRequest &
+export type ExecutionOptions<C extends object = object> = NoAccessOverrides &
   NoTopLevelLimits & {
-    principal?: never;
-    permissions?: never;
-    allowedTools?: never;
-    interrupts?: never;
     budget?: RunBudget | undefined;
     instructions?: string;
     onEvent?: import('../types/events.js').Observer;
@@ -198,11 +177,7 @@ export function requestScope(options: {
   }
   function resolve(session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest {
     checkLimitPlacement(session);
-    checkNoRequest(session);
-    checkNoStartupOptions(session);
-    if ('interrupts' in session) throw new TypeError('Configure execution with agent.threads');
-    if ('state' in session || 'save' in session)
-      throw new TypeError('Use storage.conversations to persist a conversation');
+    checkKeys(session, invocationKeys, 'run');
     const { context, signal, instructions, onEvent } = session;
     if (instructions !== undefined && typeof instructions !== 'string')
       throw new TypeError('Expected instructions text');
@@ -216,7 +191,7 @@ export function requestScope(options: {
           }
         : undefined;
     if ('context' in session && !refresh) checkContext(context);
-    if ('allowedTools' in session) throw new TypeError('Use enabled on the tool instead of allowedTools');
+
     const limits = mergeLimits(options.limits, session.limits);
     const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
     const output = session.output;

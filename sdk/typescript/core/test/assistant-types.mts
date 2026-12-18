@@ -414,7 +414,7 @@ const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: nu
   async authorize() {},
   grantedScopes: () => ['inventory.read'],
 });
-const inspected: readonly string[] | null = delegatedCatalog.inspect({ userId: 1 }, false)[0]!.missingScopes;
+const inspected: readonly string[] | undefined = delegatedCatalog.inspect('stock', { userId: 1 });
 void inspected;
 const privateEntries = {
   special: {
@@ -427,11 +427,10 @@ const privateEntries = {
 } as const;
 // @ts-expect-error The host must supply the service required by the handler.
 createToolCatalog<typeof privateEntries, object>(privateEntries, { async authorize() {} });
-(await catalog.read(readStock, { sku: 'red' }, { userId: 1 })) satisfies number | null;
-// @ts-expect-error A read keeps its original schema.
-await catalog.read(readStock, { sku: 3 }, { userId: 1 });
-// @ts-expect-error No action can be invoked as a read.
-await catalog.read(action, { sku: 'red' }, { userId: 1 });
+// @ts-expect-error Catalogs do not expose a parallel execution path.
+void catalog.read;
+// @ts-expect-error Delegation must be explicit on each registered tool.
+createToolCatalog(entries, { async authorize() {}, defaultScopes: { read: ['read'] } });
 const scopedCatalog = createAgent({ model: aiSdk(vercelGateway('test')), tools: catalog.tools });
 const staff = catalog.access({ userId: 1 });
 // @ts-expect-error Tool visibility is not a conversation owner.
@@ -577,22 +576,6 @@ registerTools({
     tool: portable({ ...stockOutput, execute: async () => (Math.random() > 0.5 ? null : 2) }),
   },
 });
-const untransformed = {
-  kind: ToolKind.Read,
-  description: 'Stock',
-  inputSchema: z.object({}),
-  execute: async () => '12',
-} as const;
-const conditionalRead =
-  Math.random() > 0.5
-    ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
-    : portable(untransformed);
-const checkedCatalog = createToolCatalog({ stock: { tool: conditionalRead } }, { async authorize() {} });
-(await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | string | null;
-// @ts-expect-error A conditional transform may still yield a string.
-(await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | null;
-// @ts-expect-error A conditional definition also includes the transformed result.
-(await checkedCatalog.read(conditionalRead, {}, {})) satisfies string | null;
 
 agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
 // @ts-expect-error Remote URLs cannot be substituted for attachment bytes.

@@ -10,6 +10,8 @@
   Supply trusted context, scope and per-user allowances from your app. Use `createAuth` for MCP.
   Attach durable conversations with `agent.threads`. Pass instructions,
   limits, observers and budgets per invocation.
+  Declare scopes per tool. Direct catalog calls use `bindTools` and return
+  the same pages as MCP. Use `catalog.inspect(name, context)` only for OAuth step-up.
   [Migrate existing settings](docs/typescript/tool-migration.md)
 - **Breaking Python change.** Register every function in `tools`. Mark writes
   with `@action()` and drafts with `@proposal()` before moving them out of
@@ -28,8 +30,8 @@
   The examples cover approval and storage, with smoke checks for Bun and Deno.
 
 - **Breaking tool access change.** Replace permission lists and visibility
-  callbacks with `enabled` on each tool. For authenticated TypeScript agents,
-  return the application context and change `accessVersion` when access changes.
+  callbacks with `enabled` on each tool. For shared chat, include the current
+  membership revision in the conversation scope.
   Pass trusted context to chat and MCP. Set `enabled` explicitly on every MCP
   tool. Move screen availability checks to the tool. OAuth scopes still
   restrict delegated access. In Python use `@read`, `@action` or `@proposal`
@@ -58,9 +60,8 @@
 
 - **Breaking TypeScript registration changes.** Import `createAgent` from
   `@agent-inside/core`. For AI SDK models, pass `model: aiSdk(languageModel)`
-  using `aiSdk` from `@agent-inside/core/ai-sdk`. Replace `createAgentHandler`
-  with the root factory's `request` option and `createStructuredAgent` with
-  its `replies` option. Use `ToolKind.Read`,
+  using `aiSdk` from `@agent-inside/core/ai-sdk`. Use `agent.handle` for HTTP
+  and `agent.run(message, { output })` for structured results. Use `ToolKind.Read`,
   `ToolKind.Action` or `ToolKind.Proposal` in typed definitions.
 
 - **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,

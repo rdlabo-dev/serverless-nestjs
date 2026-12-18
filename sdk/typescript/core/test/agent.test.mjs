@@ -145,7 +145,7 @@ test('a fresh agent restores the file store only for the original owner and tool
   const agent = await open();
   const { threadId } = first;
   assert.equal((await agent.run('blue', { ...options, scope: ['other'], threadId })).errorCode, 'thread_not_found');
-  await assert.rejects(agent.run('blue', { ...options, allowedTools: [], threadId }), /enabled/);
+  await assert.rejects(agent.run('blue', { ...options, allowedTools: [], threadId }), /allowedTools/);
   const next = await agent.run('blue', { ...options, threadId });
   assert.equal(next.finishReason, 'completed');
   assert.equal(next.threadId, threadId);

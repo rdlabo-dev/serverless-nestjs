@@ -1,5 +1,3 @@
-import { checkOrchestration } from './admission.js';
-import type { NoTopLevelLimits } from '../usage/invocation.js';
 export const sharedSettings = [
   'instructions',
   'threads',
@@ -11,7 +9,7 @@ export const sharedSettings = [
   'modelInputBytes',
   'maxToolOutputBytes',
 ] as const;
-export const connectionKeys = [
+const connectionKeys = [
   'provider',
   'models',
   'reviewer',
@@ -35,17 +33,3 @@ export const registrationKeys = [
   'model',
   ...connectionKeys,
 ] as const;
-
-const perRun = new Set<string>(['budget', 'limits', 'instructions', 'onEvent']);
-type StartupKey = Exclude<
-  (typeof registrationKeys)[number],
-  'budget' | 'limits' | 'instructions' | 'onEvent' | keyof NoTopLevelLimits
->;
-export type NoStartupOptions = { [K in StartupKey]?: never };
-
-export function checkNoStartupOptions(options: object) {
-  checkOrchestration(options);
-  for (const key of registrationKeys) {
-    if (!perRun.has(key) && key in options) throw new TypeError('Unsupported run setting: ' + key);
-  }
-}

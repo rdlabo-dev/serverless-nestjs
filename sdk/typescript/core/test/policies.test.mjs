@@ -53,7 +53,7 @@ test('request admission cannot silently disappear on a non-custom request', () =
     assert.throws(() => createModelAssistant({ infer: unexpected, ...policy }), new RegExp(key));
   }
   const allow = async () => false;
-  assert.throws(() => createAgent({ provider, allow }), /schema/);
+  assert.throws(() => createAgent({ provider, allow }), /allow/);
   assert.throws(() => createStructuredAgent({ provider: structured, allow }), /schema/);
   assert.throws(() => createModelAssistant({ infer: unexpected, allow }), /schema/);
 });

@@ -369,19 +369,10 @@ both. Use `scopes: []` for an operation shared with every restricted connection.
 Omitting the field keeps the tool out of restricted sessions. Existing visibility,
 target authorization and approval checks still apply.
 
-For a host-provided read such as `getAccess`, use
-`catalog.inspect(context, canApprove)` with the current membership and approval
-availability. Each decision includes the rule, host visibility, missing scopes
-(null for an undelegated operation), approval availability and final discovery
-decision. Return only the information the caller may see. Never return raw
-inspection results or treat them as authorization to perform a write.
-For example, check an expense limit in `authorize` even if the submit tool is
-visible. This check runs again after approval.
-
-For standard Workspace delegation, opt into
-`defaultScopes: { read: ['workspace.read'], action: ['workspace.write'] }`
-alongside `grantedScopes`. This also delegates future tools by kind. Explicit
-tool scopes replace the default. Leave defaults unset for a closed catalog.
+For OAuth step-up, `catalog.inspect(name, context)` returns the full set of
+required scopes only for a visible operation missing a grant. It returns
+`undefined` for hidden, unknown or already covered operations. The host decides
+whether to offer renewed consent. Keep record checks in the service.
 
 The Workspace OAuth handler can challenge a denied tool call when the host
 opts into step-up. Mixed tool batches retain their individual results. Hidden operations otherwise return the same unknown-tool

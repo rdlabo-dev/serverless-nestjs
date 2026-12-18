@@ -167,5 +167,5 @@ test('authorization and preview use the same normalized target even when a schem
       },
     },
   );
-  assert.equal((await catalog.read(quote, { sku: 'red' }, {})).summary, 'red');
+  assert.equal((await bindTools(catalog.tools)[0].execute({ sku: 'red' }, catalog.access({}))).summary, 'red');
 });

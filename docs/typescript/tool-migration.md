@@ -245,7 +245,7 @@ export const tools = createToolCatalog({
 
 Use `{ getStock, updateStock }` directly unless you also want to publish the preview. Check record ownership in the service.
 
-For an owner-bound catalog use `createToolCatalog(entries, { authorize })`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
+For an owner-bound catalog use `createToolCatalog(entries, { authorize })`. [Bind the catalog tools](tools.md#share-a-catalog-across-requests) for direct calls. Follow cursors for paged reads. Declare delegated scopes on each entry. Use `Object.keys(catalog.tools)` for registered names. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
 
 ### Choose who may explore a change
 
@@ -256,7 +256,7 @@ Keep the write grants separate. Check ownership for both operations.
 The framework supplements the descriptions when both are available.
 No extra instruction or call to the preview is required before a change.
 
-For a standalone read, a custom name or a read passed to `catalog.read`,
+For a standalone read or a custom name,
 use `quote: previewOf(updateStock)` from `@agent-inside/core/tools` before
 registration. Choose one approach per operation. A preview callback alone
 keeps the forecast inside the approval flow.

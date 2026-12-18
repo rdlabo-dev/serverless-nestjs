@@ -226,7 +226,7 @@ test('catalogs require a callable handler and retain it across fresh authorizati
   );
   assert.equal(result.status, 'completed');
   assert.equal(calls, 1);
-  await assert.rejects(catalog.read(write, {}, {}), /registered/);
+  assert.equal('read' in catalog, false);
 });
 
 test('a host receipt cannot override a tool denial', async () => {
@@ -351,10 +351,7 @@ test('shared definitions isolate concurrent credentials and authorize again afte
   await assert.rejects(run('stale', 1, { demote: true }));
   assert.equal(await run('invalid', -1), undefined);
   assert.deepEqual(await Promise.all([run('A', 1), run('B', 2)]), [{ status: 'completed' }, { status: 'completed' }]);
-  assert.deepEqual(
-    catalog.rules.map(r => r.name),
-    ['reserve'],
-  );
+  assert.deepEqual(Object.keys(catalog.tools), ['reserve']);
 
   assert.deepEqual(writes.sort(), [
     ['A', 1, 'A-receipt'],
@@ -454,16 +451,14 @@ test('host reads share validation, scope and live authorization with protocol ca
   );
   const ctx = { visible: true, allowed: true, id: 'A' };
   const input = { sku: ' red ' };
-  assert.equal(await catalog.read(read, input, ctx), 'Ared');
   const [operation] = bindTools(catalog.tools);
   assert.equal(await operation.execute(input, catalog.access(ctx)), 'Ared');
-  assert.deepEqual(events, ['scope', 'red', 'execute', 'scope', 'red', 'execute']);
-  await assert.rejects(catalog.read({ ...read }, input, ctx), /registered/);
-  await assert.rejects(catalog.read(read, { sku: '' }, ctx), /arguments/);
-  await assert.rejects(catalog.read(read, input, ctx, AbortSignal.abort()));
-  await assert.rejects(catalog.read(read, input, { ...ctx, visible: false }), /permitted|disabled/);
-  await assert.rejects(catalog.read(read, input, { ...ctx, allowed: false }), /denied/);
-  assert.equal(events.filter(e => e === 'execute').length, 2);
+  assert.deepEqual(events, ['scope', 'red', 'execute']);
+  assert.equal(await operation.execute({ sku: '' }, catalog.access(ctx)), undefined);
+  await assert.rejects(operation.execute(input, { ...catalog.access(ctx), abortSignal: AbortSignal.abort() }));
+  await assert.rejects(operation.execute(input, catalog.access({ ...ctx, visible: false })), /permitted|disabled/);
+  await assert.rejects(operation.execute(input, catalog.access({ ...ctx, allowed: false })), /denied/);
+  assert.equal(events.filter(e => e === 'execute').length, 1);
 });
 
 test('catalog chat binds history to the tenant, user and membership before loading it', async () => {
@@ -548,7 +543,6 @@ test('paged reads authorize each request and trusted composition keeps the origi
   const catalog = createToolCatalog({ report: { tool: read } }, options);
   const [operation] = bindTools(catalog.tools);
   const fetch = cursor => operation.execute({ id: 1, cursor }, catalog.access({}));
-  assert.deepEqual(await catalog.read(read, { id: 1 }, {}), value);
   const first = await fetch(null);
   assert.ok(first.nextCursor);
   allowed = false;
@@ -672,7 +666,6 @@ test('a boolean authorization result cannot admit a read or consume a write appr
       authorize: async () => false,
     },
   );
-  await assert.rejects(catalog.read(read, {}, {}), /authoriz/i);
   const access = catalog.access({}, async () => {
     calls.push('approve');
     return 'key';
@@ -876,9 +869,8 @@ test('host and model reads share validated results, including asynchronous trans
     },
   );
   const [operation] = bindTools(catalog.tools);
-  assert.deepEqual(await catalog.read(read, { sku: 'red' }, {}), { quantity: 12 });
   assert.deepEqual(await operation.execute({ sku: 'red' }, catalog.access({})), { quantity: 12 });
-  await assert.rejects(catalog.read(read, { sku: 'blue' }, {}), { message: 'Invalid tool output' });
+  await assert.rejects(operation.execute({ sku: 'blue' }, catalog.access({})), { message: 'Invalid tool output' });
 });
 
 test('output schemas require a supported execution path', async () => {
@@ -1056,3 +1048,38 @@ for (const decision of ['stop', 'continue', 'revoke']) {
     if (decision === 'continue') assert.equal(turn.text, 'Action completed.');
   });
 }
+
+test('scoped catalogs use the same binding for reads and never delegate new tools by kind', () => {
+  const stock = tool({ kind: 'read', enabled: true, description: 'Stock', execute: () => 1 });
+  const entries = { stock: { tool: stock } };
+  const policy = { async authorize() {}, grantedScopes: () => ['stock.read'] };
+  assert.throws(() => createToolCatalog(entries, { ...policy, defaultScopes: { read: ['stock.read'] } }), /scopes/i);
+  const catalog = createToolCatalog(entries, policy);
+  assert.equal('read' in catalog, false);
+  assert.equal('rules' in catalog, false);
+  assert.equal(bindTools(catalog.tools)[0].enabled(catalog.access({}).context), false);
+});
+
+test('an OAuth challenge checks only the requested operation and returns all required scopes', () => {
+  let unrelated = 0;
+  const read = enabled => tool({ kind: 'read', description: 'Read', enabled, execute: () => 1 });
+  const catalog = createToolCatalog(
+    {
+      stock: { tool: read(ctx => ctx.staff), scopes: ['shop', 'stock'] },
+      unrelated: {
+        tool: read(() => {
+          unrelated++;
+          return true;
+        }),
+        scopes: ['private'],
+      },
+    },
+    { async authorize() {}, grantedScopes: ctx => ctx.grants },
+  );
+  const user = { staff: true, grants: ['shop'] };
+  assert.deepEqual(catalog.inspect('stock', user), ['shop', 'stock']);
+  assert.equal(catalog.inspect('stock', { ...user, staff: false }), undefined);
+  assert.equal(catalog.inspect('stock', { ...user, grants: ['shop', 'stock'] }), undefined);
+  assert.equal(catalog.inspect('unknown', user), undefined);
+  assert.equal(unrelated, 0);
+});

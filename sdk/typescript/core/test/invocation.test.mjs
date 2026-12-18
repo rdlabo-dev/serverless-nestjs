@@ -320,7 +320,7 @@ for (const kind of ['sdk', 'workers']) {
 test('a failed generation and retry settle once even after unsubscribe and observer failure', async () => {
   const { provider } = setup('sdk', { failures: 1, failedTokens: 21 });
   const totals = [];
-  assert.throws(() => createAgent({ provider, onUsage() {} }), /turn.usage/);
+  assert.throws(() => createAgent({ provider, onUsage() {} }), /onUsage/);
   const agent = createAgent({
     provider,
     budget: { limitTokens: 100000 },
