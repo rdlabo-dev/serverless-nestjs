@@ -2,11 +2,11 @@ import type { Conversation } from '../context/conversation.js';
 import type { ConversationResult } from '../transport/http.js';
 import type { MediaInput } from './input.js';
 import type { ResolvedRequest } from './request.js';
-import type { RunContext } from './run-context.js';
+import type { Observation } from '../conversation/observation.js';
 
 export interface ThreadExecution extends ResolvedRequest {
   media?: MediaInput & { tiers: import('../providers/contract.js').Tier[] };
-  observation?: RunContext['observation'];
+  observation?: Observation;
 }
 export interface Runtime {
   readonly recentCount: number;

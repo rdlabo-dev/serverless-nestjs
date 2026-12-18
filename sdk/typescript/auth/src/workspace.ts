@@ -1,6 +1,6 @@
 import { scopeGrant } from '@agent-inside/core';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
-import { createWorkersOAuthProvider, workersGrant } from './cloudflare.js';
+import { createWorkersOAuthProvider, workersGrant } from './workers-oauth.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
 import { ownsToken, personalTokens } from './tokens.js';
 import { validSelection, type Restrictions, storedVersion, session, type Access, type Principal } from './policy.js';

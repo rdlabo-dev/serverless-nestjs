@@ -82,6 +82,7 @@ Put shared contracts in a module named for what callers exchange. Keep private
 types and helpers beside the implementation they serve. Import shared types
 from their owner so a type-only consumer never needs the execution module.
 
+- `npm run lint` uses dependency-cruiser to reject circular imports across TypeScript SDK source files, including type-only imports. Move shared contracts to their owner to break a cycle.
 - TypeScript separates [tool declarations](sdk/typescript/core/src/tools/declaration.ts)
   from handlers. Use [utils](sdk/typescript/core/src/utils/) for helpers shared
   by independent features, with one file per purpose.

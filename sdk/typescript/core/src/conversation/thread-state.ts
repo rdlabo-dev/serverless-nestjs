@@ -3,8 +3,14 @@ import type { Conversation } from '../context/conversation.js';
 import type { Pending } from '../tools/approval.js';
 import type { Fact } from '../tools/reads.js';
 
+export interface AttachmentRef {
+  id: string;
+  digest: string;
+  expiresAt: number;
+}
+
 export interface ExecutionCheckpoint {
-  attachment?: import('./artifacts.js').AttachmentRef;
+  attachment?: AttachmentRef;
   runId: string;
   version: string;
   message: string;

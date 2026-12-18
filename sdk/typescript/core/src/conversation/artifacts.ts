@@ -1,12 +1,7 @@
 import { start, type MediaInput } from '../agent/input.js';
 
+import type { AttachmentRef } from './thread-state.js';
 import type { ArtifactStore } from './store.js';
-
-export interface AttachmentRef {
-  id: string;
-  digest: string;
-  expiresAt: number;
-}
 
 async function hash(data: Uint8Array<ArrayBuffer>) {
   const digest = await crypto.subtle.digest('SHA-256', data);
