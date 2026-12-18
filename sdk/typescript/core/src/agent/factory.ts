@@ -25,7 +25,7 @@ type Thread<R, C> = {
   [K in keyof StructuredThread<R>]: K extends 'id' ? string : WithContext<StructuredThread<R>[K], C>;
 };
 type ReplyAgent<R extends object, C = object> = {
-  [K in Exclude<keyof StructuredAgent<R>, 'ask'>]: K extends 'run' | 'handle'
+  [K in keyof StructuredAgent<R>]: K extends 'run' | 'handle'
     ? WithContext<StructuredAgent<R>[K], C>
     : StructuredAgent<R>[K] extends (...args: infer Args) => unknown
       ? (...args: Args) => Thread<R, C>
@@ -51,14 +51,13 @@ function register(input: object) {
     );
     if (Object.keys(rest).length) throw new TypeError('Unsupported reply agent setting: ' + Object.keys(rest)[0]);
     const plan = snapshotPlan(replies);
-    const { ask: _, ...agent } = createStructuredAgent({
+    return createStructuredAgent({
       ...plan,
       provider: model,
       models,
       tools,
       instructions,
     } as TextPlan);
-    return agent;
   }
   return conversation(input as Parameters<typeof conversation>[0]);
 }

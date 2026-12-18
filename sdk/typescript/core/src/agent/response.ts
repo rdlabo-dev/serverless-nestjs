@@ -100,7 +100,6 @@ export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
   /** Run one turn and return the typed reply with usage and balance. */
-  ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
   run(question: string, options?: { signal?: AbortSignal; context?: object }): Promise<StructuredResult<Reply>>;
   /** Serve a `POST {message}` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
   handle(
@@ -255,25 +254,24 @@ export function responseRunner<Reply extends object>(
   ): Promise<{ result: Outcome<Reply>; next?: Conversation }> {
     const { observation, progress, context, allowance } = request;
     const base = allowance ? { ...plan, budget: allowance } : plan;
-    const funded = {
+    const allowed = availableTools?.(context, request.allowedTools) ?? request.allowedTools;
+    const directReads =
+      allowed && base.directReads
+        ? { tools: base.directReads.tools.filter(t => allowed.includes(t.name)) }
+        : base.directReads;
+    const active = {
       ...base,
-      maxSteps: base.maxSteps ?? (request.limits?.maxSteps === undefined ? settings.defaultSteps : undefined),
+      tools: allowed ? base.tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : base.tools,
+      directReads,
+      maxSteps:
+        base.maxSteps ??
+        (request.limits?.maxSteps === undefined && directReads?.tools.length ? settings.defaultSteps : undefined),
       invocationLimits: request.limits,
       outputContract: request.output,
       instructions: request.output
         ? [base.instructions, request.output.instructions].filter(Boolean).join('\n')
         : base.instructions,
     };
-    const allowed = availableTools?.(context, request.allowedTools) ?? request.allowedTools;
-    const active = allowed
-      ? {
-          ...funded,
-          tools: funded.tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)),
-          directReads: funded.directReads && {
-            tools: funded.directReads.tools.filter(t => allowed.includes(t.name)),
-          },
-        }
-      : funded;
     if (!useHistory || signal?.aborted)
       return {
         result: await connect<Reply>(active, prepared, progress, undefined, context).ask(
@@ -337,7 +335,6 @@ function bindPlan<Reply extends object>(
       settings.onEvent,
     ),
     run: submit,
-    ask: (question, signal) => submit(question, { signal }),
     handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string; context?: object } = {}) {
       checkDelivery(options);
       return enqueue(async hold => {

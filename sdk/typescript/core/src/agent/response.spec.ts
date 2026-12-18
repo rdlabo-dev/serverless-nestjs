@@ -185,7 +185,7 @@ it('keeps provider methods bound to the connection for both provider forms', asy
   }
 });
 
-it('supports HTTP and ask with a direct transport', async () => {
+it('supports HTTP and run with a direct transport', async () => {
   const { config, settle, execute } = plan();
   const assistant = createStructuredAgent(config);
   const request = () =>
@@ -194,7 +194,7 @@ it('supports HTTP and ask with a direct transport', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: 'stock?' }),
     });
-  const first = await assistant.ask('stock?');
+  const first = await assistant.run('stock?');
   expect(first.usage.totalTokens).toBe(9);
   expect(first.reply).toEqual({ message: '7' });
   const result = await assistant.handle(request());
@@ -220,7 +220,7 @@ it('provides reviewed text replies and choices on the structured entry point', a
     };
   };
   const assistant = createStructuredAgent({ provider: { jev, transport }, models });
-  const result = await assistant.ask('Which?');
+  const result = await assistant.run('Which?');
   expect(result.reply).toEqual({ message: 'A or B?', replyOptions: ['A', 'B'], clarification: 'none' });
   expect(result.usage.calls.map(s => s.stage)).toEqual(['classify', 'generate', 'review']);
 });
@@ -240,7 +240,7 @@ it.each([true, false])('applies language guidance only to actual built-in tools 
     instructions: 'Be brief.',
     tools: [builtin ? ask : { ...ask }],
   });
-  await assistant.ask('En français');
+  await assistant.run('En français');
   const input = transport.mock.calls[0]![0].input;
   expect(input).toContainEqual({ role: 'system', content: 'Be brief.' });
   expect(JSON.stringify(input).split('Use the requested language').length - 1).toBe(builtin ? 1 : 0);
@@ -254,7 +254,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
     calls: [{ name: ReplyTool.Answer, args: { message: 'ok', action: 1 } }],
   });
   const assistant = createStructuredAgent({ provider: { jev, transport }, models });
-  const failure = (await assistant.ask('hi')).reply;
+  const failure = (await assistant.run('hi')).reply;
   expect(failure).toMatchObject({ status: 422 });
   if (!(failure instanceof Response)) throw new Error('Expected a failed turn');
   const error = await failure.json();
@@ -279,7 +279,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
       },
     },
   });
-  expect((await restricted.ask('hi')).reply).toMatchObject({ status: 422 });
+  expect((await restricted.run('hi')).reply).toMatchObject({ status: 422 });
   expect(seen).toEqual([[], []]);
 });
 
@@ -308,7 +308,7 @@ it('turns a single read into a reviewed reply, never returns the evidence or rep
     };
   });
   const assistant = createStructuredAgent({ provider: { jev: decide, transport }, models, tools: [stock] });
-  const result = await assistant.ask('stock?');
+  const result = await assistant.run('stock?');
   expect(result.reply).toEqual({ message: '12' });
   expect(result.usage.totalTokens).toBe(10);
   expect(lookup).toHaveBeenCalledOnce();
@@ -353,7 +353,7 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
     }),
     { stream: true },
   );
-  const second = assistant.ask('second');
+  const second = assistant.run('second');
   const body = await (await first).text();
   expect(body).not.toContain('private summary');
   expect(body).toContain('"replyOptions":["A","B"]');
@@ -391,7 +391,7 @@ it('advances reviewed memory separately from the six most recent messages and do
   };
   const provider = { jev, transport };
   const admitted = createStructuredAgent({ provider, models, memory });
-  const result = await admitted.ask('next');
+  const result = await admitted.run('next');
   expect(result.usage.calls.map(s => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
   expect(state.checkpoint).toEqual({ through: '11', summary: 'Earlier context' });
   expect(state.history.messages).toHaveLength(20);
@@ -402,7 +402,7 @@ it('advances reviewed memory separately from the six most recent messages and do
     memory,
     budget: { maxOutputTokens: 100, reserve: async () => ({ reply: { message: 'limit' } }) },
   });
-  expect((await denied.ask('again')).reply).toEqual({ message: 'limit' });
+  expect((await denied.run('again')).reply).toEqual({ message: 'limit' });
   expect(save).toHaveBeenCalledOnce();
 });
 
@@ -475,7 +475,7 @@ it('allows a previously rejected read after new evidence justifies it', async ()
       answers: { review: { type: 'choice', choice: 'arguments', confidence: 1 } },
     });
   const assistant = createStructuredAgent({ models, provider: { jev: decide, transport }, tools: [stock] });
-  expect((await assistant.ask('compare both')).reply).toEqual({ message: 'both' });
+  expect((await assistant.run('compare both')).reply).toEqual({ message: 'both' });
   expect(seen).toEqual(['red', 'white']);
 });
 
@@ -516,13 +516,13 @@ it('keeps the complete oversized turn until every summary fragment passes review
     return { status: 'calls', tokens: 1, calls: [{ name: 'answer_question', args: { message: 'ok' } }] };
   };
   const assistant = createStructuredAgent({ models, memory, provider: { jev: decide, transport } });
-  const first = await assistant.ask('next');
+  const first = await assistant.run('next');
   expect(first.usage.calls.filter(row => row.stage === 'compact')).toHaveLength(2);
   expect(state.checkpoint).toBeUndefined();
   expect(state.pending?.[0]).toBe(long);
   expect(sources.join('')).toEqual(JSON.stringify({ user: long, assistant: 'answer' }));
   sources.length = 0;
-  const second = await assistant.ask('again');
+  const second = await assistant.run('again');
   expect(second.usage.totalTokens).toBe(7);
   expect(state.checkpoint).toEqual({ through: '1', summary: 'part2' });
   expect(state.pending).not.toContain(long);
@@ -541,12 +541,12 @@ it.each([-5, NaN, Infinity, 0.5])('stops on invalid classifier usage %s and bloc
     provider: { jev: decide, transport },
     budget: { limitTokens: 5 },
   });
-  const failed = await assistant.ask('invalid');
+  const failed = await assistant.run('invalid');
   expect(failed.reply).toMatchObject({ status: 503 });
   expect(failed.usage.totalTokens).toBeNull();
   expect(failed.usage.calls[0]?.usageStatus).toBe('unknown');
   expect(transport).not.toHaveBeenCalled();
-  const next = await assistant.ask('retry');
+  const next = await assistant.run('retry');
   expect(next.reply).toMatchObject({ status: 429 });
   expect(decide).toHaveBeenCalledOnce();
   expect(transport).not.toHaveBeenCalled();
@@ -579,7 +579,7 @@ it('defers stored dialogue compaction when the configured threshold is higher th
     memory,
     compaction: { turns: 7 },
   });
-  const result = await assistant.ask('next');
+  const result = await assistant.run('next');
   expect(result.usage.calls.map(s => s.stage)).toEqual(['classify', 'generate', 'review']);
   expect(memory.save).toHaveBeenCalledOnce();
 });
@@ -620,7 +620,7 @@ it('bounds live evidence for generation and review but saves the complete observ
       stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }),
     },
   });
-  await assistant.ask('stock?');
+  await assistant.run('stock?');
   for (const input of [prompts[1]!, reviews[1]!]) {
     expect(input).toContain('outputOmitted');
     expect(input.length).toBeLessThan(4096);
@@ -647,7 +647,7 @@ it('uses only portable, host-authorized operations in a structured map', async (
     preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   });
   const agent = createStructuredAgent({ ...plan, tools: { read: action } });
-  expect((await agent.ask('stock?')).reply).toEqual({ message: 'Confirmation required. No action taken.' });
+  expect((await agent.run('stock?')).reply).toEqual({ message: 'Confirmation required. No action taken.' });
   expect(execute).not.toHaveBeenCalled();
 });
 
@@ -703,7 +703,7 @@ it.each(['stock', 'other'])('drafts after a repeated completed lookup with route
     tools: [stock],
     maxSteps: 4,
   });
-  const result = await assistant.ask('stock?');
+  const result = await assistant.run('stock?');
   expect(result.reply).toEqual({ message: '17' });
   expect(lookup).toHaveBeenCalledOnce();
   expect(reviewed).toEqual(routed ? [undefined, '17'] : [undefined, '11', '17']);

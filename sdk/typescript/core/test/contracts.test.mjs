@@ -505,7 +505,7 @@ test('screen admission runs before prepare for class and plain configurations', 
 test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
   const options = Object.assign(Object.create({ budget: { limitTokens: 0 } }), { provider: workers() });
-  assert.equal((await createStructuredAgent(options).ask('red')).reply.status, 429);
+  assert.equal((await createStructuredAgent(options).run('red')).reply.status, 429);
   assert.throws(() => createStructuredAgent(Object.create({ ...options, allow: () => false })), TypeError);
   const assistant = createStructuredAgent({ provider: workers() });
   const thread = assistant.startThread();

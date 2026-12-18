@@ -1,18 +1,13 @@
 import { checkPlanLimits } from '../usage/invocation.js';
 // Request admission must run after schema validation and before preparing a turn.
-export interface WithoutRequest {
-  allow?: never;
-  schema?: never;
-  transcript?: never;
-  guard?: never;
-  policies?: never;
-  onToolError?: never;
-}
+const policyKeys = ['guard', 'policies', 'onToolError'] as const;
+const admissionKeys = ['allow', 'schema', 'transcript'] as const;
+export type WithoutRequest = { [K in (typeof policyKeys)[number] | (typeof admissionKeys)[number]]?: never };
 
 export function checkNoRequest(options: WithoutRequest) {
-  if (options.guard !== undefined || options.policies !== undefined || options.onToolError !== undefined)
+  if (policyKeys.some(key => options[key] !== undefined))
     throw new TypeError('Screen policies require a request schema');
-  if (options.allow !== undefined || options.schema !== undefined || options.transcript !== undefined)
+  if (admissionKeys.some(key => options[key] !== undefined))
     throw new TypeError('Request admission requires a request schema and a screen or HTTP handler');
 }
 
@@ -72,10 +67,7 @@ export function snapshotPlan<T extends object>(options: T) {
     'directReads',
     'constraints',
     'dialogue',
-    'allow',
-    'schema',
-    'guard',
-    'policies',
-    'onToolError',
+    ...admissionKeys,
+    ...policyKeys,
   ]);
 }
