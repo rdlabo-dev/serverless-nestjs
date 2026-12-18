@@ -205,7 +205,7 @@ for (const channel of ['sdk', 'workers'])
       );
     }
 
-    for (const kind of ['dispatch', 'run', 'legacy']) {
+    for (const kind of ['dispatch', 'run']) {
       test(kind + ' budget binds approval and lost-response recovery', async t => {
         const db = new DatabaseSync(':memory:');
         t.after(() => db.close());
@@ -265,25 +265,26 @@ for (const channel of ['sdk', 'workers'])
         const first = await thread.run('Update reservation 123', { budget });
         assert.equal(first.finishReason, 'interrupted');
         const decision = { interruptId: first.interrupt.interruptId, approved: true };
-        if (kind === 'legacy') {
-          const { interrupt } = storage.conversations.rows.values().next().value;
-          const [source, monthly, account] = JSON.parse(interrupt.tokenScope);
-          assert.equal(source, 'run');
-          interrupt.tokenScope = JSON.stringify(['agent', monthly, account]);
-        }
         const resume = account => agent().resumeThread(thread.id, owner).resume(decision, { budget: account });
-        const moved = () => resume(budget);
+        if (kind === 'run') {
+          const { interrupt } = storage.conversations.rows.values().next().value;
+          const original = interrupt.tokenScope;
+          const [, monthly, account] = JSON.parse(original);
+          interrupt.tokenScope = JSON.stringify(['agent', monthly, account]);
+          assert.equal((await resume(budget)).errorCode, 'thread_conflict');
+          interrupt.tokenScope = original;
+        }
         const calls = log.length;
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
         assert.deepEqual(writes, []);
-        await moved();
+        await resume(budget);
         assert.equal(
           db.prepare('SELECT guests FROM reservations WHERE receipt=?').get(decision.interruptId)?.guests,
           approval.input.guests,
         );
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
         assert.deepEqual(lookups, []);
-        for (const result of await Promise.all([moved(), resume(budget)]))
+        for (const result of await Promise.all([resume(budget), resume(budget)]))
           assert.equal(result.text, 'Action completed.');
         assert.deepEqual(writes, [decision.interruptId]);
         assert.deepEqual(lookups, [decision.interruptId]);
