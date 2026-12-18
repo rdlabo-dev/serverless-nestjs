@@ -5,7 +5,7 @@ To follow a question from the app to a tool and back, start with the
 
 Start at [createAgent](agent/create.ts). The [conversation interface](agent/conversation.ts) binds run and runStreamed to shared thread storage for both text transports. AI SDK connections use the [managed assistant](providers/ai-sdk/managed.ts). A [direct preset](agent/direct.ts) binds the same operations to the [response plan](agent/response.ts).
 
-[Authorization](agent/authorization.ts) loads trusted context and [selects enabled tools](tools/access.ts) before reading a thread. [Catalog registration](tools/registration.ts) publishes optional previews and declares OAuth scopes. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Thread state](conversation/thread-state.ts) defines persisted checkpoints and receipts. [Stream delivery](conversation/stream.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.
+[Authorization](agent/authorization.ts) loads trusted context and [selects enabled tools](tools/access.ts) before reading a thread. [Tool definitions](tools/registry.ts) associate explicit previews with their actions. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Thread state](conversation/thread-state.ts) defines persisted checkpoints and receipts. [Stream delivery](conversation/stream.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.
 
 ## Follow one turn
 

@@ -140,7 +140,6 @@ test('a preview is a scoped read even for actions with no approval gate', async 
 });
 
 test('authorization and preview use the same normalized target even when a schema reuses an object', async () => {
-  const { createToolCatalog } = await import('@agent-inside/core');
   const { previewOf } = await import('@agent-inside/core/tools');
   const shared = {};
   const quote = previewOf(
@@ -158,14 +157,15 @@ test('authorization and preview use the same normalized target even when a schem
       },
     }),
   );
-  const catalog = createToolCatalog(
-    { quote: { tool: quote } },
+  const [read] = bindTools({ quote });
+  const result = await read.execute(
+    { sku: 'red' },
     {
-      async authorize(_, input) {
-        assert.equal(input.sku, 'red');
+      context: {},
+      async reauthorize() {
         shared.sku = 'blue';
       },
     },
   );
-  assert.equal((await bindTools(catalog.tools)[0].execute({ sku: 'red' }, catalog.access({}))).summary, 'red');
+  assert.equal(result.summary, 'red');
 });

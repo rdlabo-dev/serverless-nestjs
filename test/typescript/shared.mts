@@ -1,25 +1,22 @@
 import { createAgent, tool, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
-import { createToolCatalog, ToolKind } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
 
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
 
 declare const storage: TokenStore;
 
-export const tools = createToolCatalog({
-  inventory: {
-    scopes: ['inventory.read'],
-    tool: tool({
-      enabled: true,
-      kind: ToolKind.Read,
-      description: 'Look up stock',
-      outputSchema: z.object({ sku: z.string(), count: z.number() }),
-      inputSchema: z.object({ sku: z.string() }),
-      execute: ({ sku }, { context }: ToolContext<{ count: number }>) => ({ sku, count: context.count }),
-    }),
-  },
-});
+export const tools = {
+  inventory: tool({
+    enabled: true,
+    kind: ToolKind.Read,
+    description: 'Look up stock',
+    outputSchema: z.object({ sku: z.string(), count: z.number() }),
+    inputSchema: z.object({ sku: z.string() }),
+    execute: ({ sku }, { context }: ToolContext<{ count: number }>) => ({ sku, count: context.count }),
+  }),
+};
 async function authorize() {
   return {
     context: { count: 12 },
@@ -27,7 +24,15 @@ async function authorize() {
     accessVersion: '1',
   };
 }
-const auth = createAuth({ authorize, resource: 'https://example.com/mcp', storage });
+const resource = createAuth({ authorize, resource: 'https://example.com/mcp', storage });
+const auth = {
+  async authenticate(request: Request) {
+    const grant = await resource.authenticate(request);
+    if (grant instanceof Response) return grant;
+    if (!grant.scopes.includes('inventory.read')) return new Response(null, { status: 403 });
+    return { context: grant.context, accessVersion: grant.accessVersion };
+  },
+};
 const options = { name: 'inventory', version: '1', tools, auth } satisfies AuthenticatedMcpServerOptions<typeof tools>;
 export const mcp = createMcpServer(options);
 
@@ -49,10 +54,6 @@ export const write = tool({
   execute: () => true,
 });
 export const proposal = tool({ ...definition, kind: ToolKind.Proposal });
-const original = tools.inventory;
-// @ts-expect-error Catalog entries are fixed at registration.
-tools.inventory = original;
-
 import { asTool, type ReadAgent, type ActionAgent } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 declare const child: ReadAgent;

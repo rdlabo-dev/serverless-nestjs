@@ -1,6 +1,6 @@
 import { createMcpServer } from '@agent-inside/mcp';
 import { createWorkersOAuthProvider } from '@agent-inside/auth/cloudflare';
-import { createToolCatalog, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 const stock = tool({
@@ -9,10 +9,17 @@ const stock = tool({
   inputSchema: z.object({}),
   execute: (_, { context }: ToolContext<{ tenant: string }>) => context.tenant,
 });
-const tools = createToolCatalog({ stock: { tool: stock, scopes: ['inventory.read'] } });
+const tools = { stock };
 const mcp = createMcpServer({ name: 'demo', version: '1', tools });
 const config = {
-  mcp,
+  mcp: {
+    authorization: 'manual' as const,
+    handle(request: Request, { context, scopes }: { context: { tenant: string }; scopes: readonly string[] }) {
+      return scopes.includes('inventory.read')
+        ? mcp.handle(request, { context })
+        : Promise.resolve(new Response(null, { status: 403 }));
+    },
+  },
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/token',
@@ -51,18 +58,25 @@ const bearer = createMcpServer({
   name: 'shop',
   version: '1',
   tools,
-  auth: createAuth({ authorize, oauth, resource: 'https://shop.example/mcp' }),
+  auth: { authenticate: async () => new Response(null, { status: 401 }) },
 });
 // @ts-expect-error Only the Worker can authorize the request.
 createWorkersOAuthProvider({ ...config, mcp: bearer, authorize });
 
 import { createWorkersWorkspace, type WorkspaceStore } from '@agent-inside/auth/cloudflare';
 type Member = { userId: string; roles: string[] };
-const entries = {} as const;
-const memberCatalog = createToolCatalog<typeof entries, Member>(entries, {
-  async authorize() {},
+const memberServer = createMcpServer({
+  name: 'team',
+  version: '1',
+  tools: {
+    user: tool({
+      enabled: true,
+      kind: ToolKind.Read,
+      description: 'Name',
+      execute: (_, { context }: ToolContext<Member>) => context.userId,
+    }),
+  },
 });
-const memberServer = createMcpServer({ name: 'team', version: '1', catalog: memberCatalog });
 declare const workspaceStore: WorkspaceStore;
 const workspaceConfig = {
   resource: 'https://app.example/mcp',

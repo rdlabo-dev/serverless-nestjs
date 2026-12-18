@@ -23,7 +23,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
     info: ServerInfo,
     access: {
       context: ToolServices<NoInfer<T>>;
-      scopes?: readonly string[];
     },
   ): SdkServer;
   /** Maximum entries per page of tools, resources, templates or prompts. */
@@ -57,19 +56,17 @@ interface RequestAccess<C> {
   calendar?: CalendarOptions;
   context: C;
   /** Match this principal's exact, unexpired approval once and return its business idempotency key. */
-  consumeApproval?: (name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>;
+  consumeApproval?: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
 }
 export interface McpAuth<C extends object> {
-  authenticate(
-    request: Request,
-  ): Promise<(RequestAccess<C> & { scopes: readonly string[]; accessVersion: string }) | Response>;
+  authenticate(request: Request): Promise<(RequestAccess<C> & { scopes?: never; accessVersion: string }) | Response>;
 }
 export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptions<T> & {
   auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
 
 export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
-  scopes?: readonly string[];
+  scopes?: never;
   allowedTools?: never;
 };
 
@@ -77,7 +74,11 @@ export interface McpServer<T extends PortableTools> {
   readonly authorization: 'manual';
   /** Attach to a fresh official McpServer before connecting an SDK transport. */
   register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
-  handle(request: Request, options: McpRequestOptions<T>): Promise<Response>;
+  handle(
+    request: Request,
+    options: McpRequestOptions<T>,
+    challenge?: (name: string) => Promise<Response | undefined>,
+  ): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {
   readonly authorization: 'bearer';

@@ -1,7 +1,6 @@
 import type { Tool, ToolSet } from 'ai';
 import type { AssistantTool, AssistantToolSpec } from '../../types/ai-sdk.js';
 import { checkBoundTool } from '../../tools/contract.js';
-import { requiresOwner } from '../../tools/collection.js';
 import { checkReads, isRead } from '../../tools/reads.js';
 import { delegated, toolEntries, type AgentOperation } from '../../tools/registry.js';
 
@@ -32,7 +31,7 @@ export function registerTools(tools: AssistantTools = {}) {
       checkBoundTool(entry);
       const { tool, retain, references } = entry;
       const [read] = toolEntries({ [name]: tool });
-      if (!read?.operation || !isRead(read.operation) || tool[delegated] || requiresOwner in tool)
+      if (!read?.operation || !isRead(read.operation) || tool[delegated])
         throw new TypeError('Retention requires a public read defined with tool(): ' + name);
       catalog.push({ ...read.operation, retain, references });
     } else {

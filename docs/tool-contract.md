@@ -36,7 +36,7 @@ nonfinite numbers and oversized previews. The limit is 16 KiB of
 compact UTF-8 JSON per preview. Preview data never replaces execution input.
 
 Keep approval evidence and the internal revision out of model inputs and
-external tool results. A catalog preview grant or an explicit `previewOf`
+external tool results. An explicit `previewOf`
 read exposes a display schema and returns only summary, changes and
 warnings. The host must authorize disclosure of every nested field.
 A forecast never consumes approval or calls the action handler. The

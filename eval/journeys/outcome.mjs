@@ -1,7 +1,8 @@
+import { previewOf } from '@agent-inside/core/tools';
 import { isDeepStrictEqual } from 'node:util';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgent } from '@agent-inside/core';
-import { tool, createToolCatalog } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
@@ -165,9 +166,7 @@ export async function run(id, channel, live) {
     };
     const thread = createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools: createToolCatalog({
-        reserve: { tool: reserve, preview: { enabled: true } },
-      }),
+      tools: { preview_reserve: previewOf(reserve, true), reserve },
     })
       .threads({ conversations: lockedStore() }, { version: '1' })
       .startThread({ scope: ['shop', 'member', 'booking'] });

@@ -4,7 +4,6 @@ import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
 import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
-import { needsOwner, requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor, executionKeys } from './interrupt.js';
 import { resolveStorage, type AssistantStorage } from '../conversation/store.js';
@@ -55,13 +54,6 @@ type LocalAgent<T extends Catalog, N extends string = keyof T & string> = [keyof
         ? ActionAgent<N>
         : Agent<Services<T>>
       : Agent<Services<T>>;
-type CatalogAgent<T extends Catalog> =
-  T extends OwnedCatalog<infer C>
-    ? ScopedAgent<C & Services<T>, undefined>
-    : Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
-      ? LocalAgent<T>
-      : ScopedAgent<Services<T>, undefined>;
-
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 function adapted(config: DirectModel | AdaptedModel<Runtime>): config is AdaptedModel<Runtime> {
@@ -86,7 +78,7 @@ export type AgentOptions<C extends object = object, N extends string = string> =
   N
 >];
 type Entries<O> = O extends { tools: infer T extends Catalog } ? T : Record<never, never>;
-type ThreadContext<O> = Entries<O> extends OwnedCatalog<infer C> ? C & Services<Entries<O>> : Services<Entries<O>>;
+type ThreadContext<O> = Services<Entries<O>>;
 export type ThreadStorage = Pick<AssistantStorage, 'artifacts'> & {
   conversations: import('../conversation/thread-store.js').ThreadStore;
 };
@@ -111,7 +103,7 @@ type Threads<O> = {
         : never),
   ): ScopedAgent<ThreadContext<O>, [Action<O>] extends [never] ? E : E & { interrupts: true }>;
 };
-export type AgentOf<O> = ([HasWrite<O>] extends [never] ? CatalogAgent<Entries<O>> : object) &
+export type AgentOf<O> = ([HasWrite<O>] extends [never] ? LocalAgent<Entries<O>> : object) &
   ([HasWrite<O>] extends [never]
     ? Threads<O>
     : {
@@ -188,7 +180,7 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
           (operations.every(tool => readDefinition in tool) &&
             runtime.catalog.length === operations.length &&
             runtime.catalog.every(isRead))),
-      requiresScope: !!storage?.conversations || (!!entries && needsOwner(entries)),
+      requiresScope: !!storage?.conversations,
       storage,
       execution: services,
       availableTools,

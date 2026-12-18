@@ -58,15 +58,10 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
 For built-in authentication, use [Agent Inside Auth](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/auth/README.md).
-Set `enabled` on the tool. Declare credential scopes with
-`createToolCatalog({ inventory: { tool: tools.inventory, scopes: ['inventory.read'] } })`.
-Pass `auth` to `createMcpServer` and call `mcp.handle(request)`.
-The verifier returns trusted context, effective scopes and an access version.
-Tool discovery and direct calls require the same access. Reauthorization
-stops a pending call if the access version changes.
-
-A manual server accepts `{ context }` for unscoped tools or
-`{ context, scopes }` for scoped tools. An empty scope list grants no tools.
+Set `enabled` on each tool. A bearer server calls `auth.authenticate(request)`
+to obtain `{ context, accessVersion }` or an HTTP denial. Apply effective OAuth
+grants before returning context. The server checks the current context and
+version again before execution. Raw scope lists are rejected.
 
 For the manual example above without OAuth scopes, authenticate each request and derive the context
 from the verified identity. The names below refer to application middleware and services.
@@ -177,8 +172,7 @@ const endpoint = createMcpServer({
 });
 ```
 
-The factory receives the authorized context, effective scopes when
-available and visible tool names. The example shares a public lookup with
+The factory receives the authorized context. The example shares a public lookup with
 one access policy. Define separate permissions for resources and prompts
 when their audiences differ. The SDK supports URI templates, binary
 resources, prompt arguments, completion, logging and multi-round input
@@ -233,7 +227,7 @@ adapter's projection. Never copy private handler output into response metadata.
 
 If your host already collects human decisions, attach `consumeApproval` to the
 trusted access grant for this request. For bearer authentication return it from
-`auth.authenticate(request)` alongside `context`, `scopes` and `accessVersion`. For manual
+`auth.authenticate(request)` alongside `context` and `accessVersion`. For manual
 authorization pass it to `handle` with the grant derived from the signed-in session.
 
 ```ts
@@ -248,6 +242,10 @@ return mcp.handle(request, {
   },
 });
 ```
+
+Omit `consumeApproval` to follow each action's approval requirement. Pass `null`
+for read-only access. A callback requires a matching approval for every action,
+even one marked `not_required`. An action without a preview cannot run in this mode.
 
 The host receives the tool name, normalized arguments and full validated preview.
 Without a decision, save the target for the trusted approval UI and return
@@ -360,19 +358,8 @@ trying again.” Never infer non-execution from an absent or delayed receipt.
 For a personal app, keep using the ordinary catalog and `tools/list`. No resource
 model or extra discovery tool is required.
 
-If a connection can delegate only part of a user's access, set
-`grantedScopes: context => context.grants` on `createToolCatalog`. Return the
-current list of effective scopes, or explicitly return `null` for a trusted
-session without delegation limits. An empty list is a restricted connection.
-On each scoped catalog entry alongside `tool`, define `scopes: ['projects.read', 'expenses.submit']` to require
-both. Use `scopes: []` for an operation shared with every restricted connection.
-Omitting the field keeps the tool out of restricted sessions. Existing visibility,
-target authorization and approval checks still apply.
-
-For OAuth step-up, `catalog.inspect(name, context)` returns the full set of
-required scopes only for a visible operation missing a grant. It returns
-`undefined` for hidden, unknown or already covered operations. The host decides
-whether to offer renewed consent. Keep record checks in the service.
+For a delegated connection, narrow the user's services to the credential's
+effective access before calling the server. Check the target in the service.
 
 The Workspace OAuth handler can challenge a denied tool call when the host
 opts into step-up. Mixed tool batches retain their individual results. Hidden operations otherwise return the same unknown-tool
@@ -386,10 +373,8 @@ See the [breaking changes and migration guide](https://github.com/rdlabo-dev/age
 
 ### Explore a change
 
-For a shared catalog, add `preview: { enabled: (ctx: BookingContext) => ctx.canView }`
-to the `update` registration to expose `preview_update` separately.
-For a custom name or a standalone read, derive `quote: previewOf(update)`
-from the same action using `@agent-inside/core/tools`.
+Use `{ update, quote: previewOf(update, ctx => ctx.canView) }` to publish a
+separate read. Import `previewOf` from `@agent-inside/core/tools`.
 Give a viewer access only to the read.
 It is a normal read with input and output schemas and a text fallback.
 A client needs no custom mode or extension. The app must authorize access

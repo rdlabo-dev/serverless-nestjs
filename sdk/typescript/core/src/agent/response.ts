@@ -1,7 +1,6 @@
 import { publicUsage } from './turn.js';
 import type { TurnAccounting, Usage } from '../types/result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
-import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
 import { toolAvailability } from '../tools/access.js';
 import { delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
@@ -149,7 +148,6 @@ function structuredTools(tools: TextPlan['tools']) {
   if (tools === undefined || Array.isArray(tools))
     return { catalog: (tools ?? []) as readonly ReadTool[], availableTools: undefined };
   const entries = { ...tools } as Record<string, ToolOperation<object>>;
-  if (needsOwner(entries)) throw new TypeError('Catalog tools require an owner');
   const catalog = toolEntries(entries).map(({ entry, operation }) => {
     if (entry[delegated] || !operation) throw new TypeError('Expected a standalone portable tool');
     return operation;

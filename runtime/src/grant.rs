@@ -40,20 +40,6 @@ impl<T: PartialEq> Grant<T> {
     }
 }
 
-pub fn approval_unavailable(action: bool, can_approve: bool) -> bool {
-    action && !can_approve
-}
-
-pub fn catalog_access(
-    visible: bool,
-    unavailable: bool,
-    restricted: bool,
-    declared: bool,
-    missing: bool,
-) -> bool {
-    visible && !unavailable && (!restricted || (declared && !missing))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,21 +57,5 @@ mod tests {
         assert!(grant.can_delegate(&[1, 2], &[2], &[2], 1, 10, 20, 20));
         assert!(!grant.can_delegate(&[1], &[2], &[], 1, 10, 20, 20));
         assert!(!grant.can_delegate(&[1, 2], &[2], &[], 1, 10, 21, 20));
-    }
-
-    #[test]
-    fn undeclared_tools_are_private_even_with_no_missing_scopes() {
-        assert!(!catalog_access(true, false, true, false, false));
-        assert!(catalog_access(true, false, true, true, false));
-        assert!(!catalog_access(true, false, true, true, true));
-        assert!(catalog_access(true, false, false, false, false));
-        assert!(!catalog_access(
-            true,
-            approval_unavailable(true, false),
-            false,
-            false,
-            false
-        ));
-        assert!(!catalog_access(false, false, false, false, false));
     }
 }

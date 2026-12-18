@@ -45,7 +45,7 @@ deprecation period, compatibility adapter or intermediate package release.
 
 ## Core imports
 
-Import `tool`, `ToolKind`, `createToolCatalog` and shared types
+Import `tool`, `ToolKind` and shared types
 from `@agent-inside/core`. Keep `bindTools` and `previewOf` in
 `@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
@@ -100,8 +100,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
    See [Auth](../../sdk/typescript/auth/README.md) for consent and OAuth step-up.
 4. Check every MCP key against `^[A-Za-z0-9._-]{1,128}$`. Names are
    case-sensitive. Rename invalid keys in client calls, tool annotations
-   and allowlists together. Include the eight characters of `preview_` in
-   the limit. Keep old names on workers draining older operations.
+   and allowlists together. Keep old names on workers draining older operations.
    Reuse the MCP server across requests. Review the default limit of 100
    calls per second and [wire behavior](../../sdk/typescript/mcp/README.md#wire-behavior).
 5. Verify where routing data may go. Keep model tiers and review
@@ -181,8 +180,9 @@ The inventory service below is bound to the authenticated tenant. Its write meth
 
 ```ts
 import {
-  ToolKind, createToolCatalog, tool, type ActionContext, type ToolContext,
+  ToolKind, tool, type ActionContext, type ToolContext,
 } from '@agent-inside/core';
+import { previewOf } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 type Services = {
@@ -234,32 +234,22 @@ const updateStock = tool({
     : { status: result.status },
 });
 
-export const tools = createToolCatalog({
-  getStock: { tool: getStock },
-  updateStock: {
-    tool: updateStock,
-    preview: { enabled: (ctx: Services) => ctx.canRead },
-  },
-});
+export const tools = {
+  getStock,
+  updateStock,
+  quote: previewOf(updateStock, ctx => ctx.canRead),
+};
 ```
 
-Use `{ getStock, updateStock }` directly unless you also want to publish the preview. Check record ownership in the service.
+Omit `quote` to keep
+the preview private to confirmation. The action keeps its own access check.
+Keep existing MCP names as map keys if clients already depend on them.
 
-For an owner-bound catalog use `createToolCatalog(entries, { authorize })`. [Bind the catalog tools](tools.md#share-a-catalog-across-requests) for direct calls. Follow cursors for paged reads. Declare delegated scopes on each entry. Use `Object.keys(catalog.tools)` for registered names. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
-
-### Choose who may explore a change
-
-This example shares a forecast with inventory readers through
-`preview_updateStock`. Remove the registration's `preview` grant if they
-must not see the entire display. Keep the action's preview callback for approval.
-Keep the write grants separate. Check ownership for both operations.
-The framework supplements the descriptions when both are available.
-No extra instruction or call to the preview is required before a change.
-
-For a standalone read or a custom name,
-use `quote: previewOf(updateStock)` from `@agent-inside/core/tools` before
-registration. Choose one approach per operation. A preview callback alone
-keeps the forecast inside the approval flow.
+Pass `tools` directly to chat and MCP. Replace catalog access with
+[request context and owner scope](tools.md#share-tools-across-requests).
+Move target checks to the service, including before a preview and at dispatch.
+Resolve delegated credentials in [Auth](../../sdk/typescript/auth/README.md).
+A host-managed MCP decision uses [consumeApproval](../../sdk/typescript/mcp/README.md#host-approval).
 
 Keep `paginate` on reads. For streamed results the final yield becomes the result, and an empty stream produces `undefined`. Validate the final read value with `outputSchema`. For actions, use `toModelOutput` to project public fields before output validation and `reply` for a public chat receipt.
 

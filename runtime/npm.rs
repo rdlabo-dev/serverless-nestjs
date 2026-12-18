@@ -84,12 +84,9 @@ binding! {
     fn requested_scope(id: u32) -> ();
     fn required_scope(id: u32) -> ();
     fn permits(id: u32) -> bool;
-    fn in_scope(id: u32) -> bool;
     fn allows_requested() -> bool;
     fn can_issue(issue: u32) -> bool;
     fn can_delegate(issue: u32, now: f64, expires: f64, parent: f64) -> bool;
-    fn approval_unavailable(action: bool, can_approve: bool) -> bool;
-    fn catalog_access(visible: bool, unavailable: bool, restricted: bool, declared: bool, missing: bool) -> bool;
     fn route_begin(classified: bool, routine: bool, advanced: bool, confidence: f64, threshold: f64, reasoning: bool) -> u32;
     fn route_offer(tier: usize, input: f64, output: f64, cached: f64, success: f64) -> ();
     fn route_next() -> u32;

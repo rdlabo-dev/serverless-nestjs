@@ -33,7 +33,7 @@ The TypeScript example uses your application's `./app` module for membership,
 inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) for a working local setup.
 
 ```ts
-import { createToolCatalog, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, model, storage, oauth, activeScopes } from './app';
@@ -50,9 +50,11 @@ const stock = tool({
     return { sku, count: await context.inventory.count(sku) };
   },
 });
-const tools = createToolCatalog({
-  stock: { tool: stock, scopes: [Scope.InventoryRead] },
-});
+const tools = { stock };
+
+function forCredential(context: Services, scopes: readonly string[]) {
+  return { ...context, canRead: context.canRead && scopes.includes(Scope.InventoryRead) };
+}
 
 async function authorize(principal: Principal) {
   const member = await membership(principal);
@@ -68,8 +70,8 @@ async function authorize(principal: Principal) {
 
 For in-app chat, return the user’s services and access flags in `context`.
 Use `enabled: true` only when every authenticated member may use the tool.
-Bearer tokens also need the tool's declared scopes in both the current membership
-and the credential. A token cannot expose a tool with no declared scopes.
+Use the effective grants returned by the verifier to narrow the context.
+Never pass the original member context for a restricted credential.
 Keep ownership checks and write approval in your service.
 
 ### Share tools across chat and MCP
@@ -83,7 +85,16 @@ import { createMcpServer } from '@agent-inside/mcp';
 
 const agent = createAgent({ model, tools });
 const auth = createAuth({ authorize, resource: 'https://shop.example/mcp', storage });
-const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
+function forMcp(verifier: Pick<typeof auth, 'authenticate'>) {
+  return {
+    async authenticate(request: Request) {
+      const access = await verifier.authenticate(request);
+      if (access instanceof Response) return access;
+      return { context: forCredential(access.context, access.scopes), accessVersion: access.accessVersion };
+    },
+  };
+}
+const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth: forMcp(auth) });
 ```
 
 ### In-app conversations
@@ -96,7 +107,7 @@ from the authenticated route. Set [allowances](../../../docs/typescript/usage.md
 ```ts
 import { createMcpServer } from '@agent-inside/mcp';
 const auth = createAuth({ resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
-const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
+const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth: forMcp(auth) });
 app.all('/mcp', c => mcp.handle(c.req.raw));
 app.get('/.well-known/oauth-protected-resource/mcp', () => auth.metadata());
 app.post('/mcp/tokens', c => auth.issueToken(c.req.raw));
@@ -172,7 +183,12 @@ import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/clo
 
 const server = createMcpServer({ name: 'inventory', version: '1', tools });
 export default createWorkersOAuthProvider({
-  mcp: server,
+  mcp: {
+    authorization: 'manual',
+    handle(request, { context, scopes }) {
+      return server.handle(request, { context: forCredential(context, scopes) });
+    },
+  },
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/token',
@@ -242,7 +258,7 @@ const workspace = createWorkspaceHandler({
   resource: 'https://api.example.org/mcp/workspace',
   managementPath: '/user/mcp',
   consentPage: 'https://app.example.org/connect',
-  mcp: createMcpServer({name: 'shop', version: '1', catalog}),
+  mcp: createMcpServer({name: 'shop', version: '1', tools}),
 });
 
 app.on('ALL', workspace.paths, c => workspace.handle(c.req.raw, runtime(c)));
@@ -400,20 +416,9 @@ with `write`. Personal tokens cannot request `tokens.issue`.
 To offer OAuth step-up, supply `stepUp(context, tool, granted)` on the workspace.
 Return the required scopes only for operations the caller may discover and
 obtain with renewed consent. Return undefined for private tools, role denials
-and resource restrictions. For example, an inventory app may explicitly allow
-its reserve operation to be disclosed for the selected warehouse.
-
-```ts
-function stepUp(context, name) {
-  if (name !== 'reserve' || !context.canRequestReservations) return;
-  return catalog.inspect(name, context);
-}
-```
-
-Here the action declares both `workspace.write` and its application scopes.
+and resource restrictions. Keep the scope mapping in the OAuth integration.
 The handler adds `workspace.read` and checks current membership. Send every
-scope required by the operation in one challenge. Never expose raw inspection
-results. A missing scope produces HTTP 403 with a Bearer
+scope required by the operation in one challenge. A missing scope produces HTTP 403 with a Bearer
 challenge after checking current permissions. Personal tokens never trigger
 an OAuth challenge. Existing credentials retain their original selection.
 

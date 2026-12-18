@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { createBudget, memoryBudgetStore, createToolCatalog, ToolKind, tool } from '@agent-inside/core';
+import { createBudget, memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -30,30 +30,30 @@ function answers(q) {
 }
 for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
   test(channel + ' stock v1 input and execution contract', async t => {
-    const auth = localAuth(async () => ({
-      context: {},
-      scopes: ['inventory.read', 'tokens.issue'],
-      accessVersion: '1',
-    }));
+    const auth = localAuth(
+      async () => ({
+        context: {},
+        scopes: ['inventory.read', 'tokens.issue'],
+        accessVersion: '1',
+      }),
+      (_, scopes) => ({ canRead: scopes.includes('inventory.read') }),
+    );
     const calls = [];
-    const tools = createToolCatalog({
-      stock: {
-        scopes: ['inventory.read'],
-        tool: tool({
-          enabled: true,
-          kind: ToolKind.Read,
-          description: 'Stock',
-          inputSchema: z.strictObject({
-            sku: z.string().max(50),
-            quantity: z.number().int().min(1).max(100),
-          }),
-          execute(args) {
-            calls.push(args);
-            return { stock: 12 };
-          },
+    const tools = {
+      stock: tool({
+        enabled: ctx => ctx?.canRead ?? channel !== 'mcp',
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.strictObject({
+          sku: z.string().max(50),
+          quantity: z.number().int().min(1).max(100),
         }),
-      },
-    });
+        execute(args) {
+          calls.push(args);
+          return { stock: 12 };
+        },
+      }),
+    };
     let schema, input, feedback;
     const sdk = actionSdk([]);
     sdk.jev = async ({ questions }) => ({ answers: answers(questions), tokens: 1 });

@@ -491,8 +491,11 @@ export interface WorkspaceOptions<C extends object> {
         credentialVersion: string;
     } | null>;
     mcp: {
-        readonly authorization: 'catalog';
-        handle: (request: Request, context: C, approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>, challenge?: (tool: string) => Promise<Response | undefined>) => Promise<Response>;
+        readonly authorization: 'manual';
+        handle: (request: Request, access: {
+            context: C;
+            consumeApproval: null | ((name: string, input: unknown, preview: import('@agent-inside/core').ToolPreview) => Promise<string | undefined>);
+        }, challenge?: (tool: string) => Promise<Response | undefined>) => Promise<Response>;
     };
 }
 export declare function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>): {

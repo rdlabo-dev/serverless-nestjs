@@ -6,24 +6,22 @@ import assert from 'node:assert/strict';
 import { scopeGrant, ToolKind } from '@agent-inside/core';
 import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
-import { createToolCatalog } from '@agent-inside/core';
+import { previewOf } from '@agent-inside/core/tools';
 import { bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider, skuProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 import { z } from 'zod';
 
 const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };
-const { stock } = createToolCatalog({
-  stock: {
-    tool: tool({
-      enabled: ctx => ctx.canRead && ctx.canSeeCost,
-      kind: ToolKind.Read,
-      description: 'stock',
-      inputSchema: z.object({ sku: z.string() }),
-      execute: ({ sku }, { context }) => ({ sku, count: context.count }),
-    }),
-  },
-});
+const { stock } = {
+  stock: tool({
+    enabled: ctx => ctx.canRead && ctx.canSeeCost,
+    kind: ToolKind.Read,
+    description: 'stock',
+    inputSchema: z.object({ sku: z.string() }),
+    execute: ({ sku }, { context }) => ({ sku, count: context.count }),
+  }),
+};
 const tools = { stock };
 const policy = {
   context: { count: 92, canRead: true, canSeeCost: true },
@@ -305,17 +303,15 @@ test('a Workers read cannot use the membership that offered it after revocation'
   let active = true,
     reads = 0;
   const context = async () => (active ? policy.context : null);
-  const tools = createToolCatalog({
-    stock: {
-      tool: tool({
-        enabled: true,
-        kind: 'read',
-        description: 'Stock',
-        inputSchema: z.object({}),
-        execute: () => ++reads,
-      }),
-    },
-  });
+  const tools = {
+    stock: tool({
+      enabled: true,
+      kind: 'read',
+      description: 'Stock',
+      inputSchema: z.object({}),
+      execute: () => ++reads,
+    }),
+  };
   const provider = workersProvider(
     {
       async run(_, body) {
@@ -373,24 +369,22 @@ for (const stage of ['preview', 'review', 'no reviewer'])
     const agent = createAgent({
       provider: actionSdk([]),
 
-      tools: createToolCatalog({
-        reserve: {
-          tool: tool({
-            enabled: true,
-            kind: 'action',
-            description: 'Reserve',
-            inputSchema: z.object({ sku: z.string() }),
-            approval: 'required',
-            preview() {
-              if (stage !== 'review') active = false;
-              return { revision: '1', summary: 'Private', changes: {} };
-            },
-            execute() {
-              seen.push('execute');
-            },
-          }),
-        },
-      }),
+      tools: {
+        reserve: tool({
+          enabled: true,
+          kind: 'action',
+          description: 'Reserve',
+          inputSchema: z.object({ sku: z.string() }),
+          approval: 'required',
+          preview() {
+            if (stage !== 'review') active = false;
+            return { revision: '1', summary: 'Private', changes: {} };
+          },
+          execute() {
+            seen.push('execute');
+          },
+        }),
+      },
       storage: { conversations: lockedStore() },
       execution: {
         interrupts: true,
@@ -428,11 +422,14 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
       execute: assert.fail,
     });
   }
-  const policy = { preview: { enabled: true } };
-  const tools = createToolCatalog({
-    reserve: { ...policy, tool: change('Reserve') },
-    release: { ...policy, tool: change('Release') },
-  });
+  const reserve = change('Reserve'),
+    release = change('Release');
+  const tools = {
+    reserve,
+    release,
+    preview_reserve: previewOf(reserve, true),
+    preview_release: previewOf(release, true),
+  };
   let write = false;
   const context = () => ({ write });
   const provider = skuProvider('preview_release', value => JSON.stringify(value));
@@ -461,17 +458,15 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
 test('authenticated chat uses fresh availability before executing a selected read', async () => {
   let calls = 0;
   let checks = 0;
-  const scoped = createToolCatalog({
-    stock: {
-      tool: tool({
-        kind: 'read',
-        description: 'stock',
-        inputSchema: z.object({ sku: z.string() }),
-        enabled: ({ open }) => open,
-        execute: () => ++calls,
-      }),
-    },
-  });
+  const scoped = {
+    stock: tool({
+      kind: 'read',
+      description: 'stock',
+      inputSchema: z.object({ sku: z.string() }),
+      enabled: ({ open }) => open,
+      execute: () => ++calls,
+    }),
+  };
   const context = async () => ({ open: ++checks === 1 });
   const agent = createAgent({ provider, tools: scoped });
   assert.equal((await agent.run('red', { scope: ['alice'], context })).errorCode, 'forbidden');

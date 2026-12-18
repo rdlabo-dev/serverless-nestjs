@@ -271,18 +271,15 @@ createAgent({
 }).run(req);
 
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
-import { createToolCatalog as registerTools } from '@agent-inside/core';
-const { confidential } = registerTools({
-  confidential: {
-    tool: portable({
-      enabled: true,
-      kind: ToolKind.Read,
-      description: 'Price',
-      inputSchema: base.inputSchema,
-      execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
-    }),
-  },
-});
+const { confidential } = {
+  confidential: portable({
+    enabled: true,
+    kind: ToolKind.Read,
+    description: 'Price',
+    inputSchema: base.inputSchema,
+    execute: ({ sku }, { context }: ToolContext<{ prices: Record<string, number> }>) => context.prices[sku],
+  }),
+};
 const secured = createAgent({ model: selectedProvider, tools: { confidential } });
 const ownerSettings = { scope: ['org', 'user', 'A'] as const };
 const services = { context: { prices: { red: 2 } } };
@@ -302,7 +299,7 @@ tool({ ...confidential, kind: ToolKind.Read, description: 'Read', inputSchema: b
 const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read'], execute: () => 1 };
 // @ts-expect-error Plain tools cannot bypass the application's catalog.
 operation(restricted);
-// @ts-expect-error Only the catalog builder can bind permissions.
+// @ts-expect-error String permissions cannot be attached to a tool.
 tool(restricted);
 
 const misplacedAuth = { auth: {}, scope: ['shop'] };
@@ -401,70 +398,6 @@ if (standardTurn.finishReason === 'completed') standardTurn.output.fields.map(fi
 // @ts-expect-error Legacy history tuning is not a public setting.
 createAgent({ model: direct, tools: {}, recentCount: 1 });
 
-import { createToolCatalog } from '@agent-inside/core';
-const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({ sku }) => sku.length });
-const entries = { stock: { tool: readStock } } as const;
-const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
-  async authorize() {},
-});
-const delegatedEntries = { stock: { ...entries.stock, scopes: ['inventory.read'] } } as const;
-
-createToolCatalog(delegatedEntries);
-const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: number }>(delegatedEntries, {
-  async authorize() {},
-  grantedScopes: () => ['inventory.read'],
-});
-const inspected: readonly string[] | undefined = delegatedCatalog.inspect('stock', { userId: 1 });
-void inspected;
-const privateEntries = {
-  special: {
-    tool: tool({
-      ...base,
-      kind: ToolKind.Read,
-      execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
-    }),
-  },
-} as const;
-// @ts-expect-error The host must supply the service required by the handler.
-createToolCatalog<typeof privateEntries, object>(privateEntries, { async authorize() {} });
-// @ts-expect-error Catalogs do not expose a parallel execution path.
-void catalog.read;
-// @ts-expect-error Delegation must be explicit on each registered tool.
-createToolCatalog(entries, { async authorize() {}, defaultScopes: { read: ['read'] } });
-const scopedCatalog = createAgent({ model: aiSdk(vercelGateway('test')), tools: catalog.tools });
-const staff = catalog.access({ userId: 1 });
-// @ts-expect-error Tool visibility is not a conversation owner.
-await scopedCatalog.run('red', staff);
-await scopedCatalog.run('red', { ...staff, scope: ['tenant', 'user', 'membership'] });
-// @ts-expect-error Manual catalogs require a scope for thread handles too.
-scopedCatalog.startThread();
-const mixedCatalog = createAgent({
-  model: aiSdk(vercelGateway('test')),
-  tools: { ...catalog.tools, extra: portableTools.stock },
-});
-// @ts-expect-error A merged catalog must not drop the owner requirement.
-mixedCatalog.startThread();
-const special = operation({
-  kind: ToolKind.Read,
-  description: 'Special',
-  inputSchema: base.inputSchema,
-  execute: (_, { context }: { context: { special: string } }) => context.special,
-});
-const catalogWithSpecialService = createAgent({ model: aiSdk(preset), tools: { ...catalog.tools, special } });
-// @ts-expect-error The additional tool still requires its service.
-await catalogWithSpecialService.run('x', { ...staff, scope: ['tenant', 'user'] });
-await catalogWithSpecialService.run('x', {
-  ...staff,
-  context: { ...staff.context, special: 'ok' },
-  scope: ['tenant', 'user'],
-});
-// @ts-expect-error A mixed catalog still requires ownership.
-catalogWithSpecialService.startThread();
-// @ts-expect-error The catalog also requires its own context.
-await catalogWithSpecialService.run('x', { ...staff, context: { special: 'ok' }, scope: ['tenant', 'user'] });
-const catalogSubset = createAgent({ model: aiSdk(preset), tools: { stock: catalog.tools.stock! } });
-// @ts-expect-error Selecting a single entry does not make it anonymous.
-catalogSubset.startThread();
 const storedAgent = createAgent({
   model: aiSdk(preset),
   tools: portableTools,
@@ -488,7 +421,7 @@ portableOperation({ ...pageConfig, kind: ToolKind.Read, execute: ({ sku }) => sk
 // @ts-expect-error Only reads can paginate.
 portableOperation({ ...pageConfig, kind: ToolKind.Action, approval: 'not_required', execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
-registerTools({ stock: { tool: portable({ ...pageConfig, kind: ToolKind.Proposal }) } });
+portable({ ...pageConfig, kind: ToolKind.Proposal });
 
 import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
@@ -543,8 +476,6 @@ const badAction = {
 } as const;
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
 portable(badAction);
-// @ts-expect-error Permissioned tools use the same output contract.
-registerTools({ stock: { tool: portable(badAction) } });
 
 // @ts-expect-error SDK approval cannot override portable registration.
 tool({ ...base, kind: ToolKind.Read, execute: () => 1, needsApproval: true });
@@ -559,7 +490,6 @@ const validAction = {
 };
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
-registerTools({ stock: { tool: portable(validAction) } });
 const stockOutput = {
   kind: ToolKind.Read,
   description: 'Stock',
@@ -567,15 +497,9 @@ const stockOutput = {
   outputSchema: z.number(),
 } as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
-registerTools({
-  stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }) },
-});
-registerTools({
-  stock: {
-    // @ts-expect-error Unchecked null is not valid catalog output.
-    tool: portable({ ...stockOutput, execute: async () => (Math.random() > 0.5 ? null : 2) }),
-  },
-});
+portable({ ...stockOutput, execute: async ({ sku }) => sku.length });
+// @ts-expect-error Null cannot satisfy a numeric output schema.
+portable({ ...stockOutput, execute: async () => (Math.random() > 0.5 ? null : 2) });
 
 agent.run({ content: [{ type: 'image', mediaType: 'image/png', data: new Uint8Array(10) }] });
 // @ts-expect-error Remote URLs cannot be substituted for attachment bytes.

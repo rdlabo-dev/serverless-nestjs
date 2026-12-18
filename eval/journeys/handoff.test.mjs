@@ -1,9 +1,9 @@
+import { previewOf } from '@agent-inside/core/tools';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createAgent } from '@agent-inside/core';
-import { createToolCatalog } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { fixture } from '../effect-fixture.mjs';
@@ -14,12 +14,10 @@ const principal = { userId: 'member', tenantId: 'shop', scopeId: 'booking' };
 
 async function setup(t) {
   const { state, update, quote } = fixture('update');
-  const tools = createToolCatalog({
-    update: { tool: update, scopes: ['write'], preview: { enabled: true, scopes: ['view'] } },
-  });
+  const tools = { preview_update: previewOf(update, true), update };
   let approval;
   const actor = { ...principal };
-  const session = { context: {}, scopes: ['view', 'write'], accessVersion: '1' };
+  const session = { context: {}, accessVersion: '1' };
   const server = createMcpServer({
     name: 'shop',
     version: '1',

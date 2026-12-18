@@ -79,10 +79,14 @@ function approvalInput(value: unknown, ancestors = new Set<object>()): unknown {
 }
 
 export function actionInbox(store: WorkspaceStore, owner: string, audience: string, client: string, binding: string) {
-  return async (name: string, input: unknown, description = name) => {
+  return async (name: string, input: unknown, description = name, preview?: unknown) => {
     // Hash and persist the same immutable snapshot, before yielding to the store.
     const snapshot = approvalInput(input);
-    const bytes = new TextEncoder().encode(JSON.stringify([owner, binding, name, snapshot]));
+    const bytes = new TextEncoder().encode(
+      JSON.stringify(
+        preview === undefined ? [owner, binding, name, snapshot] : [owner, binding, name, snapshot, preview],
+      ),
+    );
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const key = 'action:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
     const current = await store.get(key);

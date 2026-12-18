@@ -23,24 +23,8 @@ export { createMcpServer } from './server.js';
 export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type AuthenticatedMcpServerOptions, type McpServerOptions, type McpRequestOptions, } from './types/server.js';
 
 // server.d.ts
-import { type PortableTools, type ScopedCatalog } from '@agent-inside/core';
-import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpRequestOptions, McpServer, McpServerOptions, ServerOptions } from './types/server.js';
-type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
-    auth?: never;
-    tools?: never;
-    catalog: {
-        inspect: ScopedCatalog<C>['inspect'];
-        tools: T;
-        access: (context: C, approve?: Approval) => McpRequestOptions<T>;
-    };
-};
-type Challenge = (tool: string) => Promise<Response | undefined>;
-type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
-type CatalogServer<C> = {
-    readonly authorization: 'catalog';
-    handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
-};
-export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): CatalogServer<C>;
+import { type PortableTools } from '@agent-inside/core';
+import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpServer, McpServerOptions } from './types/server.js';
 export declare function createMcpServer<T extends PortableTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
 export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 
@@ -69,7 +53,6 @@ interface SdkServer {
 export interface ServerOptions<T extends PortableTools> extends ServerInfo {
     sdk?(info: ServerInfo, access: {
         context: ToolServices<NoInfer<T>>;
-        scopes?: readonly string[];
     }): SdkServer;
     pageSize?: number;
     timeZone?: string;
@@ -92,11 +75,11 @@ export type McpServerOptions<T extends PortableTools> = ServerOptions<T> & {
 interface RequestAccess<C> {
     calendar?: CalendarOptions;
     context: C;
-    consumeApproval?: (name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>;
+    consumeApproval?: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
 }
 export interface McpAuth<C extends object> {
     authenticate(request: Request): Promise<(RequestAccess<C> & {
-        scopes: readonly string[];
+        scopes?: never;
         accessVersion: string;
     }) | Response>;
 }
@@ -104,13 +87,13 @@ export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptio
     auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
 export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
-    scopes?: readonly string[];
+    scopes?: never;
     allowedTools?: never;
 };
 export interface McpServer<T extends PortableTools> {
     readonly authorization: 'manual';
     register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
-    handle(request: Request, options: McpRequestOptions<T>): Promise<Response>;
+    handle(request: Request, options: McpRequestOptions<T>, challenge?: (name: string) => Promise<Response | undefined>): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {
     readonly authorization: 'bearer';

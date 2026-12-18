@@ -555,5 +555,5 @@ Use the same nonempty `budget.scope` on every invocation with a budget.
 Recovery bypasses inference and reservation. A claim stays claimed until
 the application reconciles the business key through the action’s
 `reconcile` callback. Keep journal records and approval callbacks private.
-Use the public Workers provider for owner-scoped catalogs, transformed
+Use the public Workers provider for transformed
 action inputs or active steering during writes.

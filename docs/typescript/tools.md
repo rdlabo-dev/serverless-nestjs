@@ -68,7 +68,7 @@ For manual access use `agent.run(message, { context })` and
 `mcp.handle(request, { context })`. With authentication,
 supply context through the existing access policy.
 
-In authenticated MCP servers and scoped catalogs, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
+For MCP, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
 A synchronous predicate can run more than once. Keep it free of I/O and
 side effects. Disabled tools are hidden from the model and MCP list, and
 direct calls are blocked. Keep authorization and target checks in your service.
@@ -90,7 +90,8 @@ Its `quote` method reads the current booking and calculates the new total
 without saving anything.
 
 ```ts
-import { ToolKind, tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { previewOf } from '@agent-inside/core/tools';
+import { ToolKind, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type BookingContext = ToolContext<{ booking: BookingService; canChange: boolean }>;
@@ -119,12 +120,7 @@ const updateBooking = tool({
   toModelOutput: receipt => ({ guests: receipt.guests, totalJPY: receipt.totalJPY }),
 });
 
-const bookingTools = createToolCatalog({
-  update: {
-    tool: updateBooking,
-    preview: { enabled: true },
-  },
-});
+const bookingTools = { update: updateBooking, quote: previewOf(updateBooking) };
 ```
 
 Pass `bookingTools` as `tools` and supply [context](http.md#per-user-tool-permissions) on each turn.
@@ -135,16 +131,11 @@ and apply the change once per idempotency key in the same transaction.
 The service returns the confirmed guest count and total in yen. Only those
 two fields of the receipt are projected for output validation.
 
-For a reusable entry, use `satisfies ToolRegistration` from
-`@agent-inside/core` to check the registration while preserving the inferred
-preview name. Inline entries need no annotations.
-
-The callback on the action computes the effects. The catalog's `preview`
-policy publishes a read named `preview_update`.
-Omit the policy to keep an approval display private. Name collisions
-fail registration. In a scoped catalog, give the read its own scopes
-and check the target in the shared `authorize` callback for both names.
-See [project access](../../examples/typescript/access.mjs).
+Publish a preview only when the caller may see every displayed field.
+By default `previewOf` inherits the action's `enabled` check. To give a viewer
+independent access, use `previewOf(updateBooking, ctx => ctx.canView)` with
+a context that defines `canView`. Check the target inside the preview and
+again in the service that performs the change. See [project access](../../examples/typescript/access.mjs).
 
 With both operations available, the framework explains that an explicit
 change can go straight to the action and that a prior preview is unnecessary.
@@ -153,9 +144,6 @@ is no invitation to call a hidden action. No prompt configuration is needed.
 These descriptions guide selection. They cannot establish the user's intent.
 Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
-
-For a custom name or a standalone forecast, derive `quote: previewOf(updateBooking)` before registration. It inherits the action’s `enabled`. Import `previewOf` from `@agent-inside/core/tools`.
-Explicit aliases have independent descriptions.
 
 The read runs the same input validation, approval policy and preview. It
 returns only summary, changes and warnings. It never consumes an approval
@@ -320,99 +308,30 @@ review checks the proposed values against the conversation before execution.
 For sensitive inputs ask for the source excerpt too. Validate that it occurs
 in the request and verify the record, unit and business constraints in the tool.
 
-## Share a catalog across requests
+## Share tools across requests
 
-Use `enabled` for checks that depend on the current user.
-Check record ownership in the service that loads or changes the record.
-For a workspace that shares one target check across tools, pass it as the
-second argument to `createToolCatalog`. This form accepts reads and actions.
-
-```ts
-import { ToolKind, createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
-import { z } from 'zod';
-
-type Services = {
-  canViewInventory: boolean;
-  canRead(sku: string): Promise<boolean>;
-  count(sku: string): Promise<number>;
-};
-const stock = tool({
-  kind: ToolKind.Read,
-  enabled: (context: Services) => context.canViewInventory,
-  description: 'Count stock by SKU',
-  inputSchema: z.strictObject({ sku: z.string() }),
-  outputSchema: z.number().int(),
-  execute: ({ sku }, { context }: ToolContext<Services>) => context.count(sku),
-});
-const entries = { stock: { tool: stock } } as const;
-const catalog = createToolCatalog<typeof entries, Services>(entries, {
-  async authorize(rule, input, services) {
-    if (typeof input.sku !== 'string' || !(await services.canRead(input.sku))) {
-      throw new Error('Access denied');
-    }
-  },
-});
-```
-
-Use `createMcpServer({ name, version, catalog })` for a workspace. For in-app
-chat, create the agent once with `tools: catalog.tools`. Bind the conversation
-to a server-derived owner and a unique membership generation on every request.
+Reuse the same `tools` map for chat and MCP. Resolve services and access
+from the current request. Bind shared conversation history to a server-derived
+owner scope. Change the membership revision when access changes.
 
 ```ts
+const agent = createAgent({ model, tools });
 await agent.run(message, {
-  ...catalog.access(services, approve),
+  context: services,
   scope: [tenantId, userId, membershipId],
   threadId,
 });
 ```
 
-Catalog agents require a scope, including on `startThread` and `resumeThread`.
-Start a new thread after a membership change. Old unscoped catalog histories
-are inaccessible. Do not copy them into a new scope without proof of ownership.
-
-Omitting the per-request approval callback makes the catalog read-only.
-A catalog permission is an application policy label. The host authenticates the
-caller and decides which business records they can access.
-
-For a direct call use the same bound operation as the adapters.
+For a direct call, import `bindTools` from `@agent-inside/core/tools`.
 
 ```ts
-import { bindTools } from '@agent-inside/core/tools';
-
-const [lookup] = bindTools(catalog.tools);
-const result = await lookup.execute({ sku: 'red' }, catalog.access(services));
+const [lookup] = bindTools({ stock });
+const result = await lookup.execute({ sku: 'red' }, { context: services });
 ```
 
-The binding applies validation, availability, target checks and pagination.
-For a shared calendar set `calendar: services => ({ timeZone: services.timeZone })`
-on the catalog. Chat and MCP use it through `catalog.access`.
-
-For a user who can edit just one of several shops, use these checks.
-
-1. The tool's `enabled(services)` checks whether any shop allows the operation.
-2. `authorize(rule, input, services)` checks the specific shop and throws on
-   denial. Return nothing on success. Any returned value, including a boolean,
-   fails the check. The optional `scope(services, work)` can route those reads to the
-   primary database.
-3. For an action, check the target in `authorize`. Use `approval: 'not_required'`
-   when the host manages the entire confirmation flow. A tool requiring its own
-   confirmation cannot be unlocked by the catalog callback.
-   The host must supply an approval callback through
-   `catalog.access(services, approve)`. Only return a key after verifying a
-   trusted approval for this operation and its validated arguments.
-   A configured preview review must allow the operation before the catalog
-   consumes that receipt. An owner-bound catalog rejects actions wrapped in
-   `approvedAction` because the catalog already consumes the receipt.
-4. After approval, the runtime checks access again before dispatch. Use
-   `execute(input, { context, idempotencyKey })` to apply the approved change.
-5. During recovery the catalog rechecks visibility and grants inside
-   `scope`. The original input may no longer be available. The host's
-   `reconcile` must look up the key in the authenticated tenant and check
-   the current user's access to that receipt. The original target check in
-   `authorize` does not grant access to a receipt.
-
-Enforce ownership, revisions and idempotency in the business transaction.
-Select public fields for standalone and MCP calls with `toModelOutput`.
+Keep record checks in the service. A read with pagination rechecks access
+on each page. For changes, use [approval and recovery](confirmation.md).
 
 ### Use an existing AI SDK model and message table
 
@@ -504,15 +423,14 @@ Proposals cannot have an output schema.
 ## Restrict a screen to the current shop
 
 A server can check stock while a manager can also reserve bottles.
-Keep one catalog for chat and MCP and grant each person only the operations
-they can use. [Migrating existing tools?](tool-migration.md)
+Share one tool map between chat and MCP. Use `enabled` to check the current shop membership. [Migrating existing tools?](tool-migration.md)
 
 Define the operation once. A write must declare [its approval policy](confirmation.md).
 
 Give a tool an optional `title` for people. Use `event.title ?? event.name` on
 `tool.started` and `tool.completed`. Show `interrupt.title` when present above
 the approval summary, changes and warnings. Keep using the map key for
-calls and permissions. MCP clients receive the same title in `tools/list`.
+calls. MCP clients receive the same title in `tools/list`.
 
 Pass trusted services in `context` on each run. A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 

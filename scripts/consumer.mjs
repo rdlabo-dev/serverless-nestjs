@@ -69,9 +69,7 @@ function checkToolContract(cwd, sdk) {
   `
     : `
     let writes = 0;
-    export const catalog = createToolCatalog({
-      reserve: {
-        tool: tool({
+    export const catalog = {reserve: tool({
           kind: ToolKind.Action, description: 'Reserve', inputSchema,
           approval: 'not_required',
           preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { sku: { after: sku } } }),
@@ -79,9 +77,7 @@ function checkToolContract(cwd, sdk) {
             if (expectedVersion !== 'v1' || sku !== 'red') throw Error('Wrong version or input');
             writes++;
           },
-        }),
-      },
-    });
+        })};
     await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {} });
     if (writes !== 1) throw Error('Expected one write');
   `;
@@ -89,7 +85,7 @@ function checkToolContract(cwd, sdk) {
     join(cwd, 'contract.mts'),
     checks +
       `
-    import { ToolKind, tool, createToolCatalog } from '@agent-inside/core';
+    import { ToolKind, tool } from '@agent-inside/core';
     import { bindTools } from '@agent-inside/core/tools';
     import { z } from 'zod';
     const inputSchema = z.object({ sku: z.string() });

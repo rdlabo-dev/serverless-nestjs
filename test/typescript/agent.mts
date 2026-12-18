@@ -1,20 +1,17 @@
 import * as v from 'valibot';
-import { createAgent, createToolCatalog, tool, ToolKind, type Provider, type ToolContext } from '@agent-inside/core';
+import { createAgent, tool, ToolKind, type Provider, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 declare const provider: Provider;
 
-export const tools = createToolCatalog({
-  inventory: {
-    scopes: ['inventory.read'],
-    tool: tool({
-      kind: ToolKind.Read,
-      description: 'Look up stock',
-      inputSchema: z.object({ sku: z.string() }),
-      execute: ({ sku }, { context }: ToolContext<{ count(sku: string): number }>) => context.count(sku),
-    }),
-  },
-});
+export const tools = {
+  inventory: tool({
+    kind: ToolKind.Read,
+    description: 'Look up stock',
+    inputSchema: z.object({ sku: z.string() }),
+    execute: ({ sku }, { context }: ToolContext<{ count(sku: string): number }>) => context.count(sku),
+  }),
+};
 export const options = { model: provider, tools };
 function onEvent(event: import('@agent-inside/core').AgentEvent) {
   if (event.type === 'tool.completed') {
@@ -144,7 +141,7 @@ const protectedOptions = {
   ...options,
   tools: {
     ...tools,
-    ...createToolCatalog({ reserve: { tool: tool(action), scopes: ['inventory.read'] } }),
+    ...{ reserve: tool(action) },
   },
 };
 const approval = createAgent(protectedOptions).threads(storage, interrupts).startThread(identity);
@@ -264,15 +261,9 @@ const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens
 // @ts-expect-error A monthly account cannot set invocation limits.
 monthlyBudget(misplacedMonthlyCap);
 
-const entries = {} as const;
-export const catalog = createToolCatalog<typeof entries, { id: string }>(entries, {
-  async authorize() {},
-});
-export const access = catalog.access({ id: 'test' });
 export function optionsFor(id: string) {
-  return { ...catalog.access({ id }), scope: [id] as const };
+  return { context: { id }, scope: [id] as const };
 }
-export const operations = catalog.tools;
 
 import type { AgentOf, AgentInput } from '@agent-inside/core';
 const injected: AgentOf<typeof options> = agent;
@@ -386,7 +377,7 @@ const valibotStock = tool({
 });
 createAgent({
   model: provider,
-  tools: createToolCatalog({ valibotStock: { tool: valibotStock, scopes: ['inventory.read'] } }),
+  tools: { valibotStock },
 });
 
 const arrayTool = { kind: ToolKind.Read, description: 'list', execute: () => 0 } as const;

@@ -33,11 +33,11 @@ turns on the same agent and verify the next request uses the new decision.
 | Journey | Work for the host and observable check |
 | --- | --- |
 | Call an existing lookup | Wrap the function once with a read, description and input schema. Check the [first conversation](../docs/typescript/README.md#ask-about-a-table). |
-| Offer it over MCP | Pass the same catalog and auth to the [MCP server](../examples/typescript/shared.mjs). Compare the permitted results in [both channels](../test/shared.test.mjs). |
+| Offer it over MCP | Pass the shared tools and MCP authentication to the [MCP server](../examples/typescript/shared.mjs). Compare the permitted results in [both channels](../test/shared.test.mjs). |
 | Switch a model | Change the connection only. Compile the same [authenticated registration](../test/typescript/agent.mts) for both choices. |
-| Grant read access | Change the catalog or grants. Check [owner isolation](../sdk/typescript/core/test/permissions.test.mjs) without changing the lookup. |
+| Grant read access | Change the trusted context used by `enabled`. Check [owner isolation](../sdk/typescript/core/test/permissions.test.mjs) without changing the lookup. |
 | Require confirmation | Provide a preview and durable host storage. [Old or repeated approvals](../sdk/typescript/core/test/durable.test.mjs) must have no effect. |
-| Ask about a change | Grant preview separately in the catalog. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
+| Ask about a change | Publish a read with `previewOf(action)`. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
 | Reject a wrong proposal | Check [actual dispatches](../sdk/typescript/core/test/intent.test.mjs) when review catches an error. Keep host authorization and required approval even if review accepts. |
 | Resolve a lost response | Reconcile the claimed key against a host receipt. Check [chat](journeys/outcome.test.mjs) and [MCP](../sdk/typescript/mcp/test/server.test.mjs) for a single write. |
 

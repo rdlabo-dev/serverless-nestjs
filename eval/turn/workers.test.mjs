@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { createAgent, createToolCatalog, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -1101,7 +1101,7 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   for (const facts of saved) assert.ok(facts.every(fact => fact.args.sku === 'green'));
 });
 
-test('the standalone Workers binding rejects disabled and owner-scoped reads', async () => {
+test('the standalone Workers binding rejects disabled reads', async () => {
   const secret = tool({
     kind: 'read',
     enabled: false,
@@ -1109,13 +1109,8 @@ test('the standalone Workers binding rejects disabled and owner-scoped reads', a
     inputSchema: z.object({}),
     execute: assert.fail,
   });
-  const catalog = createToolCatalog(
-    { secret: { tool: secret } },
-    {
-      authorize: assert.fail,
-    },
-  );
-  for (const tools of [{ secret }, catalog.tools, { secret: catalog.tools.secret }]) {
+  {
+    const tools = { secret };
     await assert.rejects(
       direct({
         provider: replay({ next: assert.fail }, true),

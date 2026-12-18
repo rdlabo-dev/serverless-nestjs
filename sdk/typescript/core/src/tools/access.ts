@@ -5,17 +5,6 @@ export function availabilityOf(entry: object) {
   return (entry as { [availability]?: Availability })[availability];
 }
 
-export const scopes = Symbol('OAuth scopes');
-export function requirements(value: readonly string[]) {
-  if (
-    !Array.isArray(value) ||
-    !value.length ||
-    !Array.from(value).every(s => typeof s === 'string' && s.trim() === s && s.length)
-  )
-    throw new TypeError('Expected a nonempty list of scopes');
-  return Object.freeze([...new Set<string>(value)]);
-}
-
 // Capture definitions once, never a caller or the result of a predicate.
 export function toolAvailability(tools: Record<string, object>) {
   const checks = new Map<string, Availability>();

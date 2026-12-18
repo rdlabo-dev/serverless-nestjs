@@ -1,7 +1,8 @@
 // One inventory screen per warehouse. A clerk can access every warehouse,
 // but the app knows which one is open before it sees the question.
 import { createAgent } from '@agent-inside/core';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { previewOf } from '@agent-inside/core/tools';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';
@@ -34,11 +35,9 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
   function register(name, location, definition) {
     locations.add(location);
     const enabled = ctx => ctx.sites.includes(location);
-    entries[name + '_' + location] = {
-      tool: tool({ ...definition, enabled }),
-
-      ...(name === 'order' && { preview: { enabled } }),
-    };
+    const operation = tool({ ...definition, enabled });
+    if (name === 'order') entries['preview_order_' + location] = previewOf(operation);
+    entries[name + '_' + location] = operation;
   }
   for (let i = 1; i <= actions; i++) {
     const location = 'W' + String(i).padStart(3, '0');
@@ -87,7 +86,7 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     },
     channel === 'workers',
   );
-  const tools = createToolCatalog(reverse ? Object.fromEntries(Object.entries(entries).reverse()) : entries);
+  const tools = reverse ? Object.fromEntries(Object.entries(entries).reverse()) : entries;
   // Narrow existing membership to the active site. A screen cannot grant access.
   const sites = [...locations].filter(site => scope === 'all' || site === warehouse);
 

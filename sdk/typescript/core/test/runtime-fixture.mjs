@@ -6,7 +6,6 @@ import { allowanceOptions } from '../dist/agent/request.js';
 import { checkLimitPlacement, validateLimits } from '../dist/usage/invocation.js';
 import { memoryBudgetStore } from '../dist/usage/budget-store.js';
 import { toolAvailability } from '../dist/tools/access.js';
-import { needsOwner } from '../dist/tools/collection.js';
 import { resolveStorage } from '../dist/conversation/store.js';
 import { stateStore } from '../dist/conversation/thread-store.js';
 import { executionFor } from '../dist/agent/interrupt.js';
@@ -62,7 +61,7 @@ export function createAgent(options) {
     accounts: memoryBudgetStore(),
     eligible: false,
     delegates: false,
-    requiresScope: !!storage?.conversations || needsOwner(tools),
+    requiresScope: !!storage?.conversations,
     storage,
     budget: config.budget,
     onEvent,

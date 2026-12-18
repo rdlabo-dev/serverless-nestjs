@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
+import { tool, ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
-import { Scope, tools } from '../examples/typescript/support/staff-tools.mjs';
+import { Scope, tools } from '../examples/typescript/support/staff.mjs';
 import { inventoryScreen, history } from '../examples/typescript/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
@@ -46,34 +46,34 @@ async function setup(t, confirmation = false, skuSchema = z.string()) {
   const writes = [],
     log = [];
   let active = true;
-  const auth = localAuth(async owner => {
-    assert.deepEqual(owner, principal);
-    return {
-      context: { shop: owner.tenantId, active },
-      scopes: active ? ['stock.write', 'tokens.issue'] : [],
-      credentialVersion: 'membership',
-      accessVersion: active ? '1' : '2',
-    };
-  });
-  const tools = createToolCatalog({
-    reserve: {
-      scopes: ['stock.write'],
-      tool: tool({
-        enabled: ctx => ctx.active,
-        kind: ToolKind.Action,
-        description: 'Reserve stock',
-        inputSchema: z.strictObject({ sku: skuSchema }),
-        approval: confirmation ? 'required' : 'not_required',
-        preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
-        execute({ sku }, { context }) {
-          writes.push([context.shop, sku]);
-          return { count: 11, privateId: 'never-publish' };
-        },
-        reply: ({ count }) => `Reserved. ${count} remain.`,
-        toModelOutput: ({ count }) => ({ remainingStock: count }),
-      }),
+  const auth = localAuth(
+    async owner => {
+      assert.deepEqual(owner, principal);
+      return {
+        context: { shop: owner.tenantId, active },
+        scopes: active ? ['stock.write', 'tokens.issue'] : [],
+        credentialVersion: 'membership',
+        accessVersion: active ? '1' : '2',
+      };
     },
-  });
+    (ctx, scopes) => ({ ...ctx, active: ctx.active && scopes.includes('stock.write') }),
+  );
+  const tools = {
+    reserve: tool({
+      enabled: ctx => ctx.active,
+      kind: ToolKind.Action,
+      description: 'Reserve stock',
+      inputSchema: z.strictObject({ sku: skuSchema }),
+      approval: confirmation ? 'required' : 'not_required',
+      preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
+      execute({ sku }, { context }) {
+        writes.push([context.shop, sku]);
+        return { count: 11, privateId: 'never-publish' };
+      },
+      reply: ({ count }) => `Reserved. ${count} remain.`,
+      toModelOutput: ({ count }) => ({ remainingStock: count }),
+    }),
+  };
   const agent = createAgent({ model: aiSdk(actionSdk(log)), tools }).threads(
     { conversations: lockedStore() },
     { version: '1' },
@@ -188,18 +188,18 @@ test('approval cannot rebuild the order from a changed selection', async t => {
 });
 
 test('MCP requires explicit availability even for an otherwise public chat tool', () => {
-  const auth = localAuth(async () => null);
-  const tools = createToolCatalog({
-    stock: {
-      scopes: ['other'],
-      tool: tool({
-        kind: ToolKind.Read,
-        description: 'Stock',
-        inputSchema: z.object({}),
-        execute: () => 12,
-      }),
-    },
-  });
+  const auth = localAuth(
+    async () => null,
+    () => null,
+  );
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema: z.object({}),
+      execute: () => 12,
+    }),
+  };
   assert.equal([tools, tools].map(bindTools).length, 2);
   assert.throws(() => bindTools(tools, { authenticated: true }), /enabled/);
   assert.doesNotThrow(() => createAgent({ model: aiSdk(actionSdk([])), tools }));
@@ -325,7 +325,10 @@ test('screen and MCP share the same read and honor permission removal on the nex
   assert.deepEqual(reads, ['red']);
   assert.deepEqual((await response.json()).data, { text: 'red: 12 bottles', finishReason: 'completed' });
 
-  const auth = localAuth(async () => access());
+  const auth = localAuth(
+    async () => access(),
+    (ctx, scopes) => ({ ...ctx, canReadInventory: ctx.canReadInventory && scopes.includes(Scope.Read) }),
+  );
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
   const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());
@@ -341,19 +344,22 @@ test('screen and MCP share the same read and honor permission removal on the nex
 
 test('MCP advertises the date inputs it can resolve in the configured time zone', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
-  const auth = localAuth(async () => ({
-    context: {},
-    scopes: [Scope.Read, Scope.Issue],
-    accessVersion: '1',
-  }));
+  const auth = localAuth(
+    async () => ({
+      context: {},
+      scopes: [Scope.Read, Scope.Issue],
+      accessVersion: '1',
+    }),
+    (_, scopes) => ({ canRead: scopes.includes(Scope.Read) }),
+  );
   const stock = tool({
-    enabled: true,
+    enabled: ctx => ctx.canRead,
     kind: ToolKind.Read,
     description: 'Read stock',
     inputSchema: z.strictObject({ date: z.iso.date() }),
     execute: ({ date }) => ({ date }),
   });
-  const tools = createToolCatalog({ stock: { tool: stock, scopes: [Scope.Read] } });
+  const tools = { stock };
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth, timeZone: 'Asia/Tokyo' });
   const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());

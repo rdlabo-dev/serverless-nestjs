@@ -1,4 +1,3 @@
-export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/registration.js';
 export type { AgentResponse, ResponseMetadata } from './types/wire.js';
 export {
   asTool,
@@ -52,5 +51,3 @@ export type { ArtifactStore } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
-
-export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';

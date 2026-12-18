@@ -12,26 +12,28 @@ import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
 import { pageToolResult, pagedInput } from './result-page.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
-import { availability, scopes } from './access.js';
+import { availability } from './access.js';
 import { available, type Availability, pairedDescription, checkBoundTool, checkNoPermissions } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
 // consumer must never see a raw action handler without its approval check.
-export const definitions = new WeakMap<object, Explicit<ToolInput, unknown>>();
+const definitions = new WeakMap<object, Explicit<ToolInput, unknown>>();
 
 function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput, unknown>): Readonly<T> {
   definitions.set(value, Object.freeze(definition));
   return Object.freeze(value);
 }
 
-export const previewPair = Symbol('catalog preview pair');
-export type PreviewPair = { read: string; action: string; confirmation: boolean };
+const previewSources = new WeakMap<object, object>();
+type PreviewPair = { read: string; action: string; confirmation: boolean };
 
 export const publicOutput = Symbol('public output schema');
 export const bind = Symbol('bind operation');
 export const actionDefinition = Symbol('portable action');
-export type PortableAction<C extends object> = ToolOperation<C> & {
+declare const actionInput: unique symbol;
+export type PortableAction<C extends object, S extends ToolInput = ToolInput> = ToolOperation<C> & {
+  readonly [actionInput]?: S;
   readonly [actionDefinition]: true;
 };
 declare const readInput: unique symbol;
@@ -45,7 +47,6 @@ declare const requiresContext: unique symbol;
 export const delegated = Symbol('agent delegation');
 export interface AgentOperation<C extends object = object> {
   readonly [delegated]?: true | { readonly action: string };
-  readonly [scopes]?: readonly string[];
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
@@ -126,7 +127,7 @@ export function tool<
   Raw = Fields,
 >(
   options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & { permissions?: never },
-): PortableAction<C extends object ? C : object>;
+): PortableAction<C extends object ? C : object, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
@@ -187,19 +188,15 @@ export function tool(options: object): unknown {
 }
 
 /** Register this read only where the preview display is safe to disclose. */
-export function previewOf<C extends object>(action: PortableAction<C>) {
-  return previewReadOf(action);
-}
-
-export function previewReadOf<C extends object>(
-  action: PortableAction<C>,
+export function previewOf<C extends object, S extends ToolInput>(
+  action: PortableAction<C, S>,
   enabled?: Availability<C>,
-): PortableRead<C, Omit<ToolPreview, 'revision'>> {
+): PortableRead<C, Omit<ToolPreview, 'revision'>, S> {
   const source = definitions.get(action);
   if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
-    throw new TypeError('Expected an action with a preview before catalog registration');
+    throw new TypeError('Expected an action with a preview before binding');
   const policy = enabled === undefined ? source : { ...source, enabled: enabled as Availability };
-  return register(
+  const read = register(
     {
       kind: ToolKind.Read,
       [previewRead]: true,
@@ -213,7 +210,9 @@ export function previewReadOf<C extends object>(
       },
     },
     displaySchema,
-  ) as PortableRead<C, Omit<ToolPreview, 'revision'>>;
+  ) as PortableRead<C, Omit<ToolPreview, 'revision'>, S>;
+  previewSources.set(read, action);
+  return read;
 }
 
 function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[typeof publicOutput]): ToolOperation {
@@ -295,27 +294,9 @@ function bindTool(name: string, entry: object, io: SchemaView) {
 }
 
 // A host may combine catalogs or rename operations. A name alone never establishes a pair.
-function linkDescriptions(
-  tools: Record<string, object>,
-  operation: { name: string; description: string },
-  pair: PreviewPair,
-) {
+function linkDescriptions(operation: { name: string; description: string }, pair: PreviewPair) {
   const { read, action, confirmation } = pair;
   const { name, description } = operation;
-  const forecast = tools[read];
-  const change = tools[action];
-  if (name !== read && name !== action) return;
-  if (
-    !forecast ||
-    !(readDefinition in forecast) ||
-    !(previewPair in forecast) ||
-    forecast[previewPair] !== pair ||
-    !change ||
-    !(actionDefinition in change) ||
-    !(previewPair in change) ||
-    change[previewPair] !== pair
-  )
-    return;
   const prefix = description + (/[.!?。！？]$/.test(description) ? ' ' : '. ');
   Object.assign(operation, {
     [pairedDescription](visible: ReadonlySet<string>, requireApproval = false) {
@@ -332,11 +313,25 @@ function linkDescriptions(
 export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
     throw new TypeError('Use a tools map keyed by name with tool()');
-  return Object.entries(tools).map(([name, entry]) => {
+  const entries = Object.entries(tools);
+  const names = new Map<object, string | null>();
+  for (const [name, entry] of entries) names.set(entry, names.has(entry) ? null : name);
+  const pairs = new Map<string, PreviewPair>();
+  for (const [read, entry] of entries) {
+    const source = previewSources.get(entry);
+    if (!source) continue;
+    const action = names.get(source);
+    if (!action) continue;
+    const pair = { read, action, confirmation: definitions.get(source)?.approval === 'required' };
+    pairs.set(read, pair);
+    pairs.set(action, pair);
+  }
+  return entries.map(([name, entry]) => {
     if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
       throw new TypeError('Invalid tool name or definition: ' + name);
     const operation = bindTool(name, entry, io);
-    if (operation && previewPair in entry) linkDescriptions(tools, operation, entry[previewPair] as PreviewPair);
+    const pair = pairs.get(name);
+    if (operation && pair) linkDescriptions(operation, pair);
     if (!operation && 'parameters' in entry && !('inputSchema' in entry)) {
       checkBoundTool(entry);
       if (!('name' in entry) || entry.name !== name || !('validate' in entry) || typeof entry.validate !== 'function')

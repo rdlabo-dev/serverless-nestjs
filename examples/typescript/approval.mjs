@@ -1,3 +1,4 @@
+import { previewOf } from '@agent-inside/core/tools';
 // One signed-in guest, one booking, no network. The model is scripted.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { ToolKind, createToolCatalog, tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 
@@ -20,7 +21,7 @@ function total(guests) {
   return 3500 + 4000 * guests;
 }
 const update = tool({
-  enabled: true,
+  enabled: ctx => ctx.canChange,
   kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
@@ -41,9 +42,7 @@ const update = tool({
     return context.change(guests, expectedVersion, idempotencyKey);
   },
 });
-const tools = createToolCatalog({
-  update: { tool: update, scopes: ['booking.change'], preview: { enabled: true, scopes: ['booking.view'] } },
-});
+const tools = { quote: previewOf(update, ctx => ctx.canView), update };
 
 const directory = await mkdtemp(join(tmpdir(), 'approval-'));
 const database = join(directory, 'booking.db');
@@ -69,27 +68,35 @@ function change(guests, expectedVersion, key) {
 }
 
 const owner = { scope: [principal.tenantId, principal.userId] };
-const context = { current, change };
-const auth = localAuth(async ({ tenantId, userId, scopeId }) => {
-  if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
-  return {
-    context,
-    scopes: ['booking.view', 'booking.change', 'tokens.issue'],
-    accessVersion: '1',
-  };
-});
+const context = { current, change, canChange: true, canView: true };
+const Scope = { View: 'booking.view', Change: 'booking.change' };
+const auth = localAuth(
+  async ({ tenantId, userId, scopeId }) => {
+    if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
+    return {
+      context,
+      scopes: [Scope.View, Scope.Change, 'tokens.issue'],
+      accessVersion: '1',
+    };
+  },
+  (context, scopes) => ({
+    ...context,
+    canChange: context.canChange && scopes.includes(Scope.Change),
+    canView: context.canView && scopes.includes(Scope.View),
+  }),
+);
 
 // The external assistant only gets a quote, even though the guest can edit in the app.
 async function quote() {
   const mcp = createMcpServer({ name: 'restaurant', version: '1', tools, auth });
-  const client = await connect(mcp, auth, ['booking.view']);
+  const client = await connect(mcp, auth, [Scope.View]);
   try {
-    assert.deepEqual(
-      (await client.listTools()).tools.map(t => t.name),
-      ['preview_update'],
-    );
+    const { tools: visible } = await client.listTools();
+    assert.equal(visible.length, 1);
+    const [quote] = visible;
+    assert.equal(quote.annotations.readOnlyHint, true);
     const args = { guests: 4 };
-    const result = await client.callTool({ name: 'preview_update', arguments: args });
+    const result = await client.callTool({ name: quote.name, arguments: args });
     assert.equal(result.structuredContent.changes.totalJPY.after, 19500);
     await assert.rejects(client.callTool({ name: 'update', arguments: args }), { code: -32602 });
     assert.equal(current().version, 1);

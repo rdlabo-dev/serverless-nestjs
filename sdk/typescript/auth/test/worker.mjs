@@ -1,30 +1,29 @@
 import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
+import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
-const read = tool({
-  enabled: true,
-  kind: ToolKind.Read,
-  description: 'Stock',
-  inputSchema: z.object({}),
-  execute: (_, { context }) => ({ user: context.subject, tenant: context.tenant }),
-});
+function read(enabled) {
+  return tool({
+    enabled,
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({}),
+    execute: (_, { context }) => ({ user: context.subject, tenant: context.tenant }),
+  });
+}
 const mcp = createMcpServer({
   name: 'shop',
   version: '1',
-  tools: createToolCatalog({
-    stock: { tool: read, scopes: ['inventory.read'] },
-    reserve: { tool: read, scopes: ['inventory.write'] },
-  }),
+  tools: { stock: read(ctx => ctx.canRead), reserve: read(ctx => ctx.canWrite) },
 });
 
 // The adapter must reject a second verifier before setting up the Worker.
 const bearer = createMcpServer({
   name: 'shop',
   version: '1',
-  tools: createToolCatalog({ stock: { tool: read, scopes: ['inventory.read'] } }),
+  tools: { stock: read(true) },
   auth: { authenticate: async () => new Response(null, { status: 401 }) },
 });
 let rejected = false;
@@ -83,5 +82,16 @@ export default createWorkersOAuthProvider({
       scopes: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
     };
   },
-  mcp,
+  mcp: {
+    authorization: 'manual',
+    handle(request, { context, scopes }) {
+      return mcp.handle(request, {
+        context: {
+          ...context,
+          canRead: scopes.includes('inventory.read'),
+          canWrite: scopes.includes('inventory.write'),
+        },
+      });
+    },
+  },
 });

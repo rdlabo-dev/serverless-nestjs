@@ -1,12 +1,4 @@
-import {
-  createAgent,
-  type Provider,
-  type Tools,
-  tool,
-  createToolCatalog,
-  ToolKind,
-  type ToolContext,
-} from '@agent-inside/core';
+import { createAgent, type Provider, type Tools, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -22,7 +14,7 @@ const stock = tool({
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
-const { inventory } = createToolCatalog({ inventory: { tool: stock, scopes: [Permission.InventoryRead] } });
+const { inventory } = { inventory: stock };
 const propose = tool({ enabled: true, kind: ToolKind.Proposal, description: 'Propose', inputSchema });
 const mcp = createMcpServer({
   name: 'inventory',
@@ -40,6 +32,7 @@ const mcp = createMcpServer({
 declare const request: Request;
 declare const context: Services;
 mcp.handle(request, { context }) satisfies Promise<Response>;
+// @ts-expect-error OAuth grants must be resolved before calling the server.
 mcp.handle(request, { context, scopes: [Permission.InventoryRead] });
 
 // @ts-expect-error Omit optional metadata instead of sending null.
@@ -47,10 +40,9 @@ createMcpServer({ name: 'shop', version: '1', tools: { inventory }, title: null 
 const inventoryOnly = createMcpServer({ name: 'inventory', version: '1', tools: { inventory } });
 
 inventoryOnly.handle(request, { context });
-inventoryOnly.handle(request, { context, scopes: [] });
+
 inventoryOnly.handle(request, {
   context,
-  scopes: [Permission.InventoryRead],
   async consumeApproval(name, input, preview) {
     [name, input, preview.revision] satisfies [string, unknown, string];
     return undefined;
@@ -85,12 +77,20 @@ first.execute({}, { context });
 
 import { createAuth } from '@agent-inside/auth';
 
-const auth = createAuth({
+const resource = createAuth({
   resource: 'https://app.example/mcp',
   oauth: { issuer: 'https://issuer.example', verify: async () => null },
   authorize: async () => ({ context, scopes: [Permission.InventoryRead], accessVersion: '1' }),
 });
 import type { AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
+const auth = {
+  async authenticate(request: Request) {
+    const grant = await resource.authenticate(request);
+    if (grant instanceof Response) return grant;
+    if (!grant.scopes.includes('inventory.read')) return new Response(null, { status: 403 });
+    return { context: grant.context, accessVersion: grant.accessVersion };
+  },
+};
 const protectedTools = { inventory };
 const configured = {
   name: 'shop',
@@ -123,16 +123,8 @@ const personal = createAuth({
 });
 personal.tokens.list({ userId: 'alice', tenantId: 'org', scopeId: 'shop' });
 
-const entries = { lookup: { tool: stock } } as const;
-const catalog = createToolCatalog<typeof entries, Services>(entries, {
-  async authorize() {},
-});
-const catalogMcp = createMcpServer({ name: 'shop', version: '1', catalog });
-catalogMcp.handle(request, context);
-// @ts-expect-error Catalog requires trusted business services.
-catalogMcp.handle(request, {});
-// @ts-expect-error The catalog computes the permitted names.
-catalogMcp.handle(request, context, ['lookup']);
+// @ts-expect-error The server accepts the original tools directly.
+createMcpServer({ name: 'shop', version: '1', catalog: {} });
 
 // One context for chat and MCP, preserving the map keys and transformed input.
 type Staff = { member: { canRead: boolean }; shop: string };

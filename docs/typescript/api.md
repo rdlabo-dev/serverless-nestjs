@@ -60,7 +60,7 @@ current caller on each run.
 | `thread.recover(runId, options?)` | `Promise<RunResult>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
 | `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
 
-When you configure `storage.conversations` or use a [manual tool catalog](tools.md#share-a-catalog-across-requests), supply a server-derived
+When you configure `storage.conversations`, supply a server-derived
 `scope` when you start or resume a thread, or on each direct agent run.
 A thread ID selects a conversation. A scope identifies who may use it.
 
@@ -96,7 +96,7 @@ on the thread handle throws before any model or tool is called.
 | Option         | Default                                    | Meaning                                                                                                          |
 | -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `threadId`     | New UUID                                   | Agent only. Save the completed turn's ID per chat.                                                               |
-| `scope`        | Optional for local, non-durable chat | Required for configured conversation stores, manual catalogs and durable execution. Use trusted IDs such as `[tenantId, userId]`.           |
+| `scope`        | Optional for local, non-durable chat | Required for configured conversation stores and durable execution. Use trusted IDs such as `[tenantId, userId]`.           |
 | `context`      | No services                                | Private object or function returning the current context or null. Required for tools typed with a required context.                        |
 | `budget`       | None | Supply a token allowance per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
 | `limits` | Runtime defaults | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |

@@ -1,9 +1,9 @@
+import { previewOf } from '@agent-inside/core/tools';
 // Both tools stay available. Only the offline proposal is scripted.
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { createToolCatalog } from '@agent-inside/core';
 import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { fixture } from './effect-fixture.mjs';
 import { replay } from './replay.mjs';
@@ -51,9 +51,7 @@ async function probe([question, expected], session, gateway, scripted) {
       );
   const agent = createAgent({
     model,
-    tools: createToolCatalog({
-      update: { tool: update, preview: { enabled: true } },
-    }),
+    tools: { preview_update: previewOf(update, true), update },
   }).threads({ conversations: lockedStore() }, { version: '1' });
   const start = performance.now();
   const result = await agent.startThread({ scope: ['shop', 'member', 'booking'] }).run(question, {

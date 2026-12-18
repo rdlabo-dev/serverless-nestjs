@@ -7,7 +7,7 @@ import { actionStart, consumeApproval, modelOutput } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
 import { available, descriptionOf } from './contract.js';
 import { ToolKind } from './define.js';
-import { availabilityOf, scopes } from './access.js';
+import { availabilityOf } from './access.js';
 import { publicOutput, toolEntries, type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
 
 // A protocol adapter can expose the same definitions without loading the agent.
@@ -44,7 +44,6 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       description,
       parameters,
       describe: descriptionOf(operation),
-      scopes: entry[scopes],
       enabled,
       outputSchema: entry[publicOutput]?.(),
 

@@ -10,8 +10,9 @@
   Supply trusted context, scope and per-user allowances from your app. Use `createAuth` for MCP.
   Attach durable conversations with `agent.threads`. Pass instructions,
   limits, observers and budgets per invocation.
-  Declare scopes per tool. Direct catalog calls use `bindTools` and return
-  the same pages as MCP. Use `catalog.inspect(name, context)` only for OAuth step-up.
+  Pass a plain tool map to chat and MCP. Publish forecasts with `previewOf`.
+  Resolve effective OAuth grants into the caller's context before MCP dispatch.
+  Old catalog configurations and unprocessed scope arrays are rejected.
   [Migrate existing settings](docs/typescript/tool-migration.md)
 - **Breaking Python change.** Register every function in `tools`. Mark writes
   with `@action()` and drafts with `@proposal()` before moving them out of

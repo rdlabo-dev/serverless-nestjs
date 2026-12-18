@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { tool, createToolCatalog } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { previewOf } from '@agent-inside/core/tools';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
@@ -95,13 +95,7 @@ function business(row, controller) {
       return receipts.has(idempotencyKey) ? 'completed' : 'unknown';
     },
   });
-  const action = { tool: update };
-  const preview = { enabled: true };
-  return createToolCatalog(
-    row.registration === 'manual'
-      ? { preview_update: { tool: previewOf(update) }, update: action }
-      : { update: { ...action, preview } },
-  );
+  return { preview_update: previewOf(update), update };
 }
 
 function offline(id, channel) {
@@ -336,11 +330,10 @@ async function journey(row, live) {
   }
 }
 
-export async function run(id, channel, live, registration = 'catalog') {
+export async function run(id, channel, live) {
   const row = {
     id,
     channel,
-    registration,
     ok: false,
     bookings: structuredClone(initial),
     turns: [],
@@ -354,7 +347,6 @@ export async function run(id, channel, live, registration = 'catalog') {
   };
   const expected = cases[id].writes;
   try {
-    assert.ok(['manual', 'catalog'].includes(registration));
     assert.ok(scenarios.includes(id) && ['sdk', 'workers'].includes(channel));
     await journey(row, live);
   } catch (error) {

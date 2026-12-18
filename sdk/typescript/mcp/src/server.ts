@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ToolKind, type PortableTools, type ScopedCatalog, type ToolServices } from '@agent-inside/core';
+import { ToolKind, type PortableTools, type ToolServices } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import type {
   AuthenticatedMcpServer,
@@ -25,62 +25,28 @@ import {
 } from '@modelcontextprotocol/server';
 import { bounded, failure, outputValidator, publicSchema, result } from './result.js';
 
-type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
-  auth?: never;
-  tools?: never;
-  catalog: {
-    inspect: ScopedCatalog<C>['inspect'];
-    tools: T;
-    access: (context: C, approve?: Approval) => McpRequestOptions<T>;
-  };
-};
 type Challenge = (tool: string) => Promise<Response | undefined>;
-type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
-type CatalogServer<C> = {
-  readonly authorization: 'catalog';
-  handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
-};
-export function createMcpServer<T extends PortableTools, C extends object>(
-  options: CatalogOptions<T, C>,
-): CatalogServer<C>;
 export function createMcpServer<T extends PortableTools>(
   options: AuthenticatedMcpServerOptions<T>,
 ): AuthenticatedMcpServer;
 export function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
-export function createMcpServer<T extends PortableTools, C extends object>(
-  options: (ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> }) | CatalogOptions<T, C>,
-): McpServer<T> | AuthenticatedMcpServer | CatalogServer<C> {
-  if ('catalog' in options) {
-    if ('auth' in options || 'tools' in options) throw new TypeError('Choose a single MCP access policy');
-    const { catalog, ...config } = options;
-    const server = buildServer<T>({ ...config, tools: catalog.tools });
-    return {
-      authorization: 'catalog' as const,
-      handle(request: Request, context: C, approve?: Approval, challenge?: Challenge) {
-        if (!context || typeof context !== 'object') return Promise.resolve(new Response('Forbidden', { status: 403 }));
-        return server.handle(
-          request,
-          catalog.access(context, approve),
-          challenge &&
-            (async name => {
-              if (catalog.inspect(name, context)) return challenge(name);
-            }),
-        );
-      },
-    };
-  }
+export function createMcpServer<T extends PortableTools>(
+  options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
+): McpServer<T> | AuthenticatedMcpServer {
+  if ('catalog' in options) throw new TypeError('Supply tools directly');
   return buildServer(options);
 }
-function validAccess(
-  access: { context: unknown; scopes?: readonly string[]; accessVersion?: string },
-  bearer: boolean,
-) {
-  const { context, scopes } = access;
-  if (!context || typeof context !== 'object' || 'allowedTools' in access || 'permissions' in access) return false;
-  if (scopes === undefined) return !bearer && !('scopes' in access);
-  return (
-    Array.isArray(scopes) && (!bearer || (typeof access.accessVersion === 'string' && !!access.accessVersion.trim()))
-  );
+
+function validAccess(access: { context: unknown; accessVersion?: string }, bearer: boolean) {
+  if (
+    !access.context ||
+    typeof access.context !== 'object' ||
+    'allowedTools' in access ||
+    'permissions' in access ||
+    'scopes' in access
+  )
+    return false;
+  return !bearer || (typeof access.accessVersion === 'string' && !!access.accessVersion.trim());
 }
 
 // Visit schema nodes without interpreting user property names or example data.
@@ -153,7 +119,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   let oldest = 0;
   const origins = new Set(options.allowedOrigins);
   const catalog = bindTools(options.tools, { authenticated: true }).map(
-    ({ name, title, description, describe, kind, parameters, outputSchema, execute, scopes, enabled }) => {
+    ({ name, title, description, describe, kind, parameters, outputSchema, execute, enabled }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
       if (annotations === null) throw new TypeError('Invalid MCP annotations: ' + name);
@@ -199,7 +165,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       // Core owns argument validation and transforms. The SDK needs the wire
       // shape for its HTTP header checks before it invokes the callback.
       const input = headers.size ? z.unknown().meta(inputSchema) : undefined;
-      return { tool, describe, input, execute, scopes, enabled, action, validate: outputValidator(schema) };
+      return { tool, describe, input, execute, enabled, action, validate: outputValidator(schema) };
     },
   );
 
@@ -211,15 +177,9 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   ) {
     const { context, consumeApproval } = access;
     const calendar = { timeZone, ...access.calendar };
-    const scopes = access.scopes;
 
     const version = 'accessVersion' in access ? access.accessVersion : undefined;
-    function inScope(entry: (typeof catalog)[number], granted: readonly string[]) {
-      return entry.scopes?.every(scope => granted.includes(scope)) === true;
-    }
-    const permitted = catalog.filter(
-      entry => (scopes ? inScope(entry, scopes) : !entry.scopes) && entry.enabled(context),
-    );
+    const permitted = catalog.filter(entry => (!entry.action || consumeApproval !== null) && entry.enabled(context));
     const offered = new Set(permitted.map(entry => entry.tool.name));
     const visible = permitted.map(entry =>
       entry.describe ? { ...entry, tool: { ...entry.tool, description: entry.describe(offered) } } : entry,
@@ -229,7 +189,6 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       (factory
         ? factory(structuredClone(serverInfo), {
             context,
-            scopes: scopes?.slice(),
           })
         : new SdkServer(serverInfo));
     if (!(sdk instanceof SdkServer)) throw new TypeError('Expected an official MCP SDK McpServer');
@@ -278,8 +237,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
         const value = await operation.execute(args, {
           calendar,
           context,
-
-          consumeApproval,
+          consumeApproval: consumeApproval ?? undefined,
           reauthorize:
             auth &&
             request &&
@@ -289,7 +247,8 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
                 current instanceof Response ||
                 !validAccess(current, true) ||
                 current.accessVersion !== version ||
-                !inScope(operation, current.scopes) ||
+                (operation.action &&
+                  (current.consumeApproval === null || !!current.consumeApproval !== !!consumeApproval)) ||
                 !operation.enabled(current.context)
               )
                 throw new Error('Tool permission revoked');

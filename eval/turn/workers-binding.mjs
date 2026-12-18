@@ -9,7 +9,6 @@ import { Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../sdk/typescript/core/dist/tools/replies.js';
 import { reviewParameters, dispatchCall, signature } from '../../sdk/typescript/core/dist/tools/arguments.js';
 import { trackParallelReads } from '../../sdk/typescript/core/dist/tools/outcomes.js';
-import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
 import { availabilityOf } from '../../sdk/typescript/core/dist/tools/access.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
@@ -37,7 +36,6 @@ function invalid(code) {
 // Rust compiles the portable shape. The registered validator still runs once.
 function bindOperations(definitions, journal) {
   const entries = { ...definitions };
-  if (needsOwner(entries)) invalid('unsupported_tool');
   const operations = toolEntries(entries).map(({ name, operation }) => {
     // This standalone harness has no application context.
     const enabled = availabilityOf(entries[name]);

@@ -39,11 +39,19 @@ export interface WorkspaceOptions<C extends object> {
   store: WorkspaceStore;
   authorize(principal: Principal): Promise<{ context: C; scopes: readonly string[]; credentialVersion: string } | null>;
   mcp: {
-    readonly authorization: 'catalog';
+    readonly authorization: 'manual';
     handle: (
       request: Request,
-      context: C,
-      approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>,
+      access: {
+        context: C;
+        consumeApproval:
+          | null
+          | ((
+              name: string,
+              input: unknown,
+              preview: import('@agent-inside/core').ToolPreview,
+            ) => Promise<string | undefined>);
+      },
       challenge?: (tool: string) => Promise<Response | undefined>,
     ) => Promise<Response>;
   };
@@ -66,7 +74,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (!/^[A-Za-z0-9._:-]+$/.test(name) || scopes.includes(name)) throw new TypeError('Invalid workspace scope');
     scopes.push(name);
   }
-  if (options.mcp.authorization !== 'catalog') throw new TypeError('Expected a workspace catalog');
+  if (options.mcp.authorization !== 'manual') throw new TypeError('Expected a manual MCP server');
   async function authorize(principal: Principal): Promise<Access<C> | null> {
     const access = await options.authorize(principal);
     return access && { ...access, accessVersion: access.credentialVersion };
@@ -318,7 +326,16 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
                   });
                 }
               : undefined;
-          const response = await options.mcp.handle(request, context, approve, challenge);
+          const response = await options.mcp.handle(
+            request,
+            {
+              context,
+              consumeApproval: approve
+                ? (name, input, preview) => approve(name, input, preview.summary, preview)
+                : null,
+            },
+            challenge,
+          );
           const personal = 'id' in identity && !('parent' in identity && identity.parent);
           if (response.ok && personal && typeof identity.id === 'string' && store.recordTokenUse) {
             // A bookkeeping failure must never turn a completed mutation into a retry.

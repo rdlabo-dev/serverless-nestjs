@@ -211,27 +211,25 @@ for (const channel of ['sdk', 'workers']) {
     });
   }
 
-  for (const registration of ['manual', 'catalog'])
-    test(channel + ' descriptions ' + registration, async () => {
-      let tools;
-      const row = await run(
-        'ambiguous',
-        channel,
-        connect(input => {
-          tools = input.tools;
-          return { text: 'どちらの予約ですか？' };
-        }),
-        registration,
-      );
-      assert.equal(row.ok, true, JSON.stringify(row));
-      const pair = tools.filter(t => ['preview_update', 'update'].includes(t.name));
-      assert.deepEqual(
-        pair.map(t => t.name),
-        ['preview_update', 'update'],
-      );
-      assert.equal(/call update directly/i.test(pair[0].description), registration === 'catalog');
-      assert.equal(/preview and required confirmation/i.test(pair[1].description), registration === 'catalog');
-    });
+  test(channel + ' links explicit previews by tool identity', async () => {
+    let tools;
+    const row = await run(
+      'ambiguous',
+      channel,
+      connect(input => {
+        tools = input.tools;
+        return { text: 'どちらの予約ですか？' };
+      }),
+    );
+    assert.equal(row.ok, true, JSON.stringify(row));
+    const pair = tools.filter(t => ['preview_update', 'update'].includes(t.name));
+    assert.deepEqual(
+      pair.map(t => t.name),
+      ['preview_update', 'update'],
+    );
+    assert.equal(/call update directly/i.test(pair[0].description), true);
+    assert.equal(/preview and required confirmation/i.test(pair[1].description), true);
+  });
 
   for (const [label, proposal] of Object.entries({
     premature: { name: 'update', args: { booking: 'A', guests: 4 } },

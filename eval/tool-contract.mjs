@@ -1,7 +1,7 @@
 // Scripted requests only. Report compact UTF-8 JSON bytes, never synthetic usage as token counts.
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
@@ -36,17 +36,15 @@ async function measure(workers, size, policy, target, restricted = false) {
         warnings: ['private-warning'],
       };
     }
-    entries[name] = {
-      tool:
-        i % 2 === 0
-          ? tool({ kind: 'read', ...common })
-          : tool({
-              kind: 'action',
-              ...common,
-              approval: policy === 'required' ? 'required' : 'not_required',
-              ...(policy === 'plain' ? {} : { preview }),
-            }),
-    };
+    entries[name] =
+      i % 2 === 0
+        ? tool({ kind: 'read', ...common })
+        : tool({
+            kind: 'action',
+            ...common,
+            approval: policy === 'required' ? 'required' : 'not_required',
+            ...(policy === 'plain' ? {} : { preview }),
+          });
   }
   const hidden = ['stock_' + (size - 2), 'stock_' + (size - 1)];
   const names = Object.keys(entries).filter(name => !restricted || !hidden.includes(name));
@@ -89,7 +87,7 @@ async function measure(workers, size, policy, target, restricted = false) {
       };
   const agent = createAgent({
     model: workers ? provider : aiSdk(provider),
-    tools: createToolCatalog(entries),
+    tools: entries,
   });
   const turn = await agent.run('Check inventory', { scope: ['shop', 'alice'], context: { restricted } });
   assert.equal(turn.finishReason, 'completed');

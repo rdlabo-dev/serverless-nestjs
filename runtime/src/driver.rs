@@ -93,9 +93,6 @@ impl State {
     pub fn permits(&self, id: u32) -> bool {
         self.grant.allows(&id)
     }
-    pub fn in_scope(&self, id: u32) -> bool {
-        self.grant.scopes.contains(&id)
-    }
     pub fn allows_requested(&self) -> bool {
         self.grant.allows_all(&self.requested)
     }
@@ -113,20 +110,6 @@ impl State {
             parent as u64,
         )
     }
-    pub fn approval_unavailable(&self, action: bool, can_approve: bool) -> bool {
-        crate::grant::approval_unavailable(action, can_approve)
-    }
-    pub fn catalog_access(
-        &self,
-        visible: bool,
-        unavailable: bool,
-        restricted: bool,
-        declared: bool,
-        missing: bool,
-    ) -> bool {
-        crate::grant::catalog_access(visible, unavailable, restricted, declared, missing)
-    }
-
     pub fn new() -> Self {
         Self {
             replaced: vec![],

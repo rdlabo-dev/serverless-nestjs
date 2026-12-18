@@ -157,7 +157,8 @@ test('browser client receives the public turn report', async () => {
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { createToolCatalog, tool as portable } from '@agent-inside/core';
+import { approvedAction } from '@agent-inside/core/tools';
+import { tool as portable } from '@agent-inside/core';
 
 function actionWorkers(log) {
   let first = true;
@@ -239,52 +240,34 @@ function testAgentContract(name, connect) {
     test(name + ' catalog failure during ' + phase, async () => {
       let consumed = false,
         writes = 0;
-      const checks = [],
-        approvals = [];
       const reserve = portable({
-        enabled: true,
+        enabled: () => !consumed || phase === 'execution',
         kind: 'action',
         description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
-        approval(_, request) {
-          approvals.push(request);
-          return 'not_required';
-        },
-        preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
-        execute() {
-          writes++;
-          throw Error('response lost');
-        },
-      });
-      const catalog = createToolCatalog(
-        { reserve: { tool: reserve } },
-        {
-          authorize() {
-            checks.push(consumed);
-            if (consumed && phase === 'reauthorization') throw Error('permission revoked');
+        ...approvedAction(
+          async () => {
+            consumed = true;
+            return 'key';
           },
-        },
-      );
+          async () => {
+            writes++;
+            throw Error('response lost');
+          },
+        ),
+      });
       const conversations = lockedStore();
       const agent = createAgent({
         provider: connect([]),
-        tools: catalog.tools,
+        tools: { reserve },
         storage: { conversations },
         execution: { checkpoints: true, version: '1' },
       });
       const turn = await agent.run('Reserve red', {
         scope: ['owner'],
-        ...catalog.access({}, async () => {
-          consumed = true;
-          return 'key';
-        }),
+        context: {},
       });
-      assert.deepEqual(checks, phase === 'execution' ? [false, false, true, true] : [false, false, true]);
-      assert.equal(approvals.length, phase === 'execution' ? 2 : 1);
-      for (const request of approvals) {
-        assert.ok(request.toolCallId);
-        assert.ok(!('idempotencyKey' in request));
-      }
+      assert.equal(consumed, true);
       const { execution } = conversations.rows.values().next().value;
       if (phase === 'reauthorization') {
         assert.equal(writes, 0);
@@ -545,20 +528,18 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
     let canRead = false;
-    const { stock } = createToolCatalog({
-      stock: {
-        tool: portable({
-          enabled: ctx => ctx.canRead,
-          kind: ToolKind.Read,
-          description: 'Stock',
-          inputSchema: z.strictObject({ sku: z.string() }),
-          execute({ sku }, { context }) {
-            calls.push(context.scopeId);
-            return { sku, count: 3 };
-          },
-        }),
-      },
-    });
+    const { stock } = {
+      stock: portable({
+        enabled: ctx => ctx.canRead,
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        execute({ sku }, { context }) {
+          calls.push(context.scopeId);
+          return { sku, count: 3 };
+        },
+      }),
+    };
     const context = () => ({ ...principal, canRead });
     const scope = ['shop', 'alice', 'A'];
     const create = () => createAgent({ provider: connect(), tools: { stock } });
@@ -580,17 +561,15 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
         effects.push('authorize');
         return null;
       };
-      const { stock } = createToolCatalog({
-        stock: {
-          tool: portable({
-            enabled: true,
-            description: 'Stock',
-            kind: ToolKind.Read,
-            inputSchema: z.object({}),
-            execute: () => effects.push('tool'),
-          }),
-        },
-      });
+      const { stock } = {
+        stock: portable({
+          enabled: true,
+          description: 'Stock',
+          kind: ToolKind.Read,
+          inputSchema: z.object({}),
+          execute: () => effects.push('tool'),
+        }),
+      };
       const storage = {
         conversations: {
           load: async () => effects.push('load'),
@@ -1073,23 +1052,21 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
       const owner = (user = principal.userId) => ({
         scope: [principal.tenantId, user, principal.scopeId, credentialVersion, accessVersion],
       });
-      const { reserve } = createToolCatalog({
-        reserve: {
-          tool: portable({
-            enabled: true,
-            kind: ToolKind.Action,
-            description: 'Reserve',
-            inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),
-            approval: 'required',
-            preview: args => ({ summary: args.sku, revision: 'stock1', changes: {} }),
-            execute(args, { context }) {
-              assert.equal(args.sku, 'red!');
-              assert.equal(context.owner.userId, 'alice');
-              writes++;
-            },
-          }),
-        },
-      });
+      const { reserve } = {
+        reserve: portable({
+          enabled: true,
+          kind: ToolKind.Action,
+          description: 'Reserve',
+          inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),
+          approval: 'required',
+          preview: args => ({ summary: args.sku, revision: 'stock1', changes: {} }),
+          execute(args, { context }) {
+            assert.equal(args.sku, 'red!');
+            assert.equal(context.owner.userId, 'alice');
+            writes++;
+          },
+        }),
+      };
       const agent = createAgent({
         tools: { reserve },
         provider: connect([]),

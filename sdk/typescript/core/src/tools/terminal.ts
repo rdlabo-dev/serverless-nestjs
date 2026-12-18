@@ -17,10 +17,8 @@ import {
   unexecutedAction,
   unknownAction,
   renderReceipt,
-  deferredStart,
   receiptApprovals,
   receiptKeys,
-  receiptReviews,
 } from './receipt.js';
 import {
   delegatedProposals,
@@ -304,11 +302,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
         request.abortSignal?.throwIfAborted();
         if (!proceed) return { status: 'confirmation_required' as const, proposal: { name, args } };
       }
-      const required =
-        delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
       const consume = (ctx as { [consumeApproval]?: HostApproval })?.[consumeApproval];
+      const required =
+        !!consume || delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
       let hostKey: string | undefined;
       if (required && consume && preview && !receipt && !delegated) {
+        if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
         if (reauthorize) await reauthorize();
         request.abortSignal?.throwIfAborted();
         hostKey = await consume(name, structuredClone(args), structuredClone(preview));
@@ -318,10 +317,10 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
           if (reauthorize) await reauthorize();
           request.abortSignal?.throwIfAborted();
           const current = await inspectAction(options, args, request);
+          if (current.requirement !== requirement) throw new Error('Operation not permitted');
           if (!current.preview || approvalKey(preview) !== approvalKey(current.preview)) hostKey = undefined;
         }
       }
-      if (receipt && reviewPreview) receiptReviews.set(request, reviewTarget);
       const approved = required
         ? !!hostKey
         : !receipt || (receiptApprovals.has(receipt) && (await receipt(args, request)));
@@ -344,16 +343,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const invocation = receipt ? request : { ...request };
       if (key) Object.assign(invocation, { idempotencyKey: key });
       if (preview) Object.assign(invocation, { expectedVersion: preview.revision });
-      // The scoped executor consumes its receipt before reporting dispatch.
       const businessKey = key ?? receiptKeys.get(request);
       if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
-      const notify = () => (ctx as DispatchObserver | undefined)?.[actionStart]?.(businessKey);
-      const deferred = deferredStart.get(request);
-      if (deferred) deferred.notify = notify;
-      else notify();
+      (ctx as DispatchObserver | undefined)?.[actionStart]?.(businessKey);
       request.abortSignal?.throwIfAborted();
       const result = await options.execute(preview ? structuredClone(args) : args, invocation);
-      if ((preview || deferred) && conflict(result)) {
+      if (preview && conflict(result)) {
         await journal?.release();
         const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
         if (!receipt && !consume) {

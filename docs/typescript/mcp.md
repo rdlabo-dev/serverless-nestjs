@@ -29,8 +29,8 @@ pass the authenticated user to both chat and MCP. Bind the lookup to the
 
 Use the same `enabled` predicate in chat and MCP. Pass trusted context from
 your middleware and keep venue ownership checks in the service. For bearer
-tokens, [declare OAuth scopes](../../sdk/typescript/auth/README.md#define-your-policy)
-once on the shared catalog.
+tokens, [apply effective OAuth scopes](../../sdk/typescript/auth/README.md#define-your-policy)
+when building the caller’s context.
 
 ## Check what the caller can see
 
