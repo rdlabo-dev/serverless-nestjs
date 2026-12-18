@@ -12,6 +12,8 @@ import {
 } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { MatSelectModule } from '@angular/material/select';
+import { MatButton } from '@angular/material/button';
+import { MatCard } from '@angular/material/card';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { demos } from '../demos.js';
 import { createSession } from '../run.js';
@@ -29,7 +31,7 @@ type Panel = 'code' | 'inspector';
 
 @Component({
   selector: 'app-root',
-  imports: [FormField, Toolbar, Code, Copy, Icon, MatSelectModule, MatButtonToggleModule],
+  imports: [FormField, Toolbar, Code, Copy, Icon, MatButton, MatCard, MatSelectModule, MatButtonToggleModule],
   templateUrl: './playground.html',
   host: { '(window:keydown.escape)': 'expanded.set(null)' },
 })
@@ -87,12 +89,26 @@ class Playground {
   readonly selected = computed(() => this.runs()[this.runIndex()]);
   readonly tabs = tabs;
   readonly tab = signal<View>('Model');
+  readonly mode = signal<'agent' | 'mcp'>('agent');
+  readonly mcp = computed(() => this.mode() === 'mcp');
+  readonly preview = computed(() =>
+    inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]),
+  );
+
+  selectFile(file: FileName) {
+    this.file.set(file);
+    if (file !== 'tools') this.mode.set(file);
+  }
+
+  selectMode(mode: 'agent' | 'mcp') {
+    this.mode.set(mode);
+    if (this.file() !== 'tools') this.file.set(mode);
+  }
+
   readonly raw = signal(false);
   readonly expanded = signal<Panel | null>(null);
   readonly detail = computed(() => {
     const tab = this.tab();
-    if (tab === 'MCP')
-      return inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]);
     const entry = this.selected();
     return entry && inspect(entry.trace, tab);
   });
@@ -132,7 +148,7 @@ class Playground {
   start(id: Demo) {
     this.demoId.set(id);
     this.clear();
-    if (this.active() === 'Mock model') void this.ask(this.demo().question);
+    if (!this.mcp() && this.active() === 'Mock model') void this.ask(this.demo().question);
   }
 
   clear() {

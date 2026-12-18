@@ -15,15 +15,17 @@
         <mat-option [value]="id" [disabled]="(id === 'walkthrough' && active() !== 'Mock model')" class="capitalize">{{ id }}</mat-option>
       }
     </mat-select>
-    <mat-select class="picker status" panelClass="picker-menu" aria-label="Model" [value]="active()" [disabled]="busy() || demo() === 'walkthrough'"
-      (selectionChange)="$event.source.value = active(); choose($event.value)">
-      <mat-select-trigger>
-        <i class="size-2 shrink-0 rounded-full"></i> {{ active() }}
-      </mat-select-trigger>
-      @for (item of ['Mock model', 'OpenRouter', 'Vercel', 'ChatGPT']; track item) {
-        <mat-option [value]="item">{{ item }}</mat-option>
-      }
-    </mat-select>
+    @if (!mcp()) {
+      <mat-select class="picker status" panelClass="picker-menu" aria-label="Model" [value]="active()" [disabled]="busy() || demo() === 'walkthrough'"
+        (selectionChange)="$event.source.value = active(); choose($event.value)">
+        <mat-select-trigger>
+          <i class="size-2 shrink-0 rounded-full"></i> {{ active() }}
+        </mat-select-trigger>
+        @for (item of ['Mock model', 'OpenRouter', 'Vercel', 'ChatGPT']; track item) {
+          <mat-option [value]="item">{{ item }}</mat-option>
+        }
+      </mat-select>
+    }
   </div>
   <button class="icon max-[901px]:ml-auto" aria-label="Dark mode" [attr.aria-pressed]="dark()"
     [title]="dark() ? 'Switch to light mode' : 'Switch to dark mode'" (click)="toggle()">

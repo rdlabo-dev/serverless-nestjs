@@ -41,3 +41,9 @@ html {
     label-text-weight: 570,
   ));
 }
+
+.chat {
+  @include mat.button-toggle-overrides((height: 48px));
+  @include mat.button-overrides((text-label-text-color: var(--accent)));
+  @include mat.card-overrides((filled-container-color: var(--high)));
+}

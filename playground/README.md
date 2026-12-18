@@ -3,8 +3,14 @@
 Start with **Mock model**. Select TypeScript or Python to run the displayed tools with the corresponding SDK,
 scripted replies and simulated token counts. Changing the language or demo starts a new thread.
 Inspector shows the model tools, review decisions and SDK events for each turn.
-MCP is a static schema preview generated during the build. No MCP client runs in
-the browser. Python loads Pyodide and the shared Rust WebAssembly runtime on first use
+
+Switch **Chat → MCP** to compare the same tool source with its public inputs and outputs.
+**Server setup** shows where the server receives the tools. Choose **Tool source** to return.
+The lower panel shows the TypeScript `tools/list` result array captured at build time or a
+static preview of Python read tools. Browsing these definitions makes no model or tool calls.
+Switch back to **Chat** to resume your conversation and draft.
+
+Python loads Pyodide and the shared Rust WebAssembly runtime on first use
 (about 14 MB before compression). The four read-only demo scenarios run in a
 worker. The walkthrough stops at confirmation and never writes.
 
