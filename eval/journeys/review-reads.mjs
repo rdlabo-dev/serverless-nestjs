@@ -41,7 +41,7 @@ export async function proposals(size) {
         return captured ? 'blocked' : 'accept';
       },
     });
-    const agent = createAgent({ model: aiSdk(provider), tools, limits: { maxSteps: 5 } });
+    const agent = createAgent({ model: aiSdk(provider), tools });
     await agent.run(question, { ephemeral });
     assert.deepEqual(calls, prior);
     if (call.text) assert.ok(JSON.stringify(captured.proposal).includes(call.text));

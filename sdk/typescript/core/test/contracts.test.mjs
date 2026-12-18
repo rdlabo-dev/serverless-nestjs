@@ -528,13 +528,14 @@ test('HTTP configuration preserves non-enumerable budget and message before infe
     model: workers(),
     tools: {},
   };
-  Object.defineProperty(config, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
+  const grant = Object.defineProperty({}, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
   const response = await createScreen(config).handle(
     new Request('https://app.test', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'red' }),
     }),
+    grant,
   );
   assert.equal(response.status, 429);
 });
@@ -763,14 +764,10 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 test('screen observes execution only after HTTP admission', async () => {
   const events = [];
-  const screen = createScreen({
-    model: workers(),
-    tools: {},
-
-    onEvent: e => events.push(e),
-  });
-  await assert.rejects(screen.handle(new Request('https://app.test/'), { onEvent() {} }), /onEvent/);
-  await screen.handle(new Request('https://app.test/'));
+  const screen = createScreen({ model: workers(), tools: {} });
+  await assert.rejects(screen.handle(new Request('https://app.test/'), { onEvent: true }), /observer/);
+  const options = { onEvent: e => events.push(e) };
+  await screen.handle(new Request('https://app.test/'), options);
   assert.equal(events.length, 0);
   const response = await screen.handle(
     new Request('https://app.test/', {
@@ -778,6 +775,7 @@ test('screen observes execution only after HTTP admission', async () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'private' }),
     }),
+    options,
   );
   assert.equal(response.status, 200);
   assert.equal(events[0].type, 'run.started');
@@ -1244,14 +1242,16 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 
 test('one allowance accumulates across run and HTTP calls', async () => {
-  const agent = createScreen({ model: workers(), tools: {}, budget: { limitTokens: 1000, usedTokens: 2 } });
-  const turn = await agent.run('hello');
+  const agent = createScreen({ model: workers(), tools: {} });
+  const grant = { budget: { limitTokens: 1000, usedTokens: 2 } };
+  const turn = await agent.run('hello', grant);
   const second = await agent.handle(
     new Request('https://example.test', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'hello' }),
     }),
+    grant,
   );
   const json = await second.json();
   assert.equal(turn.budget.usedTokens, 2 + turn.usage.totalTokens);

@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { authorizedTools } from '@agent-inside/core';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import {
   createAgent,
@@ -33,27 +34,26 @@ export const auth = createAuth({
 });
 export const options = {
   model: provider,
-  tools,
-  auth,
-  onEvent(event) {
-    if (event.type === 'tool.completed') {
-      event.durationMs.toFixed();
-      event.name.toUpperCase();
-      // @ts-expect-error Events contain no tool arguments.
-      void event.args;
-    }
-    if (event.type === 'run.completed') {
-      event.totalTokens?.toFixed();
-      // @ts-expect-error Only the trusted result stream includes the RunResult.
-      void event.result;
-    }
-    // @ts-expect-error Observers cannot change events.
-    event.runId = 'changed';
-  },
+  tools: authorizedTools(auth, tools),
 } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+function onEvent(event: import('@agent-inside/core').AgentEvent) {
+  if (event.type === 'tool.completed') {
+    event.durationMs.toFixed();
+    event.name.toUpperCase();
+    // @ts-expect-error Events contain no tool arguments.
+    void event.args;
+  }
+  if (event.type === 'run.completed') {
+    event.totalTokens?.toFixed();
+    // @ts-expect-error Only the trusted result stream includes the RunResult.
+    void event.result;
+  }
+  // @ts-expect-error Observers cannot change events.
+  event.runId = 'changed';
+}
 export const agent = createAgent(options);
 declare const principal: Principal;
-const turn = await agent.run('stock?', { principal });
+const turn = await agent.run('stock?', { principal, onEvent });
 turn.text.toUpperCase();
 turn.usage.totalTokens?.toFixed();
 // @ts-expect-error A caller cannot replace the authenticated services.
@@ -136,7 +136,7 @@ const misplaced = { principal, maxTokens: 0 };
 // @ts-expect-error A top-level cap must not disappear through structural typing.
 agent.run('red', misplaced);
 const badRegistration = { model: provider, maxSteps: 1 };
-// @ts-expect-error Startup limits belong in limits too.
+// @ts-expect-error The registration cannot own step ceilings.
 createAgent(badRegistration);
 declare const conversations: Required<import('@agent-inside/core').ThreadStore>;
 const storage = { conversations };
@@ -160,14 +160,17 @@ const action = {
 } as const;
 const protectedOptions = {
   ...options,
-  tools: { ...tools, ...createToolCatalog({ reserve: { tool: tool(action), scopes: ['inventory.read'] } }) },
+  tools: authorizedTools(auth, {
+    ...tools,
+    ...createToolCatalog({ reserve: { tool: tool(action), scopes: ['inventory.read'] } }),
+  }),
 };
-const approval = createAgent({ ...protectedOptions, storage, execution: interrupts }).startThread({ principal });
+const approval = createAgent(protectedOptions).threads(storage, interrupts).startThread({ principal });
 approval.resume(decision);
 approval.run('red', shape);
 // @ts-expect-error Approval only.
 approval.discard('r');
-const durable = createAgent({ ...options, storage, execution: checkpoints });
+const durable = createAgent(options).threads(storage, checkpoints);
 const recovery = durable.resumeThread('t', { principal });
 recovery.discard('r');
 recovery.recover('r');
@@ -177,7 +180,7 @@ recovery.resume(decision);
 recovery.run('red', shape);
 // @ts-expect-error Same for the agent.
 durable.runStreamed('red', { principal, ...shape });
-const combined = createAgent({ ...protectedOptions, storage, execution: both }).startThread({ principal });
+const combined = createAgent(protectedOptions).threads(storage, both).startThread({ principal });
 combined.recover('r');
 combined.resume(decision);
 combined.discard('r');
@@ -185,22 +188,21 @@ combined.discard('r');
 combined.runStreamed('red', shape);
 const plain = {
   model: provider,
-  storage,
   tools: { stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }) },
 };
 const owner = { scope: ['shop'] as const };
 // @ts-expect-error No approval configured.
 createAgent(plain).startThread().resume(decision);
-const manual = createAgent({ ...plain, execution: checkpoints }).startThread(owner);
+const manual = createAgent(plain).threads(storage, checkpoints).startThread(owner);
 manual.recover('r');
 manual.discard('r');
 // @ts-expect-error Checkpoints only support text.
 manual.runStreamed('red', shape);
 // @ts-expect-error No approval configured.
 manual.resume(decision);
-const all = createAgent({ ...plain, tools: { ...plain.tools, reserve: tool(action) }, execution: both }).startThread(
-  owner,
-);
+const all = createAgent({ ...plain, tools: { ...plain.tools, reserve: tool(action) } })
+  .threads(storage, both)
+  .startThread(owner);
 all.resume(decision);
 all.recover('r');
 const billing = { budget: { limitTokens: 100 } };
@@ -256,17 +258,18 @@ scopedSdk.run('stock?');
 createAgent({ model: sdkModel, models: { routine: 'another' } });
 // @ts-expect-error A direct reviewer cannot be silently discarded.
 createAgent({ model: sdkModel, reviewer: provider });
-createAgent({ model: aiSdk((await import('@agent-inside/core/vercel')).vercelGateway('test')), budget: adapter });
+createAgent({ model: aiSdk((await import('@agent-inside/core/vercel')).vercelGateway('test')) }).run('hi', {
+  budget: adapter,
+});
 const reserved = { ...adapter, maxTokens: 0 };
 const preset = (await import('@agent-inside/core/vercel')).vercelGateway('test');
 // @ts-expect-error A reservation must not shadow per-invocation limits.
-createAgent({ model: aiSdk(preset), budget: reserved });
+createAgent({ model: aiSdk(preset) }).run('hi', { budget: reserved });
 // @ts-expect-error Nested limits are misplaced even with a custom reserve callback.
-createAgent({ model: aiSdk(preset), budget: { ...adapter, limits: { maxSteps: 2 } } });
+createAgent({ model: aiSdk(preset) }).run('hi', { budget: { ...adapter, limits: { maxSteps: 2 } } });
 
 export function forwarded(options: import('@agent-inside/core').AgentOptions) {
   const agent = createAgent(options);
-  // @ts-expect-error An unknown execution configuration may require scoped storage.
   agent.run('red');
   return agent.run('red', { scope: ['shop'] });
 }
@@ -295,8 +298,7 @@ declare const input: AgentInput;
 // @ts-expect-error The inferred agent still needs a principal.
 injected.run(input);
 injected.run(input, { principal });
-const recoverable = { ...plain, execution: checkpoints };
-const restored: AgentOf<typeof recoverable> = createAgent(recoverable);
+const restored = createAgent(plain).threads(storage, checkpoints);
 restored.startThread(owner).recover('run');
 // @ts-expect-error A checkpoint-only configuration cannot approve an action.
 restored.startThread(owner).resume(decision);
@@ -304,7 +306,7 @@ restored.startThread(owner).resume(decision);
 // @ts-expect-error A transcript belongs to a request handler.
 createAgent({ model: provider, transcript: {} });
 // @ts-expect-error Misspelled ceilings must not silently disappear.
-createAgent({ model: provider, limits: { maxTokens: 2, maxStep: 1 } });
+createAgent({ model: provider }).run('hi', { limits: { maxTokens: 2, maxStep: 1 } });
 createAgent(plain)
   .startThread(owner)
   .run('stock', {
@@ -316,17 +318,17 @@ const textSettings: import('@agent-inside/core').AuthenticatedRunOptions<Princip
 injected.runStreamed(input, textSettings);
 
 const typo = { model: provider, limits: { maxTokens: 100, maxStep: 1 } };
-// @ts-expect-error A variable cannot bypass limit validation through another overload.
+// @ts-expect-error A variable cannot add startup limits through another overload.
 createAgent(typo);
 const misplacedTranscript = { model: provider, transcript: {} };
 // @ts-expect-error Only an HTTP handler accepts a transcript.
 createAgent(misplacedTranscript);
 // @ts-expect-error Unknown execution keys must not silently select a default TTL.
-createAgent({ ...plain, execution: { ...checkpoints, ttl: 1 } });
+createAgent(plain).threads(storage, { ...checkpoints, ttl: 1 });
 // @ts-expect-error A reservation adapter has no stable recovery account.
-createAgent({ ...plain, model: preset, execution: checkpoints, budget: adapter });
+restored.run('hi', { ...owner, budget: adapter });
 // @ts-expect-error Dependency injection cannot discard the requirement for a trusted owner.
-createAgent({ model: provider, storage }) satisfies AgentOf<{ provider: Provider }>;
+createAgent({ model: provider }).threads(storage) satisfies AgentOf<{ provider: Provider }>;
 
 const projected = await injected.run('stock', { principal, ...shape });
 if (projected.finishReason === 'completed') {
@@ -335,14 +337,13 @@ if (projected.finishReason === 'completed') {
 }
 
 // @ts-expect-error Keeping only the factory cannot discard its owner parameter.
-createAgent({ model: provider, storage }) satisfies Pick<import('@agent-inside/core').Agent, 'startThread'>;
+createAgent({ model: provider }).threads(storage) satisfies Pick<import('@agent-inside/core').Agent, 'startThread'>;
 export function forwardProtected(o: AuthenticatedAgentOptions<typeof tools, Principal>) {
-  // @ts-expect-error The forwarded registration could enable checkpoints.
   return createAgent(o).run('x', { principal, ...shape });
 }
 const invalidAuth = { ...options, execution: { ...checkpoints, ttl: 1 }, storage };
 // @ts-expect-error Authenticated configurations reject the same unknown execution keys.
-createAgent(invalidAuth);
+createAgent(options).threads(storage, invalidAuth.execution);
 
 interface Answer {
   count: number;
@@ -403,8 +404,7 @@ const valibotStock = tool({
 });
 createAgent({
   model: provider,
-  tools: createToolCatalog({ valibotStock: { tool: valibotStock, scopes: ['inventory.read'] } }),
-  auth,
+  tools: authorizedTools(auth, createToolCatalog({ valibotStock: { tool: valibotStock, scopes: ['inventory.read'] } })),
 });
 
 const arrayTool = { kind: ToolKind.Read, description: 'list', execute: () => 0 } as const;
@@ -415,10 +415,10 @@ tool({ ...arrayTool, inputSchema: z.object({ n: z.number() }).transform(({ n }) 
 
 import { createBudget } from '@agent-inside/core';
 const dailyBudget = createBudget({ limits: [{ metric: 'tokens', period: 'day', reserve: 10, limit: 100 }] });
-createAgent({ ...protectedOptions, storage, execution: interrupts, budget: dailyBudget });
+approval.run('reserve', { budget: dailyBudget });
 const { approval: omittedApproval, ...withoutApproval } = dailyBudget;
 // @ts-expect-error Custom reservations with interrupts must authorize resumed dispatches.
-createAgent({ ...protectedOptions, storage, execution: interrupts, budget: withoutApproval });
+approval.run('reserve', { budget: withoutApproval });
 
 import { asTool } from '@agent-inside/core';
 const publicLookup = tool({
@@ -443,24 +443,24 @@ declare const optionalBudget: { budget?: typeof dailyBudget };
 // @ts-expect-error A separate budget may be present at runtime.
 asTool(createAgent({ ...childOptions, ...optionalBudget }), { description: 'Ambiguous' });
 // @ts-expect-error Delegation requires a non-durable parent.
-createAgent({ model: provider, tools: { delegate }, storage, execution: checkpoints });
+createAgent({ model: provider, tools: { delegate } }).threads(storage, checkpoints);
 const writer = createAgent({ model: provider, tools: { reserve: tool(action) } });
 export const reserve = asTool(writer, { action: 'reserve', description: 'Reserve' });
 // @ts-expect-error A child action must be selected by name.
 asTool(writer, { action: 'cancel', description: 'Cancel' });
 // @ts-expect-error Delegated writes require a durable parent.
-createAgent({ model: provider, tools: { reserve } });
-createAgent({ model: provider, tools: { reserve }, storage, execution: { interrupts: true, version: 'v1' } });
+createAgent({ model: provider, tools: { reserve } }).run('reserve');
+createAgent({ model: provider, tools: { reserve } }).threads(storage, interrupts);
 // @ts-expect-error Only a single action may be delegated.
 asTool(createAgent({ model: provider, tools: { reserve: tool(action), other: tool(action) } }), {
   action: 'reserve',
   description: 'Reserve',
 });
 // @ts-expect-error A parent cannot rename the persisted child command.
-createAgent({ model: provider, tools: { other: reserve }, storage, execution: { interrupts: true, version: 'v1' } });
+createAgent({ model: provider, tools: { other: reserve } }).threads(storage, interrupts);
 
 const tiered = aiSdk(preset, { routine: 'example/small' });
-createAgent({ model: tiered, budget: adapter });
+createAgent({ model: tiered }).run('hi', { budget: adapter });
 const tieredProtected = createAgent({ ...options, model: tiered });
 await tieredProtected.run('stock?', { principal });
 // @ts-expect-error Adapter selection must not make the principal optional.

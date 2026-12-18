@@ -244,6 +244,8 @@ export function responseRunner<Reply extends object>(
     tools = plan.tools,
   ): Promise<{ result: Outcome<Reply>; next?: Conversation }> {
     const { observation, progress, context, allowance } = request;
+    if (allowance && !('maxOutputTokens' in allowance))
+      throw new TypeError('Response reservations require maxOutputTokens');
     const base = allowance ? { ...plan, budget: allowance } : plan;
     const allowed = request.activeNames ?? availableTools?.(context);
     const directReads =
@@ -256,9 +258,10 @@ export function responseRunner<Reply extends object>(
       directReads,
       invocationLimits: request.limits,
       outputContract: request.output,
-      instructions: request.output
-        ? [base.instructions, request.output.instructions].filter(Boolean).join('\n')
-        : base.instructions,
+      instructions:
+        [[request.instructions, base.instructions].filter(Boolean).join(' '), request.output?.instructions]
+          .filter(Boolean)
+          .join('\n') || undefined,
     };
     if (!useHistory || signal?.aborted)
       return {

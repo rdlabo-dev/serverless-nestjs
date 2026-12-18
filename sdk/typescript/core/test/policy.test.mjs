@@ -86,12 +86,13 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
     return createAgent({
       model: aiSdk(localProvider),
       tools: { stock },
+    }).run('red', {
       budget: createBudget({
         store,
         scope,
         limits: [{ metric: 'tool.dispatch', tool: 'stock', limit: 1, reserve: 1, period: 'day' }],
       }),
-    }).run('red');
+    });
   }
   assert.equal((await run('one')).finishReason, 'completed');
   assert.equal((await run('one')).finishReason, 'budget_exceeded');
@@ -116,8 +117,9 @@ test('a second read cannot enable interrupts without an approval budget', () => 
       createAgent({
         model: aiSdk(actionSdk([])),
         tools: { reserve },
-        storage: { conversations: lockedStore() },
-        execution: {
+      }).threads(
+        { conversations: lockedStore() },
+        {
           version: 'v1',
           get interrupts() {
             return ++interrupts > 1;
@@ -127,8 +129,7 @@ test('a second read cannot enable interrupts without an approval budget', () => 
             return false;
           },
         },
-        budget: { maxTurnTokens: 100, reserve: assert.fail },
-      }),
+      ),
     /Enable execution/,
   );
   assert.equal(interrupts, 1);
@@ -151,30 +152,28 @@ for (const limit of [1, 2]) {
     });
     const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit, reserve: 1 }] });
     const storage = { conversations: lockedStore() };
-    function agent(budget) {
-      return createAgent({
-        model: aiSdk(actionSdk([])),
-        tools: { reserve },
-        budget,
-        storage,
-        execution: { version: 'v1', interrupts: true },
+    const agent = () =>
+      createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } }).threads(storage, {
+        version: 'v1',
+        interrupts: true,
       });
-    }
     const scope = ['one'];
-    assert.throws(
-      () =>
-        agent({
+    await assert.rejects(
+      agent().run('Reserve', {
+        scope,
+        budget: {
           maxTurnTokens: budget.maxTurnTokens,
           maxOutputTokens: budget.maxOutputTokens,
           async reserve(n) {
             const g = await budget.reserve(n);
             return { grantedTokens: g.grantedTokens, settle: g.settle };
           },
-        }),
+        },
+      }),
       /budget.approval/,
     );
-    const thread = agent(budget).startThread({ scope });
-    const first = await thread.run('Reserve');
+    const thread = agent().startThread({ scope });
+    const first = await thread.run('Reserve', { budget });
     assert.equal(first.finishReason, 'interrupted');
     const decision = { approved: true, interruptId: first.interrupt.interruptId };
     // An earlier release stored just the revision in resourceVersion. A
@@ -184,7 +183,7 @@ for (const limit of [1, 2]) {
     row.interrupt = { ...current, resourceVersion: 'one' };
     delete row.interrupt.previewVersion;
     const original = structuredClone(row);
-    const foreign = await agent(budget).resumeThread(thread.id, { scope }).resume(decision);
+    const foreign = await agent().resumeThread(thread.id, { scope }).resume(decision, { budget });
     assert.equal(foreign.errorCode, 'thread_conflict');
     assert.deepEqual([...storage.conversations.rows.values()], [original]);
     assert.equal(writes, 0);
@@ -193,17 +192,17 @@ for (const limit of [1, 2]) {
     if (limit === 2) delete current.previewVersion;
     row.interrupt = current;
     for (const replacement of [undefined, createBudget({ scope: 'other', limits: [tokens] })]) {
-      const wrong = await agent(replacement).resumeThread(thread.id, { scope }).resume(decision);
+      const wrong = await agent().resumeThread(thread.id, { scope }).resume(decision, { budget: replacement });
       assert.equal(wrong.errorCode, 'thread_conflict');
       assert.equal(writes, 0);
     }
-    const restored = agent({ ...budget, reserve: n => budget.reserve(n) }).resumeThread(thread.id, {
+    const restored = agent().resumeThread(thread.id, {
       scope,
     });
-    const result = await restored.resume(decision);
+    const result = await restored.resume(decision, { budget: { ...budget, reserve: n => budget.reserve(n) } });
     assert.equal(result.finishReason, limit === 1 ? 'budget_exceeded' : 'completed');
     assert.equal((await budget.reserve(1)).reply.status, 429);
-    await thread.resume(decision);
+    await thread.resume(decision, { budget });
     assert.equal(writes, limit - 1);
   });
 }
@@ -219,14 +218,14 @@ test('invalid dispatch grants settle unused holds before returning an error', as
   const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }] });
   const agent = createAgent({
     model: aiSdk(actionSdk([])),
-    budget: {
-      ...budget,
-      async reserve(n) {
-        const { admitTool, ...grant } = await budget.reserve(n);
-        return grant;
-      },
-    },
   });
-  assert.equal((await agent.run('stock')).errorCode, 'internal_error');
+  const broken = {
+    ...budget,
+    async reserve(n) {
+      const { admitTool, ...grant } = await budget.reserve(n);
+      return grant;
+    },
+  };
+  assert.equal((await agent.run('stock', { budget: broken })).errorCode, 'internal_error');
   assert.equal((await budget.reserve(1)).grantedTokens, 1);
 });

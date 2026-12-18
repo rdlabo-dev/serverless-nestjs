@@ -192,12 +192,10 @@ export async function testThreadStore(
     };
 
     const scope: readonly [string] = [`conformance-${suffix}`];
-    const agent = createAgent({
-      model,
-      tools,
-      storage: { conversations: store },
-      execution: { interrupts: true, version: 'conformance-v1' },
-    });
+    const agent = createAgent({ model, tools }).threads(
+      { conversations: store },
+      { interrupts: true, version: 'conformance-v1' },
+    );
 
     const getExecutions = () => state.executions;
     const first = await agent.run('Change to table-3', { scope });

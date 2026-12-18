@@ -1,3 +1,4 @@
+import { authorizedTools } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
@@ -168,21 +169,19 @@ async function journey(row, live) {
     const entry = confirmedOperation(row.bookings, row.committed);
     return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
+  function onEvent(event) {
+    if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
+  }
   function build() {
     return createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools,
-      storage: { conversations },
-      execution: { interrupts: true, version: '1' },
-      auth: createAuth({
-        authorize: async () => ({ context: {}, accessVersion: '1' }),
-      }),
-      instructions: view(),
-      limits: { maxSteps: 4, maxTokens: 12000 },
-      onEvent(event) {
-        if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
-      },
-    });
+      tools: authorizedTools(
+        createAuth({
+          authorize: async () => ({ context: {}, accessVersion: '1' }),
+        }),
+        tools,
+      ),
+    }).threads({ conversations }, { interrupts: true, version: '1' });
   }
   let thread = build().startThread({ principal });
   const reconnect = () => build().resumeThread(thread.id, { principal });
@@ -210,7 +209,15 @@ async function journey(row, live) {
   }
   async function ask(message, signal) {
     if (row.committed) thread = reconnect();
-    return record(message, await thread.run(message, { signal }));
+    return record(
+      message,
+      await thread.run(message, {
+        signal,
+        instructions: view(),
+        limits: { maxSteps: 4, maxTokens: 12000 },
+        onEvent,
+      }),
+    );
   }
   const first = await ask(id === 'ambiguous' ? messages.ambiguous : messages.first, controller.signal);
   if (id === 'ambiguous') {
@@ -275,7 +282,13 @@ async function journey(row, live) {
   async function resume(handle, approved = true, signal) {
     return record(
       approved ? 'approve' : 'decline',
-      await handle.resume({ interruptId: interrupt.interruptId, approved }, { signal }),
+      await handle.resume(
+        { interruptId: interrupt.interruptId, approved },
+        {
+          signal,
+          onEvent,
+        },
+      ),
     );
   }
   const completed = result => assert.equal(result.text, 'Action completed.');

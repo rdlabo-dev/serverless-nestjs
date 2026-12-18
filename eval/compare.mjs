@@ -123,24 +123,22 @@ for (const [index, task] of tasks.entries()) {
     const assistant =
       mode === 'sdk'
         ? null
-        : createAgent({
-            model: aiSdk(provider, models),
-            onEvent(event) {
-              if (event.type === 'tool.rejected')
-                rejections.push({ generation: proposals.length, reason: event.reason });
-            },
-            rates: offline?.rates,
-            tools,
-            limits,
-            instructions,
-          });
+        : createAgent({ model: Object.assign(aiSdk(provider, models), { rates: offline?.rates }), tools });
     const before = performance.now();
     let reply, usage, error;
     try {
       const prompt = task.context + '\n' + task.question;
       const signal = AbortSignal.timeout(60000);
       const turn = assistant
-        ? await assistant.run(prompt, { signal })
+        ? await assistant.run(prompt, {
+            signal,
+            onEvent(event) {
+              if (event.type === 'tool.rejected')
+                rejections.push({ generation: proposals.length, reason: event.reason });
+            },
+            limits,
+            instructions,
+          })
         : await runSdk(provider.model(ids.reasoning), tools, prompt, signal);
       ({ text: reply, usage } = turn);
       if (turn.errorCode) error = turn.errorCode;

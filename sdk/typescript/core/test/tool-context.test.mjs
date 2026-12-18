@@ -46,12 +46,9 @@ for (const interrupt of [false, true]) {
         return { count: 1 };
       },
     });
-    const thread = createAgent({
-      model: aiSdk(actionSdk([])),
-      tools: { reserve },
-      storage: { conversations: lockedStore() },
-      execution: { interrupts: true, checkpoints: true, version: '1' },
-    }).startThread({ scope: ['tenant', 'user'] });
+    const thread = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } })
+      .threads({ conversations: lockedStore() }, { interrupts: true, checkpoints: true, version: '1' })
+      .startThread({ scope: ['tenant', 'user'] });
     const first = await thread.run('reserve');
     if (interrupt) {
       const { interruptId } = first.interrupt;
@@ -89,12 +86,9 @@ for (const approval of ['required', 'not_required']) {
         return { status: 'version_conflict' };
       },
     });
-    const thread = createAgent({
-      model: aiSdk(actionSdk([])),
-      tools: { reserve },
-      storage: { conversations: lockedStore() },
-      execution: { interrupts: true, checkpoints: true, version: '1' },
-    }).startThread({ scope: ['tenant', 'user'] });
+    const thread = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } })
+      .threads({ conversations: lockedStore() }, { interrupts: true, checkpoints: true, version: '1' })
+      .startThread({ scope: ['tenant', 'user'] });
     const first = await thread.run('reserve');
     const renewed =
       approval === 'required'

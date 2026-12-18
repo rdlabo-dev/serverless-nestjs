@@ -90,7 +90,7 @@ export async function trial(provider, variant, task) {
       return result;
     },
   });
-  const agent = createAgent({ model, tools, limits: { maxSteps: 5 } });
+  const agent = createAgent({ model, tools });
   const result = await agent.run(tasks[task]);
   return { variant, task, trace, calls, text: result.text };
 }

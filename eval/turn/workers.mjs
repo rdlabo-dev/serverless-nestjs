@@ -104,15 +104,16 @@ function fixed(base, model, events, wire) {
 }
 
 const engines = {
-  core: ({ question, signal, provider, ...options }, onRejected) =>
-    createAgent({
-      model: provider,
-      ...options,
+  core: ({ question, signal, provider, tools, limits, instructions }, onRejected) =>
+    createAgent({ model: provider, tools }).run(question, {
+      signal,
+      limits,
+      instructions,
       onEvent(event) {
         if (event.type === 'tool.rejected' && event.reason !== 'review_rejected' && event.reason !== 'budget_exceeded')
           onRejected(event.reason);
       },
-    }).run(question, { signal }),
+    }),
   rust: (options, onRejected) => direct({ ...options, onRejected }),
 };
 

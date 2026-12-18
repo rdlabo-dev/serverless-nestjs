@@ -529,3 +529,13 @@ access, history and accounting on the ordinary run path. A proposal must
 never press a button. Reject retired registration settings before inference
 even on inherited objects. Keep model choices on the connection and dates
 on the turn. Check HTTP delivery, cancellation, MCP and packaged consumers.
+
+### One definition across tenants and plans
+
+Use one model and tool set for a shop. A trial user exhausts a monthly
+allowance in concurrent chats. Open another thread, use HTTP and stream a
+reply. No additional model calls may start. A paying user can still work.
+On a new worker, keep the same holds and charges. After a plan change,
+check the current ceiling on the next turn, including approval and recovery.
+A missing contract, foreign credential or forged request must never grant
+access. Verify with call counts, usage receipts and the stored action.

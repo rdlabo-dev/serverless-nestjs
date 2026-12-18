@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, authorizedTools } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -71,7 +71,9 @@ test('a chat approval cannot be consumed by MCP or reused after UI confirmation'
     storage: { conversations: lockedStore() },
     execution: { interrupts: true, version: '1' },
   };
-  const thread = createAgent(options).startThread({ principal });
+  const thread = createAgent({ model: options.model, tools: authorizedTools(options.auth, tools) })
+    .threads(options.storage, options.execution)
+    .startThread({ principal });
   const { interrupt } = await thread.run('予約を4人に変更して。');
   assert.equal(interrupt.changes.guests.after, 4);
   assert.equal((await call('update')).status, 'confirmation_required');

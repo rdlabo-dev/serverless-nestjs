@@ -34,7 +34,7 @@ readable, but previously discarded text requires the original transcript.
 
 ### Split client and server
 
-For a server that already persists conversation state, configure `storage.conversations` on the agent.
+For a server that already persists conversation state, use `agent.threads({ conversations })`.
 When the client owns the encrypted transcript, import `openTranscript` from
 `@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
 See [required peers by entry point](api.md#compatibility-before-10).
@@ -141,7 +141,7 @@ how to attach business dates and SKUs.
 
 Managed and structured assistants default to 16 KiB for live tool results per
 model input. When all outputs are cursor pages, the managed default allows
-three 8 KiB pages (24 KiB total). Set `maxToolOutputBytes` to change it
+three 8 KiB pages (24 KiB total). Set `limits.maxToolOutputBytes` to change it
 (minimum 128). The runtime measures UTF-8 JSON bytes and prefers recent
 whole results. Tool arguments, message framing and omission notices are
 outside this budget. Generation and review see
@@ -150,7 +150,7 @@ success. Error details become `tool_error_details_omitted`.
 Return an aggregate or a page of records when the answer needs those facts.
 The local result and retention policy are unchanged.
 
-For known model sizes, optionally set `modelInputBytes` to a map such as
+For known model sizes, optionally set `model.modelInputBytes` to a map such as
 `{ 'small-model': 32768, 'large-model': 131072 }`. Each generation checks
 the selected model's serialized messages, including system instructions.
 Leave room for tool schemas, provider framing and output when choosing
@@ -172,7 +172,7 @@ failures stop recovery. Cancellation interrupts the wait. Reported usage
 from failed attempts stays in `usage.calls`, with the normalized reason
 in `failure`. An unreported charge remains unknown.
 
-Use `limits.maxTokens` with `createAgent` or `run`.
+Use `limits.maxTokens` with `run` or `runStreamed`.
 At or above the threshold, the runtime stops starting further inference or
 local actions. Zero disables work. A final answer already approved can return.
 Check `turn.finishReason === 'budget_exceeded'` on Agent turns. Structured results expose `usage.budgetStopped`.

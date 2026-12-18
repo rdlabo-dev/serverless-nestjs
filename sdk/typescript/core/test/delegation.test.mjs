@@ -19,7 +19,7 @@ const stock = tool({
   },
 });
 const child = createAgent({ model: aiSdk(localProvider), tools: { stock } });
-function parent(options = {}, delegate = child) {
+function parent(delegate = child) {
   const provider = skuProvider('inventory', value => value.text);
   const model = provider.models.routine;
   const generate = model.doGenerate.bind(model);
@@ -29,13 +29,13 @@ function parent(options = {}, delegate = child) {
     if (part.type === 'tool-call') part.input = JSON.stringify({ message: 'red' });
     return result;
   };
-  return createAgent({ model: aiSdk(provider), tools: { inventory: asTool(delegate, task) }, ...options });
+  return createAgent({ model: aiSdk(provider), tools: { inventory: asTool(delegate, task) } });
 }
 
 test('delegate a public question with isolated history, private context and one settlement', async () => {
   const events = [],
     settled = [];
-  const result = await parent({
+  const result = await parent().run('question', {
     onEvent: event => events.push(event),
     budget: {
       maxTurnTokens: 200,
@@ -47,7 +47,9 @@ test('delegate a public question with isolated history, private context and one 
         };
       },
     },
-  }).run('question', { context: { secret: 'private' }, threadId: null });
+    context: { secret: 'private' },
+    threadId: null,
+  });
   assert.equal(result.text, 'red: 12 bottles');
   const runs = events.filter(e => e.type === 'run.started');
   assert.equal(runs.length, 2);
@@ -77,14 +79,14 @@ test('cannot expose a delegation as a standalone read or delegate transitively',
   assert.throws(() => asTool(parent(), task), /stateless/);
   assert.throws(
     () => asTool(createAgent({ model: aiSdk(localProvider), tools: { stock }, budget: { limitTokens: 100 } }), task),
-    /stateless/,
+    /budget/,
   );
   assert.throws(() => asTool({ run: child.run }, task), /stateless/);
 });
 
 test('a child cannot spend a second dispatch reserved only once by the parent', async () => {
   const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }] });
-  const result = await parent({ budget }).run('red');
+  const result = await parent().run('red', { budget });
   assert.equal(result.finishReason, 'budget_exceeded');
   assert.equal(result.usage.entries.filter(e => e.metric === 'tool.dispatch').length, 1);
   assert.equal((await budget.reserve(1)).reply.status, 429);
@@ -119,12 +121,13 @@ for (const stage of ['classify', 'generate', 'review']) {
         },
       },
     });
-    const result = await parent({
+    const result = await parent().run('red', {
       budget,
       onEvent(e) {
         if (e.parentRunId && e.type === 'stage.started' && e.stage === stage) controller.abort();
       },
-    }).run('red', { signal: controller.signal });
+      signal: controller.signal,
+    });
     assert.equal(result.finishReason, 'cancelled');
     const rows = Object.values(JSON.parse(snapshot).accounts);
     assert.ok(rows.every(row => !Object.keys(row.holds).length));
@@ -140,10 +143,9 @@ test('a child provider failure is distinct from a rejected parent tool', async (
     throw new Error('private');
   };
   const events = [];
-  const result = await parent(
-    { onEvent: e => events.push(e) },
-    createAgent({ model: aiSdk(provider), tools: { stock } }),
-  ).run('red');
+  const result = await parent(createAgent({ model: aiSdk(provider), tools: { stock } })).run('red', {
+    onEvent: e => events.push(e),
+  });
   assert.equal(result.finishReason, 'error');
   assert.deepEqual(
     events.filter(e => e.type === 'tool.completed').map(e => e.status),

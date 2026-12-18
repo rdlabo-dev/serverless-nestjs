@@ -51,7 +51,7 @@ function append(count: number, state: Conversation | undefined, message: string,
 }
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
-const executionKeys = {
+export const executionKeys = {
   version: true,
   ttlMs: true,
   interrupts: true,

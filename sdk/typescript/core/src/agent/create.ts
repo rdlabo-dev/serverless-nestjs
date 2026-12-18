@@ -1,3 +1,5 @@
+import { memoryBudgetStore, type BudgetStore } from '../usage/budget-store.js';
+import type { PlanResolver } from './request.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
@@ -12,9 +14,9 @@ import {
   type InvocationLimits,
 } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../types/approval.js';
-import { executionFor } from './interrupt.js';
+import { executionFor, executionKeys } from './interrupt.js';
 import { resolveStorage } from '../conversation/store.js';
-import { connectionKeys, registrationKeys } from './settings.js';
+import { registrationKeys } from './settings.js';
 import { checkOrchestration, snapshotOptions, type HostAuthorized } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
@@ -61,7 +63,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
   tools?: unknown;
   budget?: unknown;
 }
-  ? NoTopLevelLimits &
+  ? Omit<NoTopLevelLimits, 'maxToolOutputBytes'> &
       HostAuthorized &
       Pick<O, Extract<keyof O, PublicSettings>> & {
         limits?: InvocationLimits;
@@ -94,17 +96,7 @@ export interface AdapterModel<R = unknown> {
 type AdaptedModel<R = unknown> = AdapterSettings & {
   model: AdapterModel<R>;
 };
-// A model selected at runtime must use settings accepted by either transport.
-export type Preset = Omit<AdapterSettings, 'budget'> & {
-  budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
-};
-export interface ModelOptions<C extends object, N extends string> {
-  direct: Config<DirectModel, C, N>;
-}
-export type AgentOptions<C extends object = object, Name extends string = string> =
-  | ModelOptions<C, Name>[keyof ModelOptions<C, Name>]
-  | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel }), C, Name, AgentOperation<C>>;
-
+type InternalOptions<C extends object = object> = Config<DirectModel | AdaptedModel, C, string>;
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = {
   storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage;
@@ -115,7 +107,6 @@ type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
   ? object
   : ToolServices<Record<string, PortableEntry<T>>>;
 type ProtectedTools = Record<string, AgentOperation<never>>;
-export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = ProtectedOptions<AgentOptions<never>, T, P>;
 export type ProtectedOptions<Options, T extends ProtectedTools, P> = OmitAuth<Options> & {
   tools: T;
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
@@ -158,7 +149,7 @@ type CatalogAgent<O, T extends Catalog> =
       : ScopedAgent<Services<T>, ModeOf<O>>;
 
 /** Infer the run contract from a concrete registration, including its authenticated principal. */
-export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
+type Registered<O> = O extends { auth: AgentAuth<infer P, object> }
   ? AuthenticatedAgent<P, ModeOf<O>>
   : O extends { tools: infer T extends Catalog }
     ? CatalogAgent<O, T>
@@ -195,7 +186,7 @@ type Registration<O, Options> = O &
 
 // Both entry points infer capabilities and ownership through the same two signatures.
 export interface AgentFactory<Options, Scoped> {
-  <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
+  <const O extends Options | Scoped>(options: Registration<O, Options>): Registered<O>;
   <
     T extends ProtectedTools,
     P,
@@ -224,11 +215,147 @@ function adapted(config: DirectModel | AdaptedModel<Runtime>): config is Adapted
   );
 }
 
-export const createAgent = ((input: object) => {
+type ModelFacts = Pick<DirectAssistantOptions, 'rates' | 'modelInputBytes'> &
+  Pick<import('../conversation/store.js').AssistantStorage, 'modelHistory'>;
+export type Definition<M, C, N extends string, Entry> = { model: M | (M & ModelFacts) } & (object extends C
+  ? { tools?: Record<N, Entry> }
+  : { tools: Record<N, Entry> });
+export interface ModelOptions<C extends object, N extends string> {
+  direct: Definition<Provider, C, N, DirectEntry<C>>;
+  portable: Definition<Provider | AdapterModel, C, N, AgentOperation<C>>;
+}
+export type AgentOptions<C extends object = object, N extends string = string> = ModelOptions<C, N>[keyof ModelOptions<
+  C,
+  N
+>];
+const protectedSet = Symbol('authenticated tools');
+export interface AuthorizedTools<T, P> {
+  readonly [protectedSet]: { tools: T; principal: P };
+}
+export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = {
+  model: AgentOptions['model'];
+  tools: AuthorizedTools<T, P>;
+};
+type Access = {
+  auth: AgentAuth<never, object>;
+  tools: object;
+  plan?: PlanResolver;
+  accounts: BudgetStore;
+};
+const sessions = new WeakMap<object, Access>();
+
+/** Bind a tool set to its issuer. The handle exposes no individual operations. */
+export function authorizedTools<T extends ProtectedTools, P>(
+  auth: AgentAuth<P, ToolServices<NoInfer<T>>>,
+  tools: T,
+  plan?: PlanResolver,
+): AuthorizedTools<T, P> {
+  if (
+    typeof auth?.session !== 'function' ||
+    !tools ||
+    typeof tools !== 'object' ||
+    Array.isArray(tools) ||
+    (plan !== undefined && typeof plan !== 'function')
+  )
+    throw new TypeError('Invalid authenticated tools');
+  const snapshot = { ...tools };
+  if (protectedSet in snapshot) throw new TypeError('Cannot rebind authenticated tools');
+  toolAvailability(snapshot, true);
+  const handle = Object.freeze({ [protectedSet]: true });
+  sessions.set(handle, { auth, tools: snapshot, plan, accounts: memoryBudgetStore() });
+  return handle as unknown as AuthorizedTools<T, P>;
+}
+
+type Entries<O> = O extends { tools: AuthorizedTools<infer T extends Catalog, unknown> }
+  ? T
+  : O extends { tools: infer T extends Catalog }
+    ? T
+    : Record<never, never>;
+type Persistent<O, E extends ExecutionConfig | undefined> = O extends { tools: AuthorizedTools<unknown, infer P> }
+  ? AuthenticatedAgent<P, E>
+  : ScopedAgent<Entries<O> extends OwnedCatalog<infer C> ? C & Services<Entries<O>> : Services<Entries<O>>, E>;
+export type ThreadStorage = Pick<import('../conversation/store.js').AssistantStorage, 'artifacts'> & {
+  conversations: import('../conversation/thread-store.js').ThreadStore;
+};
+type LockedStorage = ThreadStorage & { conversations: Required<ThreadStorage['conversations']> };
+type Delegates<O> = Entries<O>[keyof Entries<O>];
+type HasWrite<O> = Extract<Delegates<O>, { readonly [delegated]: { action: string } }>;
+type Threads<O> = {
+  threads(storage: ThreadStorage): Persistent<O, undefined>;
+  threads<const E extends ExecutionConfig>(
+    storage: LockedStorage,
+    execution: E &
+      ExactKeys<E, ExecutionConfig> &
+      ([Extract<Delegates<O>, { readonly [delegated]: true }>] extends [never]
+        ? E extends { checkpoints: true }
+          ? Entries<O> extends Record<string, DirectEntry<never>>
+            ? unknown
+            : never
+          : unknown
+        : never),
+  ): Persistent<O, E>;
+};
+type Definitions<O> = O extends { tools: AuthorizedTools<unknown, infer P> } ? AuthenticatedAgent<P> : Registered<O>;
+export type AgentOf<O> = ([HasWrite<O>] extends [never] ? Definitions<O> : object) &
+  ([HasWrite<O>] extends [never]
+    ? Threads<O>
+    : {
+        threads(storage: LockedStorage, execution: Approval): Persistent<O, Approval>;
+      });
+type MatchingNames<T> = {
+  [K in keyof T]: T[K] extends { readonly [delegated]: { action: infer N } } ? ([N] extends [K] ? T[K] : never) : T[K];
+};
+type AnyDefinition = AgentOptions | AgentOptions<never> | AuthenticatedAgentOptions<ProtectedTools, unknown>;
+export function createAgent<const O extends { model: AgentOptions['model']; tools?: object }>(
+  input: O &
+    (O extends { tools: object } ? (O extends AnyDefinition ? unknown : never) : unknown) &
+    ExactKeys<O, { model: unknown; tools?: unknown }> &
+    ([HasWrite<O>] extends [never]
+      ? unknown
+      : O extends { tools: AuthorizedTools<unknown, unknown> }
+        ? unknown
+        : { tools: MatchingNames<Entries<O>> }),
+): AgentOf<O> {
+  checkOrchestration(input);
   if ('provider' in input) throw new TypeError('Use createAgent({ model }) instead of provider');
-  for (const key of connectionKeys) if (key in input) throw new TypeError('Unsupported agent setting: ' + key);
-  return registerAgent(input, connectModelRuntime);
-}) as AgentFactory<AgentOptions, AgentOptions<never>>;
+  for (const key of registrationKeys)
+    if (key !== 'model' && key !== 'tools' && key in input) throw new TypeError('Unsupported agent setting: ' + key);
+  for (const key of Object.getOwnPropertyNames(input))
+    if (key !== 'model' && key !== 'tools') throw new TypeError('Unsupported agent setting: ' + key);
+  const { model, tools } = input;
+  const access = tools && sessions.get(tools);
+  if (tools && protectedSet in tools && !access) throw new TypeError('Invalid authenticated tools');
+  checkPlacement(input, 'agent');
+  const entries = access?.tools ?? (tools && !Array.isArray(tools) && typeof tools === 'object' ? { ...tools } : tools);
+  const { rates, modelInputBytes, modelHistory } = model as ModelFacts;
+  const options = {
+    model,
+    tools: entries,
+    ...(access && { auth: access.auth }),
+    ...(rates && { rates }),
+    ...(modelInputBytes && { modelInputBytes }),
+  };
+  const accounts = access?.accounts ?? memoryBudgetStore();
+  function connect(storage?: ThreadStorage, execution?: ExecutionConfig) {
+    return registerAgent(
+      { ...options, execution, storage: storage || modelHistory ? { ...storage, modelHistory } : undefined },
+      connectModelRuntime,
+      access?.plan,
+      accounts,
+    );
+  }
+  function threads(storage: ThreadStorage, execution?: ExecutionConfig) {
+    if (storage && ('usage' in storage || 'modelHistory' in storage))
+      throw new TypeError('Supply usage on the budget and model history on the connection');
+    const checked = resolveStorage(storage);
+    if (!checked.conversations) throw new TypeError('Expected conversation storage');
+    return connect(checked as ThreadStorage, execution && snapshotOptions(execution, Object.keys(executionKeys)));
+  }
+  const durable = Object.values(entries ?? {}).some(
+    t => t && typeof t === 'object' && delegated in t && t[delegated] !== true,
+  );
+  return Object.assign(durable ? {} : connect(), { threads }) as AgentOf<O>;
+}
 
 function connectModelRuntime(config: DirectModel | AdaptedModel<Runtime>) {
   if (adapted(config)) {
@@ -243,17 +370,19 @@ function connectModelRuntime(config: DirectModel | AdaptedModel<Runtime>) {
 function registerAgent<Connection extends { budget?: unknown }>(
   input: object,
   connect: (config: Connection) => Runtime,
+  plan?: PlanResolver,
+  accounts?: BudgetStore,
 ) {
   const options = input as
-    | AgentOptions
-    | AgentOptions<never>
-    | (OmitAuth<AgentOptions<never>> & { tools: ProtectedTools; auth: AgentAuth<unknown, object> });
+    | InternalOptions
+    | InternalOptions<never>
+    | (OmitAuth<InternalOptions<never>> & { tools: ProtectedTools; auth: AgentAuth<unknown, object> });
   checkOrchestration(options);
   checkPlacement(options, 'agent');
   if ('onUsage' in options) throw new TypeError('Use turn.usage or the run.completed event');
-  if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
+  if ('interrupts' in options) throw new TypeError('Configure execution with agent.threads');
   if (options.memory !== undefined || options.threads !== undefined)
-    throw new TypeError('Use storage.conversations at startup and context at run time');
+    throw new TypeError('Use agent.threads for history and context at run time');
 
   const snapshot = snapshotOptions(options, registrationKeys);
   const { auth, onEvent, limits, execution, ...config } = snapshot;
@@ -298,6 +427,14 @@ function registerAgent<Connection extends { budget?: unknown }>(
       ? runtime.catalog[0]
       : undefined;
   return bindAgent(runtime, {
+    plan,
+    accounts,
+    managed: 'model' in config && adapted(config as DirectModel | AdaptedModel<Runtime>),
+    reservationExecution:
+      execution && services?.interrupts
+        ? budget =>
+            executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations), budget)!
+        : undefined,
     delegates,
     childAction,
     eligible:

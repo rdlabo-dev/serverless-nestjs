@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, authorizedTools } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -41,7 +41,7 @@ test('a second permissioned read works offline without changing the model or MCP
   assert.equal(output.trim(), 'Chat: ' + expected + '\nMCP: ' + expected);
 });
 
-async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
+async function setup(t, confirmation = false, skuSchema = z.string()) {
   const writes = [],
     log = [];
   let active = true;
@@ -73,14 +73,10 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
       }),
     },
   });
-  const agent = createAgent({
-    model: aiSdk(actionSdk(log)),
-    onEvent,
-    tools,
-    auth,
-    storage: { conversations: lockedStore() },
-    execution: { interrupts: true, version: '1' },
-  });
+  const agent = createAgent({ model: aiSdk(actionSdk(log)), tools: authorizedTools(auth, tools) }).threads(
+    { conversations: lockedStore() },
+    { interrupts: true, version: '1' },
+  );
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
   const client = await connect(mcp, auth, ['stock.write']);
   t.after(() => client.close());
@@ -146,12 +142,15 @@ test('permission removal hides a listed MCP tool and blocks the pending chat wri
 
 for (const cancel of [false, true])
   test('saved approval after disconnect, explicit cancellation=' + cancel, async t => {
-    const { agent, writes, operation, client, log } = await setup(t, true, e => {
-      if (e.type === 'interrupt.created') controller.abort();
-    });
+    const { agent, writes, operation, client, log } = await setup(t, true);
     const controller = new AbortController();
     const thread = agent.startThread({ principal });
-    const run = thread.runStreamed('reserve red', { signal: controller.signal });
+    const run = thread.runStreamed('reserve red', {
+      signal: controller.signal,
+      onEvent(e) {
+        if (e.type === 'interrupt.created') controller.abort();
+      },
+    });
     for await (const _event of run.events) break;
     const { interrupt } = await run.result;
     assert.ok(controller.signal.aborted);
@@ -200,7 +199,7 @@ test('an authenticated tool without enabled fails at registration on both paths'
   });
   assert.equal([tools, tools].map(bindTools).length, 2);
   assert.throws(() => bindTools(tools, { authenticated: true }), /enabled/);
-  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools, auth }), /enabled/);
+  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools: authorizedTools(auth, tools) }), /enabled/);
   assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /enabled/);
 });
 
@@ -211,7 +210,7 @@ test('async validation runs once per dispatch and again on the saved input at ap
     calls++;
     return valid && value === 'red';
   });
-  const { agent, client, writes, call } = await setup(t, true, undefined, sku);
+  const { agent, client, writes, call } = await setup(t, true, sku);
   const thread = agent.startThread({ principal });
   const pending = await thread.run('reserve red');
   assert.equal(pending.finishReason, 'interrupted');
@@ -235,7 +234,7 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
     checks++;
     return value === 'red';
   });
-  const { agent, call, writes } = await setup(t, false, undefined, sku);
+  const { agent, call, writes } = await setup(t, false, sku);
   assert.equal((await agent.run('reserve red', { principal })).finishReason, 'completed');
   assert.equal(checks, 1);
   assert.equal((await call()).structuredContent.status, 'completed');
@@ -244,7 +243,6 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
   const denied = await setup(
     t,
     false,
-    undefined,
     z.string().refine(async () => false),
   );
   await denied.agent.run('reserve red', { principal });

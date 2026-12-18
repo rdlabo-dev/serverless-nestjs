@@ -187,7 +187,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
 
   const maxSteps = stepLimit(config.maxSteps, invocation?.maxSteps);
   const limits = prepared?.limits ?? inputLimits(config.modelInputBytes);
-  const outputBytes = prepared?.outputBytes ?? outputLimit(config.maxToolOutputBytes);
+  const outputBytes = invocation?.maxToolOutputBytes ?? prepared?.outputBytes ?? outputLimit(config.maxToolOutputBytes);
   return {
     async ask(
       question: string,

@@ -1,3 +1,4 @@
+import { authorizedTools } from '@agent-inside/core';
 // Fictional wine detail page. The host owns the selection and the order book.
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -149,17 +150,16 @@ export async function run(id, channel, live) {
     });
     const agent = createAgent({
       ...observe(workers ? { model: provider } : { provider }, check),
-      instructions: 'ワイン詳細',
-      auth,
-      tools: { pairing, order },
-      storage: { conversations },
-      execution: { interrupts: true, version: '1' },
-      limits: { maxSteps: 4, maxTokens: 12000 },
-    });
+      tools: authorizedTools(auth, { pairing, order }),
+    }).threads({ conversations }, { interrupts: true, version: '1' });
     const thread = agent.startThread({
       principal: { tenantId: initial.shop, userId: initial.user, scopeId: initial.tab },
     });
-    const first = await thread.run(message, { ephemeral: data });
+    const first = await thread.run(message, {
+      ephemeral: data,
+      instructions: 'ワイン詳細',
+      limits: { maxSteps: 4, maxTokens: 12000 },
+    });
     check('reply', [first.text, first.interrupt]);
     row.reply = first.text;
     row.errorCode = first.errorCode;

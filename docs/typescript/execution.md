@@ -8,11 +8,10 @@ Use a normal `agent.run()` for short requests. For multi-step work, enable
 checkpoints on a trusted thread with a persistent, locking conversation store.
 
 ```ts
-const agent = createAgent({
-  model, tools, auth,
-  storage: { conversations },
-  execution: { version: 'inventory-v1', checkpoints: true },
-});
+import { authorizedTools, createAgent } from '@agent-inside/core';
+
+const agent = createAgent({ model, tools: authorizedTools(auth, tools) })
+  .threads({ conversations }, { version: 'inventory-v1', checkpoints: true });
 const thread = agent.startThread({ principal });
 const execution = thread.runStreamed('Analyze red wine inventory');
 for await (const event of execution.events) {
@@ -73,7 +72,7 @@ until its TTL expires.
 
 Threads expose `resume` when interrupts are enabled and `recover` and `discard` when checkpoints are enabled. TypeScript infers the methods from the configuration.
 
-To use both, set `execution: { version: "inventory-v1", checkpoints: true, interrupts: true }`.
+To use both, pass `{ version: "inventory-v1", checkpoints: true, interrupts: true }` as the second argument to `threads`.
 Pass the original budget account on resume. Approval rechecks the command,
 executes it once and returns the [Action reply](confirmation.md). Approval,
 decline and receipt replay use no model calls.

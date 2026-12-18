@@ -38,9 +38,9 @@ const tools = {
 };
 
 console.log('Offline demo • scripted model and reviewer • no API calls');
-const thread = createAgent({ model: aiSdk(provider), tools, onEvent: printEvent }).startThread();
+const thread = createAgent({ model: aiSdk(provider), tools }).startThread();
 async function ask(question) {
-  const turn = await thread.run(question);
+  const turn = await thread.run(question, { onEvent: printEvent });
   const steps = turn.trace.flatMap(entry => {
     if (entry.stage === 'tool') return ['called ' + entry.name];
     if (entry.stage !== 'generate') return [];
@@ -70,10 +70,13 @@ assert.equal(prompts.length, 6);
 assert.equal(writes, 0);
 console.log('Writes before confirmation:', writes);
 
-const empty = createAgent({ model: aiSdk(provider), tools, budget: { limitTokens: 10, usedTokens: 10 } });
+const empty = createAgent({ model: aiSdk(provider), tools });
 const before = prompts.length;
 const decisionsBefore = script.decisions;
-assert.equal((await empty.run('Check stock.')).toResponse().status, 429);
+assert.equal(
+  (await empty.run('Check stock.', { budget: { limitTokens: 10, usedTokens: 10 } })).toResponse().status,
+  429,
+);
 assert.equal(prompts.length, before);
 assert.equal(script.decisions, decisionsBefore);
 console.log('\nBudget exhausted. HTTP 429 before classification.');

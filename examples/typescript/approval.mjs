@@ -1,3 +1,4 @@
+import { authorizedTools } from '@agent-inside/core';
 // One signed-in guest, one booking, no network. The model is scripted.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
@@ -110,10 +111,6 @@ async function openAgent() {
     }
   };
   return createAgent({
-    tools,
-    auth,
-    storage: { conversations },
-    execution: { interrupts: true, version: 'booking-v1' },
     model: aiSdk(
       offlineProvider('update', () => ({
         type: 'tool-call',
@@ -122,7 +119,8 @@ async function openAgent() {
         input: '{"guests":3}',
       })),
     ),
-  });
+    tools: authorizedTools(auth, tools),
+  }).threads({ conversations }, { interrupts: true, version: 'booking-v1' });
 }
 
 async function requestChange() {

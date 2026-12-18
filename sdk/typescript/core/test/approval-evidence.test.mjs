@@ -47,18 +47,14 @@ for (const workers of [false, true])
         },
       });
       function build() {
-        return createAgent({
-          instructions: 'Use the current shop.',
-
-          model,
-          tools: { update },
-          storage: { conversations: store },
-          execution: { interrupts: true, version: '1' },
-        });
+        return createAgent({ model, tools: { update } }).threads(
+          { conversations: store },
+          { interrupts: true, version: '1' },
+        );
       }
       const options = { scope: ['tenant', 'member'] };
       let thread = build().startThread(options);
-      const pending = thread.runStreamed('Update it');
+      const pending = thread.runStreamed('Update it', { instructions: 'Use the current shop.' });
       const body = await (await pending.toResponse()).text();
       const {
         interrupt: { interruptId },
@@ -71,7 +67,10 @@ for (const workers of [false, true])
       assert.equal(writes, Number(approved));
       generations.length = reviews.length = 0;
       thread = build().resumeThread(thread.id, options);
-      const turn = await thread.run('Wait', { ephemeral: { selected: 'visible-item' } });
+      const turn = await thread.run('Wait', {
+        instructions: 'Use the current shop.',
+        ephemeral: { selected: 'visible-item' },
+      });
       assert.equal(turn.text, 'Noted.');
       for (const inputs of [generations, reviews]) {
         assert.equal(inputs.length, 1);

@@ -13,22 +13,26 @@ import { outputContract, type OutputContract } from './output.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import { memoryBudgetStore } from '../usage/budget-store.js';
-import { tokenAllowance, type TokenAllowance } from '../usage/budget.js';
+import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & { accountId?: string; scope?: never } : never;
+export const sharedAccount = Symbol('shared budget account');
+type AccountOptions<T> = T extends TokenAllowance
+  ? Omit<T, 'scope'> & { accountId?: string | typeof sharedAccount; scope?: never }
+  : never;
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 
 // Snapshot public fields explicitly so prototype accessors cannot drop the opening balance.
 export function allowanceOptions(budget: BudgetOptions, defaultScope?: string): TokenAllowance {
   const { accountId, limitTokens, monthlyTokens, store, usedTokens, maxTurnTokens } = budget;
-  if (accountId !== undefined && (typeof accountId !== 'string' || !accountId.trim()))
+  if (accountId !== undefined && accountId !== sharedAccount && (typeof accountId !== 'string' || !accountId.trim()))
     throw new TypeError('Expected a nonempty budget accountId');
   const base = {
     // An owner partition is a JSON array. Named accounts occupy a disjoint namespace.
-    scope: accountId === undefined ? defaultScope : JSON.stringify({ accountId }),
+    scope:
+      accountId === sharedAccount ? undefined : accountId === undefined ? defaultScope : JSON.stringify({ accountId }),
     store,
     usedTokens,
     maxTurnTokens,
@@ -46,6 +50,8 @@ interface OwnerOptions {
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
 export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRequest, NoTopLevelLimits {
+  onEvent?: never;
+  instructions?: never;
   permissions?: never;
   principal?: never;
   threadId?: never;
@@ -61,7 +67,16 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
 }
 const runOnly = ['calendar', 'ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
 const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
-const threadForbidden = ['interrupts', 'limits', 'output', ...runOnly, 'budget', 'permissions'];
+const threadForbidden = [
+  'instructions',
+  'onEvent',
+  'interrupts',
+  'limits',
+  'output',
+  ...runOnly,
+  'budget',
+  'permissions',
+];
 export function checkPlacement(options: object, target: 'agent' | 'thread') {
   checkLimitPlacement(options);
   checkNoRequest(options);
@@ -73,6 +88,12 @@ export function checkPlacement(options: object, target: 'agent' | 'thread') {
     throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
   }
 }
+export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
+export type PlanResolver = (billingScope: readonly string[]) => UserPlan;
+export interface UserPlan {
+  budget: RunBudget;
+  limits?: InvocationLimits;
+}
 export type ExecutionOptions<C extends object = object> = NoStartupOptions &
   WithoutRequest &
   NoTopLevelLimits & {
@@ -80,7 +101,9 @@ export type ExecutionOptions<C extends object = object> = NoStartupOptions &
     permissions?: never;
     allowedTools?: never;
     interrupts?: never;
-    budget?: BudgetOptions | undefined;
+    budget?: RunBudget | undefined;
+    instructions?: string;
+    onEvent?: import('../types/events.js').Observer;
     limits?: InvocationLimits;
     calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, JsonValue>>;
@@ -117,7 +140,9 @@ export interface ResolvedRequest {
   output?: OutputContract;
   context?: object;
   activeNames?: readonly string[];
-  allowance?: ReturnType<typeof tokenAllowance>;
+  instructions?: string;
+  onEvent?: import('../types/events.js').Observer;
+  allowance?: ReservedBudget | TurnBudget;
   signal?: AbortSignal;
 }
 
@@ -131,8 +156,14 @@ export function owner(options: OwnerOptions) {
   return scope;
 }
 
-export function requestScope(options: { limits?: InvocationLimits; storage?: AssistantStorage; budget?: unknown }) {
-  const accounts = memoryBudgetStore();
+export function requestScope(options: {
+  limits?: InvocationLimits;
+  storage?: AssistantStorage;
+  budget?: unknown;
+  managed?: boolean;
+  accounts?: import('../usage/budget-store.js').BudgetStore;
+}) {
+  const accounts = options.accounts ?? memoryBudgetStore();
   const startup = options.budget;
   const startupScope =
     startup && typeof startup === 'object' && !('reserve' in startup)
@@ -142,29 +173,37 @@ export function requestScope(options: { limits?: InvocationLimits; storage?: Ass
           'scope' in startup ? startup.scope : null,
         ])
       : undefined;
-  return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
+  return (session: ExecutionOptions, scope?: readonly string[], plan?: UserPlan): ResolvedRequest => {
     checkLimitPlacement(session);
     checkNoRequest(session);
     checkNoStartupOptions(session);
-    if ('interrupts' in session) throw new TypeError('Configure execution on createAgent');
+    if ('interrupts' in session) throw new TypeError('Configure execution with agent.threads');
     if ('state' in session || 'save' in session)
       throw new TypeError('Use storage.conversations to persist a conversation');
-    const { context, budget, signal } = session;
+    const { context, signal, instructions, onEvent } = session;
+    if (instructions !== undefined && typeof instructions !== 'string')
+      throw new TypeError('Expected instructions text');
+    if (onEvent !== undefined && typeof onEvent !== 'function') throw new TypeError('Expected an event observer');
+    if (plan && 'budget' in session) throw new TypeError('The server owns the budget');
+    const budget = plan ? plan.budget : session.budget;
+    if (plan && !budget) throw new TypeError('Missing user budget');
     if ('context' in session && (!context || typeof context !== 'object' || Array.isArray(context)))
       throw new TypeError('Expected a private request context');
     if (budget !== undefined && options.budget !== undefined) throw new TypeError('Supply one budget per turn');
-    checkBudget(budget);
-    if (budget && ('reserve' in budget || 'scope' in budget))
+    checkBudget(budget, options.managed ? 'turn' : 'response');
+    if (budget && !('reserve' in budget) && 'scope' in budget)
       throw new TypeError('Use a token allowance with accountId');
-    const account = budget && accountStore(allowanceOptions(budget, JSON.stringify(scope ?? [])), options.storage);
-    const allowance =
-      account &&
-      tokenAllowance({
-        ...account,
-        store: account.store ?? accounts,
-      });
+    const account =
+      budget && !('reserve' in budget)
+        ? accountStore(allowanceOptions(budget, JSON.stringify(scope ?? [])), options.storage)
+        : undefined;
+    const allowance = account
+      ? tokenAllowance({ ...account, store: account.store ?? accounts })
+      : budget && 'reserve' in budget
+        ? budget
+        : undefined;
     if ('allowedTools' in session) throw new TypeError('Use enabled on the tool instead of allowedTools');
-    const limits = mergeLimits(options.limits, session.limits);
+    const limits = mergeLimits(mergeLimits(options.limits, plan?.limits), session.limits);
     const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
     const output = session.output;
     return {
@@ -173,7 +212,15 @@ export function requestScope(options: { limits?: InvocationLimits; storage?: Ass
       ephemeral: temporary(session.ephemeral),
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
       allowance,
-      budgetScope: account ? JSON.stringify(['run', account.monthlyTokens !== undefined, account.scope]) : startupScope,
+      instructions,
+      onEvent,
+      budgetScope: account
+        ? JSON.stringify([
+            account.scope === undefined ? 'agent' : 'run',
+            account.monthlyTokens !== undefined,
+            account.scope ?? null,
+          ])
+        : startupScope,
       limits,
       output: output === undefined ? undefined : outputContract(output),
     };

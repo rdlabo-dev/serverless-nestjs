@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAuth } from '@agent-inside/auth';
 import { tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core';
+import { authorizedTools, createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { fileThreads } from '../../../../examples/typescript/file-threads.mjs';
@@ -56,13 +56,10 @@ const reserve = tool({
     );
   },
 });
-const agent = createAgent({
-  auth,
-  model: aiSdk(actionSdk([])),
-  tools: { reserve },
-  storage: { conversations },
-  execution: { interrupts: true, version: '1' },
-});
+const agent = createAgent({ model: aiSdk(actionSdk([])), tools: authorizedTools(auth, { reserve }) }).threads(
+  { conversations },
+  { interrupts: true, version: '1' },
+);
 
 async function handler(event) {
   const principal = event.requestContext.authorizer;

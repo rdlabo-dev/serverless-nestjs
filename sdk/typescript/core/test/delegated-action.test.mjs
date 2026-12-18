@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBudget, asTool, ToolKind } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core';
+import { createAgent, authorizedTools } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 
-function fixture(budget) {
+function fixture() {
   const store = lockedStore();
   const calls = [],
     writes = [],
@@ -36,30 +36,28 @@ function fixture(budget) {
       reply: ({ sku }) => 'Reserved ' + sku + '.',
     });
     const child = createAgent({ model: aiSdk(actionSdk(calls)), tools: { reserve } });
+    const tools = {
+      reserve: local
+        ? reserve
+        : asTool(child, {
+            action: 'reserve',
+            description: 'Reserve inventory',
+            ...(auth && { enabled: ctx => ctx.write }),
+          }),
+    };
     return createAgent({
-      ...(budget && { budget }),
       model: aiSdk(actionSdk(calls, { message: 'Reserve red' })),
-      ...(auth && { auth }),
-      tools: {
-        reserve: local
-          ? reserve
-          : asTool(child, {
-              action: 'reserve',
-              description: 'Reserve inventory',
-              ...(auth && { enabled: ctx => ctx.write }),
-            }),
-      },
-      storage: { conversations: store },
-      execution: { interrupts: true, version },
-      onEvent: e => events.push(e),
-    });
+      tools: auth ? authorizedTools(auth, tools) : tools,
+    }).threads({ conversations: store }, { interrupts: true, version });
   }
   return { build, store, calls, writes, events };
 }
 const options = { scope: ['owner'] };
 test('one parent claim survives restart and concurrent approval without model calls', async () => {
   const { build, calls, writes, events } = fixture();
-  const result = await build().startThread(options).run('Reserve red');
+  const result = await build()
+    .startThread(options)
+    .run('Reserve red', { onEvent: e => events.push(e) });
   assert.equal(result.finishReason, 'interrupted', JSON.stringify(events));
   assert.deepEqual(writes, []);
   assert.deepEqual(
@@ -134,12 +132,11 @@ test('reconcile a committed delegated write after receipt loss', async () => {
   assert.equal(writes.length, 1);
 });
 test('the child cannot turn a dispatch limit into a missing confirmation error', async () => {
-  const { build, writes } = fixture(
-    createBudget({
-      limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }],
-    }),
-  );
-  const result = await build().startThread(options).run('Reserve red');
+  const { build, writes } = fixture();
+  const budget = createBudget({
+    limits: [{ metric: 'tool.dispatch', period: 'day', limit: 1, reserve: 1 }],
+  });
+  const result = await build().startThread(options).run('Reserve red', { budget });
   assert.equal(result.finishReason, 'budget_exceeded');
   assert.deepEqual(writes, []);
 });

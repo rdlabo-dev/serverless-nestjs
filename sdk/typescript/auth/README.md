@@ -83,20 +83,20 @@ For both entry points, use the same resource-enabled auth object. Here
 The [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) includes a local implementation.
 
 ```ts
-import { createAgent } from '@agent-inside/core';
+import { authorizedTools, createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 
 const resource = 'https://shop.example/mcp';
 const auth = createAuth({ authorize, resource, storage });
-const agent = createAgent({ model, tools, auth });
+const agent = createAgent({ model, tools: authorizedTools(auth, tools) });
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
 ```
 
 ### In-app conversations
 
 ```ts
-import { createAgent } from '@agent-inside/core';
-const agent = createAgent({ model, tools, auth: createAuth({ authorize }) });
+import { authorizedTools, createAgent } from '@agent-inside/core';
+const agent = createAgent({ model, tools: authorizedTools(createAuth({ authorize }), tools) });
 const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
 const budget = { limitTokens, accountId: tenant.id };
 const turn = await agent.run(message, { principal, threadId, budget });
@@ -125,7 +125,7 @@ Old records remain subject to the host's retention policy.
 
 A per-run budget defaults to the tenant and user across scopes and membership
 versions. Set a stable `budget.accountId` for another billing unit. Use shared
-transactional storage for shared balances. A startup budget remains shared.
+transactional storage for shared balances. A third argument to `authorizedTools` can resolve a budget from the billing scope for every run.
 
 ## Personal tokens and existing OAuth servers
 

@@ -26,17 +26,12 @@ app = create_mcp_server(
 
   const shared = demo === 'shared';
   if (file === 'agent')
-    return `import { createAgent } from '@agent-inside/core';
+    return `import { ${shared ? 'authorizedTools, ' : ''}createAgent } from '@agent-inside/core';
 import { type AiSdkConnection } from '@agent-inside/core/ai-sdk';
 import { ${shared ? 'auth, ' : ''}tools } from './tools';
 
 export function start(model: AiSdkConnection) {
-  const agent = createAgent({
-    model,
-    tools,${shared ? '\n    auth,' : ''}
-    limits: { maxSteps: 5, maxRetries: 0, maxTokens: 12000, maxOutputTokens: 800, timeoutMs: 60000 },
-    onEvent: event => console.log(event),
-  });
+  const agent = createAgent({ model, ${shared ? 'tools: authorizedTools(auth, tools)' : 'tools'} });
   return agent.startThread(${shared ? "{ principal: 'alice' }" : ''});
 }
 `;

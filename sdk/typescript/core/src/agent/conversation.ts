@@ -59,6 +59,10 @@ export function bindAgent(
   runtime: Runtime,
   options: {
     eligible: boolean;
+    managed?: boolean;
+    plan?: import('./request.js').PlanResolver;
+    accounts?: import('../usage/budget-store.js').BudgetStore;
+    reservationExecution?: (budget: object) => ExecutionServices;
     childAction?: { name: string };
     delegates: boolean;
     requiresScope?: boolean;
@@ -78,6 +82,11 @@ export function bindAgent(
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.availableTools);
+    function resolveTurn(settings: ExecutionOptions) {
+      const plan = options.plan?.(Object.freeze([...billingScope!]));
+      if (options.plan && !plan) throw new TypeError('Missing user plan');
+      return resolve(settings, billingScope, plan);
+    }
     if (options.requiresScope && !scope)
       throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
     if (id !== null) threadKey(id, scope);
@@ -94,7 +103,9 @@ export function bindAgent(
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
-      const request = resolve(settings, billingScope);
+      const request = resolveTurn(settings);
+      if (request.allowance && request.budgetScope === undefined && options.execution?.checkpoints)
+        throw new TypeError('Checkpoints require an identifiable token allowance');
       if (options.delegates || parent) request.limits = { ...request.limits, maxParallelReads: 1 };
       if (
         request.limits?.maxOutputTokens !== undefined &&
@@ -126,6 +137,10 @@ export function bindAgent(
       control?: Control,
       parent?: RunContext['observation'],
     ): Promise<RunResult> {
+      const execution =
+        request.allowance && request.budgetScope === undefined && options.reservationExecution
+          ? options.reservationExecution(request.allowance)
+          : options.execution;
       let command: RunCommand;
       if (input.kind === 'http') {
         const parsed = await readTurn(input.request, request.signal ?? input.request.signal);
@@ -143,7 +158,7 @@ export function bindAgent(
       try {
         tiers = attachments && runtime.mediaTiers?.(attachments);
         if (attachments && !tiers) throw new UnsupportedMedia('Attachments require a media-capable provider');
-        if (attachments && options.execution && (!options.execution.checkpoints || !artifacts))
+        if (attachments && execution && (!execution.checkpoints || !artifacts))
           throw new UnsupportedMedia('Durable attachments require checkpoints and storage.artifacts');
       } catch (error) {
         if (input.kind === 'http' && error instanceof UnsupportedMedia)
@@ -155,16 +170,16 @@ export function bindAgent(
       async function execute(run: RunContext): Promise<RunResult> {
         const { observation, signal, request } = run;
         observation.titles = titles;
-        observation.interrupts = !!parent || !!options.execution?.interrupts;
-        observation.requireApproval = !!(parent?.requireApproval || options.execution?.requireApproval);
-        observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
+        observation.interrupts = !!parent || !!execution?.interrupts;
+        observation.requireApproval = !!(parent?.requireApproval || execution?.requireApproval);
+        observation.reviewPreview = parent?.reviewPreview ?? execution?.reviewPreview;
         const session = await loadAuthorized(
           lock ? store : undefined,
           lock ?? run.runId,
           authorize,
           request,
           options.availableTools,
-          options.execution?.checkpoints ? 'checkpoint' : undefined,
+          execution?.checkpoints ? 'checkpoint' : undefined,
         );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
         const { key, context, activeNames } = session;
@@ -177,10 +192,10 @@ export function bindAgent(
             signal.throwIfAborted();
             if (current?.key !== session.history) throw new AccessRevoked();
           };
-        const policy = options.execution?.checkpoints;
+        const policy = execution?.checkpoints;
         run.restoreIdentity(session.state);
         let media = attachments && tiers ? { ...attachments, tiers } : undefined;
-        const ready = await prepareTurn(id, command, session, store, options.execution, observation, async row => {
+        const ready = await prepareTurn(id, command, session, store, execution, observation, async row => {
           if (!row.attachment) return true;
           if (!artifacts || !runtime.mediaTiers) return false;
           const input = await restoreInput(artifacts, session.history, row.attachment, row.message);
@@ -219,7 +234,7 @@ export function bindAgent(
             settled = error;
             signal?.throwIfAborted();
             if (parent) throw error.cause;
-            if (id === null || !options.execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
+            if (id === null || !execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
             try {
               if (observation.reauthorize) await observation.reauthorize();
             } catch (denial) {
@@ -227,7 +242,7 @@ export function bindAgent(
               throw denial;
             }
             signal?.throwIfAborted();
-            const paused = await options.execution.pause(
+            const paused = await execution.pause(
               id,
               key,
               state,
@@ -266,7 +281,7 @@ export function bindAgent(
         return finishTurn(id, result, { text: result.reply, structured });
       }
       return observeRun(
-        options.onEvent,
+        request.onEvent ?? options.onEvent,
         signal,
         async observation => {
           const run = new RunContext(id, observation, request, command, control);
@@ -309,6 +324,8 @@ export function bindAgent(
           'permissions',
           'allowedTools',
           'calendar',
+          'onEvent',
+          'instructions',
           'ephemeral',
           'limits',
           'output',
@@ -316,7 +333,7 @@ export function bindAgent(
       )
         throw new TypeError('Invalid discard options');
       if (authorize && 'context' in settings) throw new TypeError('The authorization policy owns tool selection');
-      const request = resolve(settings, billingScope);
+      const request = resolveTurn(settings);
       const { signal } = request;
       const lock = threadKey(id, scope);
       return serialize(store, lock, async () => {

@@ -18,14 +18,10 @@ passes the approved revision and idempotency key to `booking.change`.
 ## Register once, decide per request
 
 ```ts
-const agent = createAgent({
-  model,
-  tools: bookingTools,
-  auth,
-  storage: { conversations },
-  execution: { interrupts: true, version: 'booking-v1', ttlMs: 300_000 },
-});
+import { authorizedTools, createAgent } from '@agent-inside/core';
 
+const agent = createAgent({ model, tools: authorizedTools(auth, bookingTools) })
+  .threads({ conversations }, { interrupts: true, version: 'booking-v1', ttlMs: 300_000 });
 const thread = agent.startThread({ principal });
 let turn = await thread.run('Change my booking to three');
 while (turn.finishReason === 'interrupted') {

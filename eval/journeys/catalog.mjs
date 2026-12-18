@@ -1,3 +1,4 @@
+import { authorizedTools } from '@agent-inside/core';
 // One inventory screen per warehouse. A clerk can access every warehouse,
 // but the app knows which one is open before it sees the question.
 import { createAgent } from '@agent-inside/core';
@@ -117,19 +118,17 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
         ),
       );
     }),
-    tools,
-    auth: createAuth({ authorize: async () => ({ context: { sites }, accessVersion: '1' }) }),
-    instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
-    limits: { maxSteps: 4 },
-    execution: { interrupts: true, version: '1' },
-    storage: { conversations: lockedStore() },
-    onEvent(e) {
-      if (e.type === 'tool.started' && Object.hasOwn(tools, e.name)) calls.push(e.name);
-    },
-  });
+    tools: authorizedTools(createAuth({ authorize: async () => ({ context: { sites }, accessVersion: '1' }) }), tools),
+  }).threads({ conversations: lockedStore() }, { interrupts: true, version: '1' });
   const result = await agent
     .startThread({ principal: { tenantId: 'warehouse', userId: 'clerk', scopeId: warehouse } })
-    .run(question);
+    .run(question, {
+      instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
+      limits: { maxSteps: 4 },
+      onEvent(e) {
+        if (e.type === 'tool.started' && Object.hasOwn(tools, e.name)) calls.push(e.name);
+      },
+    });
   const approvedTarget = result.interrupt?.changes;
   const exact =
     goal === 'stop'

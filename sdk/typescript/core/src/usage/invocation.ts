@@ -13,6 +13,7 @@ export interface InvocationLimits {
   /** Maximum independent lookups per model step. Defaults to one. */
   readonly maxParallelReads?: number;
   readonly maxSteps?: number;
+  readonly maxToolOutputBytes?: number;
   readonly maxRetries?: number;
   readonly maxTokens?: number;
   readonly maxOutputTokens?: number;
@@ -22,6 +23,7 @@ export interface InvocationLimits {
 const minima = {
   maxParallelReads: 1,
   maxSteps: 0,
+  maxToolOutputBytes: 128,
   maxRetries: 0,
   maxTokens: 0,
   maxOutputTokens: 1,
@@ -47,11 +49,11 @@ export function checkLimitPlacement(options: object, location: 'budget' | 'reser
 }
 
 export type NoRunLimits = NoTopLevelLimits & { limits?: never };
-export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
+export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps' | 'maxToolOutputBytes'>;
 export function checkPlanLimits(plan: object, structured = false) {
   if ('limits' in plan) throw new TypeError('Invocation limits require createAgent');
   for (const key of keys) {
-    if (structured && key === 'maxSteps') continue;
+    if (key === 'maxToolOutputBytes' || (structured && key === 'maxSteps')) continue;
     if (key in plan) throw new TypeError('Unsupported limit: ' + key);
   }
   if (!structured && 'maxTurnTokens' in plan) throw new TypeError('Unsupported limit: maxTurnTokens');
@@ -75,7 +77,7 @@ export function validateLimits(limits?: InvocationLimits): InvocationLimits | un
   return Object.freeze(snapshot);
 }
 
-/** Registration already validated and froze the base. Only the request is new. */
+/** The base is already validated and frozen. Overrides can only narrow it. */
 export function mergeLimits(base?: InvocationLimits, overrides?: InvocationLimits): InvocationLimits | undefined {
   const request = validateLimits(overrides);
   if (!base || !request) return base ?? request;

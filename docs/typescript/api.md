@@ -45,7 +45,7 @@ required human approval, schema validation and budget limits apply independently
 
 Start with `createAgent({ model, tools })` for a [direct connection](providers/README.md).
 Map each operation name to a [tool](conversations.md#actions-and-existing-tools).
-Add `storage` to persist conversations. Create the agent once and bind the
+Create the agent once and bind the
 current caller on each run.
 
 | Method                                  | Returns         | When to use it                                      |
@@ -65,7 +65,8 @@ When you configure `storage.conversations` or use a [manual tool catalog](tools.
 Authenticated agents derive the owner from `principal` instead.
 A thread ID selects a conversation. A scope identifies who may use it.
 
-A factory forwarding a broad `AgentOptions` may enable checkpoints. Its callers must provide a scope and use text turns. Use `satisfies AgentOptions` to retain the exact capabilities of a concrete configuration.
+Use `satisfies AgentOptions` to retain the tool names. Attach persistent history with
+`agent.threads({ conversations })`. Use the returned handle for every request that needs that store.
 
 ## Authenticated agents
 
@@ -78,10 +79,10 @@ For dependency injection, validate extracted settings with `satisfies`.
 Keep the inferred tool keys and service types.
 
 ```ts
-import { createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
+import { authorizedTools, createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
 import type { Principal } from '@agent-inside/auth';
 
-const options = { model, tools, auth } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
+const options = { model, tools: authorizedTools(auth, tools) } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
 const agent = createAgent(options);
 const request = { principal, threadId } satisfies AuthenticatedRunOptions<Principal>;
 const turn = await agent.run(message, request);
@@ -102,8 +103,8 @@ receive this data. Resupply it on each invocation. It is never directly stored
 in history, summaries, checkpoints or events. A model may copy it into a
 saved answer or tool argument. Keep secrets in private `context`.
 
-Authenticated resume and recovery accept `ephemeral`, `signal`, `limits` and, with checkpoints,
-`budget`. Pass the original budget account. Read recovery meters new model calls.
+When resuming an approval or recovering a checkpoint, use the same budget account.
+A bound plan supplies it automatically. Read recovery meters new model calls.
 
 Send one nonempty string. The runtime restores history. TypeScript infers
 the tool names and required service context from the registered tools.
@@ -116,15 +117,16 @@ on the thread handle throws before any model or tool is called.
 | `threadId`     | New UUID                                   | Agent only. Save the completed turn's ID per chat.                                                               |
 | `scope`        | Optional for local, non-durable chat | Required for configured conversation stores, manual catalogs and durable execution without auth. Use trusted IDs such as `[tenantId, userId]`.           |
 | `context`      | No services                                | Private object passed to tool handlers. Required for tools typed with a required context.                        |
-| `budget`       | Startup budget, otherwise no account limit | Supply a token allowance at startup or per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
-| `limits` | Startup ceilings | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
+| `budget`       | User plan if bound | Supply a token allowance per run when the server has no plan. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
+| `limits` | User plan or runtime defaults | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
 | `output` | Text | Supply a Standard Schema with a JSON Schema input converter for a [typed result](invocation.md#get-a-typed-result). |
+| `instructions` | None | Trusted guidance for this invocation. |
+| `onEvent` | None | Observe events for this invocation. |
 | `signal`       | No cancellation                            | Pass an `AbortSignal` from the request or an abort controller.                                                   |
 
 The [budget](usage.md) can also specify `maxTurnTokens`, a transactional
 `store`, [`holdTtlMs`](usage.md#abandoned-reservations), or `monthlyTokens` instead of `limitTokens`. Without an account ID
-a per-run allowance follows the owner scope. A startup allowance covers
-the entire agent. Changing a conversation ID never resets an account.
+a per-run allowance follows the owner scope. Use `accountId: sharedAccount` to share one balance. Changing a conversation ID never resets an account.
 
 Never spread user JSON into run options. Derive permissions on the server
 and enforce access inside each tool. See [permission changes](http.md#per-user-tool-permissions).
@@ -240,7 +242,7 @@ Never forward the full final event to the browser because it includes server dia
 
 ## Observing a run
 
-Pass `onEvent(event)` to `createAgent`. Import the readonly discriminated union `AgentEvent`
+Pass `onEvent(event)` to `run`, `runStreamed` or `handle`. Import the readonly discriminated union `AgentEvent`
 from the same entry point. Each accepted run has a random `runId`. Concurrent
 runs on a shared agent can interleave. Use the pair `(runId, stepId)` to
 correlate progress with `turn.trace`. IDs are diagnostic, never credentials.

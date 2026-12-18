@@ -5,7 +5,7 @@ several model calls. Set an allowance for the whole turn and account for
 review as well as generation. To measure the overhead for the same task,
 [compare model calls and latency with AI SDK](../../eval/README.md#compare-with-ai-sdk).
 
-Set the budget on `createAgent`. It accepts
+Pass a budget on each run, for example
 `budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to
 12,000 tokens or the remaining balance, whichever is smaller.
 Set `maxTurnTokens` inside the budget to change this ceiling. Each new call
@@ -15,34 +15,46 @@ If a structured turn reaches the ceiling before the next step, the default
 handler returns 429 or sends an error event for an open stream.
 
 `limitTokens` has no calendar reset. The default counter lives on one
-assistant and covers all its threads. Optional `usedTokens` starts it at
+account and covers its threads. Optional `usedTokens` starts it at
 the amount already spent.
 
-The default in-memory account store lives as long as the agent. It retains one row per account and billing period, including previous months. Expiring a reservation does not delete the balance. For long-lived services, use a transactional store with a retention policy that accounts for late settlements. See the [server example](http.md#share-one-agent) and supply `storage.usage` at startup.
+The default in-memory account store lives as long as the agent. It retains one row per account and billing period, including previous months. Expiring a reservation does not delete the balance. For long-lived services, use a transactional store with a retention policy that accounts for late settlements. See the [server example](http.md#share-one-agent) and supply `budget.store` on each run.
 
-Register your implementation of `BudgetStore` once. The server determines the account ID from the authenticated session for each request.
+## Per-user allowances
+
+Use the authenticated session's billing scope to resolve the plan on every turn.
+With `@agent-inside/auth`, the scope contains the principal marker, tenant ID and user ID.
+Read the current plan from trusted application state. Use zero for an unknown plan.
 
 ```ts
-const agent = createAgent({ model, tools, storage: { usage: transactionalStore } });
-const turn = await agent.run(message, {
-  scope: [tenantId, userId],
-  budget: { accountId: tenantId, monthlyTokens: 500_000 },
-});
+import { authorizedTools, createAgent } from '@agent-inside/core';
+
+const secured = authorizedTools(auth, tools, ([, tenantId, userId]) => ({
+  budget: {
+    store: transactionalStore,
+    monthlyTokens: plans.get(tenantId)?.get(userId)?.monthlyTokens ?? 0,
+  },
+  limits: { maxSteps: 5 },
+}));
+const agent = createAgent({ model, tools: secured });
+const turn = await agent.run(message, { principal, limits: { maxSteps: 3 } });
 ```
 
-For a [shared server](http.md#share-one-agent), pass the budget in
-`agent.run(message, { scope, context, budget })` instead of setting a fixed
-budget. Each owner scope has one balance across threads. Specify
-`budget.accountId` explicitly to charge multiple users to one organization.
-Named accounts use a separate key from owner scopes, even when the ID contains
-a JSON representation of a scope. Use the same account ID and store at startup
-or on a run to share a balance across agents. Store keys are opaque.
+A bound plan rejects a caller-supplied budget. Each limit uses the smaller value.
+For asynchronous plan lookup, the host can load the plan before each call and
+pass `budget` and `limits` directly to the run without binding a plan.
+
+Reuse the same transactional store across processes. By default an allowance
+follows the billing scope. To pool users, specify a stable `budget.accountId`.
+To preserve a former unnamed agent-wide balance, import `sharedAccount` from
+`@agent-inside/core` and pass `accountId: sharedAccount` with the original store.
+Keep named accounts on their original ID and store. Store keys are opaque.
 
 Only the transactional account settles usage. The optional `modelHistory.record`
 callback records model statistics. If that callback fails, the settled turn retains
 its answer, trace and usage. Report statistics failures inside your callback.
 Use a stable, unique billing key and expose the totals only to authorized
-users. Configure `storage.usage` with a transactional store across processes.
+users. Configure `budget.store` with a transactional store across processes.
 The greater of stored usage and `usedTokens` wins. Starting a chat does
 not reset spending.
 
@@ -79,7 +91,8 @@ import { modelHistory } from '@agent-inside/core/structured';
 
 const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
 const history = modelHistory();
-const agent = createAgent({ model, tools, budget, storage: { modelHistory: history } });
+const agent = createAgent({ model: Object.assign(model, { modelHistory: history }), tools });
+const turn = await agent.run(message, { budget });
 ```
 
 Reuse these objects across turns within the same scope. The default store
@@ -110,14 +123,14 @@ External reservation adapters manage their own expiry and deduplication.
 
 ## Model usage and reviewer decisions
 
-Pass `modelHistory()` as `storage.modelHistory` to collect generation tokens, costs and review counts
+Pass `modelHistory()` as `model.modelHistory` to collect generation tokens, costs and review counts
 by difficulty and model. Persist `history.snapshot()` and pass it back to
 `modelHistory(snapshot)` to restore it. The reviewer decides whether to accept
 a generation. Measure task success independently. These statistics never
 change the selected model or override the configured prices.
 
-For shared storage, pass `storage: { conversations, usage }` with a scoped
-`ThreadStore` and an atomic `BudgetStore`, plus a budget with `limitTokens`.
+Use `agent.threads({ conversations })` for shared history. Supply an atomic
+`BudgetStore` as `budget.store` alongside `limitTokens`.
 A reservation can return `outcomes` (initially `{}`) to `reservedTokens`.
 Its store then receives a fifth settlement argument with only this turn’s
 statistics. Use `mergeOutcomes` once inside the same transaction as usage.
@@ -143,7 +156,7 @@ Each call uses the reported USD cost first, including zero. The AI SDK path read
 gateway and provider metadata and raw usage. Workers AI can also look up a
 charge using the log ID on that response. When the amount is unavailable,
 the runtime estimates it from the OpenRouter catalog, then falls back to
-optional `rates` keyed by model ID. To use only your own estimates, disable
+optional `model.rates` keyed by model ID. To use only your own estimates, disable
 catalog pricing. Set `input` and `output` in USD per million tokens. Include Jev's model ID. Set `cachedInput` for discounted cache reads. Only valid cache hits within the reported input count receive this rate.
 If any sample lacks both a cost and enough data to compute it, the whole
 turn's `usage.cost` is `null`. Known sample costs remain visible.
@@ -157,9 +170,8 @@ or a tradeoff between input and output costs preserve the starting choice.
 Retries can still escalate. Reported charges never use this adjustment.
 
 ```js
-const agent = createAgent({
-  model,
-  tools,
+const agent = createAgent({ model, tools });
+const turn = await agent.run(message, {
   budget: {
     maxTurnTokens: 8000,
     reserve: (tokens) => account.reserve(tokens),
@@ -285,7 +297,7 @@ When implementing storage, check which update contract your budget uses.
 
 | Option | What the transaction must persist | What update returns |
 | --- | --- | --- |
-| `storage.usage` | The account mutated by `change(account)`. Initialize a missing row with `{ tokens: 0, usd: '0', unpriced: 0, holds: {} }`. | The value returned by `change` |
+| `budget.store` | The account mutated by `change(account)`. Initialize a missing row with `{ tokens: 0, usd: '0', unpriced: 0, holds: {} }`. | The value returned by `change` |
 | `createBudget({ store, limits })` | The opaque `snapshot` returned by `change(previousSnapshot)`. Pass `undefined` for a missing row. | The returned `result` |
 
 Serialize updates per key. Commit before returning the result and keep
@@ -305,7 +317,7 @@ const budget = createBudget({
 });
 ```
 
-Pass `budget` to `createAgent`. Every limit needs enough headroom for the reservation, even when a run ultimately uses no tools. A dispatch counts an attempt, including a confirmation request. Approving it later charges one additional dispatch atomically without reserving model usage. Declining costs no dispatch.
+Pass `budget` on each run or resolve it with the user plan. Every limit needs enough headroom for the reservation, even when a run ultimately uses no tools. A dispatch counts an attempt, including a confirmation request. Approving it later charges one additional dispatch atomically without reserving model usage. Declining costs no dispatch.
 
 Periods use UTC or `lifetime`. Cost limits use USD. Size reservations for the largest expected run. Providers can report more than the estimate after work has started. Unknown consumption blocks subsequent reservations for that metric and period. A hold expires after 15 minutes by default. Late settlement charges the original period. Release manually only when no work started.
 

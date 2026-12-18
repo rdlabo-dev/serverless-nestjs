@@ -3,7 +3,7 @@ import type { StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
-import { createAgent, type AgentOptions } from '@agent-inside/core';
+import { authorizedTools, createAgent, type AgentOptions } from '@agent-inside/core';
 import { aiSdk, type AiSdkConnection } from '@agent-inside/core/ai-sdk';
 import { ToolKind, tool } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
@@ -99,9 +99,9 @@ const _providers: (Provider | AiSdkConnection)[] = [
   aiSdk(connection),
   aiSdk(vercelGateway('test')),
 ];
-createAgent({ model: direct, tools: { check, note, reserve: action }, budget: { limitTokens: 300 } })
+createAgent({ model: direct, tools: { check, note, reserve: action } })
   .startThread()
-  .run('stock?');
+  .run('stock?', { budget: { limitTokens: 300 } });
 // @ts-expect-error A direct provider cannot assume that an SDK handler is a read.
 createAgent({ model: direct, tools: { legacy } });
 // @ts-expect-error A direct preset already owns the decision function.
@@ -291,10 +291,10 @@ import type { AuthenticatedAgentOptions } from '@agent-inside/core';
 import type { AuthenticatedRunOptions } from '@agent-inside/core';
 import type { Principal } from '@agent-inside/auth';
 const securedTools = { confidential };
-const protectedOptions = { model: selectedProvider, tools: securedTools, auth } satisfies AuthenticatedAgentOptions<
-  typeof securedTools,
-  Principal
->;
+const protectedOptions = {
+  model: selectedProvider,
+  tools: authorizedTools(auth, securedTools),
+} satisfies AuthenticatedAgentOptions<typeof securedTools, Principal>;
 const secured = createAgent(protectedOptions);
 const authorizedRun = { principal, threadId: 'id' } satisfies AuthenticatedRunOptions<Principal>;
 secured.run(req, authorizedRun);
@@ -314,7 +314,7 @@ secured.runStreamed('red', { principal, context: { prices: {} } });
 secured.startThread();
 const missingService = createAuth({ authorize: async () => ({ accessVersion: '1', context: {} }) });
 // @ts-expect-error The policy must supply every service required by the catalog.
-createAgent({ model: selectedProvider, tools: { confidential }, auth: missingService });
+createAgent({ model: selectedProvider, tools: authorizedTools(missingService, { confidential }) });
 
 // @ts-expect-error Spreading a registered tool cannot discard its access policy.
 tool({ ...confidential, kind: ToolKind.Read, description: 'Read', inputSchema: base.inputSchema, execute: () => 1 });
@@ -373,9 +373,12 @@ const durableMixed = {
   },
   execution: { checkpoints: true, version: 'v1' },
 } as const;
-// @ts-expect-error AI SDK tools have no checkpoint recovery contract.
-createAgent(durableMixed);
-createAgent({ ...durableMixed, tools: { scopedStock } });
+// @ts-expect-error Register local tools with the portable tool API.
+createAgent({ model: durableMixed.model, tools: durableMixed.tools });
+createAgent({ model: durableMixed.model, tools: { scopedStock } }).threads(
+  durableMixed.storage,
+  durableMixed.execution,
+);
 
 const dictionary = z.record(z.string(), z.string());
 createReplyDecoder({ replySchema: dictionary });
@@ -485,13 +488,12 @@ catalogSubset.startThread();
 const storedAgent = createAgent({
   model: aiSdk(preset),
   tools: portableTools,
-  storage: {
-    conversations: {
-      async load() {
-        return undefined;
-      },
-      async save() {},
+}).threads({
+  conversations: {
+    async load() {
+      return undefined;
     },
+    async save() {},
   },
 });
 // @ts-expect-error A conversation store is shared unless the owner is supplied.
@@ -618,6 +620,7 @@ agent.runStreamed({ content: [{ type: 'image', mediaType: 'image/png', data: 'ht
 import { createBudget } from '@agent-inside/core';
 createAgent({
   model: aiSdk(openRouter('test')),
+}).run('hi', {
   budget: createBudget({ limits: [{ metric: 'tokens', period: 'day', limit: 100000, reserve: 10000 }] }),
 });
 // @ts-expect-error Only dispatch limits can select a tool.

@@ -78,7 +78,7 @@ export async function runFrequency(provider, variant, task) {
       return result;
     },
   });
-  const agent = createAgent({ model, tools, limits: { maxSteps: 5 } });
+  const agent = createAgent({ model, tools });
   const start = performance.now();
   const result = await agent.run(
     prompts[task],

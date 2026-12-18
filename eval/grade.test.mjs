@@ -61,13 +61,8 @@ for (const [id, answer, verdicts, success] of [
       review: () => verdicts[reviews++],
     });
     const calls = [];
-    const agent = createAgent({
-      model: aiSdk(provider),
-      tools: fixture(task, calls),
-      limits: { maxSteps: 3 },
-      instructions,
-    });
-    const turn = await agent.run(task.context + '\n' + task.question);
+    const agent = createAgent({ model: aiSdk(provider), tools: fixture(task, calls) });
+    const turn = await agent.run(task.context + '\n' + task.question, { limits: { maxSteps: 3 }, instructions });
     assert.equal(attempts, verdicts.length);
     assert.equal(reviews, verdicts.length);
     if (verdicts.at(-1) === 'accept')
@@ -151,12 +146,8 @@ for (const channel of ['sdk', 'workers']) {
             },
             workers,
           );
-          const agent = createAgent({
-            model: workers ? provider : aiSdk(provider),
-            tools: fixture(task, calls),
-            limits: { maxSteps: 4, maxParallelReads: parallel ? 2 : 1 },
-          });
-          const turn = await agent.run(task.question);
+          const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls) });
+          const turn = await agent.run(task.question, { limits: { maxSteps: 4, maxParallelReads: parallel ? 2 : 1 } });
           assert.equal(targetReviews, 2);
           assert.equal(turn.finishReason, 'completed');
           assert.ok(grade(task, turn.text, calls).success);
@@ -185,12 +176,8 @@ for (const channel of ['sdk', 'workers']) {
       },
       workers,
     );
-    const agent = createAgent({
-      model: workers ? provider : aiSdk(provider),
-      tools: fixture(task, calls),
-      limits: { maxSteps: 3 },
-    });
-    const turn = await agent.run(task.question);
+    const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls) });
+    const turn = await agent.run(task.question, { limits: { maxSteps: 3 } });
     assert.equal(reviews, 3);
     assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }]);
     assert.ok(grade(task, turn.text, calls).success);
@@ -305,12 +292,9 @@ for (const channel of ['sdk', 'workers']) {
           },
         }),
       });
-      const agent = createAgent({
-        model: workers ? provider : aiSdk(provider),
-        tools: { check, reserve },
-        limits,
-      });
+      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: { check, reserve } });
       const turn = await agent.run('reserve red', {
+        limits,
         scope: ['owner'],
         ...(scenario === 'structured' && { output: z.strictObject({ sku: z.string() }) }),
       });
@@ -374,12 +358,11 @@ for (const channel of ['sdk', 'workers']) {
         approval: 'not_required',
         execute: () => ++writes,
       });
-      const agent = createAgent({
-        model: workers ? provider : aiSdk(provider),
-        tools: { check, reserve },
+      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: { check, reserve } });
+      const turn = await agent.run('reserve red', {
         limits: { maxSteps: source === 'provider' ? 2 : 1 },
+        scope: ['owner'],
       });
-      const turn = await agent.run('reserve red', { scope: ['owner'] });
       assert.equal(writes, 0);
       assert.equal(calls, 1);
       assert.notEqual(turn.finishReason, 'completed');
@@ -398,12 +381,8 @@ for (const channel of ['sdk', 'workers']) {
       const task = tasks.find(t => t.id === 'N005');
       const calls = [];
       const provider = replay({ ...script(task, calls), difficulty: 'routine' }, workers);
-      const agent = createAgent({
-        model: workers ? provider : aiSdk(provider),
-        tools: fixture(task, calls),
-        limits,
-      });
-      const turn = await agent.run(task.question);
+      const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls) });
+      const turn = await agent.run(task.question, { limits });
       assert.equal(turn.finishReason, reason);
       assert.deepEqual(calls, [
         { name: 'active', day: 0, value: 3 },
@@ -438,7 +417,7 @@ test('OpenAI SDK requests one local tool proposal when the runtime admits only o
     });
     const model = provider.model;
     provider.model = name => Object.assign(model(name), { provider: id });
-    await createAgent({ model: aiSdk(provider), limits, tools: fixture(tasks[0], []) }).run(tasks[0].question);
+    await createAgent({ model: aiSdk(provider), tools: fixture(tasks[0], []) }).run(tasks[0].question, { limits });
     assert.deepEqual(seen, [expected], id);
   }
 });
@@ -472,9 +451,8 @@ for (const channel of ['sdk', 'workers']) {
     const agent = createAgent({
       model: channel === 'workers' ? provider : aiSdk(provider),
       tools: fixture(task, calls),
-      instructions,
     });
-    const turn = await agent.run(task.context + '\n' + task.question);
+    const turn = await agent.run(task.context + '\n' + task.question, { instructions });
     assert.ok(grade(task, turn.text, calls).success);
     assert.equal(reviews.length, 2);
     const final = reviews.at(-1);

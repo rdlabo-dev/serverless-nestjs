@@ -1,4 +1,4 @@
-import { createAgent, tool, type Provider, type ToolContext } from '@agent-inside/core';
+import { authorizedTools, createAgent, tool, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
 import { createToolCatalog, ToolKind } from '@agent-inside/core';
 
@@ -32,7 +32,7 @@ const options = { name: 'inventory', version: '1', tools, auth } satisfies Authe
 export const mcp = createMcpServer(options);
 
 declare const provider: Provider;
-export const agent = createAgent({ model: provider, tools, auth });
+export const agent = createAgent({ model: provider, tools: authorizedTools(auth, tools) });
 
 // @ts-expect-error Only explicitly shared entries exist.
 void tools.local;

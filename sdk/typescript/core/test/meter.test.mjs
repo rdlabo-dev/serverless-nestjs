@@ -36,16 +36,14 @@ test('resume retains logical run ID and never reuses a charge ID', async () => {
     preview: () => ({ summary: 'Reserve', revision: 'v1', changes: {} }),
     execute: () => ({ secret: true }),
   });
-  const thread = createAgent({
-    model: aiSdk(actionSdk([])),
-    tools: { reserve },
+  const thread = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } })
+    .threads({ conversations: lockedStore() }, { checkpoints: true, interrupts: true, version: 'v1' })
+    .startThread({ scope: ['owner'] });
+  const first = await thread.run('Reserve', {
     onEvent() {
       throw Error('offline');
     },
-    storage: { conversations: lockedStore() },
-    execution: { checkpoints: true, interrupts: true, version: 'v1' },
-  }).startThread({ scope: ['owner'] });
-  const first = await thread.run('Reserve');
+  });
   const decision = { interruptId: first.interrupt.interruptId, approved: true };
   const next = await thread.resume(decision);
   assert.equal(next.finishReason, 'completed');

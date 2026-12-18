@@ -265,9 +265,8 @@ test('a comparison uses all three current pages and no superseded records', asyn
     const agent = createAgent({
       model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }),
       tools: { stock },
-      ...(changed && { limits: { maxSteps: 5 } }),
     });
-    const turn = await agent.run('Compare the first and last prices');
+    const turn = await agent.run('Compare the first and last prices', changed ? { limits: { maxSteps: 5 } } : {});
     assert.equal(turn.text, '100/1/99');
     assert.equal(count, changed ? 4 : 3);
     assert.doesNotMatch(prompts.at(-1), /obsolete|outputOmitted/);

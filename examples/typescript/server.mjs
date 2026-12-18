@@ -8,11 +8,11 @@ const stock = tool({ ...lookup, enabled: ctx => ctx.canReadStock });
 
 // Call once at server initialization.
 export function inventoryAgent(provider, storage) {
-  return createAgent({
+  const agent = createAgent({
     model: typeof provider === 'function' || 'transport' in provider ? provider : aiSdk(provider),
     tools: { stock },
-    storage,
   });
+  return storage ? agent.threads(storage) : agent;
 }
 
 // Snapshot the server's own settings before awaiting the body, including non-enumerable ceilings.

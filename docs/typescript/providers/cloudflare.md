@@ -119,8 +119,7 @@ export function ask(env, question, storage, session, tools) {
       advanced: env.ADVANCED_MODEL,
     }),
     tools,
-    storage,
-  });
+  }).threads(storage);
   return agent.run(question, { scope: [session.tenantId, session.userId], threadId: session.threadId });
 }
 ```

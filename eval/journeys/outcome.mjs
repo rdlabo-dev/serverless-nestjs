@@ -1,3 +1,4 @@
+import { authorizedTools } from '@agent-inside/core';
 import { isDeepStrictEqual } from 'node:util';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgent } from '@agent-inside/core';
@@ -166,18 +167,23 @@ export async function run(id, channel, live) {
     };
     const thread = createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools: createToolCatalog({
-        reserve: { tool: reserve, preview: { enabled: true } },
+      tools: authorizedTools(
+        createAuth({
+          authorize: async () => ({ context: {}, accessVersion: '1' }),
+        }),
+        createToolCatalog({
+          reserve: { tool: reserve, preview: { enabled: true } },
+        }),
+      ),
+    })
+      .threads({ conversations: lockedStore() }, { interrupts: true, version: '1' })
+      .startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } });
+    const prompt = capture(
+      await thread.run(request, {
+        instructions: JSON.stringify({ store, calendar }),
+        limits: { maxSteps: 4, maxTokens: 12000 },
       }),
-      auth: createAuth({
-        authorize: async () => ({ context: {}, accessVersion: '1' }),
-      }),
-      instructions: JSON.stringify({ store, calendar }),
-      execution: { interrupts: true, version: '1' },
-      storage: { conversations: lockedStore() },
-      limits: { maxSteps: 4, maxTokens: 12000 },
-    }).startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } });
-    const prompt = capture(await thread.run(request));
+    );
     if (
       prompt &&
       !attempts &&

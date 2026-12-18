@@ -11,10 +11,8 @@ export function answerStock(env, request, readStock) {
     outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
     execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
   });
-  const assistant = createAgent({
-    model: workersProvider(env.AI, env.GATEWAY_ID),
+  const assistant = createAgent({ model: workersProvider(env.AI, env.GATEWAY_ID), tools: { stock } });
+  return assistant.handle(request, {
     instructions: 'Check inventory using the requested SKU. Report the SKU and exact count.',
-    tools: { stock },
   });
-  return assistant.handle(request);
 }

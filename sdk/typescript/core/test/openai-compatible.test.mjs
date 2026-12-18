@@ -339,7 +339,7 @@ test('estimated external reservations stop on unknown usage and settle the full 
     const { choices } = await response('answer_question', '{"message":"draft"}').json();
     return Response.json({ choices, usage: { prompt_tokens: 7 } });
   });
-  const result = await createAgent({ model, budget }).run('Stock?');
+  const result = await createAgent({ model }).run('Stock?', { budget });
   assert.equal(send.mock.callCount(), 1);
   assert.equal(result.finishReason, 'budget_exceeded');
   assert.equal(result.usage.totalTokens, null);
@@ -375,12 +375,10 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
     preview: () => ({ revision: 'private-r1', summary: 'Reserve red', changes: { fee: { after: fee } } }),
     execute: ({ sku }, { expectedVersion, idempotencyKey }) => writes.push({ sku, expectedVersion, idempotencyKey }),
   });
-  const agent = createAgent({
-    model,
-    tools: { reserve },
-    execution: { interrupts: true, version: '1' },
-    storage: { conversations: lockedStore() },
-  });
+  const agent = createAgent({ model, tools: { reserve } }).threads(
+    { conversations: lockedStore() },
+    { interrupts: true, version: '1' },
+  );
   const thread = agent.startThread({ scope: ['shop', 'alice'] });
   const first = await thread.run('Reserve red');
   assert.equal(first.finishReason, 'interrupted');

@@ -6,9 +6,11 @@
 
 - [Try TypeScript or Python in the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/).
   Inspect the model request, review and MCP tool definitions without an API key.
-- Register a model and tools once with TypeScript's `createAgent`. Add
-  `request` for screen requests or `replies` for controlled responses.
-  Share access rules and request context with MCP.
+- **Breaking TypeScript change.** Register only `createAgent({ model, tools })`.
+  Bind authentication and per-user allowances with `authorizedTools`.
+  Attach durable conversations with `agent.threads`. Pass instructions,
+  limits, observers and unbound budgets per invocation.
+  [Migrate existing settings](docs/typescript/tool-migration.md)
 - Python can resume conversations from snapshots or scoped storage, return
   typed answers through `result.output` and draft edits as proposals.
 - Both SDKs use the Rust runtime to page large tool results.
@@ -19,9 +21,6 @@
   `(await agent.run(request, options)).toResponse()` for JSON or
   `agent.runStreamed(request, options).toResponse()` for SSE. Keep authorization
   and session updates in your route. [HTTP migration](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/http.md)
-- TypeScript agents now support `review: 'all'` (default), `'writes'` and
-  `'off'`. Skipping model review can reduce calls and let incorrect replies
-  through. Required human approval still applies.
 - Test custom thread and budget stores with `@agent-inside/core/testing`.
   The examples cover approval and storage, with smoke checks for Bun and Deno.
 

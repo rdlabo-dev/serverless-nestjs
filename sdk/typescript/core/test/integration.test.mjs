@@ -525,8 +525,8 @@ test('read visibility does not change the default generation budget', async () =
         return { status: 'calls', tokens: 1, calls: [{ name: 'unknown', args: {} }] };
       },
     };
-    const agent = createAgent({ model: { ...model, models }, limits: { maxSteps }, tools: { stock } });
-    const result = await agent.run('hello', { context: { visible } });
+    const agent = createAgent({ model: { ...model, models }, tools: { stock } });
+    const result = await agent.run('hello', { limits: { maxSteps }, context: { visible } });
     assert.equal(result.finishReason, 'max_steps');
     assert.equal(offers[0].includes('stock'), visible);
     assert.equal(offers.length, expected);

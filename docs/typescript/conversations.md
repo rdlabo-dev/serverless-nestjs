@@ -30,7 +30,7 @@ ID or mismatched scope returns `thread_not_found` before inference.
 
 By default the agent keeps the 100 most recently saved chats in memory.
 To change the capacity, import `memoryThreadStore` from the root package
-and set `storage: { conversations: memoryThreadStore(500) }`. This limits
+and call `agent.threads({ conversations: memoryThreadStore(500) })`. This limits
 chat count, not bytes or billing accounts. A restart clears local history.
 An evicted ID returns `thread_not_found` before inference.
 
@@ -87,7 +87,7 @@ import { localProvider as provider } from './examples/typescript/support/local-p
 
 const dir = await mkdtemp(join(tmpdir(), 'stock-'));
 async function connect() {
-  return createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(dir) } });
+  return createAgent({ model: aiSdk(provider), tools }).threads({ conversations: await fileThreads(dir) });
 }
 try {
   const first = await (await connect()).run('red', { scope: ['local'] });

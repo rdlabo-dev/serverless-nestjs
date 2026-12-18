@@ -329,7 +329,8 @@ test('direct recovery retains the aggregate output cap and clears stale approval
       execute: () => ({ privatePayload: 'Z'.repeat(1400) }),
     }),
   };
-  const agent = register(direct(log), tools, store, { maxToolOutputBytes: 128 });
+  const grant = { limits: { maxToolOutputBytes: 128 } };
+  const agent = register(direct(log), tools, store);
   const thread = agent.resumeThread(crypto.randomUUID(), { scope });
   const state = { access: JSON.stringify([null, ['stock']]), history: { messages: [] }, recent: [] };
   const load = store.load;
@@ -346,11 +347,11 @@ test('direct recovery retains the aggregate output cap and clears stale approval
     args: '{}',
   };
   rejectFinal(store);
-  const first = await thread.run('red');
+  const first = await thread.run('red', grant);
   const id = first.trace[0].runId;
   assert.equal(checkpoint(store).runId, id);
   log.length = 0;
-  const turn = await thread.recover(id);
+  const turn = await thread.recover(id, grant);
   assert.equal(turn.finishReason, 'completed');
   assert.match(JSON.stringify(log), /outputOmitted/);
   assert.doesNotMatch(JSON.stringify(log), /ZZZZ/);

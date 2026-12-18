@@ -3,7 +3,7 @@ import { handleAgent, handleInventory, inventoryAgent } from '../../../../exampl
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
@@ -32,10 +32,11 @@ function server(options = {}) {
 test('the HTTP adapter rejects invalid and cancelled requests before dispatch', async () => {
   const endpoint = 'https://example.test/chat';
   const events = [];
-  const agent = server({ onEvent: event => events.push(event) });
+  const agent = server();
+  const observe = { onEvent: event => events.push(event) };
   for (const send of [
-    async request => (await agent.run(request)).toResponse(),
-    request => agent.runStreamed(request).toResponse(),
+    async request => (await agent.run(request, observe)).toResponse(),
+    request => agent.runStreamed(request, observe).toResponse(),
   ]) {
     const method = await send(new Request(endpoint));
     assert.equal(method.status, 405);
@@ -58,7 +59,7 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
       rows.set(key, state);
     },
   };
-  const assistant = server({ storage: { conversations, usage: memoryBudgetStore() } });
+  const assistant = server().threads({ conversations });
   let release;
   const pending = new Promise(resolve => {
     release = resolve;
@@ -117,7 +118,7 @@ test('request data is host-only and cannot override fixed settings or use an uns
   await assert.rejects(handleAgent(assistant, post(), { scope: ['a'], context: null }), /context/);
   await assert.rejects(handleAgent(assistant, post(), { ...trusted, state: {} }), /conversation/);
   assert.throws(() => server({ context: {} }), /context/);
-  await assert.rejects(handleAgent(server({ budget: { limitTokens: 1 } }), post(), trusted), /budget/);
+  assert.throws(() => server({ budget: { limitTokens: 1 } }), /budget/);
 });
 
 test('one shared account holds a pending turn across separate conversations', async () => {
@@ -304,12 +305,12 @@ test('the first concurrent turns of a session share one thread and a failed requ
 });
 test('preflight failures complete the iterator without starting a metered run', async () => {
   const observed = [];
-  const agent = server({ onEvent: event => observed.push(event) });
+  const agent = server();
   for (const [message, options] of [
     [' ', {}],
     ['red', { threadId: 'invalid' }],
   ]) {
-    const { events, result } = agent.runStreamed(message, options);
+    const { events, result } = agent.runStreamed(message, { ...options, onEvent: event => observed.push(event) });
     const emitted = [];
     for await (const event of events) emitted.push(event.type);
     assert.deepEqual(emitted, ['run.completed']);

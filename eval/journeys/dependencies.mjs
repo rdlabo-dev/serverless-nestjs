@@ -165,9 +165,10 @@ export async function compareStart(provider, index, variant) {
   const tools = Object.fromEntries(
     Object.entries(scoped ? { listGroups, listStores, listBottles, getBottle } : raw).reverse(),
   );
-  const agent = createAgent({ model: aiSdk(provider), tools, limits: { maxSteps: 6 } });
+  const agent = createAgent({ model: aiSdk(provider), tools });
   const start = performance.now();
   const result = await agent.run('お店の「月丘」の年と値段を教えて。店舗が複数ならどの店か聞いて。', {
+    limits: { maxSteps: 6 },
     ephemeral: starts[index],
   });
   return { index, variant, calls, text: result.text, ms: Math.round(performance.now() - start) };

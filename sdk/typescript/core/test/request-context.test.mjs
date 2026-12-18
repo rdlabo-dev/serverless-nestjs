@@ -102,14 +102,10 @@ for (const oversized of [false, true])
           return { items: Array(oversized ? 2000 : 1).fill('public-item'), secret: 'private-canary' };
         },
       });
-      const agent = createAgent({
-        model,
-        tools: { stock },
-
-        maxToolOutputBytes: 128,
-        instructions: 'Preserve carton units',
-      });
+      const agent = createAgent({ model, tools: { stock } });
       const response = await agent.run('Check stock', {
+        limits: { maxToolOutputBytes: 128 },
+        instructions: 'Preserve carton units',
         context: { secret: 'private-context' },
         ephemeral: { unit: 'carton-unit' },
       });

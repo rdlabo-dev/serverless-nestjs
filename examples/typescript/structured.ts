@@ -10,15 +10,11 @@ export function stockAssistant(
 ) {
   const lookup = tool({
     kind: ToolKind.Read,
-    description: 'Look up stock by SKU.',
+    description: 'Look up stock by SKU and report the exact count.',
     inputSchema: z.strictObject({ sku: z.string() }),
     outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
     execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
   });
 
-  return createAgent({
-    model: { models, jev, transport },
-    tools: { lookup },
-    instructions: 'Check inventory using the requested SKU. Report the exact count.',
-  });
+  return createAgent({ model: { models, jev, transport }, tools: { lookup } });
 }

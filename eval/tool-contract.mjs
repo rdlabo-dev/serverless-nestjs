@@ -1,3 +1,4 @@
+import { authorizedTools } from '@agent-inside/core';
 // Scripted requests only. Report compact UTF-8 JSON bytes, never synthetic usage as token counts.
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -94,8 +95,7 @@ async function measure(workers, size, policy, target, restricted = false) {
       };
   const agent = createAgent({
     model: workers ? provider : aiSdk(provider),
-    tools: createToolCatalog(entries),
-    auth,
+    tools: authorizedTools(auth, createToolCatalog(entries)),
   });
   const turn = await agent.run('Check inventory', { principal });
   assert.equal(turn.finishReason, 'completed');

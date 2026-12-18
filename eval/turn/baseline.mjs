@@ -179,10 +179,10 @@ async function run(scenario, workers, direct) {
       text: text ?? null,
     };
   }
-  const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools, limits, rates }).run(
-    scenario.question,
-    { scope: ['owner'] },
-  );
+  const turn = await createAgent({
+    model: Object.assign(workers ? provider : aiSdk(provider), { rates: rates }),
+    tools,
+  }).run(scenario.question, { scope: ['owner'], limits });
   checkEvidence();
   assert.deepEqual(
     reviewed,

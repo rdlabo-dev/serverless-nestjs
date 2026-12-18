@@ -112,7 +112,9 @@ function scriptedAgent(path, config, decide, next) {
     },
   });
   const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
-  return path === 'direct' ? createAgent({ model: direct, ...config }) : createSdkAgent({ provider: sdk, ...config });
+  if (path !== 'direct') return createSdkAgent({ provider: sdk, ...config });
+  const agent = createAgent({ model: direct, tools: config.tools });
+  return config.storage ? agent.threads(config.storage, config.execution) : agent;
 }
 
 const scenarios = [
@@ -269,13 +271,10 @@ for (const path of ['direct', 'sdk']) {
       },
     });
     const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
-    const agent =
-      path === 'direct'
-        ? createAgent({ model: direct, instructions })
-        : createSdkAgent({ provider: sdk, instructions });
+    const agent = path === 'direct' ? createAgent({ model: direct }) : createSdkAgent({ provider: sdk });
     const turn = await agent.run(
       'Weeks one and two are both marked. How many bookings are there for the circled week?',
-      { output },
+      { instructions, output },
     );
     assert.equal(turn.text, text);
     for (const [stage, messages] of Object.entries({ generated, reviewed })) {

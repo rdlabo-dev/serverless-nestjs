@@ -162,7 +162,12 @@ function managedAssistant(
     const hasHosted = Object.keys(activeHosted).length > 0;
     const reads = active.filter(isRead);
     const readQuestion = lookupQuestion(reads, !hasHosted && reads.length === active.length);
-    const guidance = [languageInstructions, (active.length || hasHosted) && evidenceInstructions, options.instructions]
+    const guidance = [
+      languageInstructions,
+      (active.length || hasHosted) && evidenceInstructions,
+      options.instructions,
+      thread?.instructions,
+    ]
       .filter(Boolean)
       .join(' ');
     const maxSteps = stepLimit(options.maxSteps, invocation?.maxSteps);
@@ -273,7 +278,7 @@ function managedAssistant(
             context: thread?.context,
             system,
             contextBytes,
-            maxToolOutputBytes: outputBytes,
+            maxToolOutputBytes: invocation?.maxToolOutputBytes ?? outputBytes,
             pack: {
               maxTextLength: Number.MAX_SAFE_INTEGER,
               startsTurn: (_text, entry) => typeof entry === 'string' || entry.context.role !== 'assistant',

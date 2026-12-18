@@ -36,13 +36,16 @@ export const registrationKeys = [
   ...connectionKeys,
 ] as const;
 
-type StartupKey = Exclude<(typeof registrationKeys)[number], 'budget' | 'limits' | keyof NoTopLevelLimits>;
+const perRun = new Set<string>(['budget', 'limits', 'instructions', 'onEvent']);
+type StartupKey = Exclude<
+  (typeof registrationKeys)[number],
+  'budget' | 'limits' | 'instructions' | 'onEvent' | keyof NoTopLevelLimits
+>;
 export type NoStartupOptions = { [K in StartupKey]?: never };
 
 export function checkNoStartupOptions(options: object) {
   checkOrchestration(options);
   for (const key of registrationKeys) {
-    if (key !== 'budget' && key !== 'limits' && key in options)
-      throw new TypeError('Configure ' + key + ' on createAgent');
+    if (!perRun.has(key) && key in options) throw new TypeError('Unsupported run setting: ' + key);
   }
 }

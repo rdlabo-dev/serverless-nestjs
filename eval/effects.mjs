@@ -55,12 +55,12 @@ async function run(channel, id) {
       decisions++;
       return jev(input);
     };
-    const thread = createAgent({
-      model: aiSdk(provider),
-      tools,
-      ...(['stock', 'preview'].includes(name) ? {} : { execution: { interrupts: true, version: '1' } }),
-      storage: { conversations: lockedStore() },
-    }).startThread({ scope: ['shop', 'member'] });
+    const thread = createAgent({ model: aiSdk(provider), tools })
+      .threads(
+        { conversations: lockedStore() },
+        ['stock', 'preview'].includes(name) ? undefined : { interrupts: true, version: '1' },
+      )
+      .startThread({ scope: ['shop', 'member'] });
     let first = await thread.run(id === 'correct' ? scenarios.update : scenarios[id]);
     if (!question && id !== 'stock') {
       assert.ok(first.interrupt);

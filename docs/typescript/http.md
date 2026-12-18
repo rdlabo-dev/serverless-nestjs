@@ -44,9 +44,7 @@ Serialize requests for the same chat before reading the session’s thread ID,
 including the first request. Keep the thread store and usage ledger durable
 when multiple workers serve the same user.
 
-At startup, register the tools, model provider, instructions, compaction
-settings and storage adapters. Create one instance per server or worker
-with a common configuration. At request time, authenticate the user and
+Register the model and tools once per worker and bind the conversation store. At request time, authenticate the user and
 resolve their permissions before passing a private context to `run`.
 
 ```ts
@@ -68,7 +66,7 @@ const stock = tool({
 
 // Server startup
 declare const key: string, storage: AgentStorage;
-const agent = createAgent({ model: aiSdk(openRouter(key)), tools: { stock }, storage });
+const agent = createAgent({ model: aiSdk(openRouter(key)), tools: { stock } }).threads(storage);
 
 // Called for each authenticated POST
 type Session = { canReadStock: boolean; tenantId: string; userId: string; threadId?: string };

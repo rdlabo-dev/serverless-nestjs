@@ -24,6 +24,7 @@ Public
 - AuthenticatedAgentOptions
 - AuthenticatedRunOptions
 - AuthenticatedThread
+- AuthorizedTools
 - Budget
 - BudgetLimit
 - BudgetOptions
@@ -50,6 +51,7 @@ Public
 - Rates
 - ReadAgent
 - ResponseMetadata
+- RunBudget
 - RunEvent
 - RunOptions
 - RunResult
@@ -71,8 +73,10 @@ Public
 - Usage
 - UsageRecord
 - UsageStatus
+- UserPlan
 - agentError
 - asTool
+- authorizedTools
 - createAgent
 - createBudget
 - createToolCatalog
@@ -84,6 +88,7 @@ Public
 - readAgentRequest
 - reservedTokens
 - scopeGrant
+- sharedAccount
 - summarizeRun
 - tool
 
@@ -319,72 +324,20 @@ export interface AgentAuth<P, C extends object> {
 }
 
 // agent/create.d.ts
+import type { PlanResolver } from './request.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { type PortableAction, type PortableRead } from '../tools/registry.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
-import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../types/approval.js';
-import { type HostAuthorized } from './admission.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from '../types/agent.js';
-import { type BudgetOptions } from './request.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
     interrupts: true;
     checkpoints?: false;
-};
-type Durability<C extends object> = {
-    execution?: never;
-} | ({
-    storage: import('../conversation/store.js').AssistantStorage & {
-        conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
-    };
-} & ({
-    execution: ExecutionConfig;
-    budget?: BudgetOptions & {
-        reserve?: never;
-    };
-    tools: Record<string, DirectEntry<C>>;
-} | {
-    execution: Approval;
-    tools: object;
-    budget?: (BudgetOptions & {
-        reserve?: never;
-    }) | {
-        approval: import('../usage/policy.js').ApprovalBudget;
-        reserve(tokens: number): Promise<{
-            reply: Response;
-        } | (import('../usage/budget.js').TokenGrant & {
-            admitTool(name: string): boolean;
-        })>;
-    };
-}));
-type PublicSettings = 'model' | 'instructions' | 'storage' | 'rates' | 'modelInputBytes' | 'maxToolOutputBytes';
-export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
-    tools?: unknown;
-    budget?: unknown;
-} ? NoTopLevelLimits & HostAuthorized & Pick<O, Extract<keyof O, PublicSettings>> & {
-    limits?: InvocationLimits;
-    onUsage?: never;
-    interrupts?: never;
-    calendar?: never;
-    ephemeral?: never;
-    output?: never;
-    onEvent?: import('../types/events.js').Observer;
-    signal?: never;
-    threadId?: never;
-    memory?: never;
-    context?: never;
-    threads?: never;
-    budget?: BudgetOptions | (Exclude<O['budget'], TokenAllowance> & ReservationLimits);
-} & Durability<C> & (object extends C ? Pick<O, 'tools'> : {
-    tools: Record<N, Entry>;
-}) : never;
-type DirectModel = Omit<DirectAssistantOptions, 'provider' | 'models'> & {
-    model: Provider;
 };
 export declare const connectModel: unique symbol;
 export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
@@ -394,18 +347,6 @@ export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models'
 export interface AdapterModel<R = unknown> {
     [connectModel](settings: AdapterSettings): R;
 }
-type AdaptedModel<R = unknown> = AdapterSettings & {
-    model: AdapterModel<R>;
-};
-export type Preset = Omit<AdapterSettings, 'budget'> & {
-    budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
-};
-export interface ModelOptions<C extends object, N extends string> {
-    direct: Config<DirectModel, C, N>;
-}
-export type AgentOptions<C extends object = object, Name extends string = string> = ModelOptions<C, Name>[keyof ModelOptions<C, Name>] | Config<AdaptedModel | (Preset & {
-    model: Provider | AdapterModel;
-}), C, Name, AgentOperation<C>>;
 type LocalHistory = {
     storage?: {
         conversations?: never;
@@ -419,12 +360,6 @@ type Services<T extends Catalog> = [
     never
 ] ? object : ToolServices<Record<string, PortableEntry<T>>>;
 type ProtectedTools = Record<string, AgentOperation<never>>;
-export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = ProtectedOptions<AgentOptions<never>, T, P>;
-export type ProtectedOptions<Options, T extends ProtectedTools, P> = OmitAuth<Options> & {
-    tools: T;
-    auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
-};
-type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
 type Local<O> = O extends {
     execution: ExecutionConfig;
 } ? false : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
@@ -444,50 +379,113 @@ type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [
 type CatalogAgent<O, T extends Catalog> = T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, ModeOf<O>> : Local<O> extends true ? Extract<T[keyof T], {
     readonly [requiresOwner]: true;
 }> extends never ? LocalAgent<O, T> : ScopedAgent<Services<T>, undefined> : ScopedAgent<Services<T>, ModeOf<O>>;
-export type AgentOf<O> = O extends {
+type Registered<O> = O extends {
     auth: AgentAuth<infer P, object>;
 } ? AuthenticatedAgent<P, ModeOf<O>> : O extends {
     tools: infer T extends Catalog;
 } ? CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, ModeOf<O>>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type DurableCatalog<O> = O extends {
-    tools: infer T;
-} ? Extract<T[keyof T], {
-    readonly [delegated]: true;
-}> extends never ? Extract<T[keyof T], {
+type ModelFacts = Pick<DirectAssistantOptions, 'rates' | 'modelInputBytes'> & Pick<import('../conversation/store.js').AssistantStorage, 'modelHistory'>;
+export type Definition<M, C, N extends string, Entry> = {
+    model: M | (M & ModelFacts);
+} & (object extends C ? {
+    tools?: Record<N, Entry>;
+} : {
+    tools: Record<N, Entry>;
+});
+export interface ModelOptions<C extends object, N extends string> {
+    direct: Definition<Provider, C, N, DirectEntry<C>>;
+    portable: Definition<Provider | AdapterModel, C, N, AgentOperation<C>>;
+}
+export type AgentOptions<C extends object = object, N extends string = string> = ModelOptions<C, N>[keyof ModelOptions<C, N>];
+declare const protectedSet: unique symbol;
+export interface AuthorizedTools<T, P> {
+    readonly [protectedSet]: {
+        tools: T;
+        principal: P;
+    };
+}
+export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = {
+    model: AgentOptions['model'];
+    tools: AuthorizedTools<T, P>;
+};
+export declare function authorizedTools<T extends ProtectedTools, P>(auth: AgentAuth<P, ToolServices<NoInfer<T>>>, tools: T, plan?: PlanResolver): AuthorizedTools<T, P>;
+type Entries<O> = O extends {
+    tools: AuthorizedTools<infer T extends Catalog, unknown>;
+} ? T : O extends {
+    tools: infer T extends Catalog;
+} ? T : Record<never, never>;
+type Persistent<O, E extends ExecutionConfig | undefined> = O extends {
+    tools: AuthorizedTools<unknown, infer P>;
+} ? AuthenticatedAgent<P, E> : ScopedAgent<Entries<O> extends OwnedCatalog<infer C> ? C & Services<Entries<O>> : Services<Entries<O>>, E>;
+export type ThreadStorage = Pick<import('../conversation/store.js').AssistantStorage, 'artifacts'> & {
+    conversations: import('../conversation/thread-store.js').ThreadStore;
+};
+type LockedStorage = ThreadStorage & {
+    conversations: Required<ThreadStorage['conversations']>;
+};
+type Delegates<O> = Entries<O>[keyof Entries<O>];
+type HasWrite<O> = Extract<Delegates<O>, {
     readonly [delegated]: {
         action: string;
     };
-}> extends never ? unknown : {
-    execution: {
-        interrupts: true;
-        checkpoints?: false;
-    };
-    tools: {
-        [K in keyof T]: T[K] extends {
-            readonly [delegated]: {
-                action: infer N;
-            };
-        } ? [
-            N
-        ] extends [
-            K
-        ] ? T[K] : never : T[K];
-    };
-} : {
-    execution?: never;
-} : unknown;
-type Registration<O, Options> = O & DurableCatalog<O> & ExactKeys<O, Options> & {
-    [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
+}>;
+type Threads<O> = {
+    threads(storage: ThreadStorage): Persistent<O, undefined>;
+    threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & ([
+        Extract<Delegates<O>, {
+            readonly [delegated]: true;
+        }>
+    ] extends [
+        never
+    ] ? E extends {
+        checkpoints: true;
+    } ? Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never : unknown : never)): Persistent<O, E>;
 };
-export interface AgentFactory<Options, Scoped> {
-    <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
-    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = Record<never, never>>(options: ProtectedOptions<Scoped, T, P> & {
-        execution?: E;
-    } & Registration<O, Options>): AuthenticatedAgent<P, E>;
-}
-export declare const createAgent: AgentFactory<AgentOptions, AgentOptions<never>>;
+type Definitions<O> = O extends {
+    tools: AuthorizedTools<unknown, infer P>;
+} ? AuthenticatedAgent<P> : Registered<O>;
+export type AgentOf<O> = ([
+    HasWrite<O>
+] extends [
+    never
+] ? Definitions<O> : object) & ([
+    HasWrite<O>
+] extends [
+    never
+] ? Threads<O> : {
+    threads(storage: LockedStorage, execution: Approval): Persistent<O, Approval>;
+});
+type MatchingNames<T> = {
+    [K in keyof T]: T[K] extends {
+        readonly [delegated]: {
+            action: infer N;
+        };
+    } ? ([
+        N
+    ] extends [
+        K
+    ] ? T[K] : never) : T[K];
+};
+type AnyDefinition = AgentOptions | AgentOptions<never> | AuthenticatedAgentOptions<ProtectedTools, unknown>;
+export declare function createAgent<const O extends {
+    model: AgentOptions['model'];
+    tools?: object;
+}>(input: O & (O extends {
+    tools: object;
+} ? (O extends AnyDefinition ? unknown : never) : unknown) & ExactKeys<O, {
+    model: unknown;
+    tools?: unknown;
+}> & ([
+    HasWrite<O>
+] extends [
+    never
+] ? unknown : O extends {
+    tools: AuthorizedTools<unknown, unknown>;
+} ? unknown : {
+    tools: MatchingNames<Entries<O>>;
+})): AgentOf<O>;
 
 // agent/delegation.d.ts
 import { delegated, type AgentOperation } from '../tools/registry.js';
@@ -546,12 +544,13 @@ import { type CalendarOptions } from '../tools/calendar.js';
 import { type NoStartupOptions } from './settings.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
 import { type WithoutRequest } from './admission.js';
-import { tokenAllowance, type TokenAllowance } from '../usage/budget.js';
+import { type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | {
     [key: string]: JsonValue;
 };
+export declare const sharedAccount: unique symbol;
 type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & {
-    accountId?: string;
+    accountId?: string | typeof sharedAccount;
     scope?: never;
 } : never;
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
@@ -559,6 +558,8 @@ interface OwnerOptions {
     scope?: readonly string[];
 }
 export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRequest, NoTopLevelLimits {
+    onEvent?: never;
+    instructions?: never;
     permissions?: never;
     principal?: never;
     threadId?: never;
@@ -572,12 +573,20 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
     context?: never;
     allowedTools?: never;
 }
+export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
+export type PlanResolver = (billingScope: readonly string[]) => UserPlan;
+export interface UserPlan {
+    budget: RunBudget;
+    limits?: InvocationLimits;
+}
 export type ExecutionOptions<C extends object = object> = NoStartupOptions & WithoutRequest & NoTopLevelLimits & {
     principal?: never;
     permissions?: never;
     allowedTools?: never;
     interrupts?: never;
-    budget?: BudgetOptions | undefined;
+    budget?: RunBudget | undefined;
+    instructions?: string;
+    onEvent?: import('../types/events.js').Observer;
     limits?: InvocationLimits;
     calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, JsonValue>>;
@@ -676,7 +685,7 @@ export declare const registrationKeys: readonly [
     "infer",
     "sdkTools"
 ];
-type StartupKey = Exclude<(typeof registrationKeys)[number], 'budget' | 'limits' | keyof NoTopLevelLimits>;
+type StartupKey = Exclude<(typeof registrationKeys)[number], 'budget' | 'limits' | 'instructions' | 'onEvent' | keyof NoTopLevelLimits>;
 export type NoStartupOptions = {
     [K in StartupKey]?: never;
 };
@@ -1381,21 +1390,6 @@ export declare function encryptedConversation(options: {
     save(bytes: Uint8Array): Promise<void>;
 }): ConversationStore;
 
-// conversation/session.d.ts
-import type { Entry, PackedTurns } from '../context/history.js';
-export interface AssistantOptions<T extends object, Reply> {
-    encode?: {
-        user?(text: string): Entry<T> | undefined;
-        reply?(reply: Reply): Entry<T> | undefined;
-    };
-    pack?: {
-        maxTextLength: number;
-        startsTurn(text: string, entry: Entry<T>, previous: Entry<T> | undefined): boolean;
-        tailEntry?(text: string): boolean;
-        measure?(text: string, entry: Entry<T>): number;
-    };
-}
-
 // conversation/store.d.ts
 import { type BudgetStore } from '../usage/budget-store.js';
 import type { ModelHistory } from '../routing/outcomes.js';
@@ -1435,11 +1429,11 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export { createAgent } from './agent/create.js';
-export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
+export { createAgent, authorizedTools } from './agent/create.js';
+export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, AuthorizedTools, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
 export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedRun, RunEvent, } from './types/agent.js';
-export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
+export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions, RunBudget, UserPlan, } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './types/usage.js';
 export { type RunResult, type Usage, type Budget } from './types/result.js';
@@ -1450,6 +1444,7 @@ export { scopeGrant } from './access.js';
 export type { UsageStatus } from './types/provider.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
+export { sharedAccount } from './agent/request.js';
 export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';
 export { memoryBudgetStore } from './usage/budget-store.js';
 export type { BudgetStore } from './usage/budget-store.js';
@@ -1457,7 +1452,8 @@ export { memoryThreadStore } from './conversation/thread-store.js';
 export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
 export { readAgentRequest } from './transport/input.js';
-export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
+export type { ThreadStorage as AgentStorage } from './agent/create.js';
+export type { ArtifactStore } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
@@ -1500,7 +1496,7 @@ export declare function openAICompatible<const Id extends string>(options: {
 // providers/ai-sdk/agent.d.ts
 import type { LanguageModel } from 'ai';
 import { connectModel, type AdapterModel, type AdapterSettings } from '../../agent/create.js';
-import { type ModelProvider, type AssistantProvider, type PresetProvider, type ManagedOptions } from './managed.js';
+import { type ModelProvider, type AssistantProvider, type PresetProvider } from './managed.js';
 import type { ManagedEntry } from './registry.js';
 type Tiers = PresetProvider['models'];
 export interface AiSdkModel extends ModelProvider, AdapterModel {
@@ -1510,11 +1506,7 @@ export interface AiSdkConnection extends AdapterModel {
 }
 declare module '../../agent/create.js' {
     interface ModelOptions<C extends object, N extends string> {
-        sdk: Config<{
-            model: AiSdkConnection;
-            tools?: Record<string, ManagedEntry<object>>;
-            budget?: ManagedOptions['budget'];
-        } & Omit<AdapterSettings, 'tools' | 'budget'>, C, N, ManagedEntry<C>>;
+        sdk: Definition<AiSdkConnection, C, N, ManagedEntry<C>>;
     }
 }
 export declare function aiSdk(model: LanguageModel): AiSdkModel;
@@ -1529,42 +1521,9 @@ export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
 
 // providers/ai-sdk/managed.d.ts
 import { type MediaReviewer, type MediaSupport } from './media.js';
-import type { TurnBudget } from '../../usage/budget.js';
-import { type WithoutRequest } from '../../agent/admission.js';
-import { type ModelInputBytes } from '../../context/live-history.js';
-import { type TokenAllowance } from '../../usage/budget.js';
-import { type ModelHistory } from '../../routing/outcomes.js';
-import { type AssistantStorage } from '../../conversation/store.js';
-import { type AssistantTools } from './registry.js';
-import type { Observation } from '../../context/conversation.js';
 import type { LanguageModel } from 'ai';
-import type { AiAssistantOptions } from './model-session.js';
-import { type CompactionOptions } from '../../context/compaction.js';
 import type { JevDecision, Tier } from '../../types/provider.js';
-import { type ReviewMode } from '../../loop/decisions.js';
 import type { Rates } from '../../types/usage.js';
-export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
-    tools?: AssistantTools;
-    sdkTools?: never;
-    system?: never;
-    instructions?: string;
-    prepare?: never;
-    presentation?: never;
-    reply?: never;
-    provider?: never;
-    models: Record<Tier, LanguageModel>;
-    storage?: AssistantStorage;
-    budget?: TurnBudget | TokenAllowance;
-    contextBytes?: number;
-    modelInputBytes?: ModelInputBytes;
-    jev: JevDecision;
-    rates?: Rates;
-    modelHistory?: ModelHistory;
-    recentCount?: number;
-    compaction?: CompactionOptions;
-    maxTurnTokens?: number;
-    review?: ReviewMode;
-}
 export interface AssistantProvider {
     media?: MediaSupport;
     reviewMedia?: MediaReviewer;
@@ -1606,51 +1565,6 @@ export declare function aiSdkUsage(model: LanguageModel, result: Pick<Awaited<Re
         raw?: unknown;
     };
 }): GenerationUsage;
-
-// providers/ai-sdk/model-session.d.ts
-import type { AssistantTool } from '../../types/ai-sdk.js';
-import { type WithoutRequest } from '../../agent/admission.js';
-import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
-import type { Entry, PackedTurns } from '../../context/history.js';
-import type { ContextPolicy } from '../../context/recall.js';
-import type { RoutingPolicy } from '../../routing/route-model.js';
-import type { AssistantOptions } from '../../conversation/session.js';
-import { type AssistantTools } from './registry.js';
-import type { Inference } from '../../types/provider.js';
-import type { ToolCall } from '../../types/tool.js';
-export type AssistantInfer = (input: {
-    model?: LanguageModel;
-    system?: string;
-    messages: ModelMessage[];
-    tools: ToolSet;
-    signal?: AbortSignal;
-    step: number;
-}) => Promise<Inference>;
-export interface AiAssistantOptions<T extends object> extends WithoutRequest, AssistantOptions<T, string> {
-    model?: LanguageModel;
-    routing?: RoutingPolicy<LanguageModel>;
-    recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
-    tools?: AssistantTools | readonly AssistantTool[];
-    context?: object;
-    system?: string;
-    maxSteps?: number;
-    dispatch?: 'single' | 'each';
-    signal?: AbortSignal;
-    contextBytes?: number;
-    maxToolOutputBytes?: number;
-    infer?: AssistantInfer;
-    review?(proposal: {
-        calls: ToolCall[];
-    } | {
-        answer: unknown;
-    }, messages: ModelMessage[]): Promise<boolean>;
-    onUsage?(tokens: number): void;
-    onTool?(name: string): void;
-    unavailable?(): string;
-    exhausted?(): string;
-    aborted?(): string;
-    answer?(value: unknown): string;
-}
 
 // providers/ai-sdk/registry.d.ts
 import type { Tool, ToolSet } from 'ai';
@@ -1777,24 +1691,6 @@ export declare function modelHistory(initial?: Outcomes): {
 };
 export type ModelHistory = ReturnType<typeof modelHistory>;
 export declare function mergeOutcomes(current: Outcomes, delta: Outcomes): Outcomes;
-
-// routing/route-model.d.ts
-import type { Rates } from '../types/usage.js';
-import type { Tier } from '../types/provider.js';
-export interface RoutingPolicy<Model, Metadata = unknown> {
-    models: Record<Tier, Model>;
-    eligible?: readonly Tier[];
-    rates?: Rates;
-    onRoute?(tier: Tier, selected: Tier, confidence?: number): void;
-    minConfidence?: number;
-    reasoningSignal?(question: string, hasPriorContext: boolean): boolean;
-    classify?(question: string, hasPriorContext: boolean): Promise<{
-        choice?: Tier;
-        confidence?: number;
-        tokens: number;
-        metadata?: Metadata;
-    } | undefined>;
-}
 
 // schema.d.ts
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
@@ -2408,6 +2304,17 @@ type Args<C, O> = object extends C ? [
     options: O
 ];
 type Mode = ExecutionConfig | undefined;
+type Ledger<E> = E extends {
+    checkpoints: true;
+} ? {
+    budget?: import('../agent/request.js').BudgetOptions;
+} : E extends {
+    interrupts: true;
+} ? {
+    budget?: import('../agent/request.js').BudgetOptions | {
+        approval: import('../usage/policy.js').ApprovalBudget;
+    };
+} : unknown;
 type Id = string | null;
 type Runner<C, O, E extends Mode = undefined> = RunMethods<C, O & {
     threadId?: string | undefined;
@@ -2440,12 +2347,14 @@ type ThreadMethods<C, O, E extends Mode> = {
 } ? {
     recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
     discard(runId: string, ...args: Args<C, O & {
+        instructions?: never;
+        onEvent?: never;
         limits?: never;
         calendar?: never;
         ephemeral?: never;
     }>): Promise<boolean>;
 } : unknown);
-export type Thread<C extends object = object, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C>, E> & ThreadMethods<C, ThreadRunOptions<C>, E>;
+export type Thread<C extends object = object, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C> & Ledger<E>, E> & ThreadMethods<C, ThreadRunOptions<C> & Ledger<E>, E>;
 type Http<C, O> = {
     handle(request: Request, ...args: Args<C, O>): Promise<Response>;
 };
@@ -2459,15 +2368,15 @@ type Scoped = {
         ...string[]
     ];
 };
-export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C> & Scoped & (E extends undefined ? unknown : {
+export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C> & Scoped & Ledger<E> & (E extends undefined ? unknown : {
     threadId?: string | undefined;
-}), E> & Http<C & Scoped, RunOptions<C> & Scoped & (E extends undefined ? unknown : {
+}), E> & Http<C & Scoped, RunOptions<C> & Scoped & Ledger<E> & (E extends undefined ? unknown : {
     threadId?: string;
 })> & {
     startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
     resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
 };
-type ProtectedRun = NoStartupOptions & NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
+type ProtectedRun = NoStartupOptions & NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'instructions' | 'onEvent' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
     output?: never;
     scope?: never;
     context?: never;
@@ -2482,18 +2391,18 @@ type ProtectedThreadRun = ProtectedRun & {
     principal?: never;
     threadId?: never;
 };
-export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> & ThreadMethods<object, ProtectedThreadRun, E>;
+export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun & Ledger<E>, E> & ThreadMethods<object, ProtectedThreadRun & Ledger<E>, E>;
 export type AuthenticatedRunOptions<P> = ProtectedRun & {
     principal: P;
     threadId?: string | null | undefined;
 };
 export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
     principal: P;
-}, AuthenticatedRunOptions<P> & (E extends undefined ? unknown : {
+}, AuthenticatedRunOptions<P> & Ledger<E> & (E extends undefined ? unknown : {
     threadId?: string | undefined;
 }), E> & Http<{
     principal: P;
-}, AuthenticatedRunOptions<P> & (E extends undefined ? unknown : {
+}, AuthenticatedRunOptions<P> & Ledger<E> & (E extends undefined ? unknown : {
     threadId?: string;
 })> & {
     startThread: (options: Owner<P>) => AuthenticatedThread<E>;
@@ -3042,18 +2951,6 @@ export type TokenAllowance = (AllowanceOptions & {
     limitTokens: number;
     monthlyTokens?: never;
 }) | MonthlyTokens;
-export declare function tokenAllowance(options: TokenAllowance): {
-    maxTurnTokens: number;
-    maxOutputTokens: number;
-    snapshot: () => Promise<MonthlyAccount>;
-    reserve(requested: number): Promise<{
-        reply: Response;
-    } | {
-        grantedTokens: number;
-        reply?: undefined;
-        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
-    }>;
-};
 interface MonthlyOptions extends HoldOptions, ReservationLimits {
     usedTokens?: number;
     monthlyTokens?: number;
@@ -3125,6 +3022,7 @@ export declare function reservedResponseTokens<Scope>(options: ReservationOption
 export interface InvocationLimits {
     readonly maxParallelReads?: number;
     readonly maxSteps?: number;
+    readonly maxToolOutputBytes?: number;
     readonly maxRetries?: number;
     readonly maxTokens?: number;
     readonly maxOutputTokens?: number;
@@ -3143,7 +3041,7 @@ export type ReservationLimits = Omit<NoBudgetLimits, 'maxOutputTokens'>;
 export type NoRunLimits = NoTopLevelLimits & {
     limits?: never;
 };
-export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps'>;
+export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps' | 'maxToolOutputBytes'>;
 
 // usage/policy.d.ts
 import type { TurnUsage } from '../types/usage.js';

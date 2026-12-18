@@ -49,10 +49,9 @@ test('direct preset runs a declared read and resumes with its own history and ac
   const assistant = createAgent({
     model: Object.assign(provider, { models: { ...provider.models, routine: 'small' } }),
     tools,
-    budget: { limitTokens: 50000 },
   });
   const thread = assistant.startThread();
-  const first = await thread.run('How many red bottles?');
+  const first = await thread.run('How many red bottles?', { budget: { limitTokens: 50000 } });
   assert.equal(first.text, '12 bottles');
   assert.deepEqual(reads, ['red']);
   assert.equal(requests[1].model, 'openai/small');
@@ -83,7 +82,10 @@ test('direct review receives the current question once and retains identical his
 });
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
   const { provider, requests } = workers([answer]);
-  assert.equal((await createAgent({ model: provider, budget: { limitTokens: 0 } }).run('hi')).toResponse().status, 429);
+  assert.equal(
+    (await createAgent({ model: provider }).run('hi', { budget: { limitTokens: 0 } })).toResponse().status,
+    429,
+  );
   assert.equal(requests.length, 0);
   assert.equal((await createAgent({ model: provider, tools: {} }).startThread().run('hi')).text, '12 bottles');
 });
@@ -288,12 +290,12 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
 
 test('a direct mid-turn budget stop preserves billed usage and skips persistence', async () => {
   const { provider } = workers([answer]);
-  const assistant = createAgent({ model: provider, limits: { maxTokens: 1 } });
-  const result = await assistant.run('How many?');
+  const assistant = createAgent({ model: provider });
+  const result = await assistant.run('How many?', { limits: { maxTokens: 1 } });
   assert.equal(result.errorCode, 'budget_exceeded');
   assert.equal(result.usage.totalTokens, 2);
   const thread = assistant.startThread();
-  const stopped = await thread.run('How many?');
+  const stopped = await thread.run('How many?', { limits: { maxTokens: 1 } });
   assert.equal(stopped.toResponse().status, 429);
   assert.equal(stopped.usage.totalTokens, 2);
   assert.equal((await assistant.resumeThread(thread.id).run('Again?')).toResponse().status, 404);
@@ -375,19 +377,17 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
 test('direct agents report a step limit on an unfinished read', async () => {
   const { provider } = workers([['stock', { sku: 'red' }]]);
   const tools = { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) };
-  const turn = await createAgent({ model: provider, tools, limits: { maxSteps: 1 } }).run('red');
+  const turn = await createAgent({ model: provider, tools }).run('red', { limits: { maxSteps: 1 } });
   assert.equal(turn.finishReason, 'max_steps');
   assert.equal('output' in turn, false);
   assert.ok(turn.usage.totalTokens > 0);
 });
 
 test('the default five read steps can be overridden and narrowed per request', async () => {
-  for (const [startup, request, expected] of [
-    [undefined, undefined, 5],
-    [6, undefined, 6],
-    [undefined, 6, 6],
-    [6, 4, 4],
-    [4, 6, 4],
+  for (const [request, expected] of [
+    [undefined, 5],
+    [6, 6],
+    [4, 4],
   ]) {
     const { provider, requests } = workers([
       ...Array.from({ length: 5 }, (_, i) => ['stock', { sku: 'red' + i }]),
@@ -396,7 +396,6 @@ test('the default five read steps can be overridden and narrowed per request', a
     const agent = createAgent({
       model: provider,
       tools: { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) },
-      limits: { maxSteps: startup },
     });
     const result = await agent.run('stock', { limits: { maxSteps: request } });
     assert.equal(requests.filter(({ body }) => !body.questions).length, expected);
@@ -414,8 +413,14 @@ test('direct connection and limits are resolved once at registration', async () 
     },
     { models: provider.models },
   );
-  assert.throws(() => createAgent({ model: factory, modelInputBytes: { small: 0 } }), /input byte limit/);
-  assert.throws(() => createAgent({ model: factory, maxToolOutputBytes: 0 }), RangeError);
+  assert.throws(
+    () =>
+      createAgent({
+        model: Object.assign(models => factory(models), { models: factory.models, modelInputBytes: { small: 0 } }),
+      }),
+    /input byte limit/,
+  );
+  assert.throws(() => createAgent({ model: factory, maxToolOutputBytes: 0 }), /maxToolOutputBytes/);
   assert.equal(calls, 0);
   const agent = createAgent({ model: factory });
   assert.equal(calls, 1);
@@ -442,8 +447,6 @@ test('direct async read validation is reused for execution and retains history',
     reads = 0;
   const agent = createAgent({
     model: provider,
-
-    storage: { conversations },
     tools: {
       stock: tool({
         ...stock,
@@ -460,7 +463,7 @@ test('direct async read validation is reused for execution and retains history',
         },
       }),
     },
-  });
+  }).threads({ conversations });
   assert.equal((await agent.run('red stock?', { scope: ['local'] })).text, '12 bottles');
   assert.equal(checks, 1);
   assert.equal(reads, 1);

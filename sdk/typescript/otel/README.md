@@ -16,7 +16,8 @@ For AI SDK providers, use `aiSdk(provider)` from `@agent-inside/core/ai-sdk` as 
 import { createAgent } from '@agent-inside/core';
 import { openTelemetry } from '@agent-inside/otel';
 
-const agent = createAgent({ model, tools, onEvent: openTelemetry() });
+const agent = createAgent({ model, tools });
+await agent.run(message, { onEvent: openTelemetry() });
 ```
 
 Pass `{ tracer, meter }` to use specific instruments. The observer captures the active context at run start. It records run, stage and tool spans, elapsed milliseconds and stage token counts. Cancellation closes remaining spans. Tool and model names are visible. Keep identifiers free of user data. Prompts, responses, tenant IDs, arguments and exception messages are omitted.
