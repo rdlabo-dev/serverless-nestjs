@@ -15,7 +15,8 @@ from `@agent-inside/core/ai-sdk`, keep only the connection there and pass
 [request option](screen.md). Replace `createStructuredAgent({ provider, models, tools })`
 from `/structured` with `createAgent({ model: provider, models, tools, replies: {} })`.
 Move [reply settings](structured.md) into `replies`. Use `typeof agent` in
-place of `StructuredAgent`.
+place of `StructuredAgent`. Replace `assistant.ask(question, signal)` with
+`agent.run(question, { signal })` on the agent configured with `replies`.
 
 Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
 literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,

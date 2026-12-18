@@ -22,12 +22,18 @@ def budget_scope(budget):
     return scope
 
 
+def _matches_pending(checkpoint, record):
+    key = approval_id({**record, "state": "pending"})
+    return key in (checkpoint["pending"], checkpoint.get("next_pending"))
+
+
 class _RecoveryJournal:
     """Check the record actually consumed by the turn. Keep host writes atomic."""
 
-    def __init__(self, journal, pending):
+    def __init__(self, journal, checkpoint, save):
         self._journal = journal
-        self._pending = pending
+        self._checkpoint = checkpoint
+        self._save = save
 
     def __getattr__(self, name):
         return getattr(self._journal, name)
@@ -36,9 +42,22 @@ class _RecoveryJournal:
         from . import _invoke
 
         saved = await _invoke(self._journal.load)
-        if not saved or approval_id({**saved, "state": "pending"}) != self._pending:
+        if not saved or not _matches_pending(self._checkpoint, saved):
             raise ValueError("Pending operation changed")
+        self._checkpoint["pending"] = approval_id({**saved, "state": "pending"})
+        self._checkpoint.pop("next_pending", None)
         return saved
+
+    async def pending(self, record):
+        from . import _invoke
+
+        # Either store may fail while replacing a preview. Pin both exact
+        # identities before the journal changes, then settle on its next load.
+        key = approval_id(record)
+        if key != self._checkpoint["pending"]:
+            self._checkpoint["next_pending"] = key
+            await self._save()
+        return await _invoke(self._journal.pending, record)
 
 
 class _ThreadSteering:
@@ -149,7 +168,7 @@ class Thread:
                     )
                     await self._save(row)
                 elif self._checkpoint.get("pending"):
-                    options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint["pending"])
+                    options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint, lambda: self._save(row))
             messages = [question]
             if options.get("steering") is not None:
 
@@ -172,6 +191,7 @@ class Thread:
             self._checkpoint["question"] = question
             if result.approval_id:
                 self._checkpoint["pending"] = result.approval_id
+                self._checkpoint.pop("next_pending", None)
         else:
             self._checkpoint = None
         await self._save(row)
@@ -222,7 +242,7 @@ class Thread:
                     not record
                     or record.get("state") not in ("pending", "cancelled")
                     or record.get("operation") != operation
-                    or approval_id({**record, "state": "pending"}) != checkpoint["pending"]
+                    or not _matches_pending(checkpoint, record)
                     or (record["state"] == "pending" and not await _cancel_record(journal, record))
                 ):
                     return False

@@ -123,6 +123,10 @@ impl Tool {
         self.parameters.accepts(args)
     }
 
+    pub fn needs_clarification(&self, args: &Value) -> bool {
+        self.kind != Kind::Read && self.parameters.undeclared(args)
+    }
+
     pub fn needs_normalization(&self) -> bool {
         self.normalized_parameters.is_some()
     }

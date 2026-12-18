@@ -181,8 +181,8 @@ unknown. Reconcile with the account before retrying. A transport
 that fails before reporting usage may leave some charges unknown. The host
 owns quota reservations, persistence and settlement.
 
-For structured turns, `estimateStructuredTokens(firstQuery, { memory, maxOutputTokens, maxSteps })`
-estimates a temporary allowance for concurrent requests. It uses the configured
+For structured turns, the assistant estimates a temporary allowance for
+concurrent requests internally. It uses the configured
 step limit and accounts for a planned summary. Use the reported `usage` in
 `settle` for actual charges. The estimate does not enforce a hard token cap.
 

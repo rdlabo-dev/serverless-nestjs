@@ -86,6 +86,43 @@ test('a new assistant can resume from an authorized store without access to anot
   assert.throws(() => foreign.agent.resumeThread('../unknown'), TypeError);
 });
 
+test('aborting an unfinished upload releases the next turn', async () => {
+  const thread = setup({ threads: repository() }).agent.startThread();
+  const controller = new AbortController();
+  const slow = new Request(request({ message: 'slow' }), { signal: controller.signal });
+  const started = Promise.withResolvers();
+  const body = Promise.withResolvers();
+  slow.json = () => {
+    started.resolve();
+    return body.promise;
+  };
+  const first = thread.handle(slow);
+  await started.promise;
+  const next = thread.handle(request({ message: 'next' }));
+  controller.abort();
+  const response = await Promise.race([first, new Promise(done => setImmediate(done))]);
+  body.resolve({ message: 'slow' });
+  assert.equal(response?.status, 499);
+  assert.equal((await next).status, 200);
+});
+
+test('cancel a queued POST without consuming its body', async () => {
+  const thread = setup({ threads: repository() }).agent.startThread();
+  const { promise, resolve } = Promise.withResolvers();
+  const slow = request({ message: 'first' });
+  slow.json = () => promise;
+  const first = thread.handle(slow);
+  const controller = new AbortController();
+  const next = new Request(request({ message: 'second' }), { signal: controller.signal });
+  const second = thread.handle(next);
+  controller.abort();
+  const response = await Promise.race([second, new Promise(done => setImmediate(done))]);
+  resolve({ message: 'first' });
+  await Promise.all([first, second]);
+  assert.equal(response?.status, 499);
+  assert.equal(next.bodyUsed, false);
+});
+
 test('HTTP parsing, streaming and a second assistant queue behind the same save', async () => {
   const threads = repository();
   const original = setup({ threads }).agent.startThread();

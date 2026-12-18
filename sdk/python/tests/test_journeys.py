@@ -82,6 +82,56 @@ class PendingJournal:
 
 
 class Journeys(unittest.IsolatedAsyncioTestCase):
+    async def test_undeclared_booking_requires_clarification(self):
+        model = Model(
+            {"calls": [{"name": "update", "args": {"guests": 3, "booking": "B"}}]},
+            {"text": "Which booking?", "reply": "question"},
+        )
+        ctx = dict(revision="v1", view=False, writes=[])
+        result = await Agent(model, actions=[update], contract_version="1").run(
+            "Change B", context=ctx, operation="B", journal=PendingJournal()
+        )
+        self.assertEqual(result.text, "Which booking?")
+        self.assertFalse(model.requests[1]["tools"])
+        self.assertFalse(ctx["writes"])
+
+    async def test_replace_pending(self):
+        agent = Agent(
+            Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
+            actions=[update],
+            contract_version="1",
+            storage=memory_store(),
+        )
+        ctx = dict(revision="v1", view=False, writes=[])
+        journal = PendingJournal()
+        options = dict(context=ctx, journal=journal, operation="booking")
+        thread = agent.start_thread(scope="owner")
+        first = await thread.run("change", **options)
+        ctx["revision"] = "v2"
+        with patch.object(journal, "pending", side_effect=ConnectionError), self.assertRaises(ConnectionError):
+            await thread.recover(first.run_id, **options)
+        self.assertEqual(journal.saved["previewResult"]["revision"], "v1")
+        thread = agent.resume_thread(thread.id, scope="owner")
+        save = thread._save
+
+        async def fail_after_replacement(row):
+            if journal.saved["previewResult"]["revision"] == "v2":
+                raise ConnectionError
+            await save(row)
+
+        with patch.object(thread, "_save", fail_after_replacement), self.assertRaises(ConnectionError):
+            await thread.recover(first.run_id, **options)
+        resumed = agent.resume_thread(thread.id, scope="owner")
+        with patch.dict(journal.saved["previewResult"], revision="other"):
+            self.assertFalse(await resumed.discard(first.run_id, **options))
+            with self.assertRaisesRegex(ValueError, "Pending operation changed"):
+                await resumed.recover(first.run_id, **options)
+        second = await resumed.recover(first.run_id, **options)
+        self.assertEqual(second.finish_reason, "confirmation_required")
+        self.assertNotEqual(first.approval_id, second.approval_id)
+        self.assertTrue(await resumed.discard(first.run_id, **options))
+        self.assertFalse(ctx["writes"])
+
     async def test_shared_reservations(self):
         fixture = Path(__file__).resolve().parents[3] / "test/fixtures/tool-contract/reservation.json"
         data = json.loads(fixture.read_text(encoding="utf-8"))

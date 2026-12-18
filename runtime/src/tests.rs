@@ -12,6 +12,23 @@ fn inventory() -> Turn {
 }
 
 #[test]
+fn undeclared_write_target_blocks_the_batch_but_scalar_errors_can_retry() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    let retry = turn
+        .advance(json!({"calls":[{"name":"reserve","args":{"sku":42}}]}))
+        .unwrap();
+    assert_eq!(retry["generate"]["tools"], json!(["stock", "reserve"]));
+    let call = json!({"name":"reserve","args":{"sku":"red"}});
+    let next = turn
+        .advance(json!({"calls":[call,{"name":"reserve","args":{"sku":"red","store":"B"}}]}))
+        .unwrap();
+    assert_eq!(next["generate"]["required"], "ask_user");
+    assert_eq!(next["generate"]["tools"], json!([]));
+    assert!(turn.advance(json!({"calls":[call]})).is_err());
+}
+
+#[test]
 fn reply_only_survives_retries_and_cannot_reopen_tools() {
     for verdict in ["clarify", "blocked"] {
         let mut turn = inventory();

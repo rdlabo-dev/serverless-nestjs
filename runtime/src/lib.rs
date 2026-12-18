@@ -370,6 +370,14 @@ impl Turn {
             }
             Proposal::Calls { calls } => calls,
         };
+        if calls.iter().any(|call| {
+            self.flow
+                .scope
+                .offered(&self.catalog, self.selected())
+                .any(|tool| tool.name == call.name && tool.needs_clarification(&call.args))
+        }) {
+            return self.repair(&json!("clarify"), None);
+        }
         if calls.len() > 1 {
             let over = calls.len() > self.max_parallel_reads;
             let reads = !over

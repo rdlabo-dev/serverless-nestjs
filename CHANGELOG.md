@@ -39,6 +39,11 @@
 
 ### Upgrade from 0.2.0
 
+- **Breaking Python registration changes.** Replace bare `-> dict` return
+  annotations with a `TypedDict` or project the result to a supported type.
+  Keyword-only `context` is supplied by the host. Rename any model input
+  that used this parameter. [Python tools](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/python/tools.md)
+
 - **Breaking TypeScript registration changes.** Import `createAgent` from
   `@agent-inside/core`. For AI SDK models, pass `model: aiSdk(languageModel)`
   using `aiSdk` from `@agent-inside/core/ai-sdk`. Replace `createAgentHandler`

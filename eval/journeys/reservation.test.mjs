@@ -65,20 +65,34 @@ for (const channel of ['sdk', 'workers']) {
     ['off', true],
     ['all', false],
     ['all', true, 'batch'],
+    ['all', true, undefined, 'patternProperties'],
+    ['all', true, undefined, 'array'],
+    ['off', true, undefined, 'array'],
+    ['all', true, undefined, 'object in scalar'],
   ];
   if (channel === 'workers') attempts.push(['all', true, 'mixed response'], ['all', true, 'malformed call']);
-  for (const [review, conflict, batch] of attempts) {
+  for (const [review, conflict, batch, variant] of attempts) {
     const scenario = conflict
       ? 'cannot retry a write by dropping an undeclared booking'
       : 'can correct the type of a declared write argument';
-    test(channel + ' ' + scenario + (batch ? ' in a rejected ' + batch : '') + ' (review ' + review + ')', async () => {
+    const detail = variant ? ' with ' + variant : batch ? ' in a rejected ' + batch : '';
+    test(channel + ' ' + scenario + detail + ' (review ' + review + ')', async () => {
       const writes = [];
       let generation = 0;
+      const shape = z.object({ change: z.object({ guests: z.int() }) });
+      const input = () => {
+        const schema = z.toJSONSchema(shape);
+        schema.properties.change.patternProperties = { '^x-': { type: 'string' } };
+        return schema;
+      };
       const update = tool({
         kind: 'action',
         approval: 'not_required',
         description: 'Update the selected booking',
-        inputSchema: z.object({ change: z.object({ guests: z.int() }) }),
+        inputSchema:
+          variant === 'patternProperties'
+            ? { '~standard': { ...shape['~standard'], vendor: 'test', jsonSchema: { input, output: input } } }
+            : shape,
         execute({ change }, { context }) {
           writes.push({ booking: context.booking, change, generation });
           return { ok: true };
@@ -88,9 +102,13 @@ for (const channel of ['sdk', 'workers']) {
         ...connect(input => {
           generation++;
           if (generation === 1) {
+            const target = { guests: 3, booking: 'K8' };
+            let change = conflict ? target : { guests: '3' };
+            if (variant === 'array') change = [target];
+            if (variant === 'object in scalar') change = { guests: target };
             const call = {
               name: 'update',
-              args: { change: conflict ? { guests: 3, booking: 'K8' } : { guests: '3' } },
+              args: { change },
             };
             if (batch === 'malformed call')
               return {

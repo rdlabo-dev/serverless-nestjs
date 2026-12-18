@@ -271,7 +271,7 @@ return assistant.handle(request, {
 The default POST body is `{ message }`. When a host already parsed and
 validated a custom request, pass `{ message: validatedText }` to `handle`.
 The request signal propagates through the whole turn. For programmatic
-calls, `ask(question, signal?)` returns `{ reply, checkpoint, usage }`.
+calls, `assistant.run(question, { signal })` returns `{ reply, checkpoint, usage }`.
 The reply may be a Response for a denial or a failure.
 
 `assistant.handle` selects SSE when the request explicitly prefers

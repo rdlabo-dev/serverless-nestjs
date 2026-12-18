@@ -1,5 +1,5 @@
 import { extendInput } from '../dist/tools/guard.js';
-import { toolSchema } from '../dist/tools/schema.js';
+import { hasUndeclaredFields, toolSchema } from '../dist/tools/schema.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
@@ -7,6 +7,17 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { tool, createToolCatalog } from '@agent-inside/core';
 import { guardReads, approvedAction, bindTools } from '@agent-inside/core/tools';
+
+test('every matching property schema checks nested targets', () => {
+  const schema = {
+    properties: { 'x-id': {} },
+    patternProperties: { '^x-': {}, id$: { items: { properties: { guests: {} }, additionalProperties: false } } },
+    additionalProperties: false,
+  };
+  assert.equal(hasUndeclaredFields(schema, { 'x-id': [{ guests: 3 }], 'x-note': 'ok' }), false);
+  assert.equal(hasUndeclaredFields(schema, { 'x-id': [{ guests: 3, booking: 'B' }] }), true);
+  assert.equal(hasUndeclaredFields(schema, { booking: 'B' }), true);
+});
 
 test('closed model inputs reject extra keys before transforms and open inputs preserve them', async () => {
   const call = { name: 'quote', args: { guests: 3, booking: 'K8' } };
@@ -61,6 +72,15 @@ test('recursive and tagged model inputs reject extra keys on the selected branch
   call.args.change.kind = 'other';
   assert.equal(await quote.validate(call), true);
   call.args.node.child.booking = 'K8';
+  assert.equal(await quote.validate(call), false);
+});
+
+test('a union accepts a declared array of records alongside a scalar array', async () => {
+  const change = z.union([z.array(z.int()), z.array(z.object({ booking: z.string() }))]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: [{ booking: 'K8' }] } };
+  assert.equal(await quote.validate(call), true);
+  call.args.change[0].store = 'A';
   assert.equal(await quote.validate(call), false);
 });
 
