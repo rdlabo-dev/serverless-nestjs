@@ -181,6 +181,8 @@ export function bindRequestHandler<
       throw new TypeError('Duplicate acknowledgement constraint');
     // Only custom screens use the optional Zod controls.
     const { acknowledgementTool, requestPlan, conversationContext } = await import('./plan.js');
+    const closing: BoundRead<Reply> | undefined =
+      acknowledgement && history.length > 1 ? acknowledgementTool(acknowledgement) : undefined;
     const settings: Omit<PreparedRequest<Reply, Context>, 'read'> = {
       message,
       onEvent: options.onEvent,
@@ -202,7 +204,7 @@ export function bindRequestHandler<
         ...screen,
         controls: input.controls,
         format: options.format,
-        closing: acknowledgement && history.length > 1 ? acknowledgementTool(acknowledgement) : undefined,
+        closing,
         ...resolveReads(sources, configured),
       }),
       ...conversationContext({ history, context, selected, isolated, source: input }),

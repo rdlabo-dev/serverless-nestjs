@@ -412,16 +412,16 @@ export declare function personalTokens<C extends object>(options: TokenOptions, 
     list(principal: Principal): Promise<PersonalToken[]>;
     revoke(principal: Principal, id: string): Promise<void>;
     verify(secret: string): Promise<{
-        credentialVersion: string;
-        expiresAt: number | undefined;
-        lastUsedAt?: number;
-        id: string;
-        resource: string;
-        parent?: Delegation;
         restriction?: string;
         principal: Principal;
         scopes: readonly string[];
         label: string;
+        lastUsedAt?: number;
+        id: string;
+        resource: string;
+        parent?: Delegation;
+        credentialVersion: string;
+        expiresAt: number | undefined;
     } | undefined>;
     delegate(request: Request, identity: Identity, required?: readonly string[]): Promise<Response>;
 };
@@ -434,18 +434,18 @@ export type { WorkspaceRecord } from './approvals.js';
 export declare function createWorkspaceHandler<C extends object>(options: Omit<WorkspaceOptions<C>, 'store' | 'authorize'>): {
     paths: string[];
     managementPath: string;
-    handle(request: Request, runtime: Pick<WorkspaceOptions<C>, "store" | "authorize"> & {
+    handle(request: Request, runtime: Pick<WorkspaceOptions<C>, 'store' | 'authorize'> & {
         kv: KVNamespace;
-        executionCtx: Pick<ExecutionContext, "waitUntil" | "passThroughOnException" | "props">;
+        executionCtx: Pick<ExecutionContext, 'waitUntil' | 'passThroughOnException' | 'props'>;
         principal?: Principal;
     }): Promise<Response>;
 };
 
 // workspace-policy.d.ts
 export declare const WorkspaceScope: {
-    readonly Read: "workspace.read";
-    readonly Write: "workspace.write";
-    readonly Issue: "tokens.issue";
+    readonly Read: 'workspace.read';
+    readonly Write: 'workspace.write';
+    readonly Issue: 'tokens.issue';
 };
 export declare const workspacePolicy: Readonly<{
     tokenDays: 90;
@@ -513,6 +513,6 @@ export interface WorkspaceOptions<C extends object> {
     };
 }
 export declare function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>): {
-    fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal): Response | Promise<Response>;
+    fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal): Promise<Response> | Response;
 };
 ```

@@ -11,6 +11,9 @@ export interface TokenHold {
   expiresAt: number;
 }
 
+// Preserve the existing declaration for unsuccessful reservations across compiler versions.
+type Unreserved<S extends 'limit' | 'busy'> = { readonly status: S; id?: undefined; readonly outcomes?: undefined };
+
 interface Account {
   tokens: number;
   reservations: TokenHold[];
@@ -65,8 +68,8 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
         const held = row.reservations.reduce((sum, r) => sum + (r.expiresAt > now ? r.tokens : 0), 0);
         // Foreground turns can use the final token. Background work must leave headroom.
         const status = policy().reservation_status(row.tokens, held, tokens, limit, priority === 'background');
-        if (status === Reservation.Limit) return { status: 'limit' } as const;
-        if (status === Reservation.Busy) return { status: 'busy' } as const;
+        if (status === Reservation.Limit) return { status: 'limit' } as Unreserved<'limit'>;
+        if (status === Reservation.Busy) return { status: 'busy' } as Unreserved<'busy'>;
         const id: string = crypto.randomUUID();
         const expiresAt = now + holdTtlMs;
         if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Invalid reservation expiry');
