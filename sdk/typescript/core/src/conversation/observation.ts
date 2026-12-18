@@ -6,7 +6,7 @@ import { precedingReads } from '../loop/parallel.js';
 import { writeBoundary } from '../tools/confirmation.js';
 import type { Journal } from './checkpoint.js';
 import type { Sample } from '../usage/contract.js';
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import { toolOutcomes } from '../tools/outcomes.js';
 import type { ToolCall } from '../tools/call.js';
 import type {

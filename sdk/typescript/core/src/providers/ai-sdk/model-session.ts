@@ -25,7 +25,9 @@ import { agentPermissions } from '../../tools/access.js';
 import { delegated, type PortableRead } from '../../tools/registry.js';
 import { needsOwner } from '../../tools/collection.js';
 import { normalizeTools, recordedTools } from './catalog.js';
-import type { Inference, Item, ToolCall, TurnTool } from '../../loop/turn.js';
+import type { Inference } from '../contract.js';
+import type { Item, TurnTool } from '../../loop/turn.js';
+import type { ToolCall } from '../../tools/call.js';
 
 // Internal model state for a single inference step.
 export interface ModelContext {

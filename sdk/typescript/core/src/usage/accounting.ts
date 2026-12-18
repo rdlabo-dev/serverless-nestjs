@@ -3,7 +3,7 @@ import { amount, price } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
 import type { TraceEntry } from '../conversation/events.js';
 import { usageSummary, reportedCost, tokenCount } from './cost.js';
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import type { Sample, Rates, TurnUsage } from './contract.js';
 
 export function tokenTotal(

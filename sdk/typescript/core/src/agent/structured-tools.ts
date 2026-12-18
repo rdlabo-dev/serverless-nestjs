@@ -9,7 +9,7 @@ import { lookup, observations, type Observer } from '../tools/reads.js';
 import { ReplyTool, replyKind, languageInstructions, isBuiltinReply } from '../tools/replies.js';
 import { Evidence } from '../tools/evidence.js';
 import type { AnswerStep, preparePlan, StructuredPlan } from './structured-plan.js';
-import type { StructuredQuery } from '../loop/structured-inference.js';
+import type { StructuredQuery } from '../providers/contract.js';
 
 // The active selection, evidence and repair requests belong to one turn.
 // Only registered lookups can supply facts for a subsequent step.

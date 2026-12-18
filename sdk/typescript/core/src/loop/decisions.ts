@@ -6,12 +6,12 @@ import { reviewQuestion } from './repair.js';
 import { turnGeneration } from './generation.js';
 import { turnProgress } from './progress.js';
 import type { ReviewKind } from './repair.js';
-import type { ToolCall } from './turn.js';
+import type { ToolCall } from '../tools/call.js';
 import type { Memory } from '../context/compaction.js';
 import { retention } from '../context/retention.js';
 import { measureHandoff, summaryInstructions, summaryParts, maxSummaryLength } from '../context/compaction.js';
 import { readChoice } from '../routing/jev.js';
-import type { JevDecision } from '../routing/jev.js';
+import type { JevDecision } from '../providers/contract.js';
 import { usageLedger } from '../usage/accounting.js';
 import type { Rates, Sample } from '../usage/contract.js';
 

@@ -31,7 +31,7 @@ import type { TextReply } from '../tools/replies.js';
 import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
 import { requestMessage } from '../transport/http.js';
 import { prepareStructured, structuredRuntime } from './structured.js';
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
 type Context = Observer & { progress?: Progress; context?: object };

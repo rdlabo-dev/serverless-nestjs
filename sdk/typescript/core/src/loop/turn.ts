@@ -2,7 +2,6 @@ import { Command, Verdict, Reason } from './abi.js';
 import { binding, runtime } from './runtime.js';
 import { discardedCalls } from '../providers/inference.js';
 import type { Inference } from '../providers/contract.js';
-export type { Inference } from '../providers/contract.js';
 import { hasUndeclaredFields } from '../tools/schema.js';
 import { isOperation } from '../tools/terminal.js';
 import { signature, lostTargets } from '../tools/arguments.js';
@@ -12,8 +11,6 @@ import { checkBoundTool } from '../tools/contract.js';
 import type { BoundOptions } from '../tools/declaration.js';
 import { dispatchCall } from '../tools/arguments.js';
 import type { ToolCall } from '../tools/call.js';
-
-export type { ToolCall } from '../tools/call.js';
 
 // Omitted IDs are valid for local adapters. An explicit ID must identify
 // exactly one call in this inference, including provider-executed calls.

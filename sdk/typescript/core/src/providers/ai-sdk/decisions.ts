@@ -2,7 +2,7 @@ import { mediaContent, unsupported } from './media.js';
 import { generateText, Output, type LanguageModel } from 'ai';
 import { z } from 'zod';
 import { needsConfidence } from '../../routing/questions.js';
-import type { JevDecision } from '../../routing/jev.js';
+import type { JevDecision } from '../contract.js';
 import { FailedDecision } from '../failure.js';
 import { aiSdkUsage } from './messages.js';
 

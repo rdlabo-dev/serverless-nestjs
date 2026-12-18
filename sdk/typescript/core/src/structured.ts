@@ -6,7 +6,7 @@ export { screenReply, localizedConstraints } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
 export { reservedResponseTokens } from './usage/budget.js';
-export type { TokenReport } from './usage/budget.js';
+export type { TokenReport } from './transport/wire.js';
 export { encryptedConversation } from './conversation/encrypted-store.js';
 export {
   StructuredThreadError,

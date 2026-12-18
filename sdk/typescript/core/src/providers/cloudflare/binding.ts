@@ -2,8 +2,7 @@ import { cachedTokens, FailedDecision } from '../failure.js';
 import { gatewayUsage, record, type GatewayBinding, type GatewayUsage } from './usage.js';
 import { defaultMaxOutputTokens } from '../../usage/limits.js';
 import type { StructuredFactory } from '../../agent/structured.js';
-import type { Tier } from '../../routing/route-model.js';
-import type { JevDecision } from '../../routing/jev.js';
+import type { Tier, JevDecision } from '../contract.js';
 
 // Structural boundary so the core can compile and run without Workers types.
 export interface JevBinding extends GatewayBinding {

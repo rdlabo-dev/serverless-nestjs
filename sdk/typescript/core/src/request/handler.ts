@@ -16,7 +16,7 @@ import {
 } from '../agent/response.js';
 import type { RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import { resolveModels } from '../agent/response.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
 import { resolveReads } from './catalog.js';

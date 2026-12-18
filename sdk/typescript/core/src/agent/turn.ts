@@ -1,7 +1,7 @@
 import { FinishReason, type RunResult, type Usage } from './result.js';
 import { usageSummary } from '../usage/cost.js';
 import { projectedResponse } from '../transport/projection.js';
-import type { Interrupt } from '../tools/confirmation.js';
+import type { Interrupt } from '../transport/wire.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
 import { tokenTotal } from '../usage/accounting.js';
 import type { TurnUsage } from '../usage/contract.js';

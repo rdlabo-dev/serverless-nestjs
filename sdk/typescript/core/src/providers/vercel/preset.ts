@@ -2,7 +2,7 @@ import { isNonArrayObject } from '../../utils/json.js';
 import { cachedTokens, FailedDecision } from '../failure.js';
 import { createGateway } from 'ai';
 import type { PresetProvider } from '../ai-sdk/managed.js';
-import type { JevDecision } from '../../routing/jev.js';
+import type { JevDecision } from '../contract.js';
 import { reportedCost, tokenCount } from '../../usage/cost.js';
 
 const model = 'typesafe-ai/jev';

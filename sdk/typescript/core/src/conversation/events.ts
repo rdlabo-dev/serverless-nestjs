@@ -1,4 +1,4 @@
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import type { Sample, UsageRecord } from '../usage/contract.js';
 import type { FinishReason } from '../agent/result.js';
 import type { AgentErrorCode } from '../transport/errors.js';

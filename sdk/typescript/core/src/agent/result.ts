@@ -1,7 +1,7 @@
 import type { TurnUsage, UsageRecord } from '../usage/contract.js';
-import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
+import type { TokenBudget, Interrupt } from '../transport/wire.js';
+import type { TurnAccounting } from '../usage/budget.js';
 import type { JsonBody } from '../transport/projection.js';
-import type { Interrupt } from '../tools/confirmation.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 
 export const FinishReason = Object.freeze({

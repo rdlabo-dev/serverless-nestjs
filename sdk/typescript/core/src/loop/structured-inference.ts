@@ -4,7 +4,6 @@ import { requestFailed } from '../providers/failure.js';
 import { restrictInference, type turnGeneration } from './generation.js';
 import type { usageLedger } from '../usage/accounting.js';
 import type { StructuredQuery, StructuredTransport } from '../providers/contract.js';
-export type { Declaration, StructuredQuery, StructuredTransport } from '../providers/contract.js';
 
 // Both compaction and generation are billable even if the result is
 // rejected or the caller cancels while the provider is working.

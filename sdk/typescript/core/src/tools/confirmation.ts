@@ -1,7 +1,6 @@
 import { encode, canonicalJson } from '../utils/json.js';
 import writePolicy from './write-policy.js';
 import type { Interrupt } from '../transport/wire.js';
-export type { Interrupt } from '../transport/wire.js';
 import type { ToolContext } from './declaration.js';
 import type { PreviewReview, ToolPreview } from './preview.js';
 

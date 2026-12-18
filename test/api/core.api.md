@@ -928,9 +928,9 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
 
 // agent/result.d.ts
 import type { TurnUsage, UsageRecord } from '../usage/contract.js';
-import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
+import type { TokenBudget, Interrupt } from '../transport/wire.js';
+import type { TurnAccounting } from '../usage/budget.js';
 import type { JsonBody } from '../transport/projection.js';
-import type { Interrupt } from '../tools/confirmation.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 export declare const FinishReason: Readonly<{
     readonly Completed: 'completed';
@@ -1045,8 +1045,9 @@ export type NoStartupOptions = {
 };
 
 // agent/structured-plan.d.ts
+import type { ChoiceQuestion, StructuredQuery } from '../providers/contract.js';
 import type { TurnTool } from '../loop/turn.js';
-import type { StructuredQuery, StructuredStep } from './structured.js';
+import type { StructuredStep } from './structured.js';
 export type DialogueMessage = {
     role: 'user' | 'assistant';
     content: string;
@@ -1097,12 +1098,11 @@ import type { StructuredPlan, DialogueMessage } from './structured-plan.js';
 import type { Memory } from '../context/compaction.js';
 import { type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
-import type { JevDecision } from '../routing/jev.js';
-import type { Tier, RoutingPolicy } from '../routing/route-model.js';
+import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../providers/contract.js';
+import type { RoutingPolicy } from '../routing/route-model.js';
 import type { TurnTool } from '../loop/turn.js';
 import type { ReservedBudget } from '../usage/budget.js';
 import type { Rates, TurnUsage } from '../usage/contract.js';
-import type { Declaration, StructuredTransport, StructuredQuery } from '../loop/structured-inference.js';
 export interface StructuredStep {
     readonly abortSignal?: AbortSignal;
     compose<T>(this: void, input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined): Promise<T | undefined>;
@@ -1806,7 +1806,7 @@ export declare function encryptedConversation(options: {
 }): ConversationStore;
 
 // conversation/events.d.ts
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import type { Sample, UsageRecord } from '../usage/contract.js';
 import type { FinishReason } from '../agent/result.js';
 import type { AgentErrorCode } from '../transport/errors.js';
@@ -2014,7 +2014,8 @@ export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './to
 export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
 export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool, } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
-export type { Interrupt, InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
+export type { Interrupt } from './transport/wire.js';
+export type { InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export type { AgentEvent } from './conversation/events.js';
@@ -2063,21 +2064,6 @@ export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 // loop/turn.d.ts
 import type { BoundOptions } from '../tools/declaration.js';
 import type { ToolCall } from '../tools/call.js';
-export type Item = ({
-    kind: 'call';
-} & ToolCall & {
-    step?: number;
-}) | {
-    kind: 'output';
-    name: string;
-    callId?: string;
-    result?: unknown;
-    error?: string;
-} | {
-    kind: 'answer';
-    value: unknown;
-    rejected?: boolean;
-};
 export interface TurnTool<Context, Reply> extends BoundOptions {
     name: string;
     description?: string;
@@ -2147,7 +2133,7 @@ export declare function aiSdk(provider: AssistantProvider, models: Tiers): AiSdk
 
 // providers/ai-sdk/decisions.d.ts
 import { type LanguageModel } from 'ai';
-import type { JevDecision } from '../../routing/jev.js';
+import type { JevDecision } from '../contract.js';
 export declare function aiSdkDecisions(model: LanguageModel): JevDecision;
 
 // providers/ai-sdk/managed.d.ts
@@ -2163,8 +2149,8 @@ import type { Observation } from '../../context/conversation.js';
 import type { LanguageModel } from 'ai';
 import type { AiAssistantOptions } from './model-session.js';
 import { type CompactionOptions } from '../../context/compaction.js';
-import type { JevDecision } from '../../routing/jev.js';
-import type { Tier, RoutingPolicy } from '../../routing/route-model.js';
+import type { JevDecision, Tier } from '../contract.js';
+import type { RoutingPolicy } from '../../routing/route-model.js';
 import { type ReviewMode } from '../../loop/decisions.js';
 import type { Rates } from '../../usage/contract.js';
 export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
@@ -2210,7 +2196,7 @@ export interface ModelProvider {
 }
 
 // providers/ai-sdk/media.d.ts
-import type { JevDecision } from '../contract.js';
+import type { JevDecision, Tier } from '../contract.js';
 interface MediaRule {
     readonly mediaTypes: readonly string[];
     readonly maxBytes: number;
@@ -2222,7 +2208,7 @@ export interface MediaReviewer extends MediaRule {
 
 // providers/ai-sdk/messages.d.ts
 import type { LanguageModel, ModelMessage, generateText } from 'ai';
-import type { ModelUsage } from '../contract.js';
+import type { Inference, ModelUsage } from '../contract.js';
 export type GenerationUsage = ModelUsage & {
     model: string;
 };
@@ -2242,7 +2228,8 @@ import type { RoutingPolicy } from '../../routing/route-model.js';
 import type { AssistantOptions } from '../../conversation/session.js';
 import { type AssistantTools } from './registry.js';
 import { type PortableRead } from '../../tools/registry.js';
-import type { Inference, Item, ToolCall } from '../../loop/turn.js';
+import type { Inference } from '../contract.js';
+import type { ToolCall } from '../../tools/call.js';
 export interface ModelContext {
     context?: object;
     messages: ModelMessage[];
@@ -2312,8 +2299,7 @@ export type AssistantTools = Record<string, ManagedEntry<object>>;
 // providers/cloudflare/binding.d.ts
 import { type GatewayBinding } from './usage.js';
 import type { StructuredFactory } from '../../agent/structured.js';
-import type { Tier } from '../../routing/route-model.js';
-import type { JevDecision } from '../../routing/jev.js';
+import type { Tier, JevDecision } from '../contract.js';
 export interface JevBinding extends GatewayBinding {
     run(model: 'typesafe/jev-1.14.0', input: Record<string, unknown>, options: {
         returnRawResponse?: boolean;
@@ -2427,7 +2413,7 @@ export type StructuredTransport = (query: StructuredQuery & {
 }, selected?: (name: string) => Promise<void>) => Promise<Inference>;
 
 // providers/openrouter/decisions.d.ts
-import type { DecisionInput, JevDecision } from '../../routing/jev.js';
+import type { DecisionInput, JevDecision } from '../contract.js';
 export declare function openRouterJev(decisions: {
     create(input: {
         decisionsRequest: DecisionInput & {
@@ -2476,7 +2462,7 @@ import type { RequestTurn } from '../agent/result.js';
 import { type AssistantHandlerOptions, type RequestPlan } from '../agent/response.js';
 import type { RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
 import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
 import { type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
@@ -2768,7 +2754,7 @@ export { screenReply, localizedConstraints } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
 export { reservedResponseTokens } from './usage/budget.js';
-export type { TokenReport } from './usage/budget.js';
+export type { TokenReport } from './transport/wire.js';
 export { encryptedConversation } from './conversation/encrypted-store.js';
 export { StructuredThreadError, type StructuredThread, type StructuredThreadOptions, type StructuredTurn, type StructuredTurnEvent, } from './conversation/thread.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
@@ -3475,7 +3461,7 @@ export declare function pageToolResult<T>(value: T, cursor?: string | null): Pro
 export type SchemaView = 'input' | 'model';
 
 // tools/scoped-reads.d.ts
-import type { ToolCall } from '../loop/turn.js';
+import type { ToolCall } from './call.js';
 import type { Evidence } from './evidence.js';
 type StepContext = {
     progress?: (stage: string, detail?: string) => Promise<void>;
