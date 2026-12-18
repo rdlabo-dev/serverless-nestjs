@@ -36,7 +36,6 @@ use tool::{Call, Kind, Tool};
 use prompts::PROMPTS;
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 use pyo3::prelude::*;
-use serde::Deserialize;
 use serde_json::{Value, json};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -95,7 +94,7 @@ impl Turn {
     // Parse before any Wasm u32 coercion or Python bool-to-int conversion.
     #[cfg(any(test, target_arch = "wasm32", feature = "python"))]
     fn configured(limits: &str, definitions: &str) -> Result<Self, &'static str> {
-        #[derive(Deserialize)]
+        #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct Limits {
             max_steps: u32,
