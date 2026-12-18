@@ -1,3 +1,4 @@
+import { ui } from './ui-language';
 import { form, FormField, pattern, required } from '@angular/forms/signals';
 import { output, viewChild, ElementRef, Component, DestroyRef, inject, input, model, signal } from '@angular/core';
 import { MatSelectModule } from '@angular/material/select';
@@ -15,6 +16,9 @@ export type Demo = keyof typeof demos;
   templateUrl: './toolbar.html',
 })
 export class Toolbar {
+  readonly ui = ui;
+  readonly t = ui.text;
+
   readonly secret = form(signal(''), field => {
     required(field);
     pattern(field, /\S/);

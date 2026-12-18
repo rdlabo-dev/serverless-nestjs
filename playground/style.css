@@ -241,3 +241,11 @@ form button { background:var(--primary); color:var(--on-primary) }
   .chat { order:-1 }
   .chat.preview { height:auto }
 }
+
+.ui-language { font: inherit; font-size: .875rem; max-width: 7rem; color: inherit; background: var(--panel); padding: .4rem; border-radius: .6rem }
+.suggestions, .inspect .bar { flex-wrap: wrap }
+header:has(.ui-language) { flex-wrap: wrap; font-size: 1rem }
+@media (max-width: 600px) {
+  header .ui-language { max-width: 5.5rem }
+  .inspect .bar { height: auto }
+}
