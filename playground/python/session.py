@@ -41,6 +41,8 @@ class Session:
             return await self.request(
                 question=question, history=history, tools=self.trace["model"], system=system, tier=tier
             )
+        if self.call.get("needsStock") and not any(row.get("assistant") == self.call["stockAnswer"] for row in history):
+            raise ValueError("Missing history")
         if self.call.get("response"):
             text = self.call["response"]
         elif not results:

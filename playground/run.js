@@ -10,6 +10,22 @@ export async function connect(kind, key) {
   throw Error('Unknown provider');
 }
 
+function hasReply(prompt, answer) {
+  return prompt.some(
+    message =>
+      message.role === 'assistant' &&
+      message.content.some(part => {
+        if (part.type !== 'text') return false;
+        if (part.text === answer) return true;
+        try {
+          return JSON.parse(part.text)?.reply === answer;
+        } catch {
+          return false;
+        }
+      }),
+  );
+}
+
 function scripted(demo, current) {
   const choice = choice => ({ type: 'choice', choice, confidence: 1 });
   return {
@@ -36,7 +52,7 @@ function scripted(demo, current) {
         async doGenerate({ prompt }) {
           const turn = current();
           const done = prompt.at(-1).role === 'tool';
-          if (turn.needsStock && !JSON.stringify(prompt).includes(turn.stockAnswer)) throw Error('Missing history');
+          if (turn.needsStock && !hasReply(prompt, turn.stockAnswer)) throw Error('Missing history');
           const text =
             turn.response ??
             (done && turn.trace.result !== 'rejected' ? demo.answer(turn.args, turn.trace.result) : undefined);
@@ -122,9 +138,9 @@ export function createSession(id, provider) {
   const thread = demo.auth
     ? createAgent({ ...options, auth: demo.auth }).startThread({ principal: 'alice' })
     : createAgent(options).startThread();
-  return demoSession(demo, provider, async (question, call, stockAnswer) => {
+  return demoSession(demo, provider, async (question, call) => {
     const trace = { model: [], reviews: [], events: [] };
-    turn = { trace, ...call, stockAnswer, attempt: 0 };
+    turn = { trace, ...call, attempt: 0 };
     const { exhausted } = call;
     const reply = exhausted
       ? await createAgent({ ...options, budget: { limitTokens: 10, usedTokens: 10 } }).run('Check stock.')

@@ -22,7 +22,7 @@ export function demoSession(demo, provider, run) {
       if (provider) return run(question, {});
       const call = demo.parse(question);
       if (!call || (call.needsStock && !stockAnswer)) return null;
-      const trace = await run(question, call, stockAnswer);
+      const trace = await run(question, call.needsStock ? { ...call, stockAnswer } : call);
       if (call.name === 'stock' && trace.result?.count !== undefined && trace.finishReason === 'completed')
         stockAnswer = trace.answer;
       return trace;

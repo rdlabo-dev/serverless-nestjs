@@ -115,6 +115,13 @@ test('Python walkthrough keeps history, rejects blue and stops before writing or
     assert.equal(first.usage.total_tokens, 24);
     assert.equal(first.events.at(-1).totalTokens, 24);
     assert.ok(first.events.at(-1).durationMs >= 0);
+    const fresh = create('walkthrough');
+    try {
+      const followUp = { ...demos.walkthrough.parse('Use six'), stockAnswer: first.answer };
+      await assert.rejects(fresh.ask('Use six', JSON.stringify(followUp)), /Missing history/);
+    } finally {
+      fresh.destroy();
+    }
     assert.match((await ask('Use six')).answer, /Six bottles/);
     assert.match((await ask('Cases')).answer, /Two cases/);
     const reserve = await ask('Reserve');
