@@ -38,7 +38,7 @@ If you supply a budget, give it a stable, nonempty `scope` string that
 identifies the account and billing policy. Changing, removing or adding
 a scope prevents approval and reconciliation of an existing operation.
 
-- `journal.preview(name, args)` reads the current revision, summary and changes.
+- If the action declares a [preview](tools.md#preview-a-change), both paths use that function. Otherwise `journal.preview(name, args)` reads the current revision, summary and changes.
 - `approve(pending)` checks consent for that exact record. Return `False` to
   defer. On approval,
   return the record under `approved` with current `authorized`, `valid` and

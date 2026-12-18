@@ -67,6 +67,7 @@ jobs:
           python -m pip install "$1[chat,mcp]"
           python -m pip check
           python -I sdk/python/tests/test_agent.py
+          python -I sdk/python/tests/test_journeys.py
           python -I sdk/python/tests/test_openai_compatible.py
           python -I sdk/python/tests/test_mcp.py
       # Exercise the same stable-ABI wheel on the latest Python minor.
@@ -103,6 +104,7 @@ jobs:
           PY
           python -I examples/python/inventory.py
           python -I sdk/python/tests/test_agent.py
+          python -I sdk/python/tests/test_journeys.py
           python -I examples/python/recovery.py
           python -m pip install "$1[chat]"
           python -m pip check
@@ -112,6 +114,7 @@ jobs:
           python -m pip check
           python -I sdk/python/tests/test_mcp.py
           python -I examples/python/shared.py
+          python -I examples/python/screen.py
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}

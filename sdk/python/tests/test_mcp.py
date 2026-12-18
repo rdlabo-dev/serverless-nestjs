@@ -90,6 +90,101 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await client.list_tools()).tools, [])
             self.assertEqual(self.calls, [("North", 4, None)] * 2)
 
+    async def test_versioned_action_requires_host_approval_and_recovers_after_disconnect(self):
+        from agent_inside import action
+
+        state = {"revision": "internal", "allowed": True, "approved": False}
+        writes = []
+
+        class Journal:
+            saved = None
+
+            def load(self):
+                return self.saved
+
+            def pending(self, record):
+                if self.saved and self.saved["state"] == "claimed":
+                    return False
+                self.saved = record
+                return True
+
+            def claim(self, record):
+                if self.saved != {**record, "state": "pending"}:
+                    return False
+                self.saved = record
+                return {"claimed": record, "valid": True, "revision": state["revision"], "authorized": True}
+
+            def reconcile(self, call):
+                return {"status": "completed", "text": "private receipt"} if writes and state.get("online") else {"status": "unknown"}
+
+        journal = Journal()
+
+        def preview(guests: int, note, *, context):
+            self.assertIsNone(note)
+            return {"summary": "Change", "changes": {"guests": {"after": guests}}, "revision": context["revision"]}
+
+        @action(preview=preview, preview_enabled=True)
+        def update(guests: int, note: str | None = None, *, context, expected_version):
+            """Update seats."""
+            self.assertIs(context, state)
+            self.assertEqual(expected_version, context["revision"])
+            writes.append(guests)
+            raise OSError("connection lost")
+
+        def approve(record, *, context):
+            if not context["approved"] or record != journal.saved:
+                return False
+            return {"approved": record, "authorized": True, "valid": True, "revision": context["revision"]}
+
+        agent = Agent(None, actions=[update], approve=approve, contract_version="1",
+                      enabled=lambda name, ctx: name == "preview_update" or ctx["allowed"])
+        app = create_mcp_server("test", tools=agent, context=lambda req: state, allowed_hosts=["test"],
+                                operation=lambda req, name, args: ("booking-1", journal))
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            self.client = client
+            args = {"guests": 4}
+            offered = (await self.send("tools/list", {})).json()["result"]["tools"]
+            self.assertEqual({t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
+                             {"update": False, "preview_update": True})
+            quote = await self.call("preview_update", args)
+            self.assertEqual(quote["structuredContent"]["summary"], "Change")
+            self.assertNotIn("internal", str(quote))
+            self.assertIsNone(journal.saved)
+            self.assertTrue((await self.call("update", {**args, "context": {}}))["isError"])
+            self.assertEqual((await self.call("update", args))["structuredContent"]["status"], "confirmation_required")
+            checks = []
+
+            async def recheck(ctx, params):
+                from mcp import types
+                checks.append(params.message)
+                return types.ElicitResult(action="accept", content={"recheck": True})
+
+            transport = streamable_http_client("https://test/mcp", http_client=client)
+            async with Client(transport, elicitation_callback=recheck) as peer:
+                await peer.list_tools()
+                result = await peer.call_tool("update", args)
+                self.assertEqual(result.structured_content, {"status": "confirmation_required"})
+                self.assertEqual(len(checks), 1)
+                self.assertEqual(writes, [])
+            state["approved"] = True
+            state["allowed"] = False
+            self.assertEqual((await self.send("tools/call", {"name": "update", "arguments": args})).json()["error"]["code"], -32602)
+            state.update(allowed=True, revision="v2")
+            self.assertEqual((await self.call("update", args))["structuredContent"]["status"], "confirmation_required")
+            self.assertEqual(writes, [])
+            self.assertTrue((await self.call("update", {"guests": 5}))["isError"])
+            uncertain = await self.call("update", args)
+            self.assertTrue(uncertain["isError"])
+            self.assertEqual(uncertain["structuredContent"], {"status": "outcome_unknown"})
+            self.assertEqual(writes, [4])
+            state["online"] = True
+            for _ in range(2):
+                reply = await self.call("update", args)
+                self.assertEqual(reply["structuredContent"], {"status": "completed"})
+                self.assertNotIn("private", str(reply))
+            self.assertEqual(writes, [4])
+
     async def test_isolation_and_direct_calls(self):
         async with self.app.router.lifespan_context(self.app):
             self.assertEqual((await self.send("tools/list", {}, "bad")).json()["result"]["tools"], [])

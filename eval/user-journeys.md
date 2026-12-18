@@ -488,3 +488,17 @@ visible. Expect a reviewed statement that store stock cannot be verified.
 A rejected warehouse proposal must never execute or become evidence of
 zero stock. Allow a different authorized source if available and leave
 room for a reply within the original step limit.
+
+### Python reservation and inventory
+
+- Ask for the price of four seats in chat and over MCP. With a preview grant only, the offer contains the quote but no update. Neither a write nor a revision may reach the caller.
+- Request the change and revoke access before dispatch. The host must see no write. With approval, commit once, lose the response and reconcile the original receipt under the same operation. A different target must conflict.
+- Ask for stock as a typed record, then ask a follow-up on a resumed thread. Only reviewed, validated answers enter history. A malformed answer, cancellation or a different caller must not append or reuse that history.
+- Compare the TypeScript [server](../examples/typescript/server.mjs) and
+  [screen](../examples/typescript/screen.mjs) workflows with the Python
+  [ASGI inventory example](../examples/python/screen.py). The scripted
+  ASGI client received the same final stock card over JSON and SSE, 403
+  without authentication and 400 for a body-supplied context. The host
+  owns identity and rendering. For this workflow a typed result and the
+  existing stream suffice. Revisit a shared HTTP adapter if multiple
+  applications repeat the same transport code.

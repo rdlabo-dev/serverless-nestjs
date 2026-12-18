@@ -1,25 +1,30 @@
 # Conversations
 
 “For six?” makes sense after [the first availability check](README.md).
-Pass completed question and answer pairs in `prior`, oldest first.
-Omit `prior` to start a new conversation.
+Create a thread once and call `await thread.run(question, context=shop)`
+for each turn. `thread.stream` accepts the same options. Each thread
+serializes its turns and appends only completed question and answer pairs.
 
 ## Continue a conversation
 
-Load the history for the signed-in user and conversation before each request.
-Use an agent whose tools are authorized for the current request.
+Save a snapshot in trusted storage. Look it up using the authenticated
+tenant and user. Load the caller's current services separately on each request.
 
 ```python
-async def reply(agent, question, prior):
-    result = await agent.run(question, prior=prior)
-    if result.status == "completed":
-        prior.append((question, result.text))
-    return result
+async def reply(agent, question, shop, owner, saved=None):
+    thread = (agent.resume_thread(saved, scope=owner) if saved is not None
+              else agent.start_thread(scope=owner))
+    result = await thread.run(question, context=shop)
+    return result, thread.snapshot()
 ```
 
-Save the updated history in your application. Keep conversations isolated
-across users and tenants. Only include content the current model and reviewer
-may receive. Recheck current availability through the tool before booking.
+Use a stable nonempty owner string. A different scope cannot resume the
+snapshot. Never accept a client-supplied snapshot or scope. A snapshot
+contains the thread ID, scope and transcript. It holds no services or
+approval authority. Lock storage across load, run and save when multiple
+processes can handle one conversation. Keep a retention policy for saved
+answers. If you already manage history, `agent.run(question, prior=pairs)`
+accepts ordered question and answer pairs.
 
 ## Resume an action
 

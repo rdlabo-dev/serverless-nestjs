@@ -19,20 +19,37 @@ Register only functions the caller can use. Names must be unique.
 
 ## Preview a change
 
-For “What would four cost?”, register a read that returns a quote without
-saving anything. Bind `booking` to the guest’s selected reservation. For a
-booking for two at ¥11,500, the service quotes ¥19,500 for four.
+Share one preview function across a quote and an approval. The action
+declares the inputs. A keyword-only `context` receives private services
+from the host. Reserve this name for trusted data. Rename an existing
+keyword-only business parameter named `context` before upgrading.
 
 ```python
-def quote(guests: int) -> int:
-    """Quote the total in yen for a different party size."""
-    if guests < 1:
-        raise ValueError("Expected at least one guest")
-    return booking.quote(guests).total_jpy
+from agent_inside import Agent, action
+
+def quote(guests, *, context):
+    return context.booking.preview(guests)
+
+@action(preview=quote, preview_enabled=lambda ctx: ctx.can_view)
+def update(guests: int, *, context, expected_version):
+    """Change the number of guests."""
+    return context.booking.commit(guests, expected_version, context.operation_id)
+
+def build_agent(model, approve):
+    return Agent(model, actions=[update], contract_version="1", approve=approve,
+                 enabled=lambda name, ctx: ctx.can_edit if name == "update" else ctx.can_view)
 ```
 
-For “Change it to three,” register a separate [action that requires approval](confirmation.md)
-in `actions` and recheck access when saving.
+For “What would four cost?”, call `await agent.run(question, context=ctx)`.
+The available read is `preview_update`. It returns summary, changes and
+optional warnings. It cannot consume approval. The preview function must
+be side-effect free and return only public fields plus a private revision.
+Omit `preview_enabled` to keep the entire preview private.
+
+For “Change it to three”, supply `operation=ctx.operation_id` and
+`journal=ctx.journal` as well. Only then can the versioned action be offered.
+The host rechecks ownership, version and idempotency in the same transaction.
+See [approval and recovery](confirmation.md) and [MCP actions](mcp.md#offer-a-change).
 
 ## Define inputs
 

@@ -1,4 +1,4 @@
-"""Serve request-scoped Python reads over MCP Streamable HTTP."""
+"""Serve request-scoped Python tools over MCP Streamable HTTP."""
 import json
 import re
 from collections import deque
@@ -9,8 +9,25 @@ from mcp.server import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from . import _describe, _invoke, _read, _wire
-from ._turn import accepts_arguments
+from . import Agent, _invoke, _wire
+from ._turn import Turn, accepts_arguments
+
+
+_ACTION_OUTPUT = {"type": "object", "required": ["status"], "additionalProperties": False,
+                  "properties": {"status": {"type": "string", "enum": [
+                      "completed", "confirmation_required", "outcome_unknown", "not_executed", "thread_conflict"
+                  ]}}}
+
+
+def _approval_check():
+    return types.InputRequiredResult(input_requests={"approval": types.ElicitRequest(
+        params=types.ElicitRequestFormParams(
+            message="Review the change in the app, then check for approval.",
+            requested_schema={"type": "object", "properties": {
+                "recheck": {"type": "boolean", "title": "Check for approval in the app"}
+            }, "required": ["recheck"]},
+        )
+    )})
 
 
 def _output_schema(ctx, output):
@@ -31,33 +48,82 @@ def _error(message):
     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=message)])
 
 
-def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version="", max_calls_per_second=100):
-    """Return an ASGI app at /mcp. tools(request) selects authorized reads on each list and call."""
+async def _direct(agent, name, args, context, operation, journal):
+    """MCP supplies a validated call directly. Only the host can grant approval."""
+    catalog = _wire([agent._catalog[name]])
+    call = _wire({"name": name, "args": args})
+
+    async def begin():
+        turn = Turn(1, catalog)
+        saved = await _invoke(journal.load)
+        return turn, json.loads(turn.begin_action(operation, call, _wire(saved)))
+
+    turn, request = await begin()
+    dispatched = False
+    while True:
+        if "complete" in request:
+            return "completed"
+        if "stop" in request:
+            if "pending" in request and await _invoke(journal.pending, request["pending"]) is not True:
+                return "thread_conflict"
+            if dispatched and request["stop"] == "thread_conflict":
+                return "outcome_unknown"
+            return request["stop"]
+        reconciling = "reconcile" in request
+        dispatched = dispatched or "execute" in request or reconciling
+        try:
+            reply = await agent._action_step(request, journal, operation, None, context)
+            request = json.loads(turn.step(_wire({"value": reply})))
+        except Exception:
+            if not dispatched:
+                raise
+            if reconciling:
+                return "outcome_unknown"
+            # Only a durable matching claim may enter reconciliation.
+            # Never replay approval or execution after a lost response.
+            try:
+                turn, request = await begin()
+            except Exception:
+                return "outcome_unknown"
+            if "reconcile" not in request:
+                return "outcome_unknown"
+
+def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version="", max_calls_per_second=100,
+                      context=None, operation=None):
+    """Return an ASGI app at /mcp. Pass an Agent or a request-scoped catalog resolver."""
     security = TransportSecuritySettings(allowed_hosts=allowed_hosts, allowed_origins=allowed_origins)
     if type(max_calls_per_second) is not int or max_calls_per_second < 1:
         raise ValueError("Expected a positive call limit")
     calls = deque()
 
     async def catalog(ctx, selected=None):
-        # A list response never grants access. Rebind services and check grants even for direct calls.
-        reads = {}
+        # A list response never grants access. Resolve the host context on each call.
+        entries = {}
         try:
-            for fn in await _invoke(tools, ctx.request):
-                key = fn.__name__
-                if key in reads or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", key):
-                    raise ValueError("Expected unique MCP tool names")
-                if selected is None or selected == key:
-                    reads[key] = (fn, _describe(fn, "read"))
+            private = await _invoke(context, ctx.request) if context else None
+            source = tools if isinstance(tools, Agent) else await _invoke(tools, ctx.request)
+            agent = source if isinstance(source, Agent) else Agent(None, tools=source)
+            for key, spec in agent._tools.items():
+                if selected is not None and key != selected:
+                    continue
+                if spec["kind"] == "action" and (operation is None or not agent._versioned):
+                    continue
+                if not await agent._allowed(key, private):
+                    continue
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", key):
+                    raise ValueError("Invalid MCP tool name")
+                entries[key] = (agent, private, spec)
         except Exception:
             raise MCPError(types.INTERNAL_ERROR, "Tool catalog unavailable") from None
-        return reads
+        return entries
 
     async def list_tools(ctx, params):
         offered = []
-        for key, (_, read) in (await catalog(ctx)).items():
-            output = _output_schema(ctx, read.get("outputSchema"))
-            offered.append(types.Tool(name=key, description=read["description"], input_schema=read["parameters"],
-                                      output_schema=output, annotations=types.ToolAnnotations(read_only_hint=True)))
+        for key, (_, _, spec) in (await catalog(ctx)).items():
+            read = spec["kind"] == "read"
+            output = _output_schema(ctx, spec.get("outputSchema")) if read else _ACTION_OUTPUT
+            offered.append(types.Tool(name=key, description=spec["description"], input_schema=spec["parameters"],
+                                      output_schema=output, annotations=types.ToolAnnotations(read_only_hint=read)))
         return types.ListToolsResult(tools=offered)
 
     async def call_tool(ctx, params):
@@ -72,14 +138,34 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
         calls.append(now)
         try:
             args = params.arguments or {}
-            fn, read = entry
-            if not accepts_arguments(_wire(read["parameters"]), _wire(args)):
+            agent, private, spec = entry
+            if not accepts_arguments(_wire(spec["parameters"]), _wire(args)):
                 return _error("Invalid arguments")
-            data = await _read(fn, read, args)
+            for key in spec["parameters"]["properties"].keys() - set(spec["parameters"]["required"]):
+                args.setdefault(key, None)
+            failed = False
+            if spec["kind"] == "action":
+                responses = params.input_responses
+                if responses is not None:
+                    approval = responses.get("approval")
+                    if (not isinstance(approval, types.ElicitResult) or approval.action != "accept"
+                            or (approval.content or {}).get("recheck") is not True):
+                        return _error("Approval check cancelled")
+                op, journal = await _invoke(operation, ctx.request, params.name, json.loads(_wire(args)))
+                status = await _direct(agent, params.name, args, private, op, journal)
+                caps = ctx.session.client_capabilities
+                if (status == "confirmation_required" and responses is None
+                        and ctx.protocol_version in MODERN_PROTOCOL_VERSIONS
+                        and caps and caps.elicitation and caps.elicitation.form is not None):
+                    return _approval_check()
+                data = {"status": status}
+                failed = status not in ("completed", "confirmation_required")
+            else:
+                data = await agent._read(params.name, args, private)
             if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS and not isinstance(data, dict):
                 data = {"result": data}
             text = _wire(data)
-            result = types.CallToolResult(content=[types.TextContent(type="text", text=text)],
+            result = types.CallToolResult(is_error=failed, content=[types.TextContent(type="text", text=text)],
                                           structured_content=json.loads(text))
             if len(result.model_dump_json(by_alias=True).encode()) > 1024 * 1024:
                 return _error("Result too large")

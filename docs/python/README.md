@@ -41,19 +41,18 @@ model = openai_compatible(
 agent = Agent(model=model, tools=[tables])
 
 async def main():
-    prior = []
+    thread = agent.start_thread()
     for question in ("A table for four tonight?", "For six?"):
-        result = await agent.run(question, prior=prior)
+        result = await thread.run(question)
         if result.finish_reason != "completed":
             raise RuntimeError(result.finish_reason)
         print(result.text)
-        prior.append((question, result.text))
 
 asyncio.run(main())
 ```
 
 Expect **7 or 8 pm** for four, then **8 pm** for six. The second question
-uses the first exchange in `prior`. Change `guests <= 4` to `guests <= 6`
+uses the first exchange in the [thread](conversations.md). Change `guests <= 4` to `guests <= 6`
 and run again. Both parties should now have the same choice.
 
 Now replace the second question with “For six tomorrow?” The sample

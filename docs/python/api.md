@@ -7,7 +7,7 @@ Start with the [table lookup](README.md#ask-about-a-table) for a runnable exampl
 ```python
 from agent_inside import Agent
 
-agent = Agent(model, reviewer=None, tools=(), actions=(), approve=None, contract_version=None)
+agent = Agent(model, reviewer=None, tools=(), actions=(), approve=None, contract_version=None, enabled=None)
 ```
 
 Only `model` can be positional. Pass a [Chat Completions model](providers/README.md)
@@ -16,6 +16,7 @@ by default. Pass `reviewer` to use a separate provider. `Agent(None)` can resume
 a journal without inference and raises `TypeError` if generation is needed.
 
 - `tools` registers [read functions](tools.md). Bind each to the caller’s authorized services.
+- `enabled(name, context)` can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
 - `actions` registers writes. Function names must be unique across both collections.
 - `approve(name, args)` must return `True` for an unversioned write to run.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only
@@ -31,7 +32,7 @@ the result for `Agent(..., tools=...)` or the [MCP server](mcp.md).
 ## Agent.run
 
 ```python
-result = await agent.run(question, max_steps=5, routing=None, max_tokens=None,
+result = await agent.run(question, context=None, output=None, max_steps=5, routing=None, max_tokens=None,
                          journal=None, prior=(), max_parallel_reads=None,
                          steering=None, operation=None, budget=None,
                          on_event=None, run_id=None)
@@ -41,12 +42,36 @@ Pass a question as text. All other arguments are keyword-only.
 
 | Option | Purpose |
 | --- | --- |
+| `context` | Host services for this run. A keyword-only `context` parameter on a tool, preview or approval callback receives this value. |
+| `output` | A [public result type](tools.md#validate-a-read-result) for the final model answer. |
 | `prior` | Supply earlier `(question, answer)` pairs from this conversation. |
 | `max_steps`, `max_tokens`, `max_parallel_reads` | Limit steps, token use and concurrent reads. Token accounting requires metered providers. |
 | `routing`, `steering` | Configure model selection or supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel). |
 | `operation`, `journal` | Reuse the same operation ID and journal to [recover a lost response](../../runtime/README.md#recover-a-lost-write-response). |
 | `budget` | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
 | `on_event`, `run_id` | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery. |
+
+## Structured answers
+
+```python
+from typing import TypedDict
+
+class StockCard(TypedDict):
+    sku: str
+    available: int
+
+async def inventory_card(agent, shop):
+    result = await agent.run("How many red bottles?", context=shop, output=StockCard)
+    return result.output
+```
+
+The model receives JSON instructions. Invalid JSON or a schema mismatch
+raises `ValueError` before review. A successful model answer keeps its JSON
+in `text` and its parsed value in `output`. Approval interruptions and
+application write receipts have no structured model answer. Check the
+finish reason. Shape validation alone does not verify a business fact.
+
+Use [a thread](conversations.md) to carry completed answers into later turns.
 
 ## Agent.stream
 

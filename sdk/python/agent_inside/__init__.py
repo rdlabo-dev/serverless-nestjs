@@ -9,6 +9,7 @@ import uuid
 from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
+from ._thread import Thread
 from ._turn import Turn, accepts_arguments as _accepts, visible_tools as _visible_tools
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
@@ -30,6 +31,7 @@ class Result:
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()), compare=False)
     error_code: str | None = None
     retry_after_ms: int | None = None
+    output: object = None
 
     @property
     def status(self) -> str:
@@ -114,6 +116,8 @@ def _describe(fn, kind, versioned=False):
     hints = get_type_hints(fn)
     fields, required = {}, []
     parameters = dict(inspect.signature(fn).parameters)
+    if "context" in parameters and parameters["context"].kind == inspect.Parameter.KEYWORD_ONLY:
+        parameters.pop("context")
     if versioned:
         version = parameters.pop("expected_version", None)
         if version is None or version.kind != version.KEYWORD_ONLY:
@@ -133,12 +137,33 @@ def _describe(fn, kind, versioned=False):
     return spec
 
 
-async def _read(fn, spec, args):
-    result = await _invoke(fn, **args)
-    schema = spec.get("outputSchema")
-    if schema and (not _portable(result, output=True) or not _accepts(_wire(schema), _wire(result), output=True)):
-        raise ValueError("Invalid read result")
-    return result
+def _context_args(fn, context):
+    param = inspect.signature(fn).parameters.get("context")
+    return {"context": context} if param and param.kind == param.KEYWORD_ONLY else {}
+
+
+def action(*, preview, preview_enabled=False):
+    """Share a private approval preview. Explicitly permit a public preview read."""
+    def decorate(fn):
+        if not callable(preview) or not (callable(preview_enabled) or type(preview_enabled) is bool):
+            raise TypeError("Invalid preview policy")
+        fn.__agent_preview__ = (preview, preview_enabled)
+        return fn
+    return decorate
+
+
+def _matches(schema, value):
+    return _portable(value, output=True) and _accepts(_wire(schema), _wire(value), output=True)
+
+
+def _answer(schema, text):
+    try:
+        value = json.loads(text)
+        if _matches(schema, value):
+            return value
+    except ValueError:
+        pass
+    raise ValueError("Invalid structured answer")
 
 
 def _portable(value, *, output=False):
@@ -193,13 +218,16 @@ def _visible(history, plan):
 class Agent:
     """Register typed reads in tools and writes in actions. Each run owns its turn."""
 
-    def __init__(self, model, *, reviewer=None, tools=(), actions=(), approve=None, contract_version=None):
+    def __init__(self, model, *, reviewer=None, tools=(), actions=(), approve=None, contract_version=None, enabled=None):
         if contract_version is not None and (not isinstance(contract_version, str) or not contract_version.strip()):
             raise ValueError("Expected a nonempty contract version")
         self._versioned = contract_version is not None
         self._model = model
         self._reviewer = model if reviewer is None else reviewer
         self._approve = approve
+        self._enabled = enabled
+        self._previews = {}
+        self._preview_reads = {}
         self._handlers = {}
         self._tools = {}
         catalog = []
@@ -210,13 +238,99 @@ class Agent:
                     raise ValueError(f"Duplicate tool: {name}")
                 versioned = kind == "action" and self._versioned
                 tool = _describe(fn, kind, versioned)
+                preview = getattr(fn, "__agent_preview__", None)
+                if preview:
+                    if not versioned:
+                        raise TypeError("Register a previewed action in actions with contract_version")
+                    handler, visible = preview
+                    # The action owns the input schema. The preview only needs
+                    # to accept those same arguments, including explicit defaults.
+                    inspect.signature(handler).bind(**tool["parameters"]["properties"],
+                                                   **_context_args(handler, None))
+                    self._previews[name] = handler
+                    if visible is not False:
+                        key = "preview_" + name
+                        if key in self._handlers:
+                            raise ValueError(f"Duplicate tool: {key}")
+                        self._preview_reads[key] = visible
+                        self._handlers[key] = handler
+                        self._tools[key] = {"kind": "read", "parameters": tool["parameters"],
+                                            "description": f"Preview without applying changes. {tool['description']}"}
+                        catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
                 self._tools[name] = tool
                 self._handlers[name] = fn
                 entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
                 if versioned:
                     entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
                 catalog.append(entry)
-        self._catalog = json.dumps(catalog)
+        self._catalog = {item["name"]: item for item in catalog}
+
+    def start_thread(self, *, scope=None):
+        return Thread(self, scope=scope)
+
+    def resume_thread(self, snapshot, *, scope=None):
+        return Thread(self, snapshot, scope=scope)
+
+    async def _allowed(self, name, context):
+        if self._enabled is not None and await _invoke(self._enabled, name, context) is not True:
+            return False
+        if name in self._preview_reads:
+            check = self._preview_reads[name]
+            return check is True or await _invoke(check, context) is True
+        return True
+
+    async def _require(self, name, context):
+        if not await self._allowed(name, context):
+            raise PermissionError("Tool unavailable")
+
+    async def _read(self, name, args, context):
+        await self._require(name, context)
+        fn = self._handlers[name]
+        value = await _invoke(fn, **args, **_context_args(fn, context))
+        schema = self._tools[name].get("outputSchema")
+        if schema and not _matches(schema, value):
+            raise ValueError("Invalid read result")
+        if name in self._preview_reads:
+            return json.loads(Turn.public_preview(_wire(value)))
+        return value
+
+    async def _action_step(self, request, journal, operation, question, context):
+        if "preview" in request:
+            call = request["preview"]
+            name = call["name"]
+            await self._require(name, context)
+            fn = self._previews.get(name)
+            if fn:
+                return await _invoke(fn, **call["args"], **_context_args(fn, context))
+            return await _invoke(journal.preview, name, call["args"])
+        if "approve" in request:
+            call = request["approve"]
+            await self._require(call["name"], context)
+            if self._approve is None:
+                return False
+            private = _context_args(self._approve, context)
+            if "pending" in request:
+                return await _invoke(self._approve, request["pending"], **private)
+            return await _invoke(self._approve, call["name"], call["args"], **private) is True
+        if "claim" in request:
+            claim = request["claim"]
+            await self._require((claim if operation is None else claim["call"])["name"], context)
+            if operation is None:
+                return await _invoke(journal.claim, question, claim) is True
+            claimed = await _invoke(journal.claim, claim)
+            return claimed if "contractVersion" in claim else claimed is True
+        if "reconcile" in request:
+            await self._require(request["reconcile"]["name"], context)
+            return await _invoke(journal.reconcile, request["reconcile"])
+        call, = request["execute"]
+        name = call["name"]
+        await self._require(name, context)
+        fn = self._handlers[name]
+        private = _context_args(fn, context)
+        if "expectedVersion" in request:
+            private["expected_version"] = request["expectedVersion"]
+        result = await _invoke(fn, **call["args"], **private)
+        return result if "expectedVersion" in request and isinstance(result, dict) else [result]
 
     async def stream(self, question: str, **options):
         """Progress only until the final, settled Result. Closing cancels unfinished work."""
@@ -235,7 +349,7 @@ class Agent:
             if not task.cancelled():
                 task.result()  # Surface settlement failures on early close.
 
-    async def run(self, question: str, *, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
+    async def run(self, question: str, *, context=None, output=None, max_steps=5, routing=None, max_tokens=None, journal=None, prior=(),
                   max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result:
         run_id = str(uuid.uuid4()) if run_id is None else run_id
         if not isinstance(run_id, str) or not run_id.strip():
@@ -243,7 +357,11 @@ class Agent:
         limits = {"maxSteps": max_steps, "maxTokens": max_tokens, "maxParallelReads": max_parallel_reads}
         if any(value is not None and type(value) is not int for value in limits.values()):
             raise ValueError("invalid_limit")
-        turn = Turn.configured(_wire(limits), self._catalog)
+        schema = _schema(output, result="answer") if output is not None else None
+        catalog = [entry for entry in self._catalog.values()
+                   if ("contractVersion" not in entry or (journal is not None and operation is not None))
+                   and await self._allowed(entry["name"], context)]
+        turn = Turn.configured(_wire(limits), _wire(catalog))
         if on_event is not None:
             turn.watch()
 
@@ -288,7 +406,7 @@ class Agent:
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
             return await self._drive(turn, publish, question, routing, journal, saved, prior,
-                                     grant, active, operation, steering, run_id, budget_scope)
+                                     grant, active, operation, steering, run_id, budget_scope, context, schema)
         except BaseException as error:
             await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
             raise
@@ -307,7 +425,7 @@ class Agent:
                     raise cancelled
 
     async def _drive(self, turn, publish, question, routing, journal, saved, prior,
-                     grant, active, operation, steering, run_id, budget_scope):
+                     grant, active, operation, steering, run_id, budget_scope, context, schema):
         history = []
         request = {}
 
@@ -325,8 +443,10 @@ class Agent:
             summary = request["usage"]
             usage = Usage(summary["inputTokens"], summary["outputTokens"], summary["totalTokens"], summary["cost"])
             return Result(request.get("complete"), reason, usage, run_id=run_id,
+                          output=answer if reason == "completed" else None,
                           error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
 
+        answer = None
         offered = {}
         classify = callable(routing)
         if classify:
@@ -373,8 +493,11 @@ class Agent:
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
                 offered = {name: self._tools[name] for name in data["tools"]}
+                system = data["system"]
+                if schema:
+                    system += "\nReturn the final answer as JSON matching this schema: " + _wire(schema)
                 response, usage = await infer(
-                    self._model.generate, tools=deepcopy(offered), system=data["system"],
+                    self._model.generate, tools=deepcopy(offered), system=system,
                     history=_visible(history, view["generation"]), tier=data["tier"],
                 )
                 if "failure" in usage:
@@ -398,50 +521,26 @@ class Agent:
                             call["args"].setdefault(key, None)
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
+                proposal = request["review"]
+                answer = _answer(schema, proposal["text"]) if schema and "text" in proposal else None
                 response, usage = await infer(
                     self._reviewer.review, deepcopy(request["review"]), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(offered), history=_visible(history, view["review"]),
                 )
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
-            elif "preview" in request:
-                call = request["preview"]
-                response = await _invoke(journal.preview, call["name"], call["args"])
-            elif "approve" in request and "pending" in request:
-                response = self._approve is not None and await _invoke(self._approve, request["pending"])
-            elif "approve" in request:
-                call = request["approve"]
-                response = self._approve is not None and await _invoke(
-                    self._approve, call["name"], call["args"]
-                ) is True
-            elif "claim" in request:
-                if operation is None:
-                    response = await _invoke(journal.claim, question, request["claim"]) is True
-                else:
-                    versioned = "contractVersion" in request["claim"]
-                    claimed = await _invoke(journal.claim, request["claim"])
-                    response = claimed if versioned else claimed is True
-            elif "reconcile" in request:
-                response = await _invoke(journal.reconcile, request["reconcile"])
-            elif "execute" in request:
+            elif "execute" in request and self._tools[request["execute"][0]["name"]]["kind"] == "read":
                 async def execute(call):
-                    name = call["name"]
-                    if "expectedVersion" in request:
-                        return await _invoke(self._handlers[name], expected_version=request["expectedVersion"], **call["args"])
-                    if self._tools[name]["kind"] == "read":
-                        return deepcopy(await _read(self._handlers[name], self._tools[name], call["args"]))
-                    return await _invoke(self._handlers[name], **call["args"])
+                    return deepcopy(await self._read(call["name"], call["args"], context))
 
-                response = await asyncio.gather(*(
-                    execute(call) for call in request["execute"]
-                ), return_exceptions=True)
+                response = await asyncio.gather(*(execute(call) for call in request["execute"]), return_exceptions=True)
                 for result in response:
                     if isinstance(result, BaseException):
                         raise result
-                if "expectedVersion" in request and isinstance(response[0], dict):
-                    response = response[0]
                 if request.get("steerable"):
                     usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
+            elif any(key in request for key in ("preview", "approve", "claim", "reconcile", "execute")):
+                response = await self._action_step(request, journal, operation, question, context)
             elif "complete" in request:
                 return finish("completed")
             else:
