@@ -30,6 +30,7 @@ export type Receipt =
     >)
   | { interruptId: string; state: 'completed' | 'declined' | 'expired' | 'invalidated' };
 export interface ThreadState extends Conversation {
+  access?: string;
   execution?: ExecutionCheckpoint;
   interrupt?: (Pending & { state: 'pending' }) | Receipt;
 }

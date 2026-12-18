@@ -51,7 +51,7 @@ Use [typed replies](../structured.md) for application-specific results.
 | Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../../examples/typescript/worker.mjs).
-Pass [allowedTools](../http.md#per-user-tool-permissions) per run to narrow the catalog.
+Use `enabled` on application tools. For provider-executed tools, choose an agent with only the permitted tools before calling the provider.
 Use a [screen plan](../screen.md) for UI proposals and per-screen presentation.
 
 ## AI SDK

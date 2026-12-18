@@ -73,13 +73,12 @@ export function checkPlacement(options: WithoutRequest, target: 'agent' | 'threa
     throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
   }
 }
-export type ExecutionOptions<C extends object = object, Name extends string = string> = NoStartupOptions &
+export type ExecutionOptions<C extends object = object> = NoStartupOptions &
   WithoutRequest &
   NoTopLevelLimits & {
     principal?: never;
     permissions?: never;
-    /** An empty list denies every application tool. Omit only for a trusted catalog. */
-    allowedTools?: readonly Name[];
+    allowedTools?: never;
     interrupts?: never;
     budget?: BudgetOptions | undefined;
     limits?: InvocationLimits;
@@ -88,12 +87,12 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
     output?: ModelSchema;
     signal?: AbortSignal;
   } & (object extends C ? { context?: C } : { context: C });
-export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
+export type ThreadRunOptions<C extends object = object> = ExecutionOptions<C> & {
   output?: never;
   threadId?: never;
   scope?: never;
 };
-export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> &
+export type RunOptions<C extends object = object> = ExecutionOptions<C> &
   OwnerOptions & {
     output?: never;
     /** Omit for a new chat. Use null for a run without history. Unknown IDs never start a replacement conversation. */
@@ -117,7 +116,7 @@ export interface ResolvedRequest {
   limits?: InvocationLimits;
   output?: OutputContract;
   context?: object;
-  allowedTools?: readonly string[];
+  activeNames?: readonly string[];
   allowance?: ReturnType<typeof tokenAllowance>;
   signal?: AbortSignal;
 }
@@ -132,10 +131,12 @@ export function owner(options: OwnerOptions) {
   return scope;
 }
 
-export function requestScope(
-  options: { timeZone?: string; limits?: InvocationLimits; storage?: AssistantStorage; budget?: unknown },
-  registered: readonly string[],
-) {
+export function requestScope(options: {
+  timeZone?: string;
+  limits?: InvocationLimits;
+  storage?: AssistantStorage;
+  budget?: unknown;
+}) {
   const accounts = memoryBudgetStore();
   const startup = options.budget;
   const startupScope =
@@ -146,15 +147,6 @@ export function requestScope(
           'scope' in startup ? startup.scope : null,
         ])
       : undefined;
-  function toolNames(value: unknown) {
-    if (!Array.isArray(value)) throw new TypeError('Expected an allowedTools array');
-    const names: string[] = [];
-    for (const name of value) {
-      if (typeof name !== 'string' || !registered.includes(name)) throw new TypeError('Unknown tool in allowedTools');
-      if (!names.includes(name)) names.push(name);
-    }
-    return names.length === registered.length ? registered : names.sort();
-  }
   return (session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest => {
     checkLimitPlacement(session);
     checkNoRequest(session);
@@ -176,7 +168,7 @@ export function requestScope(
         ...account,
         store: account.store ?? accounts,
       });
-    const allowedTools = 'allowedTools' in session ? toolNames(session.allowedTools) : undefined;
+    if ('allowedTools' in session) throw new TypeError('Use enabled on the tool instead of allowedTools');
     const limits = mergeLimits(options.limits, session.limits);
     const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
     const output = session.output;
@@ -185,7 +177,6 @@ export function requestScope(
       calendar: calendarAnchor(session.calendar, options.timeZone),
       ephemeral: temporary(session.ephemeral),
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
-      allowedTools,
       allowance,
       budgetScope: account ? JSON.stringify(['run', account.monthlyTokens !== undefined, account.scope]) : startupScope,
       limits,

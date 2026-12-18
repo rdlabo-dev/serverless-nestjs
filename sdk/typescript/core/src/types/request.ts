@@ -11,7 +11,6 @@ export type RequestContext<C extends object, R extends object, Facts extends obj
   calendar?: import('../tools/calendar.js').CalendarOptions;
   /** Null disables scoped access and defaults to isolated memory. Only explicitly supplied presentation tools remain. */
   context: C | null;
-  /** Current server grants for permissioned portable reads. */
 
   /** Model-visible routing hints for this request; never private data. */
   facts?: Facts;
@@ -24,7 +23,7 @@ export type HostTurn<C extends object, R extends object, F extends object, S> = 
 
 export type RuntimeTurn = HostTurn<object, object, object, string>;
 
-/** Per-tool authorization and routing hints keyed by tool name; unknown keys fail registration. */
+/** Per-tool presentation and routing hints keyed by tool name; unknown keys fail registration. */
 export type ToolPolicies<T, C extends object, R extends object> = {
   [K in keyof T]?: ToolPolicy<C, R> & { scoped?: false };
 };

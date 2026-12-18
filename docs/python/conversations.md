@@ -23,7 +23,9 @@ async def reply(agent, question, shop, owner, saved=None):
 
 Use a stable nonempty owner string. A different scope cannot resume the
 snapshot. Never accept a client-supplied snapshot or scope. A snapshot
-contains the thread ID, scope and transcript. It holds no services or
+contains the thread ID, scope, available tool names and transcript. Start a new
+thread if the tool set changes or a legacy snapshot lacks this binding. Change
+the scope when the same tools expose different records. It holds no services or
 approval authority. Lock storage across load, run and save when multiple
 processes can handle one conversation. Keep a retention policy for saved
 answers. If you already manage history, `agent.run(question, prior=pairs)`

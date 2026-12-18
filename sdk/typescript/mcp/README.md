@@ -21,16 +21,12 @@ import { createMcpServer } from '@agent-inside/mcp';
 
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 app.all('/mcp', requireMcpAuth, (c) => {
-  const principal = c.get('principal');
-  return mcp.handle(c.req.raw, {
-    context: {},
-    allowedTools: principal.canViewTables ? ['tables'] : [],
-  });
+  return mcp.handle(c.req.raw, { context: c.get('principal') });
 });
 ```
 
 Your middleware authenticates the request and supplies the principal.
-An empty list blocks both discovery and direct calls. The MCP client
+Set `enabled` explicitly on every MCP tool. Use `true` for public reads. The MCP client
 can ask about availability without a separate chat agent on your server.
 
 ## Supply a service per request
@@ -43,10 +39,11 @@ import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
-type Services = { inventory: { count(wine: string): Promise<number> } };
+type Services = { canReadStock: boolean; inventory: { count(wine: string): Promise<number> } };
 const tools = {
   inventory: tool({
     kind: ToolKind.Read,
+    enabled: (ctx: Services) => ctx.canReadStock,
     title: 'Check stock',
     description: 'Count bottles by wine name.',
     inputSchema: z.strictObject({ wine: z.string().trim().min(1) }),
@@ -68,24 +65,22 @@ The verifier returns trusted context, effective scopes and an access version.
 Tool discovery and direct calls require the same access. Reauthorization
 stops a pending call if the access version changes.
 
-A manual server accepts `{ context, allowedTools }` for unscoped tools or
-`{ context, scopes }` for scoped tools. An empty list grants no tools.
+A manual server accepts `{ context }` for unscoped tools or
+`{ context, scopes }` for scoped tools. An empty scope list grants no tools.
 
-For the manual example above without OAuth scopes, authenticate each request and derive the grant list and services
+For the manual example above without OAuth scopes, authenticate each request and derive the context
 from the verified identity. The names below refer to application middleware and services.
 
 ```ts
 app.all('/mcp', requireMcpAuth, (c) => {
   const principal = c.get('principal');
   return mcp.handle(c.req.raw, {
-    context: { inventory: inventoryFor(principal) },
-    allowedTools: principal.canReadStock ? ['inventory'] : [],
+    context: { inventory: inventoryFor(principal), canReadStock: principal.canReadStock },
   });
 });
 ```
 
-- Reuse the server. Each `handle` call captures its own context and snapshots the required
-  `allowedTools` list. An empty list exposes nothing. Both discovery and execution check
+- Reuse the server. Each `handle` call receives its own context. Both discovery and execution check
   [current permissions](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
   A hidden name and an unknown name produce the same protocol error.
 - Authenticate before handing over the unread request. Enforce trusted hosts in your web
@@ -167,9 +162,9 @@ import { McpServer, completable } from '@modelcontextprotocol/server';
 
 const endpoint = createMcpServer({
   name: 'inventory', version: '1.0.0', tools,
-  sdk(info, { context, allowedTools }) {
+  sdk(info, { context }) {
     const server = new McpServer(info, { instructions: 'Check current stock before ordering.' });
-    if (allowedTools.includes('inventory')) {
+    if (context.canReadStock) {
       server.registerResource('stock', 'inventory://stock/red', { mimeType: 'text/plain' },
         async uri => ({ contents: [{ uri: uri.href, text: String(await context.inventory.count('red')) }] }));
       server.registerPrompt('check', {
@@ -245,7 +240,6 @@ authorization pass it to `handle` with the grant derived from the signed-in sess
 ```ts
 return mcp.handle(request, {
   context,
-  permissions,
   async consumeApproval(name, input, preview) {
     return approvals.consumeOnce({
       tenantId: principal.tenantId,
@@ -371,7 +365,7 @@ If a connection can delegate only part of a user's access, set
 `grantedScopes: context => context.grants` on `createToolCatalog`. Return the
 current list of effective scopes, or explicitly return `null` for a trusted
 session without delegation limits. An empty list is a restricted connection.
-On each scoped catalog entry alongside `tool` and `permissions`, define `scopes: ['projects.read', 'expenses.submit']` to require
+On each scoped catalog entry alongside `tool`, define `scopes: ['projects.read', 'expenses.submit']` to require
 both. Use `scopes: []` for an operation shared with every restricted connection.
 Omitting the field keeps the tool out of restricted sessions. Existing visibility,
 target authorization and approval checks still apply.

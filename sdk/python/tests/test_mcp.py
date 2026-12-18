@@ -189,7 +189,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 "revision": context["revision"],
             }
 
-        @action(preview=preview, preview_enabled=True)
+        @action(enabled=lambda ctx: ctx["allowed"], preview=preview, preview_enabled=True)
         def update(guests: int, note: str | None = None, *, context, expected_version):
             """Update seats."""
             self.assertIs(context, state)
@@ -207,7 +207,6 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             actions=[update],
             approve=approve,
             contract_version="1",
-            enabled=lambda name, ctx: name == "preview_update" or ctx["allowed"],
         )
         app = create_mcp_server(
             "test",

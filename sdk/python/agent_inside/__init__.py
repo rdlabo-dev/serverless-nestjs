@@ -10,11 +10,12 @@ from ._contracts import ProviderFailure as ProviderFailure
 from ._contracts import Result as Result
 from ._contracts import Usage as Usage
 from ._schema import _matches, _portable, _schema
-from ._thread import Thread, _cancel_record
+from ._thread import Thread, _cancel_record, _History
 from ._thread import approval_id as _approval_id
 from ._thread import budget_scope as _budget_scope
 from ._tools import Operations as _Operations
 from ._tools import action as action
+from ._tools import proposal as proposal
 from ._tools import read as read
 from ._turn import Turn
 from ._utils import _invoke, _optional_keyword, _wire
@@ -90,7 +91,6 @@ class Agent:
         proposals=(),
         approve=None,
         contract_version=None,
-        enabled=None,
         storage=None,
     ):
         self._storage = storage
@@ -102,7 +102,6 @@ class Agent:
             proposals=proposals,
             approve=approve,
             contract_version=contract_version,
-            enabled=enabled,
         )
 
     async def cancel_pending(self, record, *, journal, operation, context=None):
@@ -179,6 +178,8 @@ class Agent:
             if ("contractVersion" not in entry or (journal is not None and operation is not None))
             and await self._operations.allowed(entry["name"], context)
         ]
+        if isinstance(prior, _History):
+            prior = await prior.open(catalog)
         turn = Turn.configured(_wire(limits), _wire(catalog))
         trace = []
         turn.watch()

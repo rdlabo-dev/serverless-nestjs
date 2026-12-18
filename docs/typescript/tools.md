@@ -65,20 +65,18 @@ const tools = {
 
 Use your application's `Venue` type. Pass `tools` to both constructors.
 For manual access use `agent.run(message, { context })` and
-`mcp.handle(request, { context, allowedTools: ['tables'] })`. With authentication,
+`mcp.handle(request, { context })`. With authentication,
 supply context through the existing access policy.
 
-In authenticated agents and scoped catalogs, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
+In authenticated agents, MCP servers and scoped catalogs, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
 A synchronous predicate can run more than once. Keep it free of I/O and
 side effects. Disabled tools are hidden from the model and MCP list, and
 direct calls are blocked. Keep authorization and target checks in your service.
 Availability can only narrow access.
 
-With [manual authorization](http.md#per-user-tool-permissions), changing
-`enabled` alone leaves earlier tool results in the conversation. When access
-changes, update `allowedTools`, hide the old transcript and start a new thread.
-If the same tools expose different records, change the permission version in
-`scope` too. Authenticated agents partition history by the effective tool list.
+The effective tool set partitions conversation history. After an access change,
+hide the old transcript and start a new thread. If the same tools expose
+different records, also change the [scope or access version](http.md#per-user-tool-permissions).
 
 For a [custom screen](screen.md), pass
 the same host context to `prepare`. For a reply plan, supply the same
@@ -249,7 +247,7 @@ and `explain_blocker`. MCP-only maps do not reserve these names.
 
 Use `ToolContext<Services>` to declare each handler's dependencies. For a map with
 inventory and pricing handlers, TypeScript requires both services on the execution
-context and limits `allowedTools` to keys of that map. Both paths describe the
+context. Both paths describe the
 input before Zod transforms and validate it once per invocation. Strict model
 schemas can require explicit values where MCP clients may rely on defaults.
 

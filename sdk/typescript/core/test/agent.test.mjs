@@ -58,10 +58,7 @@ test('all four execution paths serialize through the same scoped history', async
     'blue',
     last.text,
   ]);
-  for (const settings of [
-    { ...options, scope: ['other'] },
-    { ...options, allowedTools: [] },
-  ]) {
+  for (const settings of [{ ...options, scope: ['other'] }]) {
     const missing = await agent.run('red', settings);
     assert.equal(missing.errorCode, 'thread_not_found');
     assert.equal(missing.toResponse().status, 404);
@@ -84,8 +81,8 @@ test('a handle binds identity only, never permissions, services or a balance', a
   const agent = createAgent({ model: aiSdk(provider), tools: { stock } });
   const thread = agent.startThread();
   const budget = { accountId: 'shop', limitTokens: 50000, usedTokens: 2 };
-  const first = await thread.run('red', { budget, context: { count: 9 }, allowedTools: ['stock'] });
-  const next = await thread.run('red', { budget, context: { count: 7 }, allowedTools: ['stock'] });
+  const first = await thread.run('red', { budget, context: { count: 9 } });
+  const next = await thread.run('red', { budget, context: { count: 7 } });
   assert.equal(first.text, 'red: 9 bottles');
   assert.equal(next.text, 'red: 7 bottles');
   const usedTokens = 2 + first.usage.totalTokens + next.usage.totalTokens;
@@ -147,12 +144,12 @@ test('a fresh agent restores the file store only for the original owner and tool
   t.after(() => rm(directory, { recursive: true, force: true }));
   const open = async () =>
     createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(directory) } });
-  const options = { scope: ['venue', 'staff'], allowedTools: ['stock'] };
+  const options = { scope: ['venue', 'staff'] };
   const first = await (await open()).run('red', options);
   const agent = await open();
   const { threadId } = first;
   assert.equal((await agent.run('blue', { ...options, scope: ['other'], threadId })).errorCode, 'thread_not_found');
-  assert.equal((await agent.run('blue', { ...options, allowedTools: [], threadId })).errorCode, 'thread_not_found');
+  await assert.rejects(agent.run('blue', { ...options, allowedTools: [], threadId }), /enabled/);
   const next = await agent.run('blue', { ...options, threadId });
   assert.equal(next.finishReason, 'completed');
   assert.equal(next.threadId, threadId);
@@ -185,11 +182,11 @@ test('separate store instances lock the entire turn under the opaque conversatio
         }
       },
       async load(key) {
-        assert.equal(key, locked);
+        assert.equal(JSON.parse(key).lock, locked);
         return rows.get(key);
       },
       async save(key, state) {
-        assert.equal(key, locked);
+        assert.equal(JSON.parse(key).lock, locked);
         rows.set(key, state);
       },
     };
@@ -282,4 +279,38 @@ test('an explicit conversation store requires ownership before any read or write
   await assert.rejects(async () => agent.run('red'), /scope/);
   await assert.rejects(agent.runStreamed('red').result, /scope/);
   assert.equal(touched, 0);
+});
+
+test('a manual context change hides earlier results before the next generation', async () => {
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    enabled: ctx => ctx.canRead,
+    inputSchema: z.object({ sku: z.string() }),
+    execute: () => ({ count: 17 }),
+  });
+  const agent = createAgent({ model: aiSdk(provider), tools: { stock } });
+  const scope = ['venue', 'alice'];
+  const first = await agent.run('red', { scope, context: { canRead: true } });
+  assert.equal(first.finishReason, 'completed');
+  const next = await agent.run('blue', { scope, threadId: first.threadId, context: { canRead: false } });
+  assert.equal(next.errorCode, 'thread_not_found');
+  assert.equal(next.usage.totalTokens, 0);
+});
+
+test('a fixed catalog change also isolates history without any enabled predicates', async () => {
+  const rows = new Map();
+  const storage = { conversations: { load: async k => rows.get(k), save: async (k, v) => rows.set(k, v) } };
+  const scope = ['shop', 'user'];
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({ sku: z.string() }),
+    execute: () => ({ count: 17 }),
+  });
+  const open = tools => createAgent({ model: aiSdk(provider), tools, storage });
+  const { threadId } = await open({ stock }).run('red', { scope });
+  const turn = await open({}).run('again', { scope, threadId });
+  assert.equal(turn.errorCode, 'thread_not_found');
+  assert.equal(turn.usage.totalTokens, 0);
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ToolKind, type PortableTools, type ToolServices } from '@agent-inside/core';
+import { ToolKind, type PortableTools, type ScopedCatalog, type ToolServices } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import type {
   AuthenticatedMcpServer,
@@ -28,7 +28,11 @@ import { bounded, failure, outputValidator, publicSchema, result } from './resul
 type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
   auth?: never;
   tools?: never;
-  catalog: { tools: T; access: (context: C, approve?: Approval) => McpRequestOptions<T> };
+  catalog: {
+    inspect: ScopedCatalog<C>['inspect'];
+    tools: T;
+    access: (context: C, approve?: Approval) => McpRequestOptions<T>;
+  };
 };
 type Challenge = (tool: string) => Promise<Response | undefined>;
 type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
@@ -54,23 +58,29 @@ export function createMcpServer<T extends PortableTools, C extends object>(
       authorization: 'catalog' as const,
       handle(request: Request, context: C, approve?: Approval, challenge?: Challenge) {
         if (!context || typeof context !== 'object') return Promise.resolve(new Response('Forbidden', { status: 403 }));
-        return server.handle(request, catalog.access(context, approve), challenge);
+        return server.handle(
+          request,
+          catalog.access(context, approve),
+          challenge &&
+            (async name => {
+              const entry = catalog.inspect(context, !!approve).find(item => item.rule.name === name);
+              if (entry?.visible && entry.missingScopes?.length) return challenge(name);
+            }),
+        );
       },
     };
   }
   return buildServer(options);
 }
 function validAccess(
-  access: { context: unknown; scopes?: readonly string[]; allowedTools?: readonly string[]; accessVersion?: string },
+  access: { context: unknown; scopes?: readonly string[]; accessVersion?: string },
   bearer: boolean,
 ) {
-  const { context, scopes, allowedTools } = access;
-  if (!context || typeof context !== 'object' || 'permissions' in access) return false;
-  if (scopes === undefined) return !bearer && Array.isArray(allowedTools);
+  const { context, scopes } = access;
+  if (!context || typeof context !== 'object' || 'allowedTools' in access || 'permissions' in access) return false;
+  if (scopes === undefined) return !bearer && !('scopes' in access);
   return (
-    Array.isArray(scopes) &&
-    allowedTools === undefined &&
-    (!bearer || (typeof access.accessVersion === 'string' && !!access.accessVersion.trim()))
+    Array.isArray(scopes) && (!bearer || (typeof access.accessVersion === 'string' && !!access.accessVersion.trim()))
   );
 }
 
@@ -143,7 +153,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   const admitted: number[] = [];
   let oldest = 0;
   const origins = new Set(options.allowedOrigins);
-  const catalog = bindTools(options.tools, { authenticated: !!auth }).map(
+  const catalog = bindTools(options.tools, { authenticated: true }).map(
     ({ name, title, description, describe, kind, parameters, outputSchema, execute, scopes, enabled }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
@@ -203,15 +213,13 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
     const { context, consumeApproval } = access;
     const calendar = { timeZone, ...access.calendar };
     const scopes = access.scopes;
-    const names = 'allowedTools' in access ? access.allowedTools : undefined;
+
     const version = 'accessVersion' in access ? access.accessVersion : undefined;
     function inScope(entry: (typeof catalog)[number], granted: readonly string[]) {
       return entry.scopes?.every(scope => granted.includes(scope)) === true;
     }
     const permitted = catalog.filter(
-      entry =>
-        (scopes ? inScope(entry, scopes) : !entry.scopes && names?.some(name => name === entry.tool.name)) &&
-        entry.enabled(context),
+      entry => (scopes ? inScope(entry, scopes) : !entry.scopes) && entry.enabled(context),
     );
     const offered = new Set(permitted.map(entry => entry.tool.name));
     const visible = permitted.map(entry =>
@@ -223,7 +231,6 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
         ? factory(structuredClone(serverInfo), {
             context,
             scopes: scopes?.slice(),
-            allowedTools: visible.map(entry => entry.tool.name),
           })
         : new SdkServer(serverInfo));
     if (!(sdk instanceof SdkServer)) throw new TypeError('Expected an official MCP SDK McpServer');
@@ -242,12 +249,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       if (batch) batch.operations++;
       const operation = visible.find(({ tool }) => tool.name === name);
       if (!operation) {
-        if (
-          batch &&
-          typeof name === 'string' &&
-          catalog.some(entry => entry.tool.name === name && entry.enabled(context))
-        )
-          batch.denied = name;
+        if (batch && typeof name === 'string' && catalog.some(entry => entry.tool.name === name)) batch.denied = name;
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
       }
       return operation;

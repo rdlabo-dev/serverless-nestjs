@@ -160,7 +160,7 @@ test('the shared server checks tenant and user before inference and rebinds auth
   const reads = [];
   const alice = {
     tenantId: 'venue-1',
-    allowedTools: ['stock'],
+    canReadStock: true,
     userId: 'alice',
     inventory: {
       count() {
@@ -302,7 +302,7 @@ test('a direct mid-turn budget stop preserves billed usage and skips persistence
 
 test('Workers filters reads and actions before routing and preserves only reply tools with an empty list', async () => {
   let executions = 0;
-  const hidden = { ...stock, description: 'Private tool', execute: () => ++executions };
+  const hidden = { ...stock, enabled: false, description: 'Private tool', execute: () => ++executions };
   const tools = {
     secretRead: tool({ ...hidden, kind: ToolKind.Read }),
     reserve: tool({
@@ -317,7 +317,7 @@ test('Workers filters reads and actions before routing and preserves only reply 
   };
   const { provider, requests } = workers([['reserve', { sku: 'red' }], answer, answer]);
   const agent = createAgent({ model: provider, tools });
-  const session = { scope: ['venue', 'alice'], context: {}, allowedTools: [] };
+  const session = { scope: ['venue', 'alice'], context: {} };
   await handleAgent(agent, post(), session);
   const next = await handleAgent(agent, post(), session);
   assert.equal(next.status, 200);
@@ -338,6 +338,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
       return tool({
         ...stock,
         kind: ToolKind.Read,
+        enabled: ctx => !ctx.restricted,
         execute() {
           seen.push('stock');
           return 12;
@@ -348,6 +349,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
       ...stock,
       kind: ToolKind.Read,
       description: 'Do not expose',
+      enabled: false,
       execute() {
         seen.push('hidden');
         return 0;
@@ -357,16 +359,16 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
   };
   const agent = createAgent({ model: provider, tools });
   const session = { scope: ['venue', 'bob'], context: {} };
-  const first = await handleAgent(agent, post(), { ...session, allowedTools: ['stock', 'draft'] });
+  const first = await handleAgent(agent, post(), { ...session });
   assert.equal(first.status, 200);
   assert.match(JSON.stringify(requests[0].body.questions.read), /stock/);
   const threadId = first.headers.get('X-Thread-Id');
-  const next = await handleAgent(agent, post(), { ...session, threadId, allowedTools: ['draft', 'stock'] });
+  const next = await handleAgent(agent, post(), { ...session, threadId });
   assert.equal(next.status, 200);
   assert.deepEqual(seen, ['stock']);
   assert.doesNotMatch(JSON.stringify(requests), /Do not expose/);
   const before = requests.length;
-  assert.equal((await handleAgent(agent, post(), { ...session, threadId, allowedTools: ['draft'] })).status, 404);
+  assert.equal((await handleAgent(agent, post(), { ...session, threadId, context: { restricted: true } })).status, 404);
   assert.equal(requests.length, before);
   assert.equal(registrations, 1);
 });
@@ -467,20 +469,25 @@ test('direct async read validation is reused for execution and zero recent does 
   assert.equal(JSON.parse(saved).state.history.messages.length, 2);
 });
 
-test('one agent offers only enabled tools for each run and respects the manual list', async () => {
+test('one agent offers only enabled tools for each run', async () => {
   const { provider, requests } = workers([answer, answer, answer]);
   const tools = {
-    stock: tool({ ...stock, kind: 'read', enabled: ({ staff }) => staff, execute: () => 12 }),
+    stock: tool({
+      ...stock,
+      kind: 'read',
+      enabled: ({ staff, restricted }) => staff && !restricted,
+      execute: () => 12,
+    }),
     hidden: tool({ ...stock, kind: 'read', enabled: false, execute: () => 0 }),
   };
   const agent = createAgent({ model: provider, tools });
-  for (const [staff, allowedTools, expected] of [
+  for (const [staff, restricted, expected] of [
     [false, undefined, false],
     [true, undefined, true],
-    [true, [], false],
+    [true, true, false],
   ]) {
     requests.length = 0;
-    await agent.run('hello', { context: { staff }, ...(allowedTools && { allowedTools }) });
+    await agent.run('hello', { context: { staff, restricted } });
     const offered = requests.find(({ body }) => body.tools)?.body.tools;
     assert.ok(offered);
     assert.equal(
@@ -513,4 +520,18 @@ test('structured turns hide disabled reads and proposals before classification a
   await agent.run('again');
   assert.match(JSON.stringify(requests), /private_stock/);
   assert.doesNotMatch(JSON.stringify(requests), /private_draft/);
+});
+
+test('structured threads isolate prior replies when enabled changes', async () => {
+  const { createStructuredAgent } = await import('../dist/agent/response.js');
+  const { provider, requests } = workers([answer]);
+  const agent = createStructuredAgent({
+    provider,
+    tools: { stock: tool({ ...stock, kind: 'read', enabled: ctx => ctx.member, execute: () => 12 }) },
+  });
+  const thread = agent.startThread();
+  await thread.run('hello', { context: { member: true } });
+  const before = requests.length;
+  await assert.rejects(thread.run('again', { context: { member: false } }), error => error.response?.status === 404);
+  assert.equal(requests.length, before);
 });

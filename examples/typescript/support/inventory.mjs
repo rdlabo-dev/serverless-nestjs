@@ -23,6 +23,7 @@ export const lookup = {
 export const tools = {
   stock: tool({
     ...lookup,
+    enabled: true,
     execute: (args, options) => lookup.execute(args, { ...options, context: { inventory } }),
   }),
 };

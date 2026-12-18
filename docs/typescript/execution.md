@@ -36,11 +36,10 @@ turn. Events and trace entries identify each new inference segment separately.
 The public HTTP response excludes the execution ID.
 
 Cancellation stops work but preserves saved evidence. After cancellation or
-disconnect, call `await thread.discard(turn.runId)` to abandon a read-only
+disconnect, pass the same trusted context to `await thread.discard(turn.runId, { context })` to abandon a read-only
 checkpoint. A named budget can move between agent and run configuration
 when the account ID, period type and backing store stay the same. The host
-must keep the store consistent. Supply the same tool restrictions and budget account as for
-recovery. It returns true only when the matching checkpoint was removed.
+must keep the store consistent. Supply the original budget account. With authentication, the agent resolves the context. It returns true only when the matching checkpoint was removed.
 It preserves conversation history and settled charges. A stale ID, different
 owner, approval or write receipt prevents removal. Store failures reject.
 
@@ -144,6 +143,12 @@ Use
 [the portable fixture](../../sdk/typescript/core/test/snapshot.v1.json) for other runtimes.
 Reject unknown versions. Migrate a copy under lock using an explicit reader
 for its original version before replacing the record. Never reset a claim.
+
+Checkpoints bind the available tool names and access version to the stored
+snapshot. Only the original owner can discard a matching unfinished read after
+access changes. Discard never restores prior messages or retries an operation.
+Older readers reject the optional `access` field. Upgrade readers together and
+start fresh conversations when moving to the new storage keys.
 
 The [versioned schema](../../test/fixtures/thread-snapshot.v1.schema.json) describes
 the wire shape. The [acceptance cases](../../sdk/typescript/core/test/snapshot-cases.v1.json)

@@ -22,7 +22,7 @@ if (first.finishReason === 'completed') {
 When configuring `storage.conversations`, supply an authenticated principal or a trusted scope.
 On a shared server pass `{ scope: [tenantId, userId] }` to both handle
 factories or directly to `agent.run`. Keep handles private. Bind the current
-`context`, `allowedTools`, `budget` and `signal` on each run. An unknown
+`context`, `budget` and `signal` on each run. An unknown
 ID or mismatched scope returns `thread_not_found` before inference.
 [HTTP example](http.md#share-one-agent)
 

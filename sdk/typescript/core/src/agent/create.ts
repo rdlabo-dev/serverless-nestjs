@@ -151,24 +151,24 @@ type SingleName<N extends string, All = N> = N extends unknown
   : never;
 // Only stateless children with public reads or a single named action may be delegated.
 type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [keyof T] extends [never]
-  ? Agent<Services<T>, never>
+  ? Agent<Services<T>>
   : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
     ? T extends Record<string, PortableRead<object, unknown>>
-      ? ReadAgent<N>
+      ? ReadAgent
       : T extends Record<string, PortableAction<object>>
         ? SingleName<N> extends true
           ? ActionAgent<N>
-          : Agent<Services<T>, N>
-        : Agent<Services<T>, N>
-    : Agent<Services<T>, N>;
+          : Agent<Services<T>>
+        : Agent<Services<T>>
+    : Agent<Services<T>>;
 type CatalogAgent<O, T extends Catalog> =
   T extends OwnedCatalog<infer C>
-    ? ScopedAgent<C & Services<T>, string, ModeOf<O>>
+    ? ScopedAgent<C & Services<T>, ModeOf<O>>
     : Local<O> extends true
       ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
         ? LocalAgent<O, T>
-        : ScopedAgent<Services<T>, keyof T & string, undefined>
-      : ScopedAgent<Services<T>, keyof T & string, ModeOf<O>>;
+        : ScopedAgent<Services<T>, undefined>
+      : ScopedAgent<Services<T>, ModeOf<O>>;
 
 /** Infer the run contract from a concrete registration, including its authenticated principal. */
 export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
@@ -177,7 +177,7 @@ export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
     ? CatalogAgent<O, T>
     : Local<O> extends true
       ? Agent
-      : ScopedAgent<object, string, ModeOf<O>>;
+      : ScopedAgent<object, ModeOf<O>>;
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;

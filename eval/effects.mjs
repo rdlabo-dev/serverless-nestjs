@@ -95,7 +95,6 @@ async function run(channel, id) {
           assert.equal(request.headers.get('mcp-protocol-version'), '2026-07-28');
           return server.handle(request, {
             context: {},
-            allowedTools: [name],
             async consumeApproval(tool, input, preview) {
               if (!isDeepStrictEqual(approval, { tool, input, preview })) return;
               approval = undefined;

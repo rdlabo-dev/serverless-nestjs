@@ -29,6 +29,7 @@ function fixture() {
   const stock = portable({
     kind: ToolKind.Read,
     description: 'Stock',
+    enabled: (ctx: Shop) => ctx.allowed,
     inputSchema,
     execute({ item, ...rest }, { context }: ToolContext<Shop>) {
       expect(rest).toEqual({});
@@ -39,7 +40,7 @@ function fixture() {
     reply,
     tools: { stock },
     guard: { fields, check },
-    policies: { stock: { enabled: ctx => ctx.allowed, instructions, progress: 'inventory' } },
+    policies: { stock: { instructions, progress: 'inventory' } },
   });
   return { bind, check, query, instructions };
 }
@@ -182,11 +183,12 @@ it('keeps application messages in the authorized context', async () => {
   expect(execute).toHaveBeenCalledWith({ allow: true });
 });
 
-it('rejects async availability predicates', async () => {
+it('rejects obsolete screen availability predicates', () => {
   const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => '' });
-  // @ts-expect-error JavaScript callers can accidentally return a promise.
-  const bind = prepareReads({ tools: { stock }, reply, policies: { stock: { enabled: async () => false } } });
-  await expect(bind(context)).rejects.toThrow('synchronous boolean');
+  // @ts-expect-error Only the tool owns availability.
+  expect(() => prepareReads({ tools: { stock }, reply, policies: { stock: { enabled: () => false } } })).toThrow(
+    /enabled/,
+  );
 });
 
 it('forwards the call ID and cancellation signal without provider fields', async () => {

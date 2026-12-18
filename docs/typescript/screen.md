@@ -50,7 +50,7 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 - A direct read inherits `readInstructions`, falling back to the turn's `instructions`. Use `instructions: { append: 'Preserve quantities in their original units.' }` to add a rule. A string replaces the domain instructions for that read.
 - For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
 - When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier and model. Tool handlers receive validated input and the host context. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
-- Add `policies: { stock: { enabled: ctx => ctx.canRead, progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
+- Set `enabled: ctx => ctx.canRead` on the stock tool and use `policies: { stock: { progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
 - By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `routing: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
 - For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
 - Set `instructions` and an optional shorter `readInstructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
@@ -86,7 +86,6 @@ const agent = createAgent({
   },
   request: {
     schema, prepare,
-    policies: { previousCount: { enabled: ctx => !!ctx.previous } },
     onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
   },
 });
@@ -138,7 +137,7 @@ const chat = {
 A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
 Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
 Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
-Tool-level `enabled` applies to both chat and MCP. Screen policies may further narrow chat discovery.
+Tool-level `enabled` applies to both chat and MCP. For a screen-only read such as `previousCount`, set `enabled: ctx => !!ctx.previous` on the read.
 Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
 The supplied dialogue stays visible. Filter it by authorized scope before submission.
 

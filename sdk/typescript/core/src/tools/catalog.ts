@@ -2,7 +2,7 @@ import type { ScopedRead } from './scoped-reads.js';
 
 export type ToolPolicy<C extends object, R extends object> = Pick<
   ScopedRead<C, R>,
-  'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'
+  'instructions' | 'topic' | 'lookup' | 'presentation'
 > & { progress?: string; routing?: 'reference' | 'model' };
 
 type ErrorReply<C, R> =

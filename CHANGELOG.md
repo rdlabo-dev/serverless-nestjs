@@ -28,9 +28,12 @@
 - **Breaking tool access change.** Replace permission lists and visibility
   callbacks with `enabled` on each tool. For authenticated TypeScript agents,
   return the application context and change `accessVersion` when access changes.
-  Start new authenticated conversations after upgrading. OAuth scopes still
-  restrict delegated access. In Python, pass the selected tools directly
-  instead of using `authorized_tools`.
+  Pass trusted context to chat and MCP. Set `enabled` explicitly on every MCP
+  tool. Move screen availability checks to the tool. OAuth scopes still
+  restrict delegated access. In Python use `@read`, `@action` or `@proposal`
+  with `enabled` instead of filtering by name on the agent.
+  Settle pending writes before upgrading. Start new conversations after the
+  storage key and snapshot changes.
 
 ### Tool inputs and runtime fixes
 

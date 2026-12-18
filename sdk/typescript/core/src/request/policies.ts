@@ -23,7 +23,7 @@ export type ReadRegistry<
 > = {
   /** Portable reads; executions receive the request's authorized `context`. */
   tools: T & Record<string, ChatRead<C, R>>;
-  /** Per-tool authorization and lookup configuration. */
+  /** Per-tool presentation and lookup configuration. */
   policies?: ToolPolicies<NoInfer<T>, C, R>;
   /** Check shared input fields against the authorized context before executing a scoped tool. */
   guard?: ReadGuard<C, Fields, R | string>;
@@ -51,7 +51,8 @@ export function prepareReads<
     if (!readTool) throw new TypeError('Expected a portable read for ' + name);
     const policy = policies && Object.hasOwn(policies, name) ? policies[name] : undefined;
     if (policy) checkNoPermissions(policy);
-    const { enabled, instructions, topic, lookup, presentation, routing, progress, scoped } = policy ?? {};
+    if (policy && 'enabled' in policy) throw new TypeError('Set enabled on the tool');
+    const { instructions, topic, lookup, presentation, routing, progress, scoped } = policy ?? {};
     if (policy && 'read' in policy) throw new TypeError('Use routing to select a read strategy');
     if (routing !== undefined && routing !== 'model' && routing !== 'reference')
       throw new TypeError('Unknown routing: ' + name);
@@ -69,7 +70,7 @@ export function prepareReads<
       lookup,
       presentation,
       read,
-      enabled: (context: C) => readTool.enabled(context) && (enabled === undefined || enabled(context)),
+      enabled: readTool.enabled,
     };
     const run = async (input: object, request: ToolContext<C>) => {
       const args = input as Record<string, unknown>;

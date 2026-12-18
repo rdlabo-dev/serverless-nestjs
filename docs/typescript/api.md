@@ -134,7 +134,6 @@ on the thread handle throws before any model or tool is called.
 | `threadId`     | New UUID                                   | Agent only. Save the completed turn's ID per chat.                                                               |
 | `scope`        | Optional for local, non-durable chat | Required for configured conversation stores, manual catalogs and durable execution without auth. Use trusted IDs such as `[tenantId, userId]`.           |
 | `context`      | No services                                | Private object passed to tool handlers. Required for tools typed with a required context.                        |
-| `allowedTools` | All tools                                  | Explicit list of registered names. Pass `[]` to deny every app tool. Explicit `undefined` is invalid.            |
 | `budget`       | Startup budget, otherwise no account limit | Supply a token allowance at startup or per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
 | `limits` | Startup ceilings | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
 | `output` | Text | Supply a Standard Schema with a JSON Schema input converter for a [typed result](invocation.md#get-a-typed-result). |

@@ -23,5 +23,5 @@ serveStdio(() => {
   sdk.registerPrompt('check', { argsSchema: { sku: completable(z.string(), suggest) } }, ({ sku }) => ({
     messages: [{ role: 'user', content: { type: 'text', text: 'Check stock for ' + sku } }],
   }));
-  return app.register(sdk, { context: {}, allowedTools: ['stock'] });
+  return app.register(sdk, { context: {} });
 });

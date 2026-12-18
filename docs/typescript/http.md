@@ -56,8 +56,9 @@ import { tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-insi
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
 
-type Services = { inventory: { count(sku: string): Promise<number> } };
+type Services = { canReadStock: boolean; inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
+  enabled: (ctx: Services) => ctx.canReadStock,
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
@@ -74,7 +75,7 @@ type Session = { canReadStock: boolean; tenantId: string; userId: string; thread
 export async function handle(
   request: Request,
   session: Session,
-  context: Services,
+  context: Pick<Services, "inventory">,
   limitTokens: number,
   usedTokens: number,
 ) {
@@ -82,8 +83,7 @@ export async function handle(
   const turn = await agent.run(request, {
     scope: [tenantId, userId],
     threadId,
-    allowedTools: canReadStock ? ['stock'] : [],
-    context,
+    context: { ...context, canReadStock },
     budget: { limitTokens, usedTokens },
   });
   if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
@@ -129,27 +129,12 @@ With your own `AgentAuth`, use a stable owner key such as
 Change the credential version when the identity is revoked and reissued,
 even if the permissions are identical.
 
-The following examples use manual authorization.
+For manual authorization, pass trusted services and access facts in `context`.
+Set `enabled: (ctx: Shop) => ctx.canReadStock` on the stock tool. A disabled
+tool is excluded from discovery and direct execution. Enforce record ownership
+and recheck changing access in the service before committing a write.
 
-
-Pass `allowedTools` from server-side authorization. TypeScript infers the
-names from the tools map. Define lists once per role if useful. The runtime
-takes a snapshot before awaiting I/O and reuses the registered handlers.
-
-| Request option            | Available operations                                               |
-| ------------------------- | ------------------------------------------------------------------ |
-| Omitted                   | All registered tools. Use only for a catalog everyone can access.  |
-| `allowedTools: ['stock']` | Only the stock tool                                                |
-| `allowedTools: []`        | No application tools. The model can still answer or ask questions. |
-
-Unknown names and explicitly passing `undefined` throw before inference.
-Never spread request JSON into these options. Keep the same authorization
-checks on the underlying service, including record access and approval for
-writes. Revoking access mid-turn requires the service to enforce that change.
-
-An explicit list partitions history by the set of names, ignoring duplicates
-and order. Omission and an explicit list use separate partitions. Changing
-the set prevents access to earlier messages, observations and summaries.
+The agent partitions history by the effective tool names, independent of order.
 Start a fresh chat after a permission change. To invalidate history when
 the same tools expose different records, include a permission version in
 `scope` and set a stable `budget.accountId` to keep the same billing account.
@@ -166,8 +151,9 @@ replay a possible write automatically. Keep the same billing account.
 import { ToolKind, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
-type Services = { inventory: { count(sku: string): Promise<number> } };
+type Services = { canReadStock: boolean; inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
+  enabled: (ctx: Services) => ctx.canReadStock,
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),

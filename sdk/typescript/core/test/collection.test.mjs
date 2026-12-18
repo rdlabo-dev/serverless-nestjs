@@ -342,10 +342,10 @@ test('shared definitions isolate concurrent credentials and authorize again afte
     );
   }
   const readOnly = catalog.access({ visible: true });
-  assert.deepEqual(readOnly.allowedTools, []);
+  assert.deepEqual(op.enabled(readOnly.context), false);
   await assert.rejects(op.execute({ count: 1 }, readOnly));
-  assert.deepEqual(catalog.access({ visible: false }, async () => undefined).allowedTools, []);
-  assert.deepEqual(catalog.access({ visible: true }, async () => undefined).allowedTools, ['reserve']);
+  assert.deepEqual(op.enabled(catalog.access({ visible: false }, async () => undefined).context), false);
+  assert.deepEqual(op.enabled(catalog.access({ visible: true }, async () => undefined).context), true);
   await assert.rejects(run('hidden', 1, { visible: false }));
   await assert.rejects(run('stale', 1, { demote: true }));
   assert.equal(await run('invalid', -1), undefined);

@@ -79,13 +79,19 @@ const session = {
   expenses: new Map(),
 };
 const input = { project: 'design', amount: 35 };
-assert.deepEqual(team.access(session).allowedTools, ['projects', 'preview_submit']);
+assert.deepEqual(
+  team
+    .inspect(session, false)
+    .filter(row => row.allowed)
+    .map(row => row.rule.name),
+  ['projects', 'preview_submit'],
+);
 const [forecast, submit] = bindTools(team.tools).filter(tool => tool.name !== 'projects');
 const viewer = team.access(session);
 assert.equal((await forecast.execute(input, viewer)).changes.submitted.after, 35);
 await assert.rejects(forecast.execute({ ...input, project: 'private' }, viewer), /outside policy/);
 session.grants.pop();
-await assert.rejects(forecast.execute(input, viewer), /not permitted/);
+await assert.rejects(forecast.execute(input, viewer), /disabled/);
 session.grants.push('projects.read');
 function decision() {
   return team.inspect(session, true).find(entry => entry.rule.name === 'submit');
@@ -99,7 +105,13 @@ const access = team.access(session, async () => {
   session.limit = 20;
   return 'demo-receipt';
 });
-assert.deepEqual(access.allowedTools, ['projects', 'preview_submit', 'submit']);
+assert.deepEqual(
+  team
+    .inspect(session, true)
+    .filter(row => row.allowed)
+    .map(row => row.rule.name),
+  ['projects', 'preview_submit', 'submit'],
+);
 await assert.rejects(submit.execute(input, access), /outside policy/);
 assert.equal(session.expenses.size, 0);
 console.log('Limit changed before dispatch. No expense submitted.');

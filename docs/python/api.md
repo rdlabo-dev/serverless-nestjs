@@ -8,7 +8,7 @@ Start with the [table lookup](README.md#ask-about-a-table) for a runnable exampl
 from agent_inside import Agent
 
 agent = Agent(model, reviewer=None, tools=(), actions=(), proposals=(),
-              approve=None, contract_version=None, enabled=None, storage=None)
+              approve=None, contract_version=None, storage=None)
 ```
 
 Only `model` can be positional. Pass a [Chat Completions model](providers/README.md)
@@ -17,7 +17,7 @@ by default. Pass `reviewer` to use a separate provider. `Agent(None)` can resume
 a journal without inference and raises `TypeError` if generation is needed.
 
 - `tools` registers [read functions](tools.md). Bind each to the caller’s authorized services.
-- `enabled(name, context)` can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
+- Set `enabled` on `@read`, `@action` or `@proposal`. The predicate receives the private context and can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
 - `actions` registers writes. `proposals` registers [drafts](tools.md#draft-a-change). Names must be unique across all collections.
 - `storage` enables [durable threads](conversations.md#recover-after-a-restart) with host locking.
 - `approve(name, args)` must return `True` for an unversioned write to run.

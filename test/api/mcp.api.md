@@ -23,12 +23,13 @@ export { createMcpServer } from './server.js';
 export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type AuthenticatedMcpServerOptions, type McpServerOptions, type McpRequestOptions, } from './types/server.js';
 
 // server.d.ts
-import { type PortableTools } from '@agent-inside/core';
+import { type PortableTools, type ScopedCatalog } from '@agent-inside/core';
 import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpRequestOptions, McpServer, McpServerOptions, ServerOptions } from './types/server.js';
 type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
     auth?: never;
     tools?: never;
     catalog: {
+        inspect: ScopedCatalog<C>['inspect'];
         tools: T;
         access: (context: C, approve?: Approval) => McpRequestOptions<T>;
     };
@@ -69,7 +70,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
     sdk?(info: ServerInfo, access: {
         context: ToolServices<NoInfer<T>>;
         scopes?: readonly string[];
-        allowedTools: readonly string[];
     }): SdkServer;
     pageSize?: number;
     timeZone?: string;
@@ -103,13 +103,10 @@ export interface McpAuth<C extends object> {
 export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptions<T> & {
     auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
-export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & ({
-    allowedTools: readonly (keyof T & string)[];
-    scopes?: never;
-} | {
-    scopes: readonly string[];
+export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
+    scopes?: readonly string[];
     allowedTools?: never;
-});
+};
 export interface McpServer<T extends PortableTools> {
     readonly authorization: 'manual';
     register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;

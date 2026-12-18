@@ -7,7 +7,7 @@ import { isRead, type Fact } from '../tools/reads.js';
 import { signature } from '../tools/arguments.js';
 import type { ToolCall } from '../types/tool.js';
 import type { ExecutionCheckpoint, ThreadState } from './thread-state.js';
-import type { StateStore } from './thread-store.js';
+import type { StateStore, StateKey } from './thread-store.js';
 
 // Durable state contains only JSON evidence and receipts, never the live
 // provider, service context, authentication grants or raw action results.
@@ -73,7 +73,7 @@ export class Journal {
   static open(
     policy: Policy,
     store: StateStore,
-    key: string,
+    key: StateKey,
     state: ThreadState | undefined,
     message: string,
     runId: string,

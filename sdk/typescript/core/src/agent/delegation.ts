@@ -13,11 +13,11 @@ import type { SchemaView } from '../tools/schema.js';
 
 declare const eligible: unique symbol;
 type Eligible<A extends string = never> = { readonly [eligible]: [A] extends [never] ? true : A };
-export type ActionAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible<N>;
+export type ActionAgent<N extends string> = import('../types/agent.js').Agent<object> & Eligible<N>;
 export type DelegatedAction<N extends string, C extends object> = AgentOperation<C> & {
   readonly [delegated]: { action: N };
 };
-export type ReadAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible;
+export type ReadAgent = import('../types/agent.js').Agent<object> & Eligible;
 export { delegated };
 export type DelegatedTool<C extends object = object> = AgentOperation<C> & { readonly [delegated]: true };
 type Invoke = (

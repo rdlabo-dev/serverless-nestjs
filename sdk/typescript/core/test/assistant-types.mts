@@ -18,7 +18,7 @@ const action = tool({
 });
 const proposal = tool({ ...base, kind: ToolKind.Proposal });
 const config = { model: aiSdk(openRouter('test')), tools: { reserve: action, draft: proposal } } satisfies AgentOptions;
-const agent: Agent<object, 'reserve' | 'draft'> = createAgent(config);
+const agent: Agent<object> = createAgent(config);
 (await agent.startThread().run('reserve one')).text satisfies string;
 // @ts-expect-error A write cannot run without a confirmation policy.
 tool({ ...base, kind: ToolKind.Action, execute: () => 1 });
@@ -128,7 +128,7 @@ for (const assistant of deployed) {
 }
 
 const directOptions = { model: direct, tools: { check } } satisfies AgentOptions;
-const selected: Agent<object, 'check'> = createAgent(directOptions);
+const selected: Agent<object> = createAgent(directOptions);
 (await selected.startThread({ scope: ['tenant', 'user'] }).run('Check stock')).text satisfies string;
 // @ts-expect-error Shared thread storage requires an explicit scope.
 selected.startThread({ id: 'conversation' });
@@ -142,7 +142,7 @@ const scopedStock = operation({
   execute: ({ sku }, { context }: ToolContext<InventoryContext>) => context.inventory.count(sku),
 });
 const server = createAgent({ model: direct, tools: { scopedStock } });
-server satisfies Agent<InventoryContext, 'scopedStock'>;
+server satisfies Agent<InventoryContext>;
 const req = 'red';
 server.run(req, {
   scope: ['a'],
@@ -172,23 +172,17 @@ shared.startThread().run(req);
 shared.run(req, { scope: ['a'], context: {} });
 
 const scopeOptions = { scope: ['shop'] as const, context: { inventory: { count: () => 1 } } };
-shared.run(req, { ...scopeOptions, allowedTools: ['scopedStock', 'note'] });
-// @ts-expect-error Unregistered names cannot grant access.
-shared.run(req, { ...scopeOptions, allowedTools: ['missing'] });
-// @ts-expect-error Direct requests must use registered tool names.
-server.run(req, { ...scopeOptions, allowedTools: ['note'] });
-const publicAgent = createAgent({ model: aiSdk(preset), tools: portableTools });
-// @ts-expect-error Ordinary tools are constrained too.
-publicAgent.run(req, { ...scopeOptions, allowedTools: ['missing'] });
+shared.run(req, { ...scopeOptions });
+// @ts-expect-error Availability belongs to the tool, even for a registered name.
+shared.run(req, { ...scopeOptions, allowedTools: ['note'] });
+createAgent({ model: aiSdk(preset), tools: portableTools }).run(req, scopeOptions);
 
 const scopedConfig: AgentOptions<InventoryContext, 'stock'> = {
   model: direct,
   tools: { stock: scopedStock },
 };
 const scopedAgent = createAgent(scopedConfig);
-scopedAgent.run(req, { ...scopeOptions, allowedTools: ['stock'] });
-// @ts-expect-error Annotating a catalog must retain its tool names.
-scopedAgent.run(req, { ...scopeOptions, allowedTools: ['reserve'] });
+scopedAgent.run(req, { ...scopeOptions });
 
 import { FinishReason, type RunResult } from '@agent-inside/core';
 const resumed = shared.resumeThread('id', { scope: ['tenant', 'user'] });
@@ -250,7 +244,7 @@ declare const selectedProvider: Provider | AiSdkConnection;
 createAgent({ model: selectedProvider });
 const grants = { scope: ['tenant'], allowedTools: [] };
 const fixedGrants = { model: aiSdk(preset), allowedTools: [] };
-// @ts-expect-error Permissions must be bound at execution, even via a variable.
+// @ts-expect-error A legacy grant list must fail even through a variable.
 createAgent(fixedGrants);
 // @ts-expect-error A thread stores only identity.
 agent.startThread(grants);
@@ -264,11 +258,9 @@ const price = operation({
 });
 const combinedTools = { scopedStock, price };
 const combined = createAgent({ model: selectedProvider, tools: combinedTools });
-combined.run(req, { context: { ...scopeOptions.context, prices: { red: 2 } }, allowedTools: ['price'] });
+combined.run(req, { context: { ...scopeOptions.context, prices: { red: 2 } } });
 // @ts-expect-error Both services must be supplied.
 combined.run(req, scopeOptions);
-// @ts-expect-error Names cannot widen to string.
-combined.run(req, { context: { ...scopeOptions.context, prices: {} }, allowedTools: ['unknown'] });
 
 createAgent({ model: direct, tools: {} }).run(req);
 createAgent({
@@ -355,7 +347,7 @@ const invalidRequestPlanOptions = { ...screenOptions, auth };
 createAgent({ model: direct, tools: {}, request: invalidRequestPlanOptions });
 
 const prepared = { message: 'red', context: {}, allowedTools: [] };
-// @ts-expect-error Only permissions are supported by prepare.
+// @ts-expect-error Screen preparation cannot override tool availability.
 createAgent({ model: direct, tools: {}, request: { ...screenOptions, prepare: () => prepared } });
 const misplacedData = { model: aiSdk(preset), ephemeral: { screen: 'home' } };
 // @ts-expect-error temporary data belongs to one invocation
@@ -363,11 +355,9 @@ createAgent(misplacedData);
 createAgent({ model: aiSdk(preset) }).run('check', { ephemeral: { selected: [1, 'id'] } });
 
 const mixedServices = createAgent({ model: aiSdk(connection), tools: { scopedStock, check } });
-mixedServices.run(req, { ...scopeOptions, allowedTools: ['check', 'scopedStock'] });
+mixedServices.run(req, { ...scopeOptions });
 // @ts-expect-error Portable entries still require their context in a mixed catalog.
 mixedServices.run(req);
-// @ts-expect-error Read entries do not widen the catalog to arbitrary names.
-mixedServices.run(req, { ...scopeOptions, allowedTools: ['other'] });
 // @ts-expect-error Direct providers cannot run SDK tools.
 createAgent({ model: direct, tools: { scopedStock, legacy } });
 const wrongScope = { ...scopeOptions, storage: {} };

@@ -79,7 +79,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           return [];
         }
       }
-      await run(agent, new Restricted());
+      await assert.rejects(async () => run(agent, new Restricted()), /allowedTools/);
       assert.equal(calls, 0);
       const capped = Object.defineProperty({}, 'budget', { value: { limitTokens: 0 } });
       assert.equal((await run(agent, capped)).finishReason, 'budget_exceeded');
@@ -337,7 +337,7 @@ function testAgentContract(name, connect) {
           },
         },
       });
-      const options = { scope: ['owner'], allowedTools: ['reserve'], budget: { limitTokens: 1000 } };
+      const options = { scope: ['owner'], budget: { limitTokens: 1000 } };
       const turn = await agent.run('Reserve one', options);
       assert.equal(turn.finishReason, 'completed');
       assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
@@ -1046,7 +1046,20 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         scope: ['tenant', 'owner'],
         id: thread.id,
       });
-      await assert.rejects(other.run('overwrite'), asyncError => asyncError.response.status === 409);
+      await assert.rejects(other.run('overwrite'), asyncError => asyncError.response.status === 404);
+      const same = createStructuredAgent({
+        provider: workers(),
+        threads: conversations,
+        tools: {
+          reserve: tool({
+            kind: ToolKind.Read,
+            description: 'Reserve',
+            inputSchema: z.object({}),
+            execute: assert.fail,
+          }),
+        },
+      }).thread({ scope: ['tenant', 'owner'], id: thread.id });
+      await assert.rejects(same.run('overwrite'), asyncError => asyncError.response.status === 409);
       assert.deepEqual(conversations.rows.values().next().value.interrupt, expected);
     });
   }

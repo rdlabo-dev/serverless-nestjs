@@ -43,6 +43,7 @@ import { z } from 'zod';
 const tools = {
   tables: tool({
     kind: ToolKind.Read,
+    enabled: true,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
     outputSchema: z.array(z.string()),

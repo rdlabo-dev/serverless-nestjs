@@ -20,6 +20,7 @@ export const tools = createToolCatalog({
   inventory: {
     scopes: ['inventory.read'],
     tool: tool({
+      enabled: true,
       kind: ToolKind.Read,
       description: 'Look up stock',
       inputSchema: z.object({ sku: z.string() }),
@@ -55,7 +56,7 @@ void tools.local;
 tools.inventory satisfies ChatRead<Context, Reply>;
 createMcpServer({ name: 'inventory', version: '1', tools: { inventory: stock.source } }).handle(
   new Request('https://example.com'),
-  { context: { count: 1 }, allowedTools: ['inventory'] },
+  { context: { count: 1 } },
 );
 
 // A consumer can publish a typed wrapper without naming private Core modules.
@@ -92,7 +93,7 @@ tools.inventory = stock.source;
 
 import { asTool, type ReadAgent, type ActionAgent } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
-declare const child: ReadAgent<'stock'>;
+declare const child: ReadAgent;
 declare const writer: ActionAgent<'reserve'>;
 const delegated = {
   wine: asTool(child, { description: 'Find wine' }),

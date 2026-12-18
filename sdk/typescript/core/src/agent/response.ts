@@ -231,7 +231,7 @@ export function responseRunner<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
   reviewer?: StructuredPreset,
-  availableTools?: (context?: object, allowed?: readonly string[]) => readonly string[],
+  availableTools?: (context?: object) => readonly string[],
 ) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
@@ -254,7 +254,7 @@ export function responseRunner<Reply extends object>(
   ): Promise<{ result: Outcome<Reply>; next?: Conversation }> {
     const { observation, progress, context, allowance } = request;
     const base = allowance ? { ...plan, budget: allowance } : plan;
-    const allowed = availableTools?.(context, request.allowedTools) ?? request.allowedTools;
+    const allowed = request.activeNames ?? availableTools?.(context);
     const directReads =
       allowed && base.directReads
         ? { tools: base.directReads.tools.filter(t => allowed.includes(t.name)) }
@@ -310,10 +310,11 @@ export function responseRunner<Reply extends object>(
 function bindPlan<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
-  availableTools?: (context?: object, allowed?: readonly string[]) => readonly string[],
+  availableTools?: (context?: object) => readonly string[],
 ): StructuredAgent<Reply> {
   const { plan, invoke: run, runWithState } = responseRunner(settings, store, undefined, availableTools);
   const enqueue = conversationQueue(store);
+  const fixedNames = availableTools ? undefined : plan.tools.map(tool => tool.name).sort();
   function submit(question: string, options: { signal?: AbortSignal; context?: object } = {}) {
     checkDelivery(options);
     const { signal, context } = options;
@@ -328,9 +329,10 @@ function bindPlan<Reply extends object>(
     ...threadMethods<Reply>(
       plan.threads,
       !!(store || plan.memory || plan.dialogue || plan.visibleTurnIds),
-      (message, memory, signal, observation, context) =>
-        runWithState(message, memory, signal, { observation, context }).catch(rethrowCause),
+      (message, memory, signal, observation, context, activeNames) =>
+        runWithState(message, memory, signal, { observation, context, activeNames }).catch(rethrowCause),
       settings.onEvent,
+      availableTools ?? (() => fixedNames!),
     ),
     run: submit,
     handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string; context?: object } = {}) {

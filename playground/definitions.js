@@ -14,7 +14,6 @@ for (const [name, { tools, auth }] of Object.entries(demos)) {
   });
   const response = await server.handle(request, {
     context: auth ? (await auth.session().authorize()).context : {},
-    allowedTools: Object.keys(tools),
   });
   const body = await response.text();
   const message = JSON.parse(body.match(/^data: *(.*)$/m)?.[1] ?? body);

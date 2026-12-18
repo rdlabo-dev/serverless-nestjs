@@ -157,7 +157,7 @@ function managedAssistant(
 
     const allowance = thread?.allowance ?? defaultAllowance;
     const invocation = thread?.limits;
-    const allowed = thread?.allowedTools;
+    const allowed = thread?.activeNames;
     const active = allowed ? catalog.filter(t => allowed.includes(t.name)) : catalog;
     const activeHosted = allowed
       ? Object.fromEntries(Object.entries(hosted).filter(([name]) => allowed.includes(name)))

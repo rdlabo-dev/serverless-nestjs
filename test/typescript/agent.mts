@@ -211,7 +211,7 @@ const limited = { ...billing, limits: { maxSteps: 2 } };
 combined.resume(decision, limited);
 combined.recover('r', limited);
 combined.discard('r', billing);
-all.discard('r', { ...billing, allowedTools: ['stock'] });
+all.discard('r', { ...billing });
 // @ts-expect-error A resumed action cannot request structured output through a variable.
 all.resume(decision, typedOptions);
 // @ts-expect-error Recovery only accepts text.

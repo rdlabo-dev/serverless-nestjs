@@ -1,6 +1,6 @@
 import { ToolKind } from '../../tools/define.js';
 import { threadSnapshot } from '../../context/snapshot.js';
-import { threadKey } from '../../conversation/thread-store.js';
+import { historyKey, threadKey } from '../../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import { agentFactory, type Config } from '../../agent/create.js';
 import type { ManagedEntry } from './registry.js';
@@ -703,10 +703,10 @@ it('threads persist a reviewed checkpoint independently of the six recent messag
   for (let i = 0; i < 9; i++) await thread.run('turn-' + i);
   const turn = await thread.run('summarize');
   expect(turn.usage.calls.map(s => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
-  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).checkpoint?.summary).toBe(
+  expect(threadSnapshot.decode(rows.get(historyKey(threadKey(thread.id, ['local']), []))!).checkpoint?.summary).toBe(
     'approved handoff',
   );
-  expect(threadSnapshot.decode(rows.get(threadKey(thread.id, ['local']))!).recent).toEqual([
+  expect(threadSnapshot.decode(rows.get(historyKey(threadKey(thread.id, ['local']), []))!).recent).toEqual([
     'turn-7',
     'ok',
     'turn-8',

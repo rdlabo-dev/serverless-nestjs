@@ -229,12 +229,13 @@ test('only enabled lookup tools supply classifier facts and collisions are rejec
     stock: tool({
       kind: ToolKind.Read,
       description: 'Read inventory',
+      enabled: c => c.enabled,
       inputSchema: z.object({}),
       execute: () => 'stock',
     }),
   };
   const policies = {
-    stock: { enabled: c => c.enabled, lookup: () => ({ key: 'stock', facts: { lastItem: 'red' } }) },
+    stock: { lookup: () => ({ key: 'stock', facts: { lastItem: 'red' } }) },
   };
   function plan(enabled, facts) {
     return createAgent({
@@ -427,7 +428,7 @@ test('request defaults respect class policies and never infer sharing from trans
     schema = base.schema;
 
     get policies() {
-      return { hidden: { enabled: () => false } };
+      return { hidden: { progress: 'Checking' } };
     }
     transcript = { read: () => ({ latest: 'Q', history: [], screenEvents: events, events }) };
     instructions = 'Default';
@@ -444,6 +445,7 @@ test('request defaults respect class policies and never infer sharing from trans
     hidden: tool({
       kind: ToolKind.Read,
       description: 'Hidden',
+      enabled: false,
       inputSchema: z.object({}),
       execute: () => 'bad',
     }),

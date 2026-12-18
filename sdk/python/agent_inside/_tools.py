@@ -60,12 +60,24 @@ def _context_args(fn, context):
     return _optional_keyword(fn, "context", context)
 
 
-def read(*, to_model_output=None, paginate=False):
+def proposal(*, enabled):
+    """Restrict a draft to the current application context."""
+
+    def decorate(fn):
+        fn.__agent_proposal__ = True
+        fn.__agent_enabled__ = enabled
+        return fn
+
+    return decorate
+
+
+def read(*, enabled=True, to_model_output=None, paginate=False):
     """Project a private return value before validation, paging and disclosure."""
 
     def decorate(fn):
         if type(paginate) is not bool or (to_model_output is not None and not callable(to_model_output)):
             raise TypeError("Invalid read policy")
+        fn.__agent_enabled__ = enabled
         fn.__agent_read__ = (to_model_output, paginate)
         return fn
 
@@ -83,7 +95,7 @@ def _page(value, cursor):
     return json.loads(page_result(source, version, cursor))
 
 
-def action(*, preview=None, preview_enabled=False, to_model_output=None):
+def action(*, enabled=True, preview=None, preview_enabled=False, to_model_output=None):
     """Share a private approval preview. Explicitly permit a public preview read."""
 
     def decorate(fn):
@@ -95,6 +107,7 @@ def action(*, preview=None, preview_enabled=False, to_model_output=None):
             raise TypeError("Invalid preview policy")
         if to_model_output is not None and not callable(to_model_output):
             raise TypeError("Invalid projection")
+        fn.__agent_enabled__ = enabled
         fn.__agent_projection__ = to_model_output
         fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
         return fn
@@ -103,14 +116,14 @@ def action(*, preview=None, preview_enabled=False, to_model_output=None):
 
 
 class Operations:
-    def __init__(self, tools, *, actions=(), proposals=(), approve=None, contract_version=None, enabled=None):
+    def __init__(self, tools, *, actions=(), proposals=(), approve=None, contract_version=None):
         if contract_version is not None and (not isinstance(contract_version, str) or not contract_version.strip()):
             raise ValueError("Expected a nonempty contract version")
         self.versioned = contract_version is not None
         self._approve = approve
-        self._enabled = enabled
+        self._enabled = {}
         self._previews = {}
-        self._preview_reads = {}
+        self._preview_reads = set()
         self._handlers = {}
         self.specs = {}
         catalog = []
@@ -119,6 +132,12 @@ class Operations:
                 name = fn.__name__
                 if name in self._handlers:
                     raise ValueError(f"Duplicate tool: {name}")
+                if hasattr(fn, "__agent_proposal__") and kind != "proposal":
+                    raise TypeError("Register proposals in proposals")
+                enabled = getattr(fn, "__agent_enabled__", True)
+                if type(enabled) is not bool and not callable(enabled):
+                    raise TypeError("Expected enabled to be a boolean or predicate")
+                self._enabled[name] = enabled
                 versioned = kind == "action" and self.versioned
                 if hasattr(fn, "__agent_projection__") and kind != "action":
                     raise TypeError("Register actions in actions")
@@ -139,7 +158,8 @@ class Operations:
                         key = "preview_" + name
                         if key in self._handlers:
                             raise ValueError(f"Duplicate tool: {key}")
-                        self._preview_reads[key] = visible
+                        self._preview_reads.add(key)
+                        self._enabled[key] = visible
                         self._handlers[key] = _bind_read(handler)
                         self.specs[key] = {
                             "kind": "read",
@@ -168,12 +188,8 @@ class Operations:
         return values
 
     async def allowed(self, name, context):
-        if self._enabled is not None and await _invoke(self._enabled, name, context) is not True:
-            return False
-        if name in self._preview_reads:
-            check = self._preview_reads[name]
-            return check is True or await _invoke(check, context) is True
-        return True
+        check = self._enabled.get(name, False)
+        return check if type(check) is bool else await _invoke(check, context) is True
 
     async def require(self, name, context):
         if not await self.allowed(name, context):

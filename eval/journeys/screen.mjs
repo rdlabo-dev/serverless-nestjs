@@ -94,9 +94,12 @@ export async function run(id, channel, live) {
     if (history || recent || checkpoint) check('history', { history, recent, checkpoint });
     await save(key, value);
   };
-  const pairing = pairingTool(() => {
-    row.reads++;
-  }, !ambiguous);
+  const pairing = pairingTool(
+    () => {
+      row.reads++;
+    },
+    ctx => ctx.allowed && !ambiguous,
+  );
   const summary = '中央店・月丘 赤・北倉庫へ発注';
   function authorize() {
     if (ambiguous || !isDeepStrictEqual(current, initial)) {
@@ -136,7 +139,7 @@ export async function run(id, channel, live) {
       request: {
         schema: z.object({ message: z.string() }),
         policies: {
-          pairing: { enabled: ctx => ctx.allowed && !ambiguous, lookup: { key: 'food', data: {} } },
+          pairing: { lookup: { key: 'food', data: {} } },
         },
         prepare: () => ({
           message,

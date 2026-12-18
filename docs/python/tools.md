@@ -30,21 +30,24 @@ from agent_inside import Agent, action
 def quote(guests, *, context):
     return context.booking.preview(guests)
 
-@action(preview=quote, preview_enabled=lambda ctx: ctx.can_view)
+@action(enabled=lambda ctx: ctx.can_edit, preview=quote, preview_enabled=lambda ctx: ctx.can_view)
 def update(guests: int, *, context, expected_version):
     """Change the number of guests."""
     return context.booking.commit(guests, expected_version, context.operation_id)
 
 def build_agent(model, approve):
-    return Agent(model, actions=[update], contract_version="1", approve=approve,
-                 enabled=lambda name, ctx: ctx.can_edit if name == "update" else ctx.can_view)
+    return Agent(model, actions=[update], contract_version="1", approve=approve)
 ```
 
 For “What would four cost?”, call `await agent.run(question, context=ctx)`.
 The available read is `preview_update`. It returns summary, changes and
 optional warnings. It cannot consume approval. The preview function must
 be side-effect free and return only public fields plus a private revision.
-Omit `preview_enabled` to keep the entire preview private.
+Omit `preview_enabled` to keep the entire preview private. Use `@read(enabled=...)`,
+`@action(enabled=...)` or `@proposal(enabled=...)` for application checks.
+Pass a boolean or a synchronous or asynchronous predicate receiving the private context.
+Plain functions remain available. A change to the available tools requires a new
+thread. Change the thread scope when the same tools expose different records.
 
 For “Change it to three”, supply `operation=ctx.operation_id` and
 `journal=ctx.journal` as well. Only then can the versioned action be offered.

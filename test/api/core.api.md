@@ -472,15 +472,15 @@ type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [
     keyof T
 ] extends [
     never
-] ? Agent<Services<T>, never> : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never ? T extends Record<string, PortableRead<object, unknown>> ? ReadAgent<N> : T extends Record<string, PortableAction<object>> ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>, N> : Agent<Services<T>, N> : Agent<Services<T>, N>;
-type CatalogAgent<O, T extends Catalog> = T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>> : Local<O> extends true ? Extract<T[keyof T], {
+] ? Agent<Services<T>> : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never ? T extends Record<string, PortableRead<object, unknown>> ? ReadAgent : T extends Record<string, PortableAction<object>> ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>> : Agent<Services<T>> : Agent<Services<T>>;
+type CatalogAgent<O, T extends Catalog> = T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, ModeOf<O>> : Local<O> extends true ? Extract<T[keyof T], {
     readonly [requiresOwner]: true;
-}> extends never ? LocalAgent<O, T> : ScopedAgent<Services<T>, keyof T & string, undefined> : ScopedAgent<Services<T>, keyof T & string, ModeOf<O>>;
+}> extends never ? LocalAgent<O, T> : ScopedAgent<Services<T>, undefined> : ScopedAgent<Services<T>, ModeOf<O>>;
 export type AgentOf<O> = O extends {
     auth: AgentAuth<infer P, object>;
 } ? AuthenticatedAgent<P, ModeOf<O>> : O extends {
     tools: infer T extends Catalog;
-} ? CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
+} ? CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, ModeOf<O>>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 type RegisteredModels<O> = O extends {
@@ -547,13 +547,13 @@ type Eligible<A extends string = never> = {
         never
     ] ? true : A;
 };
-export type ActionAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible<N>;
+export type ActionAgent<N extends string> = import('../types/agent.js').Agent<object> & Eligible<N>;
 export type DelegatedAction<N extends string, C extends object> = AgentOperation<C> & {
     readonly [delegated]: {
         action: N;
     };
 };
-export type ReadAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible;
+export type ReadAgent = import('../types/agent.js').Agent<object> & Eligible;
 export type DelegatedTool<C extends object = object> = AgentOperation<C> & {
     readonly [delegated]: true;
 };
@@ -668,10 +668,10 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
     context?: never;
     allowedTools?: never;
 }
-export type ExecutionOptions<C extends object = object, Name extends string = string> = NoStartupOptions & WithoutRequest & NoTopLevelLimits & {
+export type ExecutionOptions<C extends object = object> = NoStartupOptions & WithoutRequest & NoTopLevelLimits & {
     principal?: never;
     permissions?: never;
-    allowedTools?: readonly Name[];
+    allowedTools?: never;
     interrupts?: never;
     budget?: BudgetOptions | undefined;
     limits?: InvocationLimits;
@@ -684,12 +684,12 @@ export type ExecutionOptions<C extends object = object, Name extends string = st
 } : {
     context: C;
 });
-export type ThreadRunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & {
+export type ThreadRunOptions<C extends object = object> = ExecutionOptions<C> & {
     output?: never;
     threadId?: never;
     scope?: never;
 };
-export type RunOptions<C extends object = object, Name extends string = string> = ExecutionOptions<C, Name> & OwnerOptions & {
+export type RunOptions<C extends object = object> = ExecutionOptions<C> & OwnerOptions & {
     output?: never;
     threadId?: string | null | undefined;
 };
@@ -1587,10 +1587,10 @@ export declare class StructuredThreadError extends Error {
 }
 
 // conversation/thread-store.d.ts
-interface Store<T> {
+interface Store<T, K = string> {
     withLock?<T>(key: string, work: () => Promise<T>): Promise<T>;
     load(key: string): Promise<T | undefined>;
-    save(key: string, snapshot: T): Promise<void>;
+    save(key: K, snapshot: T): Promise<void>;
 }
 export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
@@ -2354,7 +2354,7 @@ export declare function includesLocalTime(time: string, from: string | null, to:
 
 // tools/catalog.d.ts
 import type { ScopedRead } from './scoped-reads.js';
-export type ToolPolicy<C extends object, R extends object> = Pick<ScopedRead<C, R>, 'enabled' | 'instructions' | 'topic' | 'lookup' | 'presentation'> & {
+export type ToolPolicy<C extends object, R extends object> = Pick<ScopedRead<C, R>, 'instructions' | 'topic' | 'lookup' | 'presentation'> & {
     progress?: string;
     routing?: 'reference' | 'model';
 };
@@ -2386,7 +2386,6 @@ export interface CatalogRequest<C> {
 export interface CatalogAccess<C> {
     calendar?: CalendarOptions;
     context: Readonly<CatalogRequest<C>>;
-    allowedTools: string[];
 }
 interface Rule {
     name: string;
@@ -3103,20 +3102,19 @@ type ThreadMethods<C, O, E extends Mode> = {
     checkpoints: true;
 } ? {
     recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
-    discard(runId: string, options?: Omit<O, 'context'> & {
-        context?: never;
+    discard(runId: string, ...args: Args<C, O & {
         limits?: never;
         calendar?: never;
         ephemeral?: never;
-    }): Promise<boolean>;
+    }>): Promise<boolean>;
 } : unknown);
-export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C, Name>, E> & ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
+export type Thread<C extends object = object, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C>, E> & ThreadMethods<C, ThreadRunOptions<C>, E>;
 type Http<C, O> = {
     handle(request: Request, ...args: Args<C, O>): Promise<Response>;
 };
-export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> & Http<C, RunOptions<C, Name>> & {
-    startThread: (options?: ThreadOptions) => Thread<C, Name>;
-    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
+export type Agent<C extends object = object> = Runner<C, RunOptions<C>> & Http<C, RunOptions<C>> & {
+    startThread: (options?: ThreadOptions) => Thread<C>;
+    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C>;
 };
 type Scoped = {
     scope: readonly [
@@ -3124,13 +3122,13 @@ type Scoped = {
         ...string[]
     ];
 };
-export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : {
+export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Runner<C & Scoped, RunOptions<C> & Scoped & (E extends undefined ? unknown : {
     threadId?: string | undefined;
-}), E> & Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : {
+}), E> & Http<C & Scoped, RunOptions<C> & Scoped & (E extends undefined ? unknown : {
     threadId?: string;
 })> & {
-    startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
-    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
+    startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
+    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
 };
 type ProtectedRun = NoStartupOptions & NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
     output?: never;

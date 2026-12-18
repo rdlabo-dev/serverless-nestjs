@@ -30,10 +30,9 @@ it('shares only explicit reads, including checks and excluding chat formatting',
   const shared = guardReads(guard, { stock });
   const chat = {
     tools: {
-      local: privateRead,
+      local: tool({ ...base, enabled: (ctx: Context) => ctx.allowed, execute: () => 'ok' }),
       stock: formatReply(shared.stock, value => (typeof value === 'string' ? reply(value) : format(value))),
     },
-    policies: { local: { enabled: (ctx: Context) => ctx.allowed } },
   };
   expectTypeOf(shared).not.toHaveProperty('local');
   const [operation] = bindTools(shared);

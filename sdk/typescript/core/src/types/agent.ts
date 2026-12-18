@@ -52,38 +52,36 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
         recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
         discard(
           runId: string,
-          options?: Omit<O, 'context'> & {
-            context?: never;
-            limits?: never;
-            calendar?: never;
-            ephemeral?: never;
-          },
+          ...args: Args<
+            C,
+            O & {
+              limits?: never;
+              calendar?: never;
+              ephemeral?: never;
+            }
+          >
         ): Promise<boolean>;
       }
     : unknown);
 
-export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<
-  C,
-  ThreadRunOptions<C, Name>,
-  E
-> &
-  ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
+export type Thread<C extends object = object, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C>, E> &
+  ThreadMethods<C, ThreadRunOptions<C>, E>;
 type Http<C, O> = { handle(request: Request, ...args: Args<C, O>): Promise<Response> };
-export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> &
-  Http<C, RunOptions<C, Name>> & {
-    startThread: (options?: ThreadOptions) => Thread<C, Name>;
-    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
+export type Agent<C extends object = object> = Runner<C, RunOptions<C>> &
+  Http<C, RunOptions<C>> & {
+    startThread: (options?: ThreadOptions) => Thread<C>;
+    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C>;
   };
 type Scoped = { scope: readonly [string, ...string[]] };
 /** A resumable operation must be bound to an owner on its first request. */
-export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<
+export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Runner<
   C & Scoped,
-  RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : { threadId?: string | undefined }),
+  RunOptions<C> & Scoped & (E extends undefined ? unknown : { threadId?: string | undefined }),
   E
 > &
-  Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : { threadId?: string })> & {
-    startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
-    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
+  Http<C & Scoped, RunOptions<C> & Scoped & (E extends undefined ? unknown : { threadId?: string })> & {
+    startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
+    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
   };
 type ProtectedRun = NoStartupOptions &
   NoTopLevelLimits &

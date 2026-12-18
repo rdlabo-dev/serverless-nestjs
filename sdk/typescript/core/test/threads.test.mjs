@@ -172,7 +172,10 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
   assert.deepEqual(observed.at(-1).result, await result);
   await third;
   assert.deepEqual(
-    threads.rows.get(original.id).recent.filter((_, i) => i % 2 === 0),
+    threads.rows
+      .values()
+      .next()
+      .value.recent.filter((_, i) => i % 2 === 0),
     ['first', 'second', 'third'],
   );
 });
@@ -227,7 +230,7 @@ test('a failed save rejects the stream and releases the queue', async () => {
   await assert.rejects(result, /offline/);
   threads.save = save;
   await thread.run('retry');
-  assert.deepEqual(threads.rows.get(thread.id).recent, ['retry', 'reply-2']);
+  assert.deepEqual(threads.rows.values().next().value.recent, ['retry', 'reply-2']);
 });
 
 test('the same account covers all threads and no partial turn is saved', async () => {
@@ -320,7 +323,9 @@ for (const status of ['completed', 'confirmation_required', 'proposed']) {
             preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
             execute: async () => ({ writes: ++writes, token: 'private-result' }),
           });
-    const { agent } = setup({ tools: [operation], threads }, () => ({
+    const { replyTools } = await import('../dist/tools/replies.js');
+    const tools = [operation, ...replyTools().tools];
+    const { agent } = setup({ tools, threads }, () => ({
       status: 'calls',
       calls: [{ name: 'change', args: { code: 'private-argument' } }],
       tokens: 2,
@@ -332,8 +337,8 @@ for (const status of ['completed', 'confirmation_required', 'proposed']) {
     if (writes) assert.equal(turn.reply.result.token, 'private-result');
     else assert.equal(turn.reply.proposal.args.code, 'private-argument');
     assert.ok(turn.text.length);
-    assert.doesNotMatch(JSON.stringify(threads.rows.get(thread.id)), /private-/);
-    const next = setup({ threads });
+    assert.doesNotMatch(JSON.stringify(threads.rows.values().next().value), /private-/);
+    const next = setup({ threads, tools });
     await next.agent.resumeThread(thread.id).run('continue');
     assert.ok(JSON.stringify(next.seen).includes(turn.text));
     assert.equal(writes, status === 'completed' ? 1 : 0);

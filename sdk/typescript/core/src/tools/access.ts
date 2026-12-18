@@ -26,8 +26,7 @@ export function toolAvailability(tools: Record<string, object>, authenticated = 
     if (authenticated && enabled === undefined) throw new TypeError('Declare enabled on authenticated tool: ' + name);
     if (enabled !== undefined) checks.set(name, enabled);
   }
-  if (!checks.size && !authenticated) return;
-  const names = Object.keys(tools);
-  return (context?: unknown, allowed: readonly string[] = names) =>
-    allowed.filter(name => available(checks.get(name), context));
+
+  const names = Object.keys(tools).sort();
+  return (context?: unknown) => names.filter(name => available(checks.get(name), context));
 }

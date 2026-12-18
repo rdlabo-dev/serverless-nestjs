@@ -408,10 +408,10 @@ controls without graph metadata the fixture validates each output itself.
 
 | Variant | Host offer | Output schema visible to Core |
 | --- | --- | --- |
-| A | Four wine reads via allowedTools | No |
+| A | Four wine reads only | No |
 | B | All six reads | No |
 | C | All six reads | Yes |
-| D | Four wine reads via allowedTools | Yes |
+| D | Four wine reads only | Yes |
 
 This compares a host restriction with a graph hint. No variant asks the
 app to classify natural language. A and D assume a wine-only surface, so

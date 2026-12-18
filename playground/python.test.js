@@ -54,12 +54,13 @@ from agent_inside import Agent, read
 def report() -> str:
     return "report"
 
+@read(enabled=False)
 def private() -> str:
     return "private"
 
 sys.modules["paged"] = types.SimpleNamespace(tools=[report, private])
 session = Session("paged")
-session.thread = Agent(session, tools=[report, private], enabled=lambda name, _: name == "report").start_thread()
+session.thread = Agent(session, tools=[report, private]).start_thread()
 await session.definitions()
 `),
   );

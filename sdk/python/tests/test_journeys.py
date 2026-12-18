@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TypedDict
 from unittest.mock import patch
 
-from agent_inside import Agent, action
+from agent_inside import Agent, action, proposal, read
 
 
 class Stock(TypedDict):
@@ -37,7 +37,7 @@ def quote(guests: int, *, context):
     }
 
 
-@action(preview=quote, preview_enabled=lambda ctx: ctx["view"])
+@action(enabled=lambda ctx: ctx.get("edit", True), preview=quote, preview_enabled=lambda ctx: ctx["view"])
 def update(guests: int, *, expected_version, context):
     assert expected_version == context["revision"]
     context["writes"].append(guests)
@@ -116,14 +116,14 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
             with patch.object(journal, "pending", interrupted), self.assertRaises(ConnectionError):
                 await thread.run("change", run_id="first", **options)
-            current = Agent(
-                Model({"text": "hi"}), actions=[update], enabled=lambda *_: False, contract_version="2", storage=store
-            )
+            current = Agent(Model({"text": "hi"}), actions=[update], contract_version="2", storage=store)
+            ctx["edit"] = False
             resumed = current.resume_thread(thread.id, scope="owner")
             if committed:
                 with patch.dict(journal.saved, question="different"):
                     self.assertFalse(await resumed.discard("first", **options))
-                self.assertEqual((await resumed.recover("first", **options)).finish_reason, "thread_conflict")
+                with self.assertRaises(PermissionError):
+                    await resumed.recover("first", **options)
             self.assertTrue(await resumed.discard("first", **options))
             self.assertEqual(journal.saved["state"], "cancelled")
             self.assertFalse(ctx["writes"])
@@ -334,20 +334,24 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                     Model({"text": "hello"}),
                     actions=[update],
                     contract_version=version,
-                    enabled=lambda name, ctx: allowed,
                     storage=store,
                 )
                 with self.assertRaises(PermissionError):
                     await current.resume_thread(thread.id, scope="other").discard(pending.run_id, **options)
                 # Without the trusted thread checkpoint, the agent still needs
                 # the original contract and current action permission.
+                ctx["edit"] = allowed
                 if allowed:
                     self.assertFalse(await current.cancel_pending(journal.saved, **options))
                 else:
                     with self.assertRaises(PermissionError):
                         await current.cancel_pending(journal.saved, **options)
                 same = current.resume_thread(thread.id, scope="owner")
-                self.assertEqual((await same.recover(pending.run_id, **options)).finish_reason, "thread_conflict")
+                if allowed:
+                    self.assertEqual((await same.recover(pending.run_id, **options)).finish_reason, "thread_conflict")
+                else:
+                    with self.assertRaises(PermissionError):
+                        await same.recover(pending.run_id, **options)
                 self.assertFalse(await same.discard(pending.run_id, **{**options, "operation": "wrong"}))
                 with patch.object(journal, "cancel", return_value=False):
                     self.assertFalse(await same.discard(pending.run_id, **options))
@@ -512,8 +516,8 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
     async def test_preview_only(self):
         model = Model({"calls": [{"name": "preview_update", "args": {"guests": 4}}]}, {"text": "4 seats"})
-        agent = Agent(model, actions=[update], contract_version="1", enabled=lambda name, ctx: name != "update")
-        ctx = dict(revision="internal", view=True, writes=[])
+        agent = Agent(model, actions=[update], contract_version="1")
+        ctx = dict(revision="internal", view=True, edit=False, writes=[])
         self.assertEqual((await agent.run("What if four?", context=ctx)).text, "4 seats")
         self.assertEqual(list(model.requests[0]["tools"]), ["preview_update"])
         self.assertNotIn("internal", str(model.requests))
@@ -538,9 +542,56 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal.record["previewResult"], quote(4, context=ctx))
         self.assertEqual(ctx["writes"], [])
 
+    async def test_retry_after_initial_access_error(self):
+        def member(ctx):
+            if ctx is None:
+                raise PermissionError("No context")
+            return True
+
+        @read(enabled=member)
+        def stock():
+            return 1
+
+        agent = Agent(Model({"text": "ok"}), tools=[stock], storage=memory_store())
+        thread = agent.start_thread(scope="owner")
+        with self.assertRaises(PermissionError):
+            await thread.run("stock")
+        self.assertEqual((await thread.run("stock", context={})).text, "ok")
+
+    async def test_thread_access_is_checked_before_history(self):
+        async def member(ctx):
+            return ctx["member"]
+
+        @read(enabled=member)
+        def stock():
+            return "private"
+
+        @proposal(enabled=False)
+        def edit():
+            raise AssertionError("disabled")
+
+        model = Model({"text": "private"})
+        agent = Agent(model, tools=[stock], proposals=[edit])
+        thread = agent.start_thread(scope="owner")
+        await thread.run("first", context={"member": True})
+        self.assertEqual(list(model.requests[0]["tools"]), ["stock"])
+        snapshot = thread.snapshot()
+        with self.assertRaises(PermissionError):
+            await thread.run("again", context={"member": False})
+        with self.assertRaises(PermissionError):
+            async for _ in agent.resume_thread(snapshot, scope="owner").stream("again", context={"member": False}):
+                self.fail("history disclosed")
+        del snapshot["tools"]
+        with self.assertRaises(PermissionError):
+            await agent.resume_thread(snapshot, scope="owner").run("again", context={"member": True})
+        self.assertEqual(len(model.requests), 1)
+        with self.assertRaises(TypeError):
+            Agent(model, enabled=lambda *_: True)
+
     async def test_revoked_before_read(self):
         ctx = {"allowed": True}
 
+        @read(enabled=lambda ctx: ctx["allowed"])
         def stock(*, context):
             self.fail("revoked")
 
@@ -552,7 +603,6 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         agent = Agent(
             Revoke({"calls": [{"name": "stock", "args": {}}]}),
             tools=[stock],
-            enabled=lambda name, ctx: ctx["allowed"],
         )
         with self.assertRaises(PermissionError):
             await agent.run("count", context=ctx)

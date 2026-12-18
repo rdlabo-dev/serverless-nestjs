@@ -4,7 +4,7 @@ import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 
 // Define once. No user, credentials or inventory instance is captured.
-const stock = tool(lookup);
+const stock = tool({ ...lookup, enabled: ctx => ctx.canReadStock });
 
 // Call once at server initialization.
 export function inventoryAgent(provider, storage) {
@@ -35,7 +35,7 @@ function requestOptions(options) {
   const optionsSnapshot = snapshot(options, 'request options');
   const { threadId, limits, budget } = optionsSnapshot;
   for (const key of Object.keys(optionsSnapshot)) {
-    if (!['threadId', 'scope', 'context', 'allowedTools', 'budget', 'limits', 'state', 'save'].includes(key))
+    if (!['threadId', 'scope', 'context', 'budget', 'limits', 'state', 'save'].includes(key))
       throw new TypeError('Unsupported request option: ' + key);
   }
   const runOptions = {
@@ -44,11 +44,6 @@ function requestOptions(options) {
   };
   if ('context' in optionsSnapshot) runOptions.context = optionsSnapshot.context;
   if ('state' in optionsSnapshot || 'save' in optionsSnapshot) throw new TypeError('Use conversation storage');
-  if ('allowedTools' in optionsSnapshot) {
-    const names = optionsSnapshot.allowedTools;
-    if (!Array.isArray(names)) throw new TypeError('Expected allowedTools');
-    runOptions.allowedTools = [...names];
-  }
   if ('scope' in optionsSnapshot) {
     const scope = optionsSnapshot.scope;
     if (!Array.isArray(scope)) throw new TypeError('Expected scope');
@@ -63,8 +58,8 @@ const queues = new WeakMap();
 export async function handleInventory(agent, request, user, session) {
   const options = requestOptions({
     scope: [user.tenantId, user.userId],
-    context: { inventory: user.inventory },
-    allowedTools: user.allowedTools ?? [],
+    context: { inventory: user.inventory, canReadStock: user.canReadStock === true },
+
     budget: user.budget,
     limits: user.limits,
   });

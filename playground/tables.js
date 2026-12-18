@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 export const tools = {
   tables: tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),

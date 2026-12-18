@@ -368,6 +368,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
   const stock = tool({
     kind: ToolKind.Read,
     description: 'Available stock',
+    enabled: (ctx: Shop) => ctx.allowed,
     inputSchema: z.strictObject({}),
     execute(_, options: ToolContext<Shop>) {
       expect(options).not.toHaveProperty('messages');
@@ -382,7 +383,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
     request: {
       schema: z.object({ shop: z.string(), allowed: z.boolean() }),
       reply: message => ({ message }),
-      policies: { stock: { enabled: (ctx: Shop) => ctx.allowed, lookup } },
+      policies: { stock: { lookup } },
       prepare: ctx => ({
         message: 'stock?',
         history,

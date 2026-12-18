@@ -24,7 +24,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
     access: {
       context: ToolServices<NoInfer<T>>;
       scopes?: readonly string[];
-      allowedTools: readonly string[];
     },
   ): SdkServer;
   /** Maximum entries per page of tools, resources, templates or prompts. */
@@ -69,11 +68,10 @@ export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptio
   auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
 
-export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> &
-  (
-    | { allowedTools: readonly (keyof T & string)[]; scopes?: never }
-    | { scopes: readonly string[]; allowedTools?: never }
-  );
+export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
+  scopes?: readonly string[];
+  allowedTools?: never;
+};
 
 export interface McpServer<T extends PortableTools> {
   readonly authorization: 'manual';

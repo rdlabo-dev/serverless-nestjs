@@ -156,12 +156,13 @@ const state = object(
   {
     history,
     recent: list(string()),
+    access: string(),
     pending: list(string()),
     checkpoint,
     interrupt,
     execution,
   },
-  ['pending', 'checkpoint', 'interrupt', 'execution'],
+  ['pending', 'checkpoint', 'interrupt', 'execution', 'access'],
 );
 const wire = object({ schemaVersion: literal(1), state });
 

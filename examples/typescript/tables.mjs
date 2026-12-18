@@ -10,6 +10,7 @@ import { offlineProvider } from './support/local-provider.mjs';
 
 const tools = {
   tables: tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
@@ -32,7 +33,7 @@ const client = new Client({ name: 'offline', version: '1' });
 try {
   await client.connect(
     new StreamableHTTPClientTransport(new URL('https://example.com/mcp'), {
-      fetch: (url, init) => mcp.handle(new Request(url, init), { context: {}, allowedTools: ['tables'] }),
+      fetch: (url, init) => mcp.handle(new Request(url, init), { context: {} }),
     }),
   );
   const reply = await client.callTool({ name: 'tables', arguments: { guests: 4 } });

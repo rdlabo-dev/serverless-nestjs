@@ -69,11 +69,11 @@ export function bindAgent(
     storage?: AssistantStorage;
     budget?: unknown;
     auth?: AgentAuth<unknown, object>;
-    availableTools?: ReturnType<typeof import('../tools/access.js').toolAvailability>;
+    availableTools: ReturnType<typeof import('../tools/access.js').toolAvailability>;
   },
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
-  const resolve = requestScope(options, runtime.names);
+  const resolve = requestScope(options);
   const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
@@ -108,7 +108,7 @@ export function bindAgent(
         request.signal = request.signal ? AbortSignal.any([incoming, request.signal]) : incoming;
       }
       if (control) request.signal = control.bind(request.signal);
-      const lock = id === null ? undefined : threadKey(id, scope, request.allowedTools);
+      const lock = id === null ? undefined : threadKey(id, scope);
       // Reserve the local queue before reading a POST. Take the storage lock only after validation.
       const run = () => dispatch(input, request, lock, emit, control, parent);
       if (input.kind !== 'http' || !lock) return run();
@@ -158,11 +158,16 @@ export function bindAgent(
         observation.interrupts = !!parent || !!options.execution?.interrupts;
         observation.requireApproval = !!(parent?.requireApproval || options.execution?.requireApproval);
         observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
-        const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
+        const session = await loadAuthorized(
+          lock ? store : undefined,
+          lock ?? run.runId,
+          authorize,
+          request,
+          options.availableTools,
+          options.execution?.checkpoints ? 'checkpoint' : undefined,
+        );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        if (!authorize && options.availableTools)
-          session.allowedTools = options.availableTools(session.context, session.allowedTools);
-        const { key, context, allowedTools } = session;
+        const { key, context, activeNames } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         // Do not let an in-flight model response reuse a grant after membership changes.
@@ -170,7 +175,7 @@ export function bindAgent(
           observation.reauthorize = async () => {
             const current = await authorize(lock ?? run.runId);
             signal.throwIfAborted();
-            if (current?.key !== key) throw new AccessRevoked();
+            if (current?.key !== session.history) throw new AccessRevoked();
           };
         const policy = options.execution?.checkpoints;
         run.restoreIdentity(session.state);
@@ -178,7 +183,7 @@ export function bindAgent(
         const ready = await prepareTurn(id, command, session, store, options.execution, observation, async row => {
           if (!row.attachment) return true;
           if (!artifacts || !runtime.mediaTiers) return false;
-          const input = await restoreInput(artifacts, key, row.attachment, row.message);
+          const input = await restoreInput(artifacts, session.history, row.attachment, row.message);
           if (!input) return false;
           media = { ...input, tiers: runtime.mediaTiers(input) };
           return true;
@@ -193,7 +198,7 @@ export function bindAgent(
           });
         if (attachments && artifacts && observation.journal) {
           const row = observation.journal.row;
-          row.attachment = await persistInput(artifacts, key, attachments, row.expiresAt);
+          row.attachment = await persistInput(artifacts, session.history, attachments, row.expiresAt);
           signal?.throwIfAborted();
           if (row.expiresAt <= Date.now()) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         }
@@ -203,7 +208,7 @@ export function bindAgent(
             media,
             context,
             observation,
-            allowedTools: allowedTools === runtime.names ? undefined : allowedTools,
+            activeNames,
           });
         } catch (error) {
           if (error instanceof TurnError && error.cause instanceof AccessRevoked)
@@ -292,24 +297,32 @@ export function bindAgent(
         parent,
       );
     }
-    async function discard(runId: string, settings: Pick<ExecutionOptions, 'allowedTools' | 'signal' | 'budget'> = {}) {
+    async function discard(runId: string, settings: Pick<ExecutionOptions, 'context' | 'signal' | 'budget'> = {}) {
       checkLimitPlacement(settings);
       const policy = options.execution?.checkpoints;
       if (id === null || !scope || !policy || !runId || typeof runId !== 'string') return false;
       if (
-        ['threadId', 'scope', 'principal', 'permissions', 'context', 'calendar', 'ephemeral', 'limits', 'output'].some(
-          key => key in settings,
-        )
+        [
+          'threadId',
+          'scope',
+          'principal',
+          'permissions',
+          'allowedTools',
+          'calendar',
+          'ephemeral',
+          'limits',
+          'output',
+        ].some(key => key in settings)
       )
         throw new TypeError('Invalid discard options');
-      if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns tool selection');
+      if (authorize && 'context' in settings) throw new TypeError('The authorization policy owns tool selection');
       const request = resolve(settings, billingScope);
-      const { allowedTools, signal } = request;
-      const lock = threadKey(id, scope, allowedTools);
+      const { signal } = request;
+      const lock = threadKey(id, scope);
       return serialize(store, lock, async () => {
         signal?.throwIfAborted();
         if (fresh) return false;
-        const session = await loadAuthorized(store, lock, authorize, request);
+        const session = await loadAuthorized(store, lock, authorize, request, options.availableTools, 'discard');
         if (!session) return false;
         return discardCheckpoint(policy, store, session, runId);
       });

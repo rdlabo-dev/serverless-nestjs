@@ -38,7 +38,6 @@ export interface CatalogRequest<C> {
 export interface CatalogAccess<C> {
   calendar?: CalendarOptions;
   context: Readonly<CatalogRequest<C>>;
-  allowedTools: string[];
 }
 
 interface Rule {
@@ -136,7 +135,6 @@ export function ownedCatalog<C extends object>(
     const definition = definitions.get(source)!;
     const { kind, title, description, inputSchema, paginate } = definition;
     if (definition.enabled === undefined) throw new TypeError('Declare enabled on scoped tool: ' + name);
-    const enabled = ({ services }: CatalogRequest<C>) => available(definition.enabled, services);
     availability.set(name, definition.enabled);
     if (kind === 'proposal') throw new TypeError('Scoped catalogs require reads or actions');
     if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
@@ -151,10 +149,11 @@ export function ownedCatalog<C extends object>(
       description,
       ...(scopes !== undefined && { scopes: scopes.length ? requirements(scopes) : Object.freeze([]) }),
     });
+    const enabled = ({ services, approve }: CatalogRequest<C>) =>
+      evaluate(services, typeof approve === 'function')(rule).allowed;
     type Input = StandardSchemaV1.InferOutput<ToolInput>;
     async function check(input: Input, request: ToolContext<CatalogRequest<C>>) {
-      if (!evaluate(request.context.services, typeof request.context.approve === 'function')(rule).allowed)
-        throw new Error('Operation not permitted');
+      if (!enabled(request.context)) throw new Error('Operation not permitted');
       const decision = await options.authorize(
         rule,
         structuredClone(input) as Record<string, unknown>,
@@ -303,9 +302,6 @@ export function ownedCatalog<C extends object>(
       return {
         context,
         ...(options.calendar && { calendar: options.calendar(services) }),
-        allowedTools: inspect(services, typeof approve === 'function')
-          .filter(entry => entry.allowed)
-          .map(entry => entry.rule.name),
       };
     },
   };

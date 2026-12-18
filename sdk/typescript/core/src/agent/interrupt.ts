@@ -11,7 +11,7 @@ import {
   type ThreadState,
   type Receipt,
 } from '../conversation/thread-state.js';
-import type { StateStore } from '../conversation/thread-store.js';
+import type { StateStore, StateKey } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import {
@@ -115,7 +115,7 @@ export function executionFor(
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
   // A completed checkpoint survives loss of the final history save. Recovery
   // acknowledges the write without reloading private results or running a model.
-  const finishWrite = (key: string, state: ThreadState, message: string, text: string) =>
+  const finishWrite = (key: StateKey, state: ThreadState, message: string, text: string) =>
     store.save(key, {
       ...append(recentCount, state, message, text),
       interrupt: state.interrupt,
@@ -128,7 +128,7 @@ export function executionFor(
     finishWrite,
     async reconcile(
       id: string,
-      key: string,
+      key: StateKey,
       state: ThreadState,
       input: InterruptDecision | { runId: string },
       allowed: readonly string[] | undefined,
@@ -182,7 +182,7 @@ export function executionFor(
     },
     async pause(
       id: string,
-      key: string,
+      key: StateKey,
       state: ThreadState | undefined,
       message: string,
       pause: Pause,
@@ -228,7 +228,7 @@ export function executionFor(
     },
     async resume(
       id: string,
-      key: string,
+      key: StateKey,
       state: ThreadState,
       answer: InterruptDecision,
       allowed: readonly string[] | undefined,

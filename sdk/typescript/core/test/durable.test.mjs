@@ -1,3 +1,4 @@
+import { historyKey, threadKey } from '../dist/conversation/thread-store.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -246,7 +247,7 @@ for (const route of ['sdk', 'workers'])
       'value',
     ];
     await store.save(
-      JSON.stringify(['local', threadId]),
+      historyKey(threadKey(threadId, ['local']), []),
       codec.encode({
         history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
         recent: messages.slice(-6),
@@ -326,7 +327,7 @@ for (const route of ['sdk', 'workers'])
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
     }
     assert.equal(models.length, 4);
-    const state = codec.decode(await store.load(JSON.stringify(['local', threadId])));
+    const state = codec.decode(await store.load(historyKey(threadKey(threadId, ['local']), [])));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
     assert.deepEqual(state.history.observations.find(r => r.turn === 1).references, [{ id: 'internal-7' }]);
     assert.match(JSON.stringify(seen.at(-1)), /Italy only/);

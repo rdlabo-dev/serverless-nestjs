@@ -9,6 +9,7 @@ import { offlineProvider } from './support/local-provider.mjs';
 
 const tools = {
   lastSaved: tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Get the last song the current listener saved.',
     inputSchema: z.strictObject({}),
@@ -36,7 +37,7 @@ const listeners = [
 
 for (const { name, library } of listeners) {
   // In production, resolve the library from each authenticated request.
-  const access = { context: { library }, allowedTools: ['lastSaved'] };
+  const access = { context: { library } };
   const turn = await agent.run('What was the last song I saved?', { ...access, threadId: null });
   if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
 

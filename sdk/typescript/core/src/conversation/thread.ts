@@ -19,6 +19,7 @@ import {
   stateStore,
   serialize,
   threadKey,
+  historyKey,
   type ThreadStore,
 } from './thread-store.js';
 import { streamTurn } from './stream.js';
@@ -114,6 +115,7 @@ type Execute<R> = (
   signal?: AbortSignal,
   observation?: Observation,
   context?: object,
+  activeNames?: readonly string[],
 ) => Promise<{
   result: { reply: R | Response; errorCode?: AgentErrorCode } & TurnAccounting;
   next?: Conversation;
@@ -122,7 +124,8 @@ export function threadMethods<R extends object | string>(
   repository: ThreadStore | undefined,
   fixed: boolean,
   execute: Execute<R>,
-  onEvent?: Observer,
+  onEvent: Observer | undefined,
+  select: (context?: object) => readonly string[],
 ) {
   function open(id: string, fresh: boolean, scope?: readonly string[]): StructuredThread<R> {
     if (fixed)
@@ -138,7 +141,9 @@ export function threadMethods<R extends object | string>(
     ): Promise<StructuredTurn<R>> {
       signal?.throwIfAborted();
       if (typeof message !== 'string' || !message.trim()) throw new TypeError('Expected a nonempty message');
-      const state = await store.load(key);
+      const activeNames = select(context);
+      const history = historyKey(key, activeNames);
+      const state = await store.load(history);
       signal?.throwIfAborted();
       if (!fresh && !state) throw new StructuredThreadError(agentError('thread_not_found'));
       if ((fresh && state) || blocksNewRun(state)) throw new StructuredThreadError(agentError('thread_conflict'));
@@ -146,7 +151,7 @@ export function threadMethods<R extends object | string>(
       const {
         result: { reply, usage: ledger, budget, trace, errorCode },
         next,
-      } = await execute(message, structuredClone(state), signal, observation, context);
+      } = await execute(message, structuredClone(state), signal, observation, context, activeNames);
       signal?.throwIfAborted();
       const usage = publicUsage(ledger);
       if (reply instanceof Response) throw new StructuredThreadError(reply, usage);
@@ -154,7 +159,7 @@ export function threadMethods<R extends object | string>(
       if (!next)
         throw new StructuredThreadError(agentError(usage.budgetStopped ? 'budget_exceeded' : 'exhausted'), usage);
       const text = threadText(reply);
-      await store.save(key, structuredClone(next));
+      await store.save(history, structuredClone(next));
       fresh = false;
       return { threadId: id, reply, text, usage, trace, ...(budget && { budget }) };
     }

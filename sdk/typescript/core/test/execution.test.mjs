@@ -331,7 +331,7 @@ test('direct recovery retains the aggregate output cap and clears stale approval
   };
   const agent = register(direct(log), tools, store, { maxToolOutputBytes: 128 });
   const thread = agent.resumeThread(crypto.randomUUID(), { scope });
-  const state = { history: { messages: [] }, recent: [] };
+  const state = { access: JSON.stringify([null, ['stock']]), history: { messages: [] }, recent: [] };
   const load = store.load;
   store.load = async key => (await load(key)) ?? JSON.stringify({ schemaVersion: 1, state });
   state.interrupt = {
@@ -1338,4 +1338,39 @@ test('an SDK provider tool prevents replay of a transient generation failure', a
   const result = await createAgent({ provider, tools: { search } }).run('search', { scope: ['owner'] });
   assert.equal(result.errorCode, 'unavailable');
   assert.deepEqual(attempts, [['provider']]);
+});
+
+test('after revocation only the owner may discard a read checkpoint, without restoring its history', async () => {
+  const store = lockedStore();
+  const controller = new AbortController();
+  const save = store.save;
+  store.save = async (key, data) => {
+    await save(key, data);
+    if (JSON.parse(data).state.execution) controller.abort();
+  };
+  const log = [];
+  const agent = register(
+    direct(log),
+    {
+      stock: tool({
+        kind: ToolKind.Read,
+        inputSchema,
+        description: 'Stock',
+        enabled: ctx => ctx.canRead,
+        execute: () => ({ unit: 'bottles' }),
+      }),
+    },
+    store,
+  );
+  const thread = agent.startThread({ scope });
+  const turn = await thread.run('red', { context: { canRead: true }, signal: controller.signal });
+  assert.equal(turn.finishReason, 'cancelled');
+  const denied = { context: { canRead: false } };
+  const before = log.length;
+  assert.equal((await thread.recover(turn.runId, denied)).errorCode, 'thread_not_found');
+  assert.equal(await agent.resumeThread(thread.id, { scope: ['other'] }).discard(turn.runId, denied), false);
+  assert.equal(await thread.discard(turn.runId, denied), true);
+  assert.equal(await thread.discard(turn.runId, denied), false);
+  assert.equal((await thread.run('repeat', denied)).errorCode, 'thread_not_found');
+  assert.equal(log.length, before);
 });

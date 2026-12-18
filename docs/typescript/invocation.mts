@@ -45,7 +45,7 @@ thread.recover('r', { context });
 const common = { model, tools: { reserve }, storage: { conversations } };
 const recovery = createAgent({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(owner);
 recovery.recover('r', { context });
-recovery.discard('r');
+recovery.discard('r', { context });
 // @ts-expect-error No approvals in checkpoint-only mode.
 recovery.resume(decision, { context });
 const both = createAgent({
