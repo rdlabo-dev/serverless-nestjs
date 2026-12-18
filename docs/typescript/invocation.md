@@ -4,7 +4,7 @@ A lookup from a booking screen may need a shorter deadline than a background
 report. Set limits for the current request. Apply [user limits](usage.md#per-user-allowances) in your app.
 See the [type-checked example](invocation.mts) for the full setup.
 
-## Set ceilings once, narrow them for a request
+## Set limits for one run
 
 ```ts
 const agent = createAgent({ model, tools });
@@ -18,8 +18,7 @@ const turn = await agent.run(message, {
 });
 ```
 
-`limits` applies to one invocation. Each field uses the tighter configured
-value. `budget` owns a cumulative account, reservations and settlement.
+`limits` applies to one invocation. `budget` owns a cumulative account, reservations and settlement.
 `signal` allows external cancellation. Never copy untrusted JSON into
 these options. Derive the account and ceilings on the server.
 
@@ -115,52 +114,3 @@ No names or inputs are exposed to clients. A failure after dispatch uses
 `tool.completed` instead. A failed attempt with no reliable count has
 `usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count contributes
 zero to the total without implying a free request. Totals include retries and explicit adapter estimates. See [usage and cost sources](usage.md#read-the-provenance-of-a-charge).
-
-## Delegate one public lookup
-
-`asTool` lets a parent ask a read-only agent a separate question. Import it from `@agent-inside/core`.
-
-```ts
-const inventory = createAgent({ model, tools: { stock } });
-const concierge = createAgent({
-  model,
-  tools: { inventory: asTool(inventory, { description: 'Look up public stock by SKU' }) },
-});
-```
-
-Use explicit public Read tools that require no private services. The child receives the selected message and the parent's cancellation signal. It receives no conversation, attachments, credentials or application context. Its reviewed text returns as evidence. Only delegate questions that the child provider may see.
-
-The parent reserves and settles usage once. Each child attempt keeps its own charge IDs and reports its parent and root IDs to the observer. The tighter token and timeout limits apply. Dispatch allowances include child tools. Runs containing a delegation serialize reads and permit at most three child invocations in total, one level deep. The child cannot have its own budget, authorization, model history or storage. Durable execution and standalone MCP binding reject these delegations.
-
-### Delegate an action for approval
-
-Let a child propose arguments for a single portable Action. The parent owns the durable approval. `asTool` infers the only action from the child. Use the same map key in the parent to preserve the stored command identity.
-
-```ts
-const stock = createAgent({ model, tools: { reserve } });
-const parent = createAgent({
-  model,
-  tools: { reserve: asTool(stock, { description: 'Reserve stock' }) },
-}).threads({ conversations }, { version: 'stock-v1' });
-const thread = parent.startThread({ scope: [userId] });
-const result = await thread.run('Reserve one bottle of red');
-```
-
-Use a shared store with `withLock`. Set `approval: 'required'` and supply a `preview` with a revision, summary and changes. Only a human decision on the stored operation can authorize a child write. For an authenticated parent, set `enabled` in the delegation options. The child receives no parent services, including on resume and reconciliation. Only use actions whose handlers can check their target without those services.
-
-Show the confirmation to the user and [resume the parent thread](execution.md) with their decision. A new worker can reopen that thread with the same identity. It rechecks access and the exact command before claiming the write. No model runs on resume. Use the idempotency key and implement `reconcile` for uncertain outcomes. Change the parent execution version whenever the child contract changes. This mode excludes checkpoints, nested delegation and MCP binding.
-
-### Delegation and shared tools
-
-Keep business tools in a shared map. Add `asTool()` only to the agent's copy.
-Both `bindTools` and MCP reject delegates because they require a parent run.
-
-```ts
-const tools = { stock };
-const agent = createAgent({ model, tools: { ...tools, wine: asTool(wineAgent, { description: 'Search wines' }) } });
-const mcp = createMcpServer({ name: 'inventory', version: '1', tools });
-```
-
-The child's `run.completed` reports its finish reason. The parent tool reports
-`failed`, `cancelled`, `max_steps` or `budget_exceeded` for failed delegations.
-Exception messages stay private.

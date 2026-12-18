@@ -33,7 +33,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   // Admission only. Always account for the complete response that crossed
   // the threshold, including work completed during cancellation.
   function canStart() {
-    if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
     if (reserved || maxTurnTokens !== undefined) {
       const { totalTokens } = usageSummary({ totalTokens: tokens, calls: samples });
       if (policy().token_stop(totalTokens ?? NaN, maxTurnTokens ?? NaN, reserved)) observation.budgetStopped = true;
@@ -42,16 +41,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   }
   let difficulty: Tier | undefined;
   const samples: Sample[] = [];
-  observation.canSpend = canStart;
-  observation.chargeChild = sample => {
-    const next = policy().token_sum(tokens, tokenCount(sample.tokens) ?? NaN);
-    if (Number.isNaN(next)) throw new InvalidUsage('Invalid child token count');
-    tokens = next;
-    observation.tokens += sample.tokens;
-    const { difficulty: _childTier, ...charge } = sample;
-    samples.push(charge);
-  };
-
   function add(sample: Sample, status?: 'failed' | 'cancelled') {
     // Normalize provider metadata before pricing, tracing or publishing it.
     sample = { ...sample };
@@ -75,7 +64,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
       };
       samples.push(invalid);
       observation.meter.model(invalid);
-      observation.owner?.chargeChild?.(invalid);
       observation.record(invalid, 'failed');
       throw new InvalidUsage('Invalid token count');
     }
@@ -87,7 +75,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
     samples.push({ ...sample, usageStatus, costStatus, cost });
     observation.meter.model(samples.at(-1)!, exact);
-    observation.owner?.chargeChild?.(samples.at(-1)!);
     observation.record(samples.at(-1)!, status);
   }
   function total(): TurnUsage {

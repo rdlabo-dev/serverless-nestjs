@@ -493,8 +493,8 @@ test('custom admission denials share the same code across turn and observer with
       onEvent: e => events.push(e),
     };
     const provider = { models, jev: assert.fail, transport: assert.fail };
-    const agent = createAgent({ provider, ...options });
-    const turn = await agent.run('hi');
+    const agent = createAgent({ provider });
+    const turn = await agent.run('hi', options);
     assert.equal(turn.errorCode, code);
     assert.equal(turn.toResponse().status, status);
     assert.equal(await turn.toResponse().text(), 'original');

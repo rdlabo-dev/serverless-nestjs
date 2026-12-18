@@ -1,11 +1,4 @@
 export type { AgentResponse, ResponseMetadata } from './types/wire.js';
-export {
-  asTool,
-  type ActionAgent,
-  type DelegatedAction,
-  type ReadAgent,
-  type DelegatedTool,
-} from './agent/delegation.js';
 export type { AgentInput, InputPart } from './types/input.js';
 export type { Interrupt } from './types/wire.js';
 export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
@@ -22,7 +15,7 @@ export type { Rates, UsageRecord } from './types/usage.js';
 export { type RunResult, type Usage, type Budget } from './types/result.js';
 
 export type { ActionContext, ToolContext } from './types/tool.js';
-export { tool, type AgentTools } from './tools/registry.js';
+export { tool } from './tools/registry.js';
 
 export type {
   PortableRead,

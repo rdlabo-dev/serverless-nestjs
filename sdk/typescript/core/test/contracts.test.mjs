@@ -1,3 +1,4 @@
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindOperation } from '../dist/tools/define.js';
 import { createAgent as createScreen } from '@agent-inside/core';
 
@@ -128,9 +129,9 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         const agent = createAgent({
           provider: connect(),
           tools: { stock },
-          storage: { usage, conversations },
+          storage: { conversations },
         });
-        const turn = await run(agent, { budget: { limitTokens: 50000 }, signal: controller.signal });
+        const turn = await run(agent, { budget: { store: usage, limitTokens: 50000 }, signal: controller.signal });
         assert.equal(reads, 1);
         assert.equal(saves, Number(scenario === 'save'));
         assert.equal(turn.finishReason, scenario === 'abort' ? 'cancelled' : 'error');
@@ -305,9 +306,7 @@ function testAgentContract(name, connect) {
       const observed = [];
       const agent = createAgent({
         provider: connect(log),
-        onEvent(event) {
-          observed.push(event);
-        },
+
         tools: { reserve },
         storage: {
           conversations: {
@@ -320,7 +319,7 @@ function testAgentContract(name, connect) {
           },
         },
       });
-      const options = { scope: ['owner'], budget: { limitTokens: 1000 } };
+      const options = { onEvent: e => observed.push(e), scope: ['owner'], budget: { limitTokens: 1000 } };
       const turn = await agent.run('Reserve one', options);
       assert.equal(turn.finishReason, 'completed');
       assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
@@ -357,12 +356,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const admission = { allow: () => false };
     assert.throws(() => agent.startThread(admission), TypeError);
     await assert.rejects(agent.run('red', admission), TypeError);
-    const inheritedCap = Object.assign(Object.create({ limits: { maxTokens: 0 } }), options);
-    const stopped = await createAgent(inheritedCap).run('red');
+    const inheritedCap = Object.create({ limits: { maxTokens: 0 } });
+    const stopped = await agent.run('red', inheritedCap);
     assert.equal(stopped.finishReason, 'budget_exceeded');
     assert.equal(stopped.usage.totalTokens, 0);
-    const inherited = Object.create({ ...options, budget: { limitTokens: 0 } });
-    assert.equal((await createAgent(inherited).run('red')).finishReason, 'budget_exceeded');
+    const inherited = Object.create({ budget: { limitTokens: 0 } });
+    assert.equal((await agent.run('red', inherited)).finishReason, 'budget_exceeded');
     for (const bad of [
       { allowedTools: [] },
       { budget: { limitTokens: 0 } },
@@ -373,7 +372,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       const settings = Object.assign(Object.create(bad), { scope: ['tenant'] });
       assert.throws(() => agent.startThread(settings), TypeError);
       assert.throws(() => agent.resumeThread(id, settings), TypeError);
-      if (!('budget' in bad)) assert.throws(() => createAgent({ ...options, ...bad }), TypeError);
+      assert.throws(() => createAgent({ ...options, ...bad }), TypeError);
     }
     assert.throws(
       () =>
@@ -395,7 +394,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         name === 'sdk' ? { ...provider, model: modelId => ({ ...provider.models.routine, modelId }) } : provider,
       models,
       tools,
-      storage: { modelHistory: history },
+      modelHistory: history,
       rates: { small: { input: 1, output: 2 }, medium: { input: 2, output: 4 } },
     });
     const turn = await agent.run('red');
@@ -404,19 +403,15 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
   test(name + ' preserves settled work and history when routing statistics fail', async () => {
     let attempts = 0;
-    const agent = createAgent({
-      provider: connect(),
-      tools,
-      storage: {
-        modelHistory: {
-          ...modelHistory(),
-          record() {
-            if (++attempts === 1) throw Error('write failed');
-            return Promise.reject(Error('async write failed'));
-          },
-        },
+    const model = name === 'sdk' ? aiSdk(connect()) : connect();
+    const history = {
+      ...modelHistory(),
+      record() {
+        if (++attempts === 1) throw Error('write failed');
+        return Promise.reject(Error('async write failed'));
       },
-    });
+    };
+    const agent = createScreen({ model: Object.assign(model, { modelHistory: history }), tools });
     const thread = agent.startThread();
     let spent = 0;
     for (const message of ['red', 'blue']) {
@@ -482,26 +477,28 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
-    function create(reply) {
-      return createAgent({
-        provider: connect(),
-        storage: {
-          conversations: {
-            load: async () => undefined,
-            async save() {
-              saves++;
-            },
+    const agent = createAgent({
+      provider: connect(),
+      storage: {
+        conversations: {
+          load: async () => undefined,
+          async save() {
+            saves++;
           },
         },
+      },
+    });
+    const run = reply =>
+      agent.run('red', {
+        scope: ['local'],
         budget: { maxTurnTokens: 100, maxOutputTokens: 100, reserve: async () => ({ reply }) },
       });
-    }
-    const turn = await create(denial).run('red', { scope: ['local'] });
+    const turn = await run(denial);
     assert.equal(turn.errorCode, 'forbidden');
     assert.equal(turn.usage.totalTokens, 0);
     assert.equal(turn.toResponse().headers.get('x-reason'), 'paused');
     assert.equal(await turn.toResponse().text(), await denial.text());
-    await assert.rejects(create({ message: 'not admitted' }).run('red', { scope: ['local'] }), /Response/);
+    await assert.rejects(run({ message: 'not admitted' }), /Response/);
     assert.equal(saves, 0);
   });
 }
@@ -575,22 +572,23 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
           load: async () => effects.push('load'),
           save: async () => effects.push('save'),
         },
-        usage: { update: () => effects.push('reserve') },
       };
       const observed = [];
       const agent = createAgent({
         provider: connect(),
         tools: { stock },
         storage,
-        onEvent: e => observed.push(e),
       });
-      const budget = { limitTokens: 50000 };
+      const settings = {
+        budget: { store: { update: () => effects.push('reserve') }, limitTokens: 50000 },
+        context,
+        onEvent: e => observed.push(e),
+      };
       const invoke = {
-        run: () => agent.run('red', { scope, context, budget }),
-        runStreamed: () => agent.runStreamed('red', { scope, context, budget }).result,
-        startThread: () => agent.startThread({ scope }).run('red', { budget, context }),
-        resumeThread: () =>
-          agent.resumeThread(crypto.randomUUID(), { scope }).runStreamed('red', { budget, context }).result,
+        run: () => agent.run('red', { scope, ...settings }),
+        runStreamed: () => agent.runStreamed('red', { scope, ...settings }).result,
+        startThread: () => agent.startThread({ scope }).run('red', settings),
+        resumeThread: () => agent.resumeThread(crypto.randomUUID(), { scope }).runStreamed('red', settings).result,
       };
       const turn = await invoke[route]();
       assert.deepEqual(
@@ -635,6 +633,10 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
             },
           },
         },
+      });
+      const stream = agent.runStreamed('red', {
+        scope: ['sensitive-scope'],
+        budget: { limitTokens: 1000 },
         onEvent: observe
           ? e => {
               events.push(e);
@@ -644,7 +646,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
             }
           : undefined,
       });
-      const stream = agent.runStreamed('red', { scope: ['sensitive-scope'], budget: { limitTokens: 1000 } });
+
       const turn = await stream.result;
       const received = await Array.fromAsync(stream.events);
       if (observe) {
@@ -656,7 +658,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           events.map(e => e.sequence),
           events.map((_, i) => i + 1),
         );
-        assert.ok(events.every(e => e.rootRunId === e.runId && Number.isSafeInteger(e.timestamp)));
+        assert.ok(events.every(e => typeof e.runId === 'string' && Number.isSafeInteger(e.timestamp)));
         assert.deepEqual(
           events.filter(e => e.type === 'usage.recorded').map(e => e.entry),
           turn.usage.entries,
@@ -706,7 +708,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const agent = createAgent({
       provider: connect(),
       tools,
-      onEvent: e => events.push(e),
+
       storage: {
         conversations: {
           async load() {},
@@ -717,9 +719,9 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       },
     });
     const turns = [
-      await agent.run('red', { scope: ['local'] }),
-      await agent.run('red', { scope: ['local'], budget: { limitTokens: 0 } }),
-      await agent.run('red', { scope: ['local'], signal: AbortSignal.abort() }),
+      await agent.run('red', { onEvent: e => events.push(e), scope: ['local'] }),
+      await agent.run('red', { onEvent: e => events.push(e), scope: ['local'], budget: { limitTokens: 0 } }),
+      await agent.run('red', { onEvent: e => events.push(e), scope: ['local'], signal: AbortSignal.abort() }),
     ];
     const ends = events.filter(e => e.type === 'run.completed');
     assert.deepEqual(
@@ -770,12 +772,15 @@ for (const failure of ['classify', 'review', 'abort', 'invalid usage']) {
         },
       },
       tools,
+    });
+    const turn = await agent.run('red', {
+      signal: controller.signal,
       onEvent(e) {
         events.push(e);
         if (e.type === 'stage.started' && failure === 'abort') controller.abort();
       },
     });
-    const turn = await agent.run('red', { signal: controller.signal });
+
     const end = events.findLast(e => e.type === 'stage.completed');
     assert.equal(end.status, failure === 'abort' ? 'cancelled' : 'failed');
     assert.equal(turn.trace.find(e => e.stepId === end.stepId).status, end.status);
@@ -828,18 +833,19 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         return { secret: 1 };
       },
     });
+    const history = modelHistory();
     function create() {
-      return createAgent({
-        provider: connect(log),
-        tools: { reserve },
-        onEvent: e => events.push(e),
-        storage: { conversations },
-        execution: { interrupts: true, checkpoints, version: '1' },
-      });
+      const provider = connect(log);
+      const model = name === 'sdk' ? aiSdk(provider) : provider;
+      return createScreen({ model: Object.assign(model, { modelHistory: history }), tools: { reserve } }).threads(
+        { conversations },
+        { version: '1', checkpoints },
+      );
     }
     const scope = ['tenant', 'owner'];
     const thread = create().startThread({ scope });
     return {
+      history,
       thread,
       log,
       writes,
@@ -877,8 +883,8 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
   });
 
   test(name + ' pauses a reviewed action and resumes once without model reselection', async () => {
-    const { thread, log, writes, events, reopen } = interruptFixture();
-    const result = await thread.runStreamed('reserve red').result;
+    const { thread, log, writes, events, reopen, history } = interruptFixture();
+    const result = await thread.runStreamed('reserve red', { onEvent: e => events.push(e) }).result;
     assert.equal(result.finishReason, 'interrupted');
     assert.equal(result.interrupt.summary, 'Reserve red');
     assert.equal(events.at(-1).status, 'interrupted');
@@ -911,6 +917,12 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       });
       assert.deepEqual((await client.send('reserve')).interrupt, result.interrupt);
     }
+    const recorded = history.snapshot();
+    assert.equal(
+      Object.values(recorded).reduce((n, row) => n + row.tokens, 0),
+      result.usage.calls.find(call => call.stage === 'generate').tokens,
+    );
+    assert.ok(Object.keys(recorded).length);
     const before = log.length;
     assert.equal((await thread.run('reserve')).errorCode, 'thread_conflict');
     const decision = { interruptId: result.interrupt.interruptId, approved: true };
@@ -923,6 +935,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       assert.doesNotMatch(JSON.stringify(turn), /secret/);
     }
     assert.equal(log.length, before);
+    assert.deepEqual(history.snapshot(), recorded);
     assert.deepEqual(writes, [{ args: { sku: 'red' }, key: decision.interruptId, version: 'v1' }]);
   });
   for (const phase of ['pending', 'claimed']) {
@@ -962,7 +975,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     conversations.save = async () => {
       throw Error('offline');
     };
-    const turn = await thread.run('reserve', { budget: { limitTokens: 10000 } });
+    const turn = await thread.run('reserve', { onEvent: e => events.push(e), budget: { limitTokens: 10000 } });
     assert.equal(turn.finishReason, 'error');
     assert.ok(turn.usage.totalTokens > 0);
     assert.equal(events.at(-1).totalTokens, turn.usage.totalTokens);
@@ -1163,7 +1176,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         },
       },
     };
-    const agent = createAgent(options);
+    const agent = createAgent({ provider: options.provider, tools });
     for (const key of [
       'maxTurnTokens',
       'maxSteps',
@@ -1195,10 +1208,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       { maxRetries: 0 },
       { limits: { maxTokens: 0 } },
     ]) {
-      assert.throws(() => createAgent({ ...options, budget: { ...adapter, ...misplaced } }), /limits/);
+      await assert.rejects(agent.run('red', { budget: { ...adapter, ...misplaced } }), /limits/);
     }
-    assert.doesNotThrow(() => createAgent({ ...options, budget: adapter }));
-    const standalone = createAgent({ provider: options.provider, tools });
     for (const misplaced of [
       { maxTokens: 0 },
       { maxSteps: 1 },
@@ -1210,8 +1221,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       Object.create({ maxTokens: 0 }),
     ]) {
       const budget = Object.assign(misplaced, options.budget);
-      assert.throws(() => createAgent({ ...options, budget }), /limits/);
-      await assert.rejects(standalone.run('red', { budget }), /limits/);
+      await assert.rejects(agent.run('red', { budget }), /limits/);
     }
     assert.equal(reservations, 0);
   });

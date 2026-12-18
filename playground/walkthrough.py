@@ -1,5 +1,6 @@
-from agent_inside import action
 from typing import TypedDict
+
+from agent_inside import action
 
 
 class Stock(TypedDict):

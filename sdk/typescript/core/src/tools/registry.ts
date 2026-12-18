@@ -48,27 +48,19 @@ export interface PortableRead<C extends object, Value, S extends ToolInput = Too
 }
 
 declare const requiresContext: unique symbol;
-export const delegated = Symbol('agent delegation');
-export interface AgentOperation<C extends object = object> {
-  readonly [delegated]?: true | { readonly action: string };
+export interface ToolOperation<C extends object = object> {
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
-}
-
-/** Standalone operations can run without a parent agent. */
-export interface ToolOperation<C extends object = object> extends AgentOperation<C> {
-  readonly [delegated]?: never;
   readonly title?: string;
   readonly [publicOutput]?: () => Record<string, unknown> | undefined;
 }
 
 // Handlers consume context contravariantly, so a catalog requires all
 // services used by any of its entries, while preserving its exact keys.
-export type AgentTools = Record<string, AgentOperation<never>>;
 /** A shared map of chat and MCP tools consuming one application context. */
 export type Tools<C extends object> = Record<string, ToolOperation<C>>;
 export type PortableTools = Tools<never>;
-export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
+export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
 type InputOf<S> = S extends ToolInput ? S : typeof emptyInput;

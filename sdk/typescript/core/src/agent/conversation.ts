@@ -1,8 +1,7 @@
 import type { Runtime, ThreadExecution } from '../types/runtime.js';
-import type { StreamSignal, Observer } from '../types/events.js';
+import type { StreamSignal } from '../types/events.js';
 import { acceptsEvents } from '../transport/delivery.js';
 import { readTurn } from '../transport/input.js';
-import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
 import { checkKeys } from './admission.js';
@@ -10,7 +9,6 @@ import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
 import { decision, type ExecutionServices } from './interrupt.js';
-import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import { RunContext } from './run-context.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
@@ -61,19 +59,12 @@ function commandFor(message: AgentInput | Request): Submission {
 export function bindAgent(
   runtime: Runtime,
   options: {
-    eligible: boolean;
-    managed?: boolean;
+    managed: boolean;
     accounts: import('../usage/budget-store.js').BudgetStore;
     reservationExecution?: (budget: object) => ExecutionServices;
-    childAction?: { name: string };
-    delegates: boolean;
-    requiresScope?: boolean;
 
-    onEvent?: Observer;
-    limits?: InvocationLimits;
     execution?: ExecutionServices;
     storage?: AssistantStorage;
-    budget?: unknown;
     availableTools: ReturnType<typeof import('../tools/access.js').toolAvailability>;
   },
 ) {
@@ -98,7 +89,7 @@ export function bindAgent(
       }
       return options.execution;
     }
-    if (options.requiresScope && !scope) throw new TypeError('Supply a trusted scope for this conversation');
+    if (options.storage?.conversations && !scope) throw new TypeError('Supply a trusted scope for this conversation');
     if (id !== null) threadKey(id, scope);
     else if (options.execution) throw new TypeError('Durable execution requires a thread');
     async function submit(
@@ -106,14 +97,12 @@ export function bindAgent(
       settings: ExecutionOptions,
       emit?: (event: StreamSignal) => void,
       control?: Control,
-      parent?: RunContext['observation'],
     ): Promise<RunResult> {
       if ('permissions' in settings) throw new TypeError('Use enabled on the tool');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope');
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
       const request = resolve(settings, scope);
-      if (options.delegates || parent) request.limits = { ...request.limits, maxParallelReads: 1 };
       // Capture grants and limits before awaiting an untrusted request body.
       if (input.kind === 'http') {
         const incoming = input.request.signal;
@@ -122,7 +111,7 @@ export function bindAgent(
       if (control) request.signal = control.bind(request.signal);
       const lock = id === null ? undefined : threadKey(id, scope);
       // Reserve the local queue before reading a POST. Take the storage lock only after validation.
-      const run = () => dispatch(input, request, lock, emit, control, parent);
+      const run = () => dispatch(input, request, lock, emit, control);
       if (input.kind !== 'http' || !lock) return run();
       return enqueue(store, lock, run, {
         signal: request.signal ?? input.request.signal,
@@ -136,7 +125,6 @@ export function bindAgent(
       lock: string | undefined,
       emit?: (event: StreamSignal) => void,
       control?: Control,
-      parent?: RunContext['observation'],
     ): Promise<RunResult> {
       const execution = executionForTurn(request, input.kind);
       let command: RunCommand;
@@ -168,9 +156,9 @@ export function bindAgent(
       async function execute(run: RunContext): Promise<RunResult> {
         const { observation, request } = run;
         observation.titles = titles;
-        observation.interrupts = !!parent || !!execution?.interrupts;
-        observation.requireApproval = !!(parent?.requireApproval || execution?.requireApproval);
-        observation.reviewPreview = parent?.reviewPreview ?? execution?.reviewPreview;
+        observation.interrupts = !!execution?.interrupts;
+        observation.requireApproval = !!execution?.requireApproval;
+        observation.reviewPreview = execution?.reviewPreview;
         const session = await loadAuthorized(
           lock ? store : undefined,
           lock ?? run.runId,
@@ -179,7 +167,6 @@ export function bindAgent(
           execution?.checkpoints ? 'checkpoint' : undefined,
         );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        observation.limits = request.limits;
         observation.maxParallelReads = request.limits?.maxParallelReads;
         const { signal } = run;
         const { key, context, activeNames } = session;
@@ -235,7 +222,6 @@ export function bindAgent(
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
             signal?.throwIfAborted();
-            if (parent) throw error.cause;
             if (id === null || !execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
             try {
               if (observation.reauthorize) await observation.reauthorize();
@@ -283,7 +269,7 @@ export function bindAgent(
         return finishTurn(id, result, { text: result.reply, structured });
       }
       return observeRun(
-        request.onEvent ?? options.onEvent,
+        request.onEvent,
         signal,
         async observation => {
           const run = new RunContext(id, observation, request, command, control);
@@ -293,7 +279,6 @@ export function bindAgent(
             const result = await (lock ? schedule(store, lock, () => execute(run)) : execute(run));
             return run.finish(result);
           } catch (error) {
-            if (parent && error instanceof Pause) throw error;
             if (error instanceof BudgetDenied) {
               const code = responseCode(error.response);
               return run.finish(finishTurn(id, undefined, { errorCode: code, denial: error.response }));
@@ -311,7 +296,6 @@ export function bindAgent(
           }
         },
         emit,
-        parent,
       );
     }
     async function discard(runId: string, settings: Pick<ExecutionOptions, 'context' | 'signal' | 'budget'> = {}) {
@@ -392,7 +376,7 @@ export function bindAgent(
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId == null, settings);
     return submit(commandFor(message), settings, emit, control);
   }
-  const agent = {
+  return {
     async handle(request: Request, settings: RunOptions = {}) {
       if ('output' in settings) throw new TypeError('Use run with an explicit output projection');
       if (acceptsEvents(request))
@@ -405,11 +389,4 @@ export function bindAgent(
     runStreamed: (message: AgentInput | Request, settings?: RunOptions) =>
       controlled((emit, control) => run(message, settings, emit, control)),
   };
-  if (options.eligible && !options.requiresScope)
-    children.set(agent, {
-      action: options.childAction,
-      invoke: (message, parent, signal, limits) =>
-        open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent),
-    });
-  return agent;
 }

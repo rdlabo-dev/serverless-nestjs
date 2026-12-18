@@ -48,15 +48,16 @@ import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])
   test('observe durable interrupt ' + resolution, async () => {
     const events = [];
-    const { thread, store } = setup({
+    const { thread, store } = setup();
+    const options = {
       onEvent(e) {
         if (e.type.startsWith('interrupt.')) {
           events.push(e);
           throw Error('audit offline');
         }
       },
-    });
-    const first = await thread.run('reserve');
+    };
+    const first = await thread.run('reserve', options);
     const state = [...store.rows.values()][0];
     if (resolution === 'expired') state.interrupt.expiresAt = 0;
     if (resolution === 'invalidated') state.interrupt.resourceVersion = 'changed';
@@ -65,8 +66,8 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
         throw Error('offline');
       };
     const decision = { interruptId: first.interrupt.interruptId, approved: resolution !== 'declined' };
-    const result = await thread.resume(decision);
-    await thread.resume(decision);
+    const result = await thread.resume(decision, options);
+    await thread.resume(decision, options);
     assert.deepEqual(
       events.map(e => e.resolution),
       resolution === 'save failed' ? [undefined] : [undefined, resolution],
@@ -77,8 +78,8 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
   });
 test('display the same action title during execution and approval without changing its identity', async () => {
   const events = [];
-  const { thread, store } = setup({ title: 'Wine reservation', onEvent: event => events.push(event) });
-  const { interrupt } = await thread.run('reserve');
+  const { thread, store } = setup({ title: 'Wine reservation' });
+  const { interrupt } = await thread.run('reserve', { onEvent: e => events.push(e) });
   assert.equal(interrupt.title, 'Wine reservation');
   assert.equal(interrupt.summary, 'Reserve red');
   assert.equal([...store.rows.values()][0].interrupt.name, 'reserve');
@@ -90,7 +91,7 @@ test('display the same action title during execution and approval without changi
 });
 
 const scope = ['tenant', 'member'];
-function setup({ title, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
+function setup({ title, checkpoints = false, approval = true, reconcile, execute } = {}) {
   const store = lockedStore(),
     log = [];
   const reserve = tool({
@@ -108,7 +109,6 @@ function setup({ title, checkpoints = false, approval = true, onEvent, reconcile
     provider: actionSdk(log),
     execution: { interrupts: true, version: 'v1', checkpoints },
     storage: { conversations: store },
-    onEvent,
   });
   const thread = agent.startThread({ scope });
   return { store, log, thread, agent };
@@ -209,12 +209,15 @@ test('abandoning progress and a failing observer cannot discard a completed tool
   const { thread, store } = setup({
     checkpoints: true,
     approval: false,
+
+    execute: () => ++writes,
+  });
+  const run = thread.runStreamed('reserve', {
     onEvent(e) {
       if (e.type === 'tool.completed') throw Error('observer offline');
     },
-    execute: () => ++writes,
+    budget: { limitTokens: 10000 },
   });
-  const run = thread.runStreamed('reserve', { budget: { limitTokens: 10000 } });
   for await (const e of run.events) if (e.type === 'tool.started') break;
   const turn = await run.result;
   assert.equal(turn.finishReason, 'completed');
@@ -378,16 +381,15 @@ test('recover looks up the business receipt after a committed action loses its r
   });
   const store = lockedStore();
   const budget = { accountId: 'shop', limitTokens: 50000, store: memoryBudgetStore() };
-  function connect(startup) {
+  function connect() {
     return createAgent({
       provider: actionSdk([]),
       tools: { reserve },
       execution: { version: '1', checkpoints: true },
       storage: { conversations: store },
-      budget: startup,
     });
   }
-  const first = await connect(budget).run('reserve', { scope });
+  const first = await connect().run('reserve', { scope, budget });
   const thread = connect().resumeThread(first.threadId, { scope });
   for (const other of [
     undefined,
@@ -433,7 +435,7 @@ test('a v1 pending action survives a change in schema field order', async () => 
   assert.deepEqual(writes, [{ sku: 'red', qty: 2 }]);
 });
 
-test('reject misplaced transcripts, misspelled settings and unrecoverable reservations at registration', () => {
+test('reject misplaced transcripts, misspelled settings and unrecoverable reservations', async () => {
   const provider = actionSdk([]);
   const tools = {
     stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }),
@@ -441,7 +443,7 @@ test('reject misplaced transcripts, misspelled settings and unrecoverable reserv
   const execution = { version: 'v1', checkpoints: true };
   const options = { provider, tools, execution, storage: { conversations: lockedStore() } };
   assert.throws(() => createAgent({ provider, transcript: {} }), /transcript/);
-  assert.throws(() => createAgent({ provider, limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
+  await assert.rejects(createAgent({ provider }).run('hi', { limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
   assert.throws(() => createAgent({ ...options, execution: { ...execution, ttl: 1 } }), /ttl/);
   const budget = {
     maxTurnTokens: 100,
@@ -450,7 +452,7 @@ test('reject misplaced transcripts, misspelled settings and unrecoverable reserv
       throw Error('unused');
     },
   };
-  assert.throws(() => createAgent({ ...options, budget }), /identifiable token allowance/);
+  await assert.rejects(createAgent(options).run('hi', { scope, budget }), /identifiable token allowance/);
 });
 
 test('an omitted projection drops the whole exchange while retaining host references', async () => {

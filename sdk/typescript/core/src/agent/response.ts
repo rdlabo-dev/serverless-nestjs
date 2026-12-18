@@ -3,7 +3,7 @@ import type { TurnAccounting, Usage } from '../types/result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { operationReceipt } from '../tools/receipt.js';
 import { toolAvailability } from '../tools/access.js';
-import { delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
+import { toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
 import { observeRun } from '../conversation/run.js';
@@ -148,8 +148,8 @@ function structuredTools(tools: TextPlan['tools']) {
   if (tools === undefined || Array.isArray(tools))
     return { catalog: (tools ?? []) as readonly ReadTool[], availableTools: undefined };
   const entries = { ...tools } as Record<string, ToolOperation<object>>;
-  const catalog = toolEntries(entries).map(({ entry, operation }) => {
-    if (entry[delegated] || !operation) throw new TypeError('Expected a standalone portable tool');
+  const catalog = toolEntries(entries).map(({ operation }) => {
+    if (!operation) throw new TypeError('Expected a standalone portable tool');
     return operation;
   });
   return { catalog, availableTools: toolAvailability(entries) };

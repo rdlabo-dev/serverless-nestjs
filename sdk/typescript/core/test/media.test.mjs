@@ -39,7 +39,7 @@ function setup(configure = () => {}) {
   let loads = 0;
   const agent = createAgent({
     provider,
-    onEvent: e => events.push(e),
+
     storage: {
       conversations: {
         async load() {
@@ -59,14 +59,17 @@ test('media stays ordered and private to generation, even when the caller mutate
   const { agent, calls, decisions, saved, events } = setup();
   const part = image();
   const thread = agent.startThread({ scope: ['owner'] });
-  const run = thread.runStreamed({
-    content: [
-      { type: 'text', text: 'Look' },
-      part,
-      { type: 'text', text: 'Listen' },
-      { type: 'audio', mediaType: 'audio/wav', data: new Uint8Array([1, 2]) },
-    ],
-  });
+  const run = thread.runStreamed(
+    {
+      content: [
+        { type: 'text', text: 'Look' },
+        part,
+        { type: 'text', text: 'Listen' },
+        { type: 'audio', mediaType: 'audio/wav', data: new Uint8Array([1, 2]) },
+      ],
+    },
+    { onEvent: e => events.push(e) },
+  );
   part.data.fill(0);
   assert.equal((await run.result).text, 'Accepted.');
   assert.equal(calls[0].modelId, 'mixed');
@@ -290,7 +293,7 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
     });
     const thread = createAgent({
       tools: { reserve },
-      onEvent: e => events.push(e.type),
+
       provider: { ...actionSdk(log), media: { stock: { mediaTypes: ['image/png'], maxBytes: 32 } } },
       storage: {
         conversations,
@@ -305,7 +308,7 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
       },
       execution: { interrupts: true, checkpoints: true, version: 'v1', ttlMs: 60000 },
     }).startThread({ scope: ['owner'] });
-    const result = await thread.run({ content: [image()] });
+    const result = await thread.run({ content: [image()] }, { onEvent: e => events.push(e.type) });
     if (phase === 'proposal' || phase === 'save') {
       assert.equal(result.errorCode, 'thread_conflict');
       assert.equal(events.includes('interrupt.created'), false);

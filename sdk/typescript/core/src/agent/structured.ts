@@ -18,7 +18,7 @@ import { outputLimit } from '../context/page-evidence.js';
 import type { ThreadProgress } from '../types/events.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
-import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
+import type { ModelHistory } from '../routing/outcomes.js';
 import { preparePlan } from './structured-plan.js';
 import type { StructuredPlan, StructuredStep, AnswerStep, DialogueMessage } from '../types/structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
@@ -392,8 +392,8 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           return run();
         },
         unavailable,
+        config.modelHistory,
       );
-      if (config.modelHistory) await recordModelUsage(config.modelHistory, ledger.total());
       return {
         reply,
         checkpoint,

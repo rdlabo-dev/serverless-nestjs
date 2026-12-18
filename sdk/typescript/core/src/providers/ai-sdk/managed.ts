@@ -1,18 +1,14 @@
 import { mediaRouter, type MediaReviewer, type MediaSupport } from './media.js';
-import type { TurnBudget } from '../../usage/budget.js';
 import type { ThreadExecution, Runtime } from '../../types/runtime.js';
 
 import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inputLimits, type ModelInputBytes } from '../../context/live-history.js';
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from './inference.js';
-import { checkAdmission, checkBudget, turnTokenLimit } from '../../usage/limits.js';
+import { checkAdmission, turnTokenLimit } from '../../usage/limits.js';
 import { stepLimit } from '../../usage/invocation.js';
-import { outputLimit } from '../../context/page-evidence.js';
-import { tokenAllowance, type TokenAllowance } from '../../usage/budget.js';
-import { recordModelUsage, type ModelHistory } from '../../routing/outcomes.js';
+import type { ModelHistory } from '../../routing/outcomes.js';
 import { repairs } from '../../loop/repair.js';
-import { accountStore, type AssistantStorage } from '../../conversation/store.js';
 export type { ConversationStore } from '../../conversation/store.js';
 import { languageInstructions } from '../../tools/replies.js';
 import { isRead, evidenceInstructions } from '../../tools/reads.js';
@@ -35,13 +31,10 @@ import { applyGrant, withSettlement } from '../../usage/settlement.js';
 import type { Rates } from '../../types/usage.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
-export interface ManagedOptions
-  extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'maxSteps' | 'maxToolOutputBytes' | 'recall'> {
+export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'recall'> {
   tools?: AssistantTools;
   sdkTools?: never;
   system?: never;
-  /** Guidance prepended to every turn. */
-  instructions?: string;
   /* Screen policies belong to createAgent. */
   prepare?: never;
   presentation?: never;
@@ -49,10 +42,6 @@ export interface ManagedOptions
   provider?: never;
   /** One model per tier; routing escalates from `routine` when review or retries call for it. */
   models: Record<Tier, LanguageModel>;
-  /** Shared persistence supplying `conversations`, `usage` and `modelHistory` in one place. */
-  storage?: AssistantStorage;
-  /** Admission and settlement in tokens. Context size is specified separately. */
-  budget?: TurnBudget | TokenAllowance;
   /** Bytes for the packed conversation envelope sent to the model. @default 16384 */
   contextBytes?: number;
   /** Optional UTF-8 JSON message limits keyed by model id, excluding tool schemas. */
@@ -66,8 +55,6 @@ export interface ManagedOptions
   /** Messages kept verbatim in `state.recent`. Prompt selection depends on context limits. @default 6 */
   recentCount?: number;
   compaction?: CompactionOptions;
-  /** Stop starting work at this token count. An in-flight call can exceed it. */
-  maxTurnTokens?: number;
   /** Proposal review policy (`'all'` by default). Independent of classification. */
   review?: ReviewMode;
 }
@@ -126,24 +113,16 @@ function managedAssistant(
     if (typeof model === 'string' ? !model.trim() : typeof model?.doGenerate !== 'function')
       throw new TypeError('Missing or invalid model for ' + tier);
   }
-  const history = options.modelHistory ?? options.storage?.modelHistory;
   if (options.sdkTools !== undefined) throw new TypeError('Register all tools in the tools map with tool()');
   checkNoRequest(options);
   checkReviewMode(options.review);
-  checkBudget(options.budget, 'turn');
   const { catalog, hosted, names } = registerTools(options.tools);
   const compaction = compactionThresholds(options.compaction);
   const limits = inputLimits(options.modelInputBytes);
-  const outputBytes = options.maxToolOutputBytes === undefined ? undefined : outputLimit(options.maxToolOutputBytes);
   const count = recentWindow(options.recentCount);
-  const account = options.budget;
-  const defaultAllowance =
-    account && ('reserve' in account ? account : tokenAllowance(accountStore(account, options.storage)));
   const contextBytes = options.contextBytes ?? 16384;
   if (!Number.isSafeInteger(contextBytes) || contextBytes < 1)
     throw new RangeError('Expected a positive contextBytes limit');
-  turnTokenLimit(options.maxTurnTokens, defaultAllowance?.maxTurnTokens);
-  stepLimit(options.maxSteps);
   async function run(
     question: string,
     state?: Conversation,
@@ -152,7 +131,7 @@ function managedAssistant(
   ): Promise<ConversationResult> {
     signal?.throwIfAborted();
 
-    const allowance = thread?.allowance ?? defaultAllowance;
+    const allowance = thread?.allowance;
     const invocation = thread?.limits;
     const allowed = thread?.activeNames;
     const active = allowed ? catalog.filter(t => allowed.includes(t.name)) : catalog;
@@ -162,16 +141,11 @@ function managedAssistant(
     const hasHosted = Object.keys(activeHosted).length > 0;
     const reads = active.filter(isRead);
     const readQuestion = lookupQuestion(reads, !hasHosted && reads.length === active.length);
-    const guidance = [
-      languageInstructions,
-      (active.length || hasHosted) && evidenceInstructions,
-      options.instructions,
-      thread?.instructions,
-    ]
+    const guidance = [languageInstructions, (active.length || hasHosted) && evidenceInstructions, thread?.instructions]
       .filter(Boolean)
       .join(' ');
-    const maxSteps = stepLimit(options.maxSteps, invocation?.maxSteps);
-    const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, options.maxTurnTokens, allowance?.maxTurnTokens);
+    const maxSteps = stepLimit(invocation?.maxSteps);
+    const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, allowance?.maxTurnTokens);
     const rates = prices ? Object.assign(Object.create(null) as Rates, options.rates) : options.rates;
     const {
       ledger,
@@ -278,7 +252,7 @@ function managedAssistant(
             context: thread?.context,
             system,
             contextBytes,
-            maxToolOutputBytes: invocation?.maxToolOutputBytes ?? outputBytes,
+            maxToolOutputBytes: invocation?.maxToolOutputBytes,
             pack: {
               maxTextLength: Number.MAX_SAFE_INTEGER,
               startsTurn: (_text, entry) => typeof entry === 'string' || entry.context.role !== 'assistant',
@@ -350,8 +324,8 @@ function managedAssistant(
         usage: ledger.total(),
         trace: ledger.trace(),
       }),
+      options.modelHistory,
     );
-    if (history) await recordModelUsage(history, ledger.total());
     if (balance) result.budget = balance;
     return result;
   }
@@ -383,13 +357,12 @@ export function managedRuntime(options: AssistantOptions): Runtime {
   if (options.jev !== undefined || options.system !== undefined)
     throw new TypeError('A provider supplies its own jev. Use instructions for system guidance.');
   if (typeof options.provider.jev !== 'function') throw new TypeError('Expected provider.jev');
-  const { provider, models: overrides, instructions, ...rest } = options;
+  const { provider, models: overrides, ...rest } = options;
   if (provider.model === undefined) {
     if (overrides !== undefined) throw new TypeError('Set models only inside the AI SDK provider');
     return managedAssistant(
       {
         ...rest,
-        instructions,
         jev: provider.jev.bind(provider),
         models: provider.models,
       },
@@ -407,7 +380,6 @@ export function managedRuntime(options: AssistantOptions): Runtime {
   return managedAssistant(
     {
       ...rest,
-      instructions,
       jev: provider.jev.bind(provider),
       models: {
         routine: select('routine'),

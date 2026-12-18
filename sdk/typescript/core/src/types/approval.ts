@@ -21,7 +21,6 @@ export type ExecutionConfig = {
 export type ExecutionMode = ExecutionConfig & { readonly interrupts?: boolean };
 
 export interface Pending extends Interrupt {
-  delegated?: true;
   name: string;
   version: string;
   budgetScope?: string;

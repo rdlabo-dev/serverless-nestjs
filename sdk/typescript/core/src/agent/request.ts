@@ -6,12 +6,11 @@ import {
   checkLimitPlacement,
   type NoTopLevelLimits,
   type NoBudgetLimits,
-  mergeLimits,
+  validateLimits,
   type InvocationLimits,
 } from '../usage/invocation.js';
 import { outputContract, type OutputContract } from './output.js';
 import { checkKeys, type HostAuthorized } from './admission.js';
-import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
@@ -22,7 +21,7 @@ type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & { account
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 
 // Snapshot public fields explicitly so prototype accessors cannot drop the opening balance.
-export function allowanceOptions(budget: BudgetOptions, defaultScope?: string): TokenAllowance {
+function allowanceOptions(budget: BudgetOptions, defaultScope: string): TokenAllowance {
   const { accountId, limitTokens, monthlyTokens, store, usedTokens, maxTurnTokens } = budget;
   if (accountId !== undefined && (typeof accountId !== 'string' || !accountId.trim()))
     throw new TypeError('Expected a nonempty budget accountId');
@@ -125,46 +124,16 @@ function checkContext(value: unknown) {
     throw new TypeError('Expected a private request context');
 }
 
-export function requestScope(options: {
-  limits?: InvocationLimits;
-  storage?: AssistantStorage;
-  budget?: unknown;
-  managed?: boolean;
-  accounts: BudgetStore;
-}) {
+export function requestScope(options: { managed: boolean; accounts: BudgetStore }) {
   const { accounts } = options;
-  const startup = options.budget;
-  const startupScope =
-    startup && typeof startup === 'object' && !('reserve' in startup)
-      ? JSON.stringify([
-          'agent',
-          'monthlyTokens' in startup && startup.monthlyTokens !== undefined,
-          'scope' in startup ? startup.scope : null,
-        ])
-      : undefined;
   function spending(budget: RunBudget | undefined, scope?: readonly string[]) {
-    if (budget !== undefined && options.budget !== undefined) throw new TypeError('Supply one budget per turn');
     checkBudget(budget, options.managed ? 'turn' : 'response');
-    if (budget && !('reserve' in budget) && 'scope' in budget)
-      throw new TypeError('Use a token allowance with accountId');
-    const account =
-      budget && !('reserve' in budget)
-        ? accountStore(allowanceOptions(budget, JSON.stringify(scope ?? [])), options.storage)
-        : undefined;
-    const allowance = account
-      ? tokenAllowance({ ...account, store: account.store ?? accounts })
-      : budget && 'reserve' in budget
-        ? budget
-        : undefined;
+    if (!budget || 'reserve' in budget) return { allowance: budget };
+    if ('scope' in budget) throw new TypeError('Use a token allowance with accountId');
+    const account = allowanceOptions(budget, JSON.stringify(scope ?? []));
     return {
-      allowance,
-      budgetScope: account
-        ? JSON.stringify([
-            account.scope === undefined ? 'agent' : 'run',
-            account.monthlyTokens !== undefined,
-            account.scope ?? null,
-          ])
-        : startupScope,
+      allowance: tokenAllowance({ ...account, store: account.store ?? accounts }),
+      budgetScope: JSON.stringify(['run', account.monthlyTokens !== undefined, account.scope]),
     };
   }
   function resolve(session: ExecutionOptions, scope?: readonly string[]): ResolvedRequest {
@@ -184,7 +153,7 @@ export function requestScope(options: {
         : undefined;
     if ('context' in session && !refresh) checkContext(context);
 
-    const limits = mergeLimits(options.limits, session.limits);
+    const limits = validateLimits(session.limits);
     const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
     const output = session.output;
     return {

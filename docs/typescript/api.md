@@ -18,7 +18,7 @@ check configuration literals without widening tool names or execution flags.
 `AgentInput` accepts text or [ordered content parts](client-input.md). Each call starts a run. A thread binds runs to
 one owner and conversation. A `RunResult` reports the outcome of a run.
 
-A run is one invocation, including a one-off call or a delegated operation.
+A run is one invocation.
 A turn is the question and answer stored together in conversation history.
 `StreamedRun` exposes `RunEvent` values. Read the final `event.result` or
 await `stream.result`. Server-side `AgentEvent` observers receive status
@@ -211,7 +211,7 @@ for await (const event of events) {
 const turn = await result;
 ```
 
-Each event carries an attempt ID (`runId`), a root execution ID (`rootRunId`), a one-based `sequence` and a Unix timestamp in milliseconds (`timestamp`). Use the sequence for ordering within an attempt. The stream preserves these numbers, so a gap can mean a server-only event. A recovery starts a new attempt. Use `usage.recorded.entry.runId` to group charges across attempts of the same checkpointed run. Deduplicate by `entry.id`. Accounting uses the internal ledger even when the observer fails or nobody reads the stream.
+Each event carries an attempt ID (`runId`), a one-based `sequence` and a Unix timestamp in milliseconds (`timestamp`). Use the sequence for ordering within an attempt. The stream preserves these numbers, so a gap can mean a server-only event. A recovery starts a new attempt. Use `usage.recorded.entry.runId` to group charges across attempts of the same checkpointed run. Deduplicate by `entry.id`. Accounting uses the internal ledger even when the observer fails or nobody reads the stream.
 
 Invalid messages and malformed thread IDs return an error RunResult before execution. In that case the iterator yields only `run.completed` and the server observer receives no events. A well-formed unknown ID enters execution for the storage lookup and emits both lifecycle events. Neither case calls a model.
 

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
 import { MockLanguageModelV3 } from 'ai/test';
-import { ToolKind } from '@agent-inside/core';
+import { aiSdk } from '@agent-inside/core/ai-sdk';
+import { ToolKind, createAgent as register } from '@agent-inside/core';
 import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -83,8 +84,8 @@ for (const kind of ['workers', 'sdk']) {
   test(kind + ' shares the default and zero generation budgets', async () => {
     for (const maxSteps of [undefined, 0, 2]) {
       const { provider, requests } = setup(kind, { failures: 10 });
-      const agent = createAgent({ provider, limits: { maxRetries: 9, maxSteps } });
-      const turn = await agent.run('hi');
+      const agent = createAgent({ provider });
+      const turn = await agent.run('hi', { limits: { maxRetries: 9, maxSteps } });
       assert.equal(requests.length, maxSteps ?? 5);
       if (maxSteps === 0) assert.equal(turn.finishReason, 'max_steps');
     }
@@ -92,26 +93,25 @@ for (const kind of ['workers', 'sdk']) {
 
   test(kind + ' applies independent generation ceilings without mutating shared settings', async () => {
     const { provider, requests } = setup(kind);
-    const limits = { maxOutputTokens: 88 };
-    const agent = createAgent({ provider, limits });
-    limits.maxOutputTokens = 123;
-    const thread = agent.startThread();
-    for (const cap of [41, 200, undefined]) {
-      const turn = await thread.run('hi', { limits: { maxOutputTokens: cap } });
-      assert.equal(turn.finishReason, 'completed');
+    const thread = createAgent({ provider }).startThread();
+    for (const cap of [41, 95, 88]) {
+      const limits = { maxOutputTokens: cap };
+      const result = thread.run('hi', { limits });
+      limits.maxOutputTokens = 123;
+      assert.equal((await result).finishReason, 'completed');
     }
-    assert.deepEqual(requests, [41, 88, 88]);
+    assert.deepEqual(requests, [41, 95, 88]);
   });
 
-  test(kind + ' charges actual usage across admission limits and never widens maxTokens', async () => {
+  test(kind + ' charges actual usage across admission limits', async () => {
     const { provider, requests } = setup(kind);
-    const agent = createAgent({ provider, limits: { maxTokens: 3 }, budget: { limitTokens: 100000 } });
+    const agent = createAgent({ provider });
     for (const [maxTokens, used] of [
       [0, 0],
       [1, 2],
-      [100, 7],
+      [3, 7],
     ]) {
-      const turn = await agent.run('hi', { limits: { maxTokens } });
+      const turn = await agent.run('hi', { limits: { maxTokens }, budget: { limitTokens: 100000 } });
       assert.equal(turn.finishReason, 'budget_exceeded');
       assert.equal(turn.usage.totalTokens, used);
     }
@@ -135,8 +135,8 @@ for (const kind of ['workers', 'sdk']) {
         };
       },
     };
-    const agent = createAgent({ provider, limits: { maxTokens: 12 }, budget });
-    for (const maxTokens of [200, 3, 0]) await agent.run('hi', { limits: { maxTokens } });
+    const agent = createAgent({ provider });
+    for (const maxTokens of [12, 3, 0]) await agent.run('hi', { budget, limits: { maxTokens } });
     assert.deepEqual(reservations, [12, 3]);
     assert.deepEqual(charges, [9, 7]);
   });
@@ -149,9 +149,7 @@ for (const kind of ['workers', 'sdk']) {
       [2, 3, 3],
     ]) {
       const { provider, requests } = setup(kind, { failures: 2 });
-      const turn = await createAgent({ provider, limits: { maxSteps, maxRetries } }).run('hi', {
-        limits: { maxRetries: 4, maxSteps: 6 },
-      });
+      const turn = await createAgent({ provider }).run('hi', { limits: { maxRetries, maxSteps } });
       assert.equal(requests.length, calls);
       assert.equal(turn.finishReason === 'completed', calls === 3);
     }
@@ -161,7 +159,7 @@ test('a retry that spends the last generation on a read stops at max_steps', asy
   const { provider, requests } = setup('workers', { failures: 1, read: true });
   let reads = 0;
   const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => ++reads });
-  const turn = await createAgent({ provider, tools: { stock }, limits: { maxSteps: 2 } }).run('Stock?');
+  const turn = await createAgent({ provider, tools: { stock } }).run('Stock?', { limits: { maxSteps: 2 } });
   assert.equal(requests.length, 2);
   assert.equal(reads, 1);
   assert.equal(turn.finishReason, 'max_steps');
@@ -193,13 +191,13 @@ for (const kind of ['sdk', 'workers']) {
   test(kind + ' validates and repairs output before accepting and saving exactly one reviewed turn', async () => {
     const { provider, requests } = setup(kind, { answers: ['{"count":"invalid"}', '{"count":12}'] });
     const events = [];
-    const thread = createAgent({ provider, onEvent: e => events.push(e) }).startThread();
+    const thread = createAgent({ provider }).startThread();
     let parsed = 0;
     const output = z.object({ count: z.number() }).transform(async ({ count }) => {
       parsed++;
       return { remaining: count };
     });
-    const stream = thread.runStreamed('quantity', { output, limits: { maxSteps: 3 } });
+    const stream = thread.runStreamed('quantity', { onEvent: e => events.push(e), output, limits: { maxSteps: 3 } });
     const result = await stream.result;
     assert.equal(result.finishReason, 'completed');
     assert.deepEqual(result.output, { remaining: 12 });
@@ -299,7 +297,6 @@ for (const kind of ['sdk', 'workers']) {
     const { provider, requests } = setup(kind);
     const agent = createAgent({
       provider,
-      limits: { timeoutMs: 5 },
       storage: {
         conversations: {
           async load() {
@@ -311,7 +308,7 @@ for (const kind of ['sdk', 'workers']) {
         },
       },
     });
-    const turn = await agent.run('quantity', { scope: ['local'], limits: { timeoutMs: 1000 } });
+    const turn = await agent.run('quantity', { scope: ['local'], limits: { timeoutMs: 5 } });
     assert.equal(turn.finishReason, 'cancelled');
     assert.equal(requests.length, 0);
   });
@@ -321,15 +318,15 @@ test('a failed generation and retry settle once even after unsubscribe and obser
   const { provider } = setup('sdk', { failures: 1, failedTokens: 21 });
   const totals = [];
   assert.throws(() => createAgent({ provider, onUsage() {} }), /onUsage/);
-  const agent = createAgent({
-    provider,
+  const agent = createAgent({ provider });
+  const { events, result } = agent.runStreamed('hi', {
     budget: { limitTokens: 100000 },
     onEvent(event) {
       if (event.type === 'run.completed') totals.push(event.totalTokens);
       throw Error('observer offline');
     },
   });
-  const { events, result } = agent.runStreamed('hi');
+
   for await (const event of events) {
     assert.equal(event.type, 'run.started');
     break;
@@ -389,10 +386,15 @@ test('incomplete persistent adapters fail before a request', () => {
 });
 
 for (const kind of ['sdk', 'workers'])
-  test(kind + ' checks adapter contracts on alternate registration paths', () => {
+  test(kind + ' checks model and run adapter contracts', async () => {
     const { provider } = setup(kind);
-    assert.throws(() => createAgent({ provider, modelHistory: {} }), /modelHistory/);
-    assert.throws(() => createAgent({ provider, budget: { limitTokens: 100, store: {} } }), /budget.store/);
+    const model = kind === 'sdk' ? aiSdk(provider) : provider;
+    for (const obsolete of ['limits', 'budget', 'onEvent', 'instructions']) {
+      assert.throws(() => register({ model, [obsolete]: undefined }), new RegExp(obsolete));
+    }
+    const agent = register({ model });
+    assert.throws(() => register({ model: Object.assign(model, { modelHistory: {} }) }), /modelHistory/);
+    await assert.rejects(agent.run('hi', { budget: { limitTokens: 100, store: {} } }), /budget.store/);
   });
 
 for (const kind of ['workers', 'sdk']) {
@@ -403,10 +405,9 @@ for (const kind of ['workers', 'sdk']) {
     const agent = createAgent({
       provider,
       storage: { conversations: { load: unexpected, save: unexpected, withLock: unexpected } },
-      onEvent: event => events.push(event),
     });
     await assert.rejects(agent.run('hi', { threadId: null }), /scope/);
-    const config = { threadId: null, scope: ['shop'] };
+    const config = { onEvent: event => events.push(event), threadId: null, scope: ['shop'] };
     const stream = agent.runStreamed('hi', config);
     const result = await stream.result;
     assert.equal(result.finishReason, 'completed');

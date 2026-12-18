@@ -20,15 +20,7 @@ import {
   receiptApprovals,
   receiptKeys,
 } from './receipt.js';
-import {
-  delegatedProposals,
-  approvalKey,
-  reconcilers,
-  writeBoundary,
-  RenewApproval,
-  Pause,
-  resumable,
-} from './confirmation.js';
+import { approvalKey, reconcilers, writeBoundary, RenewApproval, Pause, resumable } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, toolOutcomes } from './outcomes.js';
 import { snapshotArguments, agentInput, callCalendar } from './arguments.js';
@@ -271,7 +263,6 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   const boundary = Symbol();
   const review = Symbol();
   const forceApproval = Symbol();
-  const proposalOnly = Symbol();
   const waiting = new WeakMap<object, ToolPreview>();
   function conflict(result: unknown) {
     return record(result) && Object.keys(result).length === 1 && result.status === 'version_conflict';
@@ -282,9 +273,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     schema,
     async (args, { ctx, id, reauthorize }: { ctx: unknown; id?: string; reauthorize?: () => Promise<void> }) => {
       const request = executionContext(ctx, id);
-      const delegated = (ctx as { [proposalOnly]?: boolean })?.[proposalOnly];
       const receipt = options.consume;
-      if (delegated && (!options.preview || receipt)) return;
       const { requirement, preview } = await inspectAction(options, args, request);
       const reviewPreview = (ctx as { [review]?: import('../types/approval.js').ExecutionConfig['reviewPreview'] })?.[
         review
@@ -304,9 +293,9 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       }
       const consume = (ctx as { [consumeApproval]?: HostApproval })?.[consumeApproval];
       const required =
-        !!consume || delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
+        !!consume || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
       let hostKey: string | undefined;
-      if (required && consume && preview && !receipt && !delegated) {
+      if (required && consume && preview && !receipt) {
         if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
         if (reauthorize) await reauthorize();
         request.abortSignal?.throwIfAborted();
@@ -393,7 +382,6 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
               started = true;
               (ctx as DispatchObserver | undefined)?.[actionStart]?.(key);
             },
-            [proposalOnly]: delegatedProposals.has(call),
             [forceApproval]: observer.requireApproval,
             [review]: observer.reviewPreview,
             [boundary]: journal,

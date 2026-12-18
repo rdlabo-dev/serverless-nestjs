@@ -121,7 +121,7 @@ test('a portable read receives the model call ID through the AI SDK preset', asy
   assert.ok(result.usage.totalTokens > 0);
 });
 
-test('the five-option HTTP setup keeps server context private and bills the entire turn', async () => {
+test('an HTTP run keeps server context private and bills the entire turn', async () => {
   const { provider, calls } = fixture();
   const context = { userId: 'server-only-user', messages: 'private-field' };
   let reads = 0;
@@ -140,14 +140,19 @@ test('the five-option HTTP setup keeps server context private and bills the enti
   });
   const assistant = createAgent({
     provider,
-    instructions: 'Help with inventory.',
+
     tools: { stock },
-    budget: { limitTokens: 20000, usedTokens: 100 },
   });
   const denied = await handleAgent(assistant, request({ message: 'stock?', context: { userId: 'other' }, budget: {} }));
   assert.equal(denied.status, 400);
   assert.equal(calls.length, 0);
-  const response = await handleAgent(assistant, request({ message: 'red stock?' }), { context });
+  const response = (
+    await assistant.run(request({ message: 'red stock?' }), {
+      context,
+      instructions: 'Help with inventory.',
+      budget: { limitTokens: 20000, usedTokens: 100 },
+    })
+  ).toResponse();
   const body = await response.json();
   assert.equal(reads, 1);
   assert.equal(body.data.text, '12 bottles');
@@ -353,10 +358,11 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
     const { usage } = await createAgent({
       provider,
       rates,
+    }).run('hello', {
       onEvent(event) {
         if (event.type === 'run.completed') observed.push(event.totalTokens);
       },
-    }).run('hello');
+    });
     assert.equal(usage.totalTokens, counts === undefined ? null : tokens + 4);
     assert.equal(
       usage.calls.reduce((sum, call) => sum + call.tokens, 0),
@@ -411,7 +417,7 @@ test('only reads are eligible for direct lookup in a map with actions and propos
   const result = await createAgent({ provider, tools: { stock, reserve, draft } }).run('red?');
   assert.equal(result.text, '12 bottles');
   assert.deepEqual(Object.keys(calls[0].input.questions.read.criteria).sort(), ['other', 'stock']);
-  assert.throws(() => createAgent({ provider, budget: 50000 }), /contextBytes/);
+  await assert.rejects(createAgent({ provider }).run('hi', { budget: 50000 }), /contextBytes/);
 });
 
 test('the map cannot replace a confirmation handler or absorb another approval policy', () => {

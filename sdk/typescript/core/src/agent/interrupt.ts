@@ -14,14 +14,7 @@ import {
 import type { StateStore, StateKey } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
-import {
-  delegatedActions,
-  reconcilers,
-  resolveWrite,
-  resumable,
-  RenewApproval,
-  type Pause,
-} from '../tools/confirmation.js';
+import { reconcilers, resolveWrite, resumable, RenewApproval, type Pause } from '../tools/confirmation.js';
 import type { ExecutionMode, InterruptDecision } from '../types/approval.js';
 import type { Runtime } from '../types/runtime.js';
 import type { TurnAccounting } from '../types/result.js';
@@ -93,10 +86,6 @@ export function executionFor(
     !Number.isSafeInteger(Date.now() + ttlMs)
   )
     throw new TypeError('Expected execution.version and a positive ttlMs');
-  // A command cannot cross from a delegated action to a local namesake, even on a rolling deploy.
-  const delegated = (name: string) => catalog.some(tool => tool.name === name && delegatedActions.has(tool));
-  const matches = (command: { version: string; name: string; delegated?: true }) =>
-    command.version === version && !!command.delegated === delegated(command.name);
   function displayPreview(name: string, { changes, warnings }: import('../tools/preview.js').ToolPreview) {
     const title = catalog.find(tool => tool.name === name)?.title;
     return {
@@ -157,7 +146,7 @@ export function executionFor(
       if (
         receipt &&
         (!pending ||
-          !matches(pending) ||
+          pending.version !== version ||
           !matchesBudget(pending, row ? undefined : budgetScope) ||
           (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
       )
@@ -215,7 +204,6 @@ export function executionFor(
           ...interrupt,
           state: 'pending',
           version,
-          ...(delegated(name) && { delegated: true }),
           ...(policy && { budgetScope: policy.scope }),
           ...(!journal && tokenScope !== undefined && { tokenScope }),
           previewVersion: 1,
@@ -290,7 +278,6 @@ export function executionFor(
                   state: status,
                   name: command.name,
                   version,
-                  ...(command.delegated && { delegated: true }),
                   ...(command.budgetScope !== undefined && { budgetScope: command.budgetScope }),
                   ...(command.tokenScope !== undefined && { tokenScope: command.tokenScope }),
                 }
@@ -328,7 +315,7 @@ export function executionFor(
         return fail('forbidden');
       }
       const handler = handlers.get(command.name);
-      if (!handler || !matches(command) || (allowed && !allowed.includes(command.name))) {
+      if (!handler || command.version !== version || (allowed && !allowed.includes(command.name))) {
         await save('invalidated');
         return fail('forbidden');
       }

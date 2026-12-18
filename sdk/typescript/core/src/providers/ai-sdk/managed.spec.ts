@@ -1,11 +1,10 @@
+import { tokenAllowance } from '../../usage/budget.js';
 import { ToolKind } from '../../tools/define.js';
 import { threadSnapshot } from '../../context/snapshot.js';
 import { historyKey, threadKey } from '../../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
 import { bindAgent } from '../../agent/conversation.js';
 import { toolAvailability } from '../../tools/access.js';
-import type { InvocationLimits } from '../../usage/invocation.js';
-import type { Observer } from '../../types/events.js';
 import type { Agent } from '../../types/agent.js';
 
 import { tool } from '../../index.js';
@@ -21,19 +20,13 @@ import type { JevDecision } from '../../types/provider.js';
 
 // Exercise the managed runtime directly with scripted tier and decision fixtures.
 function createAgent({
-  limits,
-  onEvent,
+  storage,
   ...config
-}: AssistantOptions & { limits?: InvocationLimits; onEvent?: Observer }) {
+}: AssistantOptions & { storage?: import('../../agent/create.js').ThreadStorage }) {
   return bindAgent(managedRuntime(config), {
     accounts: memoryBudgetStore(),
-    eligible: false,
-    delegates: false,
-    requiresScope: !!config.storage?.conversations,
-    storage: config.storage,
-    budget: config.budget,
-    limits,
-    onEvent,
+    managed: true,
+    storage,
     availableTools: toolAvailability(config.tools ?? {}),
   }) as Agent;
 }
@@ -97,8 +90,8 @@ function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string
 
 it('keeps the language default and app instructions without tools', async () => {
   const h = setup(['Bonjour']);
-  const assistant = managedFixture({ models: h.models, jev: h.decide, instructions: 'Keep it brief.' });
-  await assistant.ask('Greet me in French');
+  const assistant = managedFixture({ models: h.models, jev: h.decide });
+  await assistant.ask('Greet me in French', undefined, undefined, { instructions: 'Keep it brief.' });
   expect(JSON.stringify(h.prompts[0])).toContain('Use the requested language');
   expect(JSON.stringify(h.prompts[0])).toContain('Keep it brief.');
 });
@@ -154,8 +147,7 @@ it('fails closed on a missing review and does not send a rejected reply', async 
     models: h.models,
     jev: async () => undefined,
     tools: h.tools,
-    maxSteps: 2,
-  }).ask('red');
+  }).ask('red', undefined, undefined, { limits: { maxSteps: 2 } });
   expect(h.read).not.toHaveBeenCalled();
   expect(h.seen).toEqual(['medium']);
   expect(result.reply).toBe('The assistant is unavailable.');
@@ -330,7 +322,12 @@ it.each([
   [11, 11],
 ])('refuses further work at %i tokens and charges completed calls', async (maxTurnTokens, tokens) => {
   const h = setup([[call('red')], '12']);
-  const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools, maxTurnTokens }).ask('stock?');
+  const result = await managedFixture({ models: h.models, jev: h.decide, tools: h.tools }).ask(
+    'stock?',
+    undefined,
+    undefined,
+    { limits: { maxTokens: maxTurnTokens } },
+  );
   expect(result.usage).toMatchObject({ totalTokens: tokens, budgetStopped: true });
   expect(h.read).not.toHaveBeenCalled();
   expect(result.reply).toContain('token budget');
@@ -342,8 +339,7 @@ it('returns an accepted answer when no further work is needed', async () => {
     models: h.models,
     jev: h.decide,
     tools: h.tools,
-    maxTurnTokens: 11,
-  }).ask('stock?');
+  }).ask('stock?', undefined, undefined, { limits: { maxTokens: 11 } });
   expect(result.reply).toBe('12');
   expect(result.usage.budgetStopped).toBeUndefined();
 });
@@ -366,8 +362,7 @@ it('does not advance an unreviewed checkpoint when summarization consumes the bu
     models: h.models,
     jev: h.decide,
     tools: h.tools,
-    maxTurnTokens: 7,
-  }).ask('when?', { history: { messages }, recent: messages.slice(-6) });
+  }).ask('when?', { history: { messages }, recent: messages.slice(-6) }, undefined, { limits: { maxTokens: 7 } });
   expect(result.state.checkpoint).toBeUndefined();
   expect(h.decide).not.toHaveBeenCalled();
   expect(result.usage).toMatchObject({ totalTokens: 7, budgetStopped: true, calls: [{ stage: 'compact' }] });
@@ -379,11 +374,12 @@ it('connects named tiers and instructions with one provider across restored turn
   const assistant = managedFixture({
     provider,
     models: { routine: 'routine', reasoning: 'reasoning', advanced: 'advanced' },
-    instructions: 'Read inventory',
     tools: h.tools,
   });
-  const first = await assistant.ask('stock?');
-  const second = await assistant.ask('compare with the previous count', first.state);
+  const first = await assistant.ask('stock?', undefined, undefined, { instructions: 'Read inventory' });
+  const second = await assistant.ask('compare with the previous count', first.state, undefined, {
+    instructions: 'Read inventory',
+  });
   expect(h.seen).toEqual(['small', 'small', 'small']);
   expect(h.decide).toHaveBeenCalledWith(
     expect.objectContaining({ state: expect.objectContaining({ recent: ['stock?', '12'] }) }),
@@ -431,13 +427,13 @@ it('serializes a public thread and settles each reservation once', async () => {
     jev: h.decide,
     tools: h.tools,
     storage: { conversations: { load: async () => saved, save } },
-    budget: { maxTurnTokens: 100, reserve },
   }).startThread({ scope: ['local'] });
-  const [first, second] = await Promise.all([thread.run('first'), thread.run('next')]);
+  const settings = { budget: { reserve, maxTurnTokens: 100 } };
+  const [first, second] = await Promise.all([thread.run('first', settings), thread.run('next', settings)]);
   expect([first.text, second.text]).toEqual(['one', 'two']);
   expect(threadSnapshot.decode(saved!).recent).toEqual(['first', 'one', 'next', 'two']);
   expect(reserve.mock.calls).toEqual([[100], [100]]);
-  expect((await thread.run('final')).text).toBe('three');
+  expect((await thread.run('final', settings)).text).toBe('three');
   expect(threadSnapshot.decode(saved!).recent).toEqual(['first', 'one', 'next', 'two', 'final', 'three']);
   expect(save).toHaveBeenCalledTimes(3);
   expect(settle).toHaveBeenCalledTimes(3);
@@ -459,13 +455,16 @@ it('passes HTTP denials through before inference and settles failed turns withou
       return h.decide(input);
     },
     storage: { conversations: { load, save } },
-    budget: { maxTurnTokens: 100, reserve },
   });
-  expect((await assistant.run('hi', { scope: ['local'] })).toResponse().status).toBe(429);
+  expect(
+    (await assistant.run('hi', { budget: { maxTurnTokens: 100, reserve }, scope: ['local'] })).toResponse().status,
+  ).toBe(429);
   expect(load).toHaveBeenCalledOnce();
   expect(h.decide).not.toHaveBeenCalled();
   expect(settle).not.toHaveBeenCalled();
-  expect((await assistant.run('hi', { scope: ['local'] })).usage.totalTokens).toBeNull();
+  expect(
+    (await assistant.run('hi', { budget: { maxTurnTokens: 100, reserve }, scope: ['local'] })).usage.totalTokens,
+  ).toBeNull();
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
   expect(save).not.toHaveBeenCalled();
 });
@@ -500,9 +499,10 @@ it('loads before reserving and never charges a failed load', async () => {
         save: vi.fn(),
       },
     },
-    budget: { maxTurnTokens: 100, reserve },
   });
-  expect((await agent.run('hi', { scope: ['local'] })).errorCode).toBe('internal_error');
+  expect((await agent.run('hi', { budget: { maxTurnTokens: 100, reserve }, scope: ['local'] })).errorCode).toBe(
+    'internal_error',
+  );
   expect(h.decide).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();
 });
@@ -562,9 +562,8 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
         execute: write,
       }),
     },
-    budget: { maxTurnTokens: 100, reserve },
   });
-  const result = await assistant.ask('red stock');
+  const result = await assistant.ask('red stock', undefined, undefined, { allowance: { maxTurnTokens: 100, reserve } });
   expect(result.reply).toBe('12');
   expect(h.offered).toEqual([['wrong'], ['wrong', 'stock'], ['wrong', 'stock'], ['wrong', 'stock']]);
   expect(wrong).not.toHaveBeenCalled();
@@ -616,8 +615,8 @@ it('reserves and settles an external token hold through the root assistant', asy
     maxTurnTokens: 100,
     store: { reserve, settle },
   });
-  const assistant = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, budget });
-  const result = await assistant.ask('question');
+  const assistant = managedFixture({ models: h.models, jev: h.decide, tools: h.tools });
+  const result = await assistant.ask('question', undefined, undefined, { allowance: budget });
   expect(result.reply).toBe('done');
   expect(reserve.mock.calls).toEqual([['tenant', 'month', 100, 400]]);
   expect(settle.mock.calls).toEqual([['tenant', 'month', 'ticket', result.usage.totalTokens]]);
@@ -626,20 +625,23 @@ it('reserves and settles an external token hold through the root assistant', asy
 it('keeps a shared token allowance across a month boundary without adding the opening balance twice', async () => {
   const h = setup(['one', 'two']);
   const store = memoryBudgetStore();
-  const create = (usedTokens: number) =>
-    managedFixture({ models: h.models, jev: h.decide, budget: { limitTokens: 32, usedTokens, store } });
+  const assistant = managedFixture({ models: h.models, jev: h.decide });
+  const create = (usedTokens: number) => {
+    const allowance = tokenAllowance({ limitTokens: 32, usedTokens, store });
+    return (message: string) => assistant.ask(message, undefined, undefined, { allowance });
+  };
   for (const invalid of [-1, 0.5, NaN, Infinity]) expect(() => create(invalid)).toThrow(RangeError);
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     vi.setSystemTime(new Date('2026-12-31T23:59:59Z'));
-    expect((await create(10).ask('one')).budget?.usedTokens).toBe(21);
+    expect((await create(10)('one')).budget?.usedTokens).toBe(21);
     vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
-    expect((await create(10).ask('two')).budget).toEqual({
+    expect((await create(10)('two')).budget).toEqual({
       limitTokens: 32,
       usedTokens: 32,
       remainingTokens: 0,
     });
-    await expect(create(0).ask('three')).rejects.toMatchObject({ response: { status: 429 } });
+    await expect(create(0)('three')).rejects.toMatchObject({ response: { status: 429 } });
   } finally {
     vi.useRealTimers();
   }
@@ -650,25 +652,26 @@ it('reuses a token allowance and denies exhausted requests before classification
   const assistant = createAgent({
     models: h.models,
     jev: h.decide,
-    budget: { limitTokens: 122, usedTokens: 100 },
   });
+  const settings = { budget: { limitTokens: 122, usedTokens: 100 } };
   for (const [message, usedTokens] of [
     ['one', 111],
     ['two', 122],
   ] as const) {
-    const turn = await assistant.run(message);
+    const turn = await assistant.run(message, settings);
     expect(turn.usage.totalTokens).toBe(11);
     expect(turn.budget).toEqual({ limitTokens: 122, usedTokens, remainingTokens: 122 - usedTokens });
   }
-  const response = (await assistant.run('three')).toResponse();
+  const response = (await assistant.run('three', settings)).toResponse();
   expect(response.status).toBe(429);
   expect(h.decide).toHaveBeenCalledTimes(4);
 });
 it('limits subsequent calls to the remaining grant and accounts for the complete last call', async () => {
   const h = setup(['one']);
-  const assistant = managedFixture({ models: h.models, jev: h.decide, budget: { limitTokens: 12 } });
-  await assistant.ask('one');
-  expect(await assistant.ask('two')).toMatchObject({
+  const assistant = managedFixture({ models: h.models, jev: h.decide });
+  const allowance = tokenAllowance({ limitTokens: 12 });
+  await assistant.ask('one', undefined, undefined, { allowance });
+  expect(await assistant.ask('two', undefined, undefined, { allowance })).toMatchObject({
     usage: { budgetStopped: true, totalTokens: 2 },
     budget: { usedTokens: 13, remainingTokens: 0 },
   });
@@ -681,10 +684,10 @@ it('threads keep the approved conversation and hide the server-side state over H
     models: h.models,
     tools: h.tools,
     jev: h.decide,
-    budget: { limitTokens: 100, usedTokens: 2 },
   });
   const thread = assistant.startThread();
-  const stream = thread.runStreamed('red?');
+  const settings = { budget: { limitTokens: 100, usedTokens: 2 } };
+  const stream = thread.runStreamed('red?', settings);
   const events = [];
   for await (const event of stream.events) events.push(event);
   const turn = await stream.result;
@@ -693,7 +696,7 @@ it('threads keep the approved conversation and hide the server-side state over H
   expect(turn.budget).toEqual({ limitTokens: 100, usedTokens: 22, remainingTokens: 78 });
   expect(events).toContainEqual(expect.objectContaining({ type: 'tool.started', name: 'stock' }));
   expect(events.at(-1)).toMatchObject({ type: 'run.completed', runId: events[0]?.runId, result: turn });
-  const response = (await assistant.resumeThread(thread.id).run('repeat')).toResponse();
+  const response = (await assistant.resumeThread(thread.id).run('repeat', settings)).toResponse();
   expect(await response.json()).toEqual({
     data: { text: 'again', finishReason: 'completed' },
     meta: {
@@ -742,9 +745,9 @@ it('threads persist a reviewed checkpoint independently of the six recent messag
 
 it('threads do not execute a rejected read or save the exhausted fallback', async () => {
   const h = setup([[call('red')], 'fixed'], ['retry', 'accept']);
-  const assistant = createAgent({ models: h.models, tools: h.tools, jev: h.decide, limits: { maxSteps: 1 } });
+  const assistant = createAgent({ models: h.models, tools: h.tools, jev: h.decide });
   const thread = assistant.startThread();
-  expect((await thread.run('failed')).toResponse().status).toBe(422);
+  expect((await thread.run('failed', { limits: { maxSteps: 1 } })).toResponse().status).toBe(422);
   const turn = await thread.run('new question');
   expect(turn.text).toBe('fixed');
   expect(h.read).not.toHaveBeenCalled();
@@ -799,9 +802,10 @@ it('releases the reservation on abort or catalog timeout and keeps manual prices
           models: { routine: 'small', reasoning: 'middle', advanced: 'large' },
         },
         rates: { small: { input: 1, output: 1 } },
-        budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
       });
-      const turn = assistant.ask('hello', undefined, controller.signal);
+      const turn = assistant.ask('hello', undefined, controller.signal, {
+        allowance: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
+      });
       await vi.advanceTimersByTimeAsync(0);
       expect(prices).toHaveBeenCalledOnce();
       if (abort) {
@@ -921,19 +925,16 @@ it('settles missing reviews without saving fallback text across HTTP and threads
     },
   });
   const jev: JevDecision = input => (input.questions.review ? offline(input) : h.decide(input));
-  const options = {
-    models: h.models,
-    jev,
-    budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
-  };
+  const budget = { maxTurnTokens: 100, reserve: async () => ({ settle }) };
+  const options = { models: h.models, jev };
   const assistant = createAgent({
     ...options,
     storage: { conversations: { load: async () => undefined, save } },
   });
-  const response = (await assistant.run('hello', { scope: ['local'] })).toResponse();
+  const response = (await assistant.run('hello', { budget, scope: ['local'] })).toResponse();
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({ code: 'unavailable' });
-  expect((await assistant.startThread({ scope: ['local'] }).run('hello')).errorCode).toBe('unavailable');
+  expect((await assistant.startThread({ scope: ['local'] }).run('hello', { budget })).errorCode).toBe('unavailable');
   expect(save).not.toHaveBeenCalled();
   expect(settle).toHaveBeenCalledTimes(2);
   expect(settle).toHaveBeenCalledWith(expect.objectContaining({ totalTokens: 9 }));
@@ -964,14 +965,25 @@ it('settles before saving and keeps an undelivered reply out of the next prompt'
     models: h.models,
     jev: h.decide,
     storage: { conversations: { load: async () => undefined, save } },
-    budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({
+  expect(
+    await assistant.run('first', {
+      budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
+      scope: ['local'],
+    }),
+  ).toMatchObject({
     errorCode: 'internal_error',
     usage: { totalTokens: 11 },
   });
   expect(save).not.toHaveBeenCalled();
-  expect((await assistant.run('second', { scope: ['local'] })).text).toBe('delivered');
+  expect(
+    (
+      await assistant.run('second', {
+        budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
+        scope: ['local'],
+      })
+    ).text,
+  ).toBe('delivered');
   expect(JSON.stringify(h.prompts[1])).not.toContain('never delivered');
   expect(settle).toHaveBeenCalledTimes(2);
   expect(save).toHaveBeenCalledOnce();
@@ -987,9 +999,13 @@ it('settles exactly once even when the conversation store rejects the save', asy
     models: h.models,
     jev: h.decide,
     storage: { conversations: { load: async () => undefined, save } },
-    budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
   });
-  expect(await assistant.run('first', { scope: ['local'] })).toMatchObject({
+  expect(
+    await assistant.run('first', {
+      budget: { maxTurnTokens: 100, reserve: async () => ({ settle }) },
+      scope: ['local'],
+    }),
+  ).toMatchObject({
     errorCode: 'internal_error',
     usage: { totalTokens: 11 },
   });
@@ -1070,8 +1086,7 @@ it('recovers an SDK generation without repeating the completed read', async () =
     models: h.models,
     jev: h.decide,
     tools: h.tools,
-    onEvent: event => events.push(event),
-  }).run('stock?');
+  }).run('stock?', { onEvent: event => events.push(event) });
   expect(result.text).toBe('12');
   expect(h.read).toHaveBeenCalledOnce();
   expect(attempts).toBe(3);
@@ -1158,7 +1173,8 @@ it.each([
       responseHeaders: { 'retry-after': '0' },
     }),
   );
-  const result = await createAgent({ models: h.models, jev: h.decide, limits: { maxTokens: 100 } }).run('test', {
+  const result = await createAgent({ models: h.models, jev: h.decide }).run('test', {
+    limits: { maxTokens: 100 },
     budget: { limitTokens: 10000 },
   });
   expect(generate).toHaveBeenCalledOnce();
@@ -1275,8 +1291,8 @@ it('allows a missing read after a draft repair without repeating the first looku
     [[call('red')], '11', [call('red', 'b')], '12', [call('blue', 'c')], '24'],
     ['accept', 'retry', 'lookup', 'accept', 'accept'],
   );
-  const assistant = managedFixture({ models: h.models, jev: h.decide, tools: h.tools, maxSteps: 7 });
-  const result = await assistant.ask('total red and blue stock');
+  const assistant = managedFixture({ models: h.models, jev: h.decide, tools: h.tools });
+  const result = await assistant.ask('total red and blue stock', undefined, undefined, { limits: { maxSteps: 7 } });
   expect(result.reply).toBe('24');
   expect(h.read.mock.calls.map(([args]) => args.sku)).toEqual(['red', 'blue']);
   expect(h.offered).toEqual([['stock'], ['stock'], ['stock'], [], ['stock'], ['stock']]);

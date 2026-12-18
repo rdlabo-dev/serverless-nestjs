@@ -12,7 +12,9 @@
   limits, observers and budgets per invocation.
   Pass a plain tool map to chat and MCP. Publish forecasts with `previewOf`.
   Resolve effective OAuth grants into the caller's context before MCP dispatch.
-  Delegated actions infer their name from the child. Omit `action` in `asTool`.
+  Register business tools directly. Use `PortableTools` for the shared tool map.
+  Agent delegation and parent/root run IDs have been removed. Resolve pending
+  delegated actions before upgrading. Snapshots containing delegated commands are rejected.
   Workspace `stepUp` receives the registered tool object. Compare it by identity.
   Old catalog configurations and unprocessed scope arrays are rejected.
   [Migrate existing settings](docs/typescript/tool-migration.md)

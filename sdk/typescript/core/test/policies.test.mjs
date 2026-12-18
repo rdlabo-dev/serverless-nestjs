@@ -58,16 +58,19 @@ test('request admission cannot silently disappear on a non-custom request', () =
   assert.throws(() => createModelAssistant({ infer: unexpected, allow }), /schema/);
 });
 
-test('reservation adapters need the cap used by their entry point', () => {
+test('reservation adapters need the cap used by their entry point', async () => {
   const reserve = async () => ({ reply: new Response(null, { status: 429 }) });
   for (const budget of [{ reserve }, { reserve, maxOutputTokens: 512 }, { maxTurnTokens: 100, reserve: true }])
-    assert.throws(() => createAgent({ provider, budget, limits: { maxTokens: 10 } }), /reserve|maxTurnTokens/);
+    await assert.rejects(
+      createAgent({ provider }).run('hi', { budget, limits: { maxTokens: 10 } }),
+      /reserve|maxTurnTokens/,
+    );
   assert.throws(
     () => createStructuredAgent({ provider: structured, budget: { reserve, maxTurnTokens: 100 } }),
     /maxOutputTokens/,
   );
-  assert.throws(
-    () => createAgent({ provider, budget: { reserve, maxTurnTokens: Infinity }, limits: { maxTokens: 10 } }),
+  await assert.rejects(
+    createAgent({ provider }).run('hi', { budget: { reserve, maxTurnTokens: Infinity }, limits: { maxTokens: 10 } }),
     /maxTurnTokens/,
   );
 });
@@ -75,7 +78,7 @@ test('reservation adapters need the cap used by their entry point', () => {
 test('invalid grants fail before routing, valid denials preserve the response', async () => {
   for (const result of [undefined, null, {}, { settle: true }]) {
     const reserve = async () => result;
-    await assert.rejects(createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } }).run('hi'), /settle/);
+    await assert.rejects(createAgent({ provider }).run('hi', { budget: { reserve, maxTurnTokens: 100 } }), /settle/);
     await assert.rejects(
       createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } }).run('hi'),
       /settle/,
@@ -86,8 +89,8 @@ test('invalid grants fail before routing, valid denials preserve the response', 
     assert.equal(tokens, 10);
     return { reply };
   }
-  const agent = createAgent({ provider, budget: { reserve, maxTurnTokens: 100 }, limits: { maxTokens: 10 } });
-  const turn = await agent.run('hi');
+  const agent = createAgent({ provider });
+  const turn = await agent.run('hi', { budget: { reserve, maxTurnTokens: 100 }, limits: { maxTokens: 10 } });
   assert.equal(turn.toResponse().status, reply.status);
   assert.equal(turn.finishReason, 'budget_exceeded');
 });
@@ -148,9 +151,12 @@ test('managed and structured grants settle once even if the cap is invalid', asy
       };
     }
     const agent = managed
-      ? createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } })
+      ? createAgent({ provider })
       : createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });
-    await assert.rejects(agent.run('hi'), error => (managed ? error.cause : error)?.message === 'Invalid turn grant');
+    await assert.rejects(
+      agent.run('hi', managed ? { budget: { reserve, maxTurnTokens: 100 } } : {}),
+      error => (managed ? error.cause : error)?.message === 'Invalid turn grant',
+    );
     assert.equal(settlements, 1);
   }
 });

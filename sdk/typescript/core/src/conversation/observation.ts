@@ -1,4 +1,3 @@
-import { delegatedProposals } from '../tools/confirmation.js';
 import { Meter } from '../usage/records.js';
 import { observe } from '../utils/observe.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -28,16 +27,8 @@ export class Observation {
   titles?: ReadonlyMap<string, string>;
   readonly runId = crypto.randomUUID();
   readonly meter = new Meter(this.runId, entry => {
-    this.owner?.meter.include(entry);
     this.notify({ type: 'usage.recorded', runId: this.runId, entry });
   });
-  limits?: import('../usage/invocation.js').InvocationLimits;
-  private delegated = 0;
-  canSpend = () => !this.budgetStopped;
-  chargeChild?: (sample: Sample) => void;
-  admitChild() {
-    return !this.owner && this.delegated++ < 3 && this.canSpend();
-  }
   private eventSequence = 0;
   readonly startedAt = Date.now();
   readonly elapsed = clock();
@@ -82,22 +73,16 @@ export class Observation {
   constructor(
     private readonly observer?: Observer,
     private readonly stream?: (event: ProgressEvent & EventMetadata) => void,
-    readonly owner?: Observation,
-  ) {
-    this.admitTool = owner?.admitTool;
-  }
+  ) {}
   notify<T extends EventBody>(event: T): T & EventMetadata {
     const stamped = {
       ...event,
       runId: this.runId,
-      rootRunId: this.owner?.runId ?? this.runId,
-      ...(this.owner && { parentRunId: this.owner.runId }),
       sequence: ++this.eventSequence,
       timestamp: event.type === 'run.started' ? this.startedAt : Date.now(),
     };
     Object.freeze(stamped);
     observe(this.observer, stamped);
-    if (this.owner && this.owner.observer !== this.observer) observe(this.owner.observer, stamped);
     return stamped;
   }
   streamStart(threadId: string | null) {
@@ -105,7 +90,6 @@ export class Observation {
       type: 'run.started' as const,
       threadId,
       runId: this.runId,
-      rootRunId: this.runId,
       sequence: 1,
       timestamp: this.startedAt,
     });
@@ -264,7 +248,7 @@ export class Observation {
           });
         }
       }
-      if ((this.owner && !this.canSpend()) || (this.admitTool && !(await this.admitTool(name)))) {
+      if (this.admitTool && !(await this.admitTool(name))) {
         this.budgetStopped = true;
         end('rejected');
         return undefined;
@@ -272,8 +256,6 @@ export class Observation {
       if (this.reauthorize) await this.reauthorize();
       this.meter.tool(name);
       signal?.throwIfAborted();
-      if (this.owner) delegatedProposals.add(call);
-      if (signal) dispatches.set(call, { parent: this, signal });
       const value = await execute();
       if (before) await before();
       if (journal) await journal.read(call, value, this.tokens);
@@ -281,11 +263,8 @@ export class Observation {
       return value;
     } finally {
       end(signal?.aborted ? 'cancelled' : 'failed');
-      dispatches.delete(call);
       writeBoundary.delete(call);
       if (!before) this.parent = parent;
     }
   }
 }
-
-export const dispatches = new WeakMap<ToolCall, { parent: Observation; signal: AbortSignal }>();

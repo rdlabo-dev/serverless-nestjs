@@ -8,8 +8,8 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
   let end: EventMetadata | undefined;
   const result = start(event => {
     if (event.type === 'run.completed') {
-      const { runId, rootRunId, sequence, timestamp } = event;
-      end = { runId, rootRunId, sequence, timestamp };
+      const { runId, sequence, timestamp } = event;
+      end = { runId, sequence, timestamp };
       return;
     }
     pending.push(event);
@@ -23,7 +23,7 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
     // Preflight errors have a result ID but never enter the run lifecycle.
     if (!end && turn && typeof turn === 'object' && 'runId' in turn && typeof turn.runId === 'string') {
       const { runId } = turn;
-      end = { runId, rootRunId: runId, sequence: 1, timestamp: Date.now() };
+      end = { runId, sequence: 1, timestamp: Date.now() };
     }
     finish();
   }, finish);

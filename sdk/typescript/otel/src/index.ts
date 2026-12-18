@@ -49,8 +49,7 @@ export function openTelemetry(options: { tracer?: Tracer; meter?: Meter } = {}):
     const { runId, timestamp } = event;
     if (event.type === 'run.started') {
       if (!tracer || runs.has(runId)) return;
-      const parent = event.parentRunId && runs.get(event.parentRunId);
-      const base = parent ? parent.context : context.active();
+      const base = context.active();
       const span = optional(() => tracer.startSpan('agent.run', { startTime: timestamp }, base));
       if (!span) return;
       runs.set(runId, { span, context: optional(() => trace.setSpan(base, span)) ?? base, steps: new Map() });

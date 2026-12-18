@@ -76,15 +76,3 @@ export function validateLimits(limits?: InvocationLimits): InvocationLimits | un
   }
   return Object.freeze(snapshot);
 }
-
-/** The base is already validated and frozen. Overrides can only narrow it. */
-export function mergeLimits(base?: InvocationLimits, overrides?: InvocationLimits): InvocationLimits | undefined {
-  const request = validateLimits(overrides);
-  if (!base || !request) return base ?? request;
-  const limits = { ...base };
-  for (const key of keys) {
-    const value = request[key];
-    if (value !== undefined) limits[key] = Math.min(base[key] ?? value, value);
-  }
-  return Object.freeze(limits);
-}
