@@ -1,9 +1,8 @@
 import { z } from 'zod';
-import type { Provider } from '@agent-inside/core';
 declare const provider: Provider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
-import { createAgent, type AgentOptions } from '@agent-inside/core';
+import { createAgent, type AgentOptions, type Provider } from '@agent-inside/core';
 import { aiSdk, type AiSdkConnection } from '@agent-inside/core/ai-sdk';
 import { ToolKind, tool } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
@@ -239,7 +238,6 @@ const publish = portable({
 createAgent({ model: direct, tools: { publish } });
 createAgent({ model: aiSdk(preset), tools: { publish } });
 
-import type { Provider } from '@agent-inside/core';
 declare const selectedProvider: Provider | AiSdkConnection;
 createAgent({ model: selectedProvider });
 const grants = { scope: ['tenant'], allowedTools: [] };
