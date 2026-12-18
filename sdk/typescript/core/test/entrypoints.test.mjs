@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { createRequire } from 'node:module';
+
+// Exercise the published declarations with the root consumer compiler and its classic API.
+const ts = createRequire(new URL('../../../../package.json', import.meta.url))('typescript');
 
 test('the browser history entry loads only context modules, without providers or schema dependencies', async () => {
   const entry = import.meta.resolve('@agent-inside/core/context');

@@ -1,4 +1,4 @@
-import { runtime } from '../wasm.js';
+import { policy, runtime } from '../wasm.js';
 import { available, type Availability, requiresOwner } from './contract.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ToolInput } from './input.js';
@@ -111,15 +111,16 @@ export function ownedCatalog<C extends object>(
   function evaluate(services: C, canApprove: boolean) {
     const scopes = grantedScopes === undefined ? null : grantedScopes(services);
     if (scopes !== null && !Array.isArray(scopes)) throw new TypeError('Invalid granted scopes');
-    const { core, id } = runtime();
-    for (const key of scopes ?? []) core.granted_scope(id(key));
+    const scoped = scopes !== null ? runtime() : undefined;
+    const core = scoped ? scoped.core : policy();
+    if (scoped) for (const key of scopes!) core.granted_scope(scoped.id(key));
     return (rule: Rule) => {
       const approvalUnavailable = Boolean(core.approval_unavailable(rule.kind === 'action', canApprove === true));
       const visible =
         (!approvalUnavailable || grantedScopes !== undefined) &&
         options.visible(rule, services) === true &&
         available(availability.get(rule.name), services);
-      const missingScopes = scopes === null ? [] : (rule.scopes?.filter(key => !core.in_scope(id(key))) ?? null);
+      const missingScopes = scoped ? (rule.scopes?.filter(key => !core.in_scope(scoped.id(key))) ?? null) : [];
       const allowed = Boolean(
         core.catalog_access(
           visible,
