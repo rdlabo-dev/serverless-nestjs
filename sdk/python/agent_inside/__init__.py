@@ -183,35 +183,14 @@ def read(*, to_model_output=None, paginate=False):
 
 
 def _page(value, cursor):
+    from ._turn import page_result
+
     source = _wire(value)
     raw = source.encode()
     if not cursor and len(raw) <= 8192:
         return value
     version = hashlib.sha256(raw).hexdigest()
-    units = source.encode("utf-16-le")
-    start = 0
-    if cursor and len(cursor) <= 96:
-        digest, _, offset = cursor.partition(":")
-        if digest == version and offset.isascii() and offset.isdecimal() and str(int(offset)) == offset:
-            pos = 2 * int(offset)
-            # TypeScript indexes UTF-16 code units. Never resume inside a surrogate pair.
-            if 0 < pos < len(units) and not 0xDC <= units[pos + 1] <= 0xDF:
-                start = pos
-    length = len(units) // 2
-    remaining = 8192 - 128 - len(_wire({"text": "", "nextOffset": length if length >= 1000 else None}))
-    chunk = []
-    for char in units[start:].decode("utf-16-le"):
-        remaining -= len(_wire(char).encode()) - 2
-        if remaining < 0:
-            break
-        chunk.append(char)
-    text = "".join(chunk)
-    end = (start + len(text.encode("utf-16-le"))) // 2
-    return {
-        "text": text,
-        "nextCursor": f"{version}:{end}" if end < length else None,
-        "restarted": bool(cursor) and not start,
-    }
+    return json.loads(page_result(source, version, cursor))
 
 
 def action(*, preview=None, preview_enabled=False, to_model_output=None):

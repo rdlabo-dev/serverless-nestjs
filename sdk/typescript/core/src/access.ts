@@ -1,4 +1,4 @@
-import { runtime } from './wasm.js';
+import { policy } from './wasm.js';
 
 /** Decide against one verified snapshot. Names and credential data stay in the host. */
 export function scopeGrant(input: {
@@ -12,7 +12,17 @@ export function scopeGrant(input: {
     parentExpiresAt: number;
   };
 }) {
-  const { core, id } = runtime();
+  const core = policy();
+  core.grant_begin();
+  const ids = new Map<string, number>();
+  const id = (name: string) => {
+    let value = ids.get(name);
+    if (value === undefined) {
+      value = ids.size + 1;
+      ids.set(name, value);
+    }
+    return value;
+  };
   for (const name of input.current) core.current_permission(id(name));
   for (const name of input.scopes) core.granted_scope(id(name));
   for (const name of input.requested ?? []) core.requested_scope(id(name));

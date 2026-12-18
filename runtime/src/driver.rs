@@ -75,6 +75,13 @@ impl State {
             Reservation::Granted
         }
     }
+    pub fn grant_begin(&mut self) {
+        self.grant.current.clear();
+        self.grant.scopes.clear();
+        self.active.clear();
+        self.requested.clear();
+        self.required.clear();
+    }
     pub fn current_permission(&mut self, id: u32) {
         self.grant.current.push(id);
     }
@@ -568,6 +575,9 @@ impl State {
     }
     pub fn output_bytes(&self) -> f64 {
         engine::OUTPUT_BYTES as f64
+    }
+    pub fn page_budget(&self, max_bytes: usize, utf16_len: usize) -> f64 {
+        crate::page::budget(max_bytes, utf16_len).map_or(f64::NAN, |value| value as f64)
     }
     pub fn output_remaining(&self, remaining: f64, bytes: f64) -> f64 {
         engine::output_remaining(remaining as u64, bytes as u64).map_or(-1.0, |n| n as f64)

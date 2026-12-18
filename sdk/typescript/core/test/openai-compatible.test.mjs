@@ -399,4 +399,12 @@ test('openAICompatible rejects an empty model even when reviewer is provided', (
     () => openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen', reviewer: '   ' }),
     TypeError,
   );
+  assert.throws(
+    () => openAICompatible({ baseURL: 'https://user:pass@example.org', apiKey: 'test', model: 'gen' }),
+    TypeError,
+  );
+  assert.throws(
+    () => openAICompatible({ baseURL: 'https://user@example.org', apiKey: 'test', model: 'gen' }),
+    TypeError,
+  );
 });

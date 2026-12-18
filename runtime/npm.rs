@@ -12,6 +12,8 @@ mod limits;
 #[cfg(target_arch = "wasm32")]
 #[path = "src/meter.rs"]
 mod meter;
+#[path = "src/page.rs"]
+mod page;
 #[cfg(target_arch = "wasm32")]
 #[path = "src/read_summaries.rs"]
 mod read_summaries;
@@ -45,6 +47,8 @@ macro_rules! binding {
             println!("  measure(): number;");
             println!("  failure_index(status: number): number;");
             println!("  retry_after(): number;");
+            println!("  page_slice(remaining: number): number;");
+            println!("  page_cursor(utf16_len: number): number;");
             $(let params:&[(&str,&str)] = &[$((stringify!($param),stringify!($ty))),*];
             println!("  {}({}): {};",stringify!($func),
                 params.iter().map(|(k,v)|format!("{}: {}",k,if *v=="bool" {"boolean"} else {"number"})).collect::<Vec<_>>().join(", "),
@@ -73,6 +77,7 @@ binding! {
     fn token_stop(known: f64, limit: f64, reserved: bool) -> bool;
     fn settle_tokens(known: f64, reserved: f64, unknown: bool) -> f64;
     fn reservation_status(used: f64, held: f64, requested: f64, limit: f64, background: bool) -> Reservation;
+    fn grant_begin() -> ();
     fn current_permission(id: u32) -> ();
     fn granted_scope(id: u32) -> ();
     fn active_scope(id: u32) -> ();
@@ -131,6 +136,7 @@ binding! {
     fn evidence() -> bool;
     fn visible_page(key:u32, restarted:bool, cursor:bool) -> bool;
     fn output_bytes() -> f64;
+    fn page_budget(max_bytes: usize, utf16_len: usize) -> f64;
     fn output_remaining(remaining:f64, bytes:f64) -> f64;
     fn compact_output(bytes: usize) -> bool;
     fn retain_field(boolean: bool, number: bool, text: bool, utf16: usize) -> bool;
