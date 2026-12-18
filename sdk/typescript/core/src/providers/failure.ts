@@ -1,5 +1,5 @@
 import { policy as runtimePolicy } from '../wasm.js';
-import type { ModelUsage } from './contract.js';
+import type { ModelUsage } from '../types/provider.js';
 import policy from '../loop/policy.js';
 import { tokenCount, reportedCost } from '../usage/cost.js';
 

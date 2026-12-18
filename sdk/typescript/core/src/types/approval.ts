@@ -1,5 +1,5 @@
-import type { Interrupt } from '../transport/wire.js';
-import type { PreviewReview } from './preview.js';
+import type { Interrupt } from './wire.js';
+import type { PreviewReview } from '../tools/preview.js';
 
 export interface InterruptDecision {
   readonly interruptId: string;

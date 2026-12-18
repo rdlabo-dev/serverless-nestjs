@@ -1,11 +1,11 @@
-import { FinishReason } from '../conversation/events.js';
-import type { RunResult, TurnAccounting, Usage } from './result.js';
+import { FinishReason } from '../types/events.js';
+import type { RunResult, TurnAccounting, Usage } from '../types/result.js';
 import { usageSummary } from '../usage/cost.js';
 import { projectedResponse } from '../transport/projection.js';
-import type { Interrupt } from '../transport/wire.js';
+import type { Interrupt } from '../types/wire.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
 import { tokenTotal } from '../usage/accounting.js';
-import type { TurnUsage } from '../usage/contract.js';
+import type { TurnUsage } from '../types/usage.js';
 
 // Settlement retains known counts. A partial total must never be reported as complete.
 export function publicUsage(usage?: TurnUsage): Usage {

@@ -1,4 +1,4 @@
-import type { ToolCall } from './call.js';
+import type { ToolCall } from '../types/tool.js';
 
 export type ToolStatus =
   | 'completed'
@@ -15,7 +15,7 @@ export const toolOutcomes = new WeakMap<
     end(status: ToolStatus, receipt?: string): void;
     interrupts?: boolean;
     requireApproval?: boolean;
-    reviewPreview?: import('./approval.js').ExecutionConfig['reviewPreview'];
+    reviewPreview?: import('../types/approval.js').ExecutionConfig['reviewPreview'];
     reauthorize?: () => Promise<void>;
   }
 >();

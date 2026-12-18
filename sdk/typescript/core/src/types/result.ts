@@ -1,6 +1,6 @@
-import type { TurnUsage, UsageRecord } from '../usage/contract.js';
-import type { TokenBudget, Interrupt } from '../transport/wire.js';
-import type { FinishReason, TraceEntry } from '../conversation/events.js';
+import type { TurnUsage, UsageRecord } from './usage.js';
+import type { TokenBudget, Interrupt } from './wire.js';
+import type { FinishReason, TraceEntry } from './events.js';
 import type { JsonBody } from '../transport/projection.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 

@@ -16,17 +16,17 @@ Start at [createAgent](agent/factory.ts). The [conversation interface](agent/con
 
 ## Shared contracts and helpers
 
-- [Agent runtime](agent/runtime.ts) connects a thread to its execution backend. [Turn contracts](loop/contract.ts) describe each step and its trajectory. [AI SDK session tools](providers/ai-sdk/session-tools.ts) describe the operations shared by the catalog, registry and model session.
-- [Approval contracts](tools/approval.ts) describe configuration, pending requests and user decisions. [Confirmation](tools/confirmation.ts) tracks live handlers and pauses execution.
-- [Run results](agent/result.ts) own the shared turn accounting and public results. [Conversation events](conversation/events.ts) define finish reasons and trace entries. [Turn completion](agent/turn.ts) constructs the result and projects the public response.
-- [Tool declarations](tools/declaration.ts) define the handler signatures and invocation context. [Provider contracts](providers/contract.ts) define model requests and responses. [Inference helpers](providers/inference.ts) extract usage and retain rejected calls.
+- [Agent runtime](types/runtime.ts) connects a thread to its execution backend. [Turn contracts](types/turn.ts) describe each step and its trajectory. [AI SDK session tools](types/ai-sdk.ts) describe the operations shared by the catalog, registry and model session.
+- [Approval contracts](types/approval.ts) describe configuration, pending requests and user decisions. [Confirmation](tools/confirmation.ts) tracks live handlers and pauses execution.
+- [Run results](types/result.ts) own the shared turn accounting and public results. [Conversation events](types/events.ts) define finish reasons and trace entries. [Turn completion](agent/turn.ts) constructs the result and projects the public response.
+- [Tool declarations](types/tool.ts) define the handler signatures and invocation context. [Provider contracts](types/provider.ts) define model requests and responses. [Inference helpers](providers/inference.ts) extract usage and retain rejected calls.
 - [JSON helpers](utils/json.ts), [observers](utils/observe.ts) and [schema validation](utils/validate.ts) have no dependency on the agent. Keep the browser history entry self-contained, including its [byte accounting](context/outputs.ts).
 
 ## Where to make a change
 
 - For a business rule, change the application's tool or policy. For tool definitions and catalog entries, see [registration](tools/registry.ts). [Access checks](tools/access.ts) determine visibility and [standalone bindings](tools/binding.ts) connect operations to protocol adapters.
 - For tool execution, follow [validated arguments](tools/arguments.ts) through [terminal handlers](tools/terminal.ts) to [call outcomes](tools/outcomes.ts).
-- For [event and trace shapes](conversation/events.ts), see how [observation](conversation/observation.ts) records a [model sample](usage/contract.ts). For atomic account updates, see [budget storage](usage/budget-store.ts).
+- For [event and trace shapes](types/events.ts), see how [observation](conversation/observation.ts) records a [model sample](types/usage.ts). For atomic account updates, see [budget storage](usage/budget-store.ts).
 - For tool selection within a turn, see [managed tools](providers/ai-sdk/managed-tools.ts) and [structured tools](agent/structured-tools.ts). [Request plans](request/plan.ts) determine which tools are available for a request.
 - For provider formats, see [AI SDK](providers/ai-sdk/), [Cloudflare](providers/cloudflare/), [OpenRouter](providers/openrouter/), [Vercel AI Gateway](providers/vercel/) and [Responses](providers/responses.ts).
 - For public imports, check [package exports](../package.json) and the [entry point tests](../test/entrypoints.test.mjs). Keep behavior specs beside the implementation.

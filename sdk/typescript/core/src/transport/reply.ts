@@ -2,7 +2,7 @@ import { isNonArrayObject } from '../utils/json.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { validateDisplay } from '../tools/preview.js';
 import { validateInput } from '../utils/validate.js';
-import type { ClientResult, ResponseMetadata } from './wire.js';
+import type { ClientResult, ResponseMetadata } from '../types/wire.js';
 
 export type ReplySchema<R> = StandardSchemaV1<unknown, R> &
   (Extract<R, PromiseLike<unknown> | CallableFunction | NewableFunction | Date> extends never ? unknown : never);

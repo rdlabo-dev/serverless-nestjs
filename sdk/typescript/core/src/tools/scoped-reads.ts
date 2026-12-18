@@ -1,4 +1,4 @@
-import type { ToolCall } from './call.js';
+import type { ToolCall } from '../types/tool.js';
 import type { Evidence } from './evidence.js';
 
 type StepContext = {

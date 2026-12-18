@@ -1,8 +1,8 @@
-import type { TurnTool, TurnOptions } from './contract.js';
+import type { TurnTool, TurnOptions } from '../types/turn.js';
 import { Command, Verdict, Reason } from './abi.js';
 import { binding, runtime } from './runtime.js';
 import { discardedCalls } from '../providers/inference.js';
-import type { Inference } from '../providers/contract.js';
+import type { Inference } from '../types/provider.js';
 import { hasUndeclaredFields } from '../tools/schema.js';
 import { isOperation } from '../tools/terminal.js';
 import { signature, lostTargets } from '../tools/arguments.js';
@@ -10,7 +10,7 @@ import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { dispatchCall } from '../tools/arguments.js';
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from '../types/tool.js';
 
 // Omitted IDs are valid for local adapters. An explicit ID must identify
 // exactly one call in this inference, including provider-executed calls.

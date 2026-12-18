@@ -2,7 +2,7 @@ import { Outcome } from './abi.js';
 import { binding, runtime, type Binding } from './runtime.js';
 import prompts from './prompts.js';
 import type { Repair } from './repair.js';
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from '../types/tool.js';
 import { signature } from '../tools/arguments.js';
 
 const outcomes = {

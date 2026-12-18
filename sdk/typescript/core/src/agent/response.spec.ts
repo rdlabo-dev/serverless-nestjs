@@ -6,7 +6,7 @@ import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
 import { createStructuredAgent, type ResponsePlan } from './response.js';
 import type { StructuredProvider } from '../structured.js';
-import type { StructuredTransport, JevDecision } from '../providers/contract.js';
+import type { StructuredTransport, JevDecision } from '../types/provider.js';
 
 function send<Reply extends object>(plan: ResponsePlan<Reply>, options: Omit<Delivery, 'signal'> = {}) {
   const request = new Request('https://example.test', {

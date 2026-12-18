@@ -3,7 +3,7 @@ import { bindReads } from '../tools/scoped-reads.js';
 import { requestPlan } from './plan.js';
 import { bindRequestHandler } from './handler.js';
 import { tool } from '../tools/registry.js';
-import type { ToolContext } from '../tools/declaration.js';
+import type { ToolContext } from '../types/tool.js';
 import { preparePlan } from '../agent/structured-plan.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -13,7 +13,7 @@ import { ReplyTool } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import { defineProposal } from '../tools/terminal.js';
 import { handleAssistant } from '../agent/response.js';
-import type { JevDecision, StructuredTransport } from '../providers/contract.js';
+import type { JevDecision, StructuredTransport } from '../types/provider.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 function choice(choice: string) {

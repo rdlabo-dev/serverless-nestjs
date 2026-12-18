@@ -1,5 +1,5 @@
 import type { Tool, ToolSet } from 'ai';
-import type { AssistantTool, AssistantToolSpec } from './session-tools.js';
+import type { AssistantTool, AssistantToolSpec } from '../../types/ai-sdk.js';
 import { checkBoundTool } from '../../tools/contract.js';
 import { requiresOwner } from '../../tools/collection.js';
 import { checkReads, isRead } from '../../tools/reads.js';

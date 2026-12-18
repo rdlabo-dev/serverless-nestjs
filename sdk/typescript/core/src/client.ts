@@ -1,9 +1,10 @@
 import { withSignal } from './transport/abort.js';
-import { start, type AgentInput } from './agent/input.js';
+import { start } from './agent/input.js';
+import type { AgentInput } from './types/input.js';
 import { requestBody } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { ClientResult } from './transport/wire.js';
-export type { AgentResponse, ClientResult, ResponseMetadata } from './transport/wire.js';
+import type { ClientResult } from './types/wire.js';
+export type { AgentResponse, ClientResult, ResponseMetadata } from './types/wire.js';
 import { createParser } from 'eventsource-parser';
 import { parseReply, type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';

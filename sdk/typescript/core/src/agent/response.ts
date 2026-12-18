@@ -1,5 +1,5 @@
 import { publicUsage } from './turn.js';
-import type { TurnAccounting, Usage } from './result.js';
+import type { TurnAccounting, Usage } from '../types/result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
@@ -9,9 +9,9 @@ import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
 import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
-import type { Observer as EventObserver } from '../conversation/events.js';
+import type { Observer as EventObserver } from '../types/events.js';
 import { rethrowCause } from '../usage/settlement.js';
-import type { ThreadExecution } from './runtime.js';
+import type { ThreadExecution } from '../types/runtime.js';
 import { checkNoRequest, snapshotPlan } from './admission.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
@@ -24,14 +24,14 @@ import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue
 import type { ConversationStore } from '../conversation/store.js';
 import { compactionThresholds, type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
 import { isOperation } from '../tools/terminal.js';
-import type { ReadTool } from '../tools/declaration.js';
+import type { ReadTool } from '../types/tool.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
 import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
 import { requestMessage } from '../transport/http.js';
 import { prepareStructured, structuredRuntime } from './structured.js';
-import type { Tier } from '../providers/contract.js';
+import type { Tier } from '../types/provider.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
 type Context = Observer & { progress?: Progress; context?: object };

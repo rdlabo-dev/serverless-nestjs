@@ -6,14 +6,14 @@ import { reviewQuestion } from './repair.js';
 import { turnGeneration } from './generation.js';
 import { turnProgress } from './progress.js';
 import type { ReviewKind } from './repair.js';
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from '../types/tool.js';
 import type { Memory } from '../context/compaction.js';
 import { retention } from '../context/retention.js';
 import { measureHandoff, summaryInstructions, summaryParts, maxSummaryLength } from '../context/compaction.js';
 import { readChoice } from '../routing/jev.js';
-import type { JevDecision } from '../providers/contract.js';
+import type { JevDecision } from '../types/provider.js';
 import { usageLedger } from '../usage/accounting.js';
-import type { Rates, Sample } from '../usage/contract.js';
+import type { Rates, Sample } from '../types/usage.js';
 
 /** Proposal review policy, independent of classification and constraint routing. */
 export type ReviewMode = 'all' | 'writes' | 'off';
@@ -27,7 +27,7 @@ export function decisions(
   question: string,
   options: {
     hasAttachments?: boolean;
-    mediaReview?: { decide: JevDecision; parts: readonly import('../agent/input.js').InputPart[] };
+    mediaReview?: { decide: JevDecision; parts: readonly import('../types/input.js').InputPart[] };
     jev: JevDecision;
     reviewDecision?: JevDecision;
     review?: ReviewMode;
@@ -80,7 +80,7 @@ export function decisions(
     state: Record<string, unknown>,
     review: ReturnType<typeof reviewQuestion>,
     retain?: ReturnType<ReturnType<typeof retention>['review']>,
-    media?: readonly import('../agent/input.js').InputPart[],
+    media?: readonly import('../types/input.js').InputPart[],
   ) {
     let verdict: Sample['verdict'];
     try {

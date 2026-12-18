@@ -1,11 +1,11 @@
 import { encode } from '../utils/json.js';
 import { wireValue } from '../context/outputs.js';
-import type { Item } from '../loop/contract.js';
+import type { Item } from '../types/turn.js';
 import { snapshot } from '../context/conversation.js';
 import { resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';
 import { signature } from '../tools/arguments.js';
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from '../types/tool.js';
 import type { ExecutionCheckpoint, ThreadState } from './thread-state.js';
 import type { StateStore } from './thread-store.js';
 

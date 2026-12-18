@@ -1,7 +1,7 @@
 import { DuplicateObservationError } from '../context/history.js';
-import type { RuntimeTurn } from './options.js';
+import type { RuntimeTurn } from '../types/request.js';
 import { agentError } from '../transport/errors.js';
-import type { DialogueMessage } from '../agent/structured-plan.js';
+import type { DialogueMessage } from '../types/structured-plan.js';
 import { immediate, type ImmediateReply } from './immediate.js';
 
 export type ConversationInput = {

@@ -10,11 +10,11 @@ import {
 import type { StateStore } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
-import type { InterruptDecision } from '../tools/approval.js';
+import type { InterruptDecision } from '../types/approval.js';
 import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
 import { finishTurn } from './turn.js';
-import type { RunResult } from './result.js';
+import type { RunResult } from '../types/result.js';
 
 export type RunCommand =
   | ReturnType<typeof import('./input.js').start>

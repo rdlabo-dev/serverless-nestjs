@@ -1,6 +1,6 @@
 import { automaticClassification, modelDecisions } from './routing/model-decisions.js';
 import { chatCompletions } from './providers/chat-completions.js';
-import type { DecisionProvider, StructuredTransport, Tier } from './providers/contract.js';
+import type { DecisionProvider, StructuredTransport, Tier } from './types/provider.js';
 export type { DecisionProvider, StructuredTransport };
 
 export interface ModelCapabilities {

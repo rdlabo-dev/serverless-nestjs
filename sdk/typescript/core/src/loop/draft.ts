@@ -2,7 +2,7 @@ import { Draft } from './abi.js';
 import type { decisions } from './decisions.js';
 import type { turnGeneration } from './generation.js';
 import { repairs } from './repair.js';
-import type { Declaration } from '../providers/contract.js';
+import type { Declaration } from '../types/provider.js';
 import type { structuredInference } from './structured-inference.js';
 
 // Drafts share the current turn's review and generation limits. Once

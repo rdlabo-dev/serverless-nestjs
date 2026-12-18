@@ -12,7 +12,7 @@ import {
   type NoTopLevelLimits,
   type InvocationLimits,
 } from '../usage/invocation.js';
-import type { ExecutionConfig } from '../tools/approval.js';
+import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
@@ -22,8 +22,8 @@ import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
 import { bindAgent } from './conversation.js';
-import type { Runtime } from './runtime.js';
-import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
+import type { Runtime } from '../types/runtime.js';
+import type { ScopedAgent, Agent, AuthenticatedAgent } from '../types/agent.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
@@ -81,7 +81,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         stepSchema?: never;
         ephemeral?: never;
         output?: never;
-        onEvent?: import('../conversation/events.js').Observer;
+        onEvent?: import('../types/events.js').Observer;
         signal?: never;
         threadId?: never;
         memory?: never;

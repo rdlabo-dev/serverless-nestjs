@@ -7,7 +7,7 @@ import type {
   WorkspaceState,
   TokenIssuer,
   TokenIssueState,
-} from './workspace-client.js';
+} from './types/workspace-client.js';
 import { validToken, WorkspaceScope } from './workspace-policy.js';
 interface ListResponse extends Omit<WorkspaceConnections, 'items'> {
   grants: { id: string; clientId: string; scope: string[]; restriction?: string }[];

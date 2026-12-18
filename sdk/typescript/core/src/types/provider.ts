@@ -1,4 +1,4 @@
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from './tool.js';
 
 export type FailureReason =
   | 'context_length_exceeded'
@@ -34,7 +34,7 @@ export interface ChoiceQuestion<Key extends string = string> {
 /** Context and questions for a single classification or review. */
 export interface DecisionInput {
   /** Ordered input copied for an explicitly configured media reviewer only. */
-  media?: readonly import('../agent/input.js').InputPart[];
+  media?: readonly import('./input.js').InputPart[];
   /**
    * May include app context, a proposal or source text for summary review.
    * Only the automatically supplied recent dialogue for classification is

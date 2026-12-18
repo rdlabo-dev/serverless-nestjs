@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineTerminalTool } from '../tools/terminal.js';
 import { runTurn } from './turn.js';
-import type { Item } from './contract.js';
+import type { Item } from '../types/turn.js';
 
 it('only executes an offered tool with valid arguments and charges every inference', async () => {
   const read = vi.fn(async ({ day }: { day: string }) => day);

@@ -1,7 +1,7 @@
 import type { Step } from './controls.js';
 import { z } from 'zod';
 import { defineTerminalTool } from './terminal.js';
-import type { ToolDefinition } from './declaration.js';
+import type { ToolDefinition } from '../types/tool.js';
 import { registerPresentation, replyTools } from './replies.js';
 import type { ReplyTool } from './replies.js';
 import { screenStep } from '../context/schema.js';

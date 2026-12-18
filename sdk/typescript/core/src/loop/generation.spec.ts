@@ -2,7 +2,7 @@ import { turnProgress } from './progress.js';
 import { it, expect, vi } from 'vitest';
 import { generationGate, turnLimits } from './generation.js';
 import { providerFailure } from '../providers/failure.js';
-import type { Inference } from '../providers/contract.js';
+import type { Inference } from '../types/provider.js';
 
 const transient = { status: 'unavailable', tokens: 1, reason: 'transient', retryAfterMs: 0 } as const;
 it('normalizes SDK error envelopes and Retry-After headers', () => {

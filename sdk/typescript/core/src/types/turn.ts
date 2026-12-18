@@ -1,6 +1,5 @@
-import type { Inference } from '../providers/contract.js';
-import type { BoundOptions } from '../tools/declaration.js';
-import type { ToolCall } from '../tools/call.js';
+import type { Inference } from './provider.js';
+import type { BoundOptions, ToolCall } from './tool.js';
 
 // The turn-local trajectory: every emitted call and its outcome, in order.
 // The runtime appends to it; whether the model sees these entries on the next
@@ -41,7 +40,7 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
 export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
-  onRejected?: (reason: import('../conversation/events.js').Rejection) => void;
+  onRejected?: (reason: import('./events.js').Rejection) => void;
   calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   control?: { readonly stale: boolean; apply(): Promise<void>; seal(): void };

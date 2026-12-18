@@ -13,7 +13,7 @@ import { pageToolResult, pageCursor } from './result-page.js';
 import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guard.js';
 import type { SchemaView } from './schema.js';
 import { readGrants } from './terminal.js';
-import type { ToolContext } from './declaration.js';
+import type { ToolContext } from '../types/tool.js';
 import { availability, availabilityOf, permits, required } from './access.js';
 import {
   available,

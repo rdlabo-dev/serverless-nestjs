@@ -1,6 +1,6 @@
 import writePolicy from '../tools/write-policy.js';
 import type { Conversation } from '../context/conversation.js';
-import type { Pending } from '../tools/approval.js';
+import type { Pending } from '../types/approval.js';
 import type { Fact } from '../tools/reads.js';
 
 export interface AttachmentRef {

@@ -1,7 +1,7 @@
 import { ToolKind } from '../../tools/define.js';
 import { expect, it } from 'vitest';
 import { aiSdkUsage, fromAiSdkResult, offerOnly, toModelMessages } from './messages.js';
-import type { Item } from '../../loop/contract.js';
+import type { Item } from '../../types/turn.js';
 
 it('presents definitions as emit-only tools', () => {
   const lookup = offerOnly({

@@ -2,7 +2,7 @@ import { record } from '../utils/json.js';
 import { rejectBatch } from './inference.js';
 import { providerFailure, failureUsage } from './failure.js';
 import { reportedCost } from '../usage/cost.js';
-import type { StructuredTransport } from './contract.js';
+import type { StructuredTransport } from '../types/provider.js';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 

@@ -1,4 +1,4 @@
-import type { FinishReason, Observer, StreamSignal } from './events.js';
+import type { FinishReason, Observer, StreamSignal } from '../types/events.js';
 import { usageSummary } from '../usage/cost.js';
 import { Pause } from '../tools/confirmation.js';
 import { failureReason } from '../agent/turn.js';

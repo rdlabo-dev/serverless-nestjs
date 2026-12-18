@@ -108,9 +108,9 @@ export interface WorkspaceStore {
 
 // client.d.ts
 export { defineRestrictions } from './restrictions.js';
-import type { WorkspaceClient, WorkspaceClientOptions } from './workspace-client.js';
+import type { WorkspaceClient, WorkspaceClientOptions } from './types/workspace-client.js';
 export { WorkspaceScope, workspacePolicy, workspaceRoutes, type TokenForm, type TokenOptions, type TokenLifetime, } from './workspace-policy.js';
-export type { WorkspaceConnection, WorkspaceApproval, WorkspaceConnections, WorkspaceConsent, WorkspaceState, WorkspaceClientOptions, TokenIssueState, TokenIssuer, WorkspaceClient, } from './workspace-client.js';
+export type { WorkspaceConnection, WorkspaceApproval, WorkspaceConnections, WorkspaceConsent, WorkspaceState, WorkspaceClientOptions, TokenIssueState, TokenIssuer, WorkspaceClient, } from './types/workspace-client.js';
 export declare function createWorkspaceClient<User extends object>(options: WorkspaceClientOptions<User>): WorkspaceClient;
 
 // cloudflare.d.ts
@@ -302,54 +302,8 @@ export declare function personalTokens<C extends object>(options: TokenOptions, 
     delegate(request: Request, identity: Identity, required?: readonly string[]): Promise<Response>;
 };
 
-// workers-oauth.d.ts
-import OAuthProvider, { type OAuthProviderOptions } from '@cloudflare/workers-oauth-provider';
-import { type Access, type Policy, type Principal, type Identity } from './policy.js';
-import { type TokenStore } from './tokens.js';
-export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<OAuthProviderOptions<Env>, 'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'> & {
-    resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & {
-        scopes_supported?: never;
-    };
-    mcp: {
-        readonly authorization: 'manual';
-        handle: (request: Request, access: {
-            context: C;
-            permissions: readonly string[];
-            identity: Identity;
-        }) => Promise<Response>;
-    };
-    restrictions?: Policy<C, P>['restrictions'];
-    permissions?: Policy<C, P>['permissions'];
-    authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
-    storage?(env: Env): TokenStore;
-};
-export declare function workersGrant(principal: Principal, credentialVersion: string, restriction?: string): {
-    userId: string;
-    metadata: {
-        restriction?: undefined;
-        grantId: string;
-    } | {
-        restriction: string;
-        grantId: string;
-    };
-    props: {
-        restriction?: undefined;
-        credentialVersion: string;
-        grantId: string;
-        tenantId: string;
-        scopeId: string | null;
-    } | {
-        restriction: string;
-        credentialVersion: string;
-        grantId: string;
-        tenantId: string;
-        scopeId: string | null;
-    };
-};
-export declare function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(options: WorkersAuthOptions<Env, C, P>): OAuthProvider<Env>;
-
-// workspace-client.d.ts
-import type { TokenForm, TokenOptions } from './workspace-policy.js';
+// types/workspace-client.d.ts
+import type { TokenForm, TokenOptions } from '../workspace-policy.js';
 interface Capabilities {
     restriction?: string;
     canWrite: boolean;
@@ -432,6 +386,52 @@ export interface WorkspaceClient {
     approve(item: WorkspaceApproval): Promise<void>;
     decline(item: WorkspaceApproval): Promise<void>;
 }
+
+// workers-oauth.d.ts
+import OAuthProvider, { type OAuthProviderOptions } from '@cloudflare/workers-oauth-provider';
+import { type Access, type Policy, type Principal, type Identity } from './policy.js';
+import { type TokenStore } from './tokens.js';
+export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<OAuthProviderOptions<Env>, 'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'> & {
+    resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & {
+        scopes_supported?: never;
+    };
+    mcp: {
+        readonly authorization: 'manual';
+        handle: (request: Request, access: {
+            context: C;
+            permissions: readonly string[];
+            identity: Identity;
+        }) => Promise<Response>;
+    };
+    restrictions?: Policy<C, P>['restrictions'];
+    permissions?: Policy<C, P>['permissions'];
+    authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
+    storage?(env: Env): TokenStore;
+};
+export declare function workersGrant(principal: Principal, credentialVersion: string, restriction?: string): {
+    userId: string;
+    metadata: {
+        restriction?: undefined;
+        grantId: string;
+    } | {
+        restriction: string;
+        grantId: string;
+    };
+    props: {
+        restriction?: undefined;
+        credentialVersion: string;
+        grantId: string;
+        tenantId: string;
+        scopeId: string | null;
+    } | {
+        restriction: string;
+        credentialVersion: string;
+        grantId: string;
+        tenantId: string;
+        scopeId: string | null;
+    };
+};
+export declare function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(options: WorkersAuthOptions<Env, C, P>): OAuthProvider<Env>;
 
 // workspace-handler.d.ts
 import type { Principal } from './policy.js';

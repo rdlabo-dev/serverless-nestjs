@@ -10,7 +10,7 @@ import type {
   McpServerOptions,
   ProtectedTools,
   ServerOptions,
-} from './contracts.js';
+} from './types/server.js';
 import {
   acceptedContent,
   inputRequired,

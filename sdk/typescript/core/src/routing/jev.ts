@@ -1,5 +1,5 @@
 import { isNonArrayObject } from '../utils/json.js';
-import type { ChoiceQuestion, JevDecision, Tier } from '../providers/contract.js';
+import type { ChoiceQuestion, JevDecision, Tier } from '../types/provider.js';
 
 // Recent text reaches the classifier only as bounded follow-up cues: at most
 // this many UTF-16 code units per message, on both turn drivers.

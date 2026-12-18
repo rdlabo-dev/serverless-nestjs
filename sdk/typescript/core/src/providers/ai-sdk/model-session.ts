@@ -1,4 +1,4 @@
-import type { AssistantTool, ModelContext } from './session-tools.js';
+import type { AssistantTool, ModelContext } from '../../types/ai-sdk.js';
 import { reviewHistory } from '../../conversation/control.js';
 import { turnProgress } from '../../loop/progress.js';
 import { attach } from './media.js';
@@ -25,9 +25,9 @@ import { agentPermissions } from '../../tools/access.js';
 import { delegated } from '../../tools/registry.js';
 import { needsOwner } from '../../tools/collection.js';
 import { normalizeTools, recordedTools } from './catalog.js';
-import type { Inference } from '../contract.js';
-import type { Item, TurnTool } from '../../loop/contract.js';
-import type { ToolCall } from '../../tools/call.js';
+import type { Inference } from '../../types/provider.js';
+import type { Item, TurnTool } from '../../types/turn.js';
+import type { ToolCall } from '../../types/tool.js';
 
 // The one inference call, replaceable to bring a custom transport
 // (streaming, a provider SDK, a proxy). Receives everything generateText
@@ -137,7 +137,7 @@ export function modelAssistant<T extends object>(
     start(): number;
     project(first: number, bytes: number, recalled?: Set<number>): ModelMessage[];
   },
-  media?: import('../../agent/input.js').MediaInput,
+  media?: import('../../types/input.js').MediaInput,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');

@@ -1,7 +1,6 @@
 import type { ModelMessage } from 'ai';
-import type { ToolCall } from '../../tools/call.js';
-import type { BoundOptions } from '../../tools/declaration.js';
-import type { PortableRead } from '../../tools/registry.js';
+import type { ToolCall, BoundOptions } from './tool.js';
+import type { PortableRead } from '../tools/registry.js';
 
 // Internal model state for a single inference step.
 export interface ModelContext {

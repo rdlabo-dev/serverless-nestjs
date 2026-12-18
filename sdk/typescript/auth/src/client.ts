@@ -1,6 +1,6 @@
 export { defineRestrictions } from './restrictions.js';
 import { createSession } from './workspace-session.js';
-import type { WorkspaceClient, WorkspaceClientOptions } from './workspace-client.js';
+import type { WorkspaceClient, WorkspaceClientOptions } from './types/workspace-client.js';
 export {
   WorkspaceScope,
   workspacePolicy,
@@ -20,7 +20,7 @@ export type {
   TokenIssueState,
   TokenIssuer,
   WorkspaceClient,
-} from './workspace-client.js';
+} from './types/workspace-client.js';
 
 /** One active login per client. Reopening invalidates all pending work and previous UI handles. */
 export function createWorkspaceClient<User extends object>(options: WorkspaceClientOptions<User>): WorkspaceClient {

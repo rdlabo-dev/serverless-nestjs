@@ -1,5 +1,5 @@
-import type { Runtime, ThreadExecution } from './runtime.js';
-import type { StreamSignal, Observer } from '../conversation/events.js';
+import type { Runtime, ThreadExecution } from '../types/runtime.js';
+import type { StreamSignal, Observer } from '../types/events.js';
 import { acceptsEvents } from '../transport/delivery.js';
 import { readTurn } from '../transport/input.js';
 import { children } from './delegation.js';
@@ -7,13 +7,14 @@ import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
-import type { InterruptDecision } from '../tools/approval.js';
+import type { InterruptDecision } from '../types/approval.js';
 import { decision, type ExecutionServices } from './interrupt.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import { observeRun } from '../conversation/run.js';
 import { RunContext } from './run-context.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
-import { start, type AgentInput } from './input.js';
+import { start } from './input.js';
+import type { AgentInput } from '../types/input.js';
 import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import {
   enqueue,
@@ -39,7 +40,7 @@ import {
   type ThreadRunOptions,
 } from './request.js';
 import { finishTurn } from './turn.js';
-import type { RunResult } from './result.js';
+import type { RunResult } from '../types/result.js';
 import { TurnError } from '../usage/settlement.js';
 import { InvalidGrant } from '../usage/accounting.js';
 import { InvalidAdmission, UnsupportedMedia } from '../usage/limits.js';

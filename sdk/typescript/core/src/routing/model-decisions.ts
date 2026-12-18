@@ -1,6 +1,6 @@
 import { asObject } from '../utils/json.js';
 import { modelUsage } from '../providers/inference.js';
-import type { Declaration, JevDecision, StructuredTransport } from '../providers/contract.js';
+import type { Declaration, JevDecision, StructuredTransport } from '../types/provider.js';
 import { needsConfidence } from './questions.js';
 
 // Connection metadata survives binding or instrumenting the decision function.

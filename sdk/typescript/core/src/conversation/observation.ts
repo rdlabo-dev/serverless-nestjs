@@ -4,10 +4,10 @@ import { observe } from '../utils/observe.js';
 import { precedingReads } from '../loop/parallel.js';
 import { writeBoundary } from '../tools/confirmation.js';
 import type { Journal } from './checkpoint.js';
-import type { Sample } from '../usage/contract.js';
-import type { Tier } from '../providers/contract.js';
+import type { Sample } from '../types/usage.js';
+import type { Tier } from '../types/provider.js';
 import { toolOutcomes } from '../tools/outcomes.js';
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from '../types/tool.js';
 import type {
   EventBody,
   EventMetadata,
@@ -17,7 +17,7 @@ import type {
   Step,
   TraceEntry,
   TraceTiming,
-} from './events.js';
+} from '../types/events.js';
 import type { ToolStatus } from '../tools/outcomes.js';
 function clock() {
   const start = performance.now();
@@ -56,7 +56,7 @@ export class Observation {
   journal?: Journal;
   interrupts = false;
   requireApproval = false;
-  reviewPreview?: import('../tools/approval.js').ExecutionConfig['reviewPreview'];
+  reviewPreview?: import('../types/approval.js').ExecutionConfig['reviewPreview'];
   // The previous turn's durable resolution is evidence, never a receipt
   // for the current run. Do not copy the interrupt ID, arguments or results.
   previousApproval?: 'completed' | 'declined';
@@ -70,7 +70,7 @@ export class Observation {
   budgetStopped = false;
   reauthorize?: () => Promise<void>;
   admitTool?: (name: string) => boolean | Promise<boolean>;
-  rejected = (reason: import('./events.js').Rejection) =>
+  rejected = (reason: import('../types/events.js').Rejection) =>
     this.notify({
       type: 'tool.rejected',
       runId: this.runId,

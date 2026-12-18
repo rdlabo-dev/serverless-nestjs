@@ -16,23 +16,23 @@ import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
 import { turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/page-evidence.js';
-import type { ThreadProgress } from '../conversation/events.js';
+import type { ThreadProgress } from '../types/events.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
 import { preparePlan } from './structured-plan.js';
-import type { StructuredPlan, StructuredStep, AnswerStep, DialogueMessage } from './structured-plan.js';
+import type { StructuredPlan, StructuredStep, AnswerStep, DialogueMessage } from '../types/structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
-import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../providers/contract.js';
+import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../types/provider.js';
 import { routeForTurn } from '../routing/route-model.js';
 import type { RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
-import type { TurnTool } from '../loop/contract.js';
+import type { TurnTool } from '../types/turn.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
-import type { Rates, TurnUsage } from '../usage/contract.js';
+import type { Rates, TurnUsage } from '../types/usage.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
 import { constraintQuestion, turnQuestions } from '../routing/questions.js';

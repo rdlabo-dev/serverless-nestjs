@@ -1,7 +1,7 @@
 import { runtime } from '../loop/runtime.js';
 import type { Runtime } from '../loop/abi.js';
-import type { Rates } from '../usage/contract.js';
-import type { Tier } from '../providers/contract.js';
+import type { Rates } from '../types/usage.js';
+import type { Tier } from '../types/provider.js';
 
 /** How each generation picks its model: a tier catalog plus optional classification. */
 export interface RoutingPolicy<Model, Metadata = unknown> {

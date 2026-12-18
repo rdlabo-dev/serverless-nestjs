@@ -1,6 +1,6 @@
 import { asObject, isNonArrayObject } from '../utils/json.js';
 import { rejectBatch } from './inference.js';
-import type { StructuredTransport } from './contract.js';
+import type { StructuredTransport } from '../types/provider.js';
 import { failureUsage, providerFailure } from './failure.js';
 
 function argumentsOf(value: unknown) {

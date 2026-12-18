@@ -1,6 +1,6 @@
 import { cachedTokens, FailedDecision } from '../failure.js';
 import { reportedCost } from '../../usage/cost.js';
-import type { DecisionInput, JevDecision } from '../contract.js';
+import type { DecisionInput, JevDecision } from '../../types/provider.js';
 
 // Accept the official client's alpha.decisions resource. The host owns
 // credentials, request deadlines and the SDK version.

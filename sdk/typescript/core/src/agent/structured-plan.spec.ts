@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { structuredRuntime } from './structured.js';
 import { replyTools } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
-import type { AnswerStep } from './structured-plan.js';
-import type { JevDecision, StructuredTransport } from '../providers/contract.js';
+import type { AnswerStep } from '../types/structured-plan.js';
+import type { JevDecision, StructuredTransport } from '../types/provider.js';
 import { renderDialogue } from '../context/index.js';
 import { z } from 'zod';
 

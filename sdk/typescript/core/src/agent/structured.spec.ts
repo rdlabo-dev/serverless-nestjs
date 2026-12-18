@@ -1,8 +1,8 @@
 import { it, expect, vi } from 'vitest';
 import { structuredRuntime, estimateStructuredTokens } from './structured.js';
 import { planCompaction, resumeMemory } from '../context/index.js';
-import type { StructuredStep } from './structured-plan.js';
-import type { StructuredTransport, JevDecision } from '../providers/contract.js';
+import type { StructuredStep } from '../types/structured-plan.js';
+import type { StructuredTransport, JevDecision } from '../types/provider.js';
 
 async function draftTurn({
   maxTurnTokens,

@@ -1,6 +1,6 @@
 import { mediaRouter, type MediaReviewer, type MediaSupport } from './media.js';
 import type { TurnBudget } from '../../usage/budget.js';
-import type { ThreadExecution, Runtime } from '../../agent/runtime.js';
+import type { ThreadExecution, Runtime } from '../../types/runtime.js';
 
 import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inputLimits, type ModelInputBytes } from '../../context/live-history.js';
@@ -28,12 +28,12 @@ import { modelAssistant } from './model-session.js';
 import type { AiAssistantOptions } from './model-session.js';
 import { compactionThresholds, type CompactionOptions } from '../../context/compaction.js';
 import { createJevClassifier, jevMessage } from '../../routing/jev.js';
-import type { JevDecision, Tier } from '../contract.js';
+import type { JevDecision, Tier } from '../../types/provider.js';
 import type { RoutingPolicy } from '../../routing/route-model.js';
 import { optionalPrice } from '../../usage/cost.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../../loop/decisions.js';
 import { applyGrant, withSettlement } from '../../usage/settlement.js';
-import type { Rates } from '../../usage/contract.js';
+import type { Rates } from '../../types/usage.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
 export interface ManagedOptions

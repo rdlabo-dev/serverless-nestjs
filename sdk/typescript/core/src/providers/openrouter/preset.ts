@@ -3,7 +3,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { OpenRouter } from '@openrouter/sdk';
 import { openRouterProvider } from './decisions.js';
 import type { PresetProvider } from '../ai-sdk/managed.js';
-import type { Rates } from '../../usage/contract.js';
+import type { Rates } from '../../types/usage.js';
 
 function perMillion(value: unknown): number | undefined {
   const price = reportedCost(value);

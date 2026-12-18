@@ -1,5 +1,5 @@
 import type { Repair } from '../loop/repair.js';
-import type { FailureReason, ModelUsage, Tier, UsageStatus } from '../providers/contract.js';
+import type { FailureReason, ModelUsage, Tier, UsageStatus } from './provider.js';
 
 /** One metered operation inside a turn. */
 export interface Sample extends ModelUsage {

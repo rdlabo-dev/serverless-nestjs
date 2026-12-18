@@ -1,7 +1,7 @@
-import type { Pending } from './approval.js';
+import type { Pending } from '../types/approval.js';
 import { encode, canonicalJson } from '../utils/json.js';
 import writePolicy from './write-policy.js';
-import type { ToolContext } from './declaration.js';
+import type { ToolContext } from '../types/tool.js';
 import type { ToolPreview } from './preview.js';
 
 export class RenewApproval extends Error {

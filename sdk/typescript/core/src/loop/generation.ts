@@ -5,7 +5,7 @@ import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
 import { discardedCalls } from '../providers/inference.js';
-import type { Inference } from '../providers/contract.js';
+import type { Inference } from '../types/provider.js';
 
 // An explicit cap always includes retries and drafts. The structured
 // default leaves one additional generation for composing a terminal reply.

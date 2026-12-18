@@ -1,4 +1,4 @@
-import type { TokenForm, TokenOptions } from './workspace-policy.js';
+import type { TokenForm, TokenOptions } from '../workspace-policy.js';
 
 interface Capabilities {
   restriction?: string;
