@@ -226,8 +226,8 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   This budget excludes tool traffic and provider framing. Both generation
   and review see the pairs as `{"user": ..., "assistant": ...}` at the start
   of history. They confer no approval and do not count as current tool results.
-- By default no classifier is called. The Python binding accepts
-  `run(question, routing=...)` with optional facts from the host. Omit
+- By default no classifier is called. A Python provider may implement
+  `classify(question)` to select a tier after budget admission. Omit
   `classification` when no classifier ran and pass `None` for an inconclusive
   result. A classification can supply `choice` and `confidence`. Rust applies
   `minConfidence`, `needsReasoning`, the `eligible` list and `rates` keyed by
@@ -290,10 +290,8 @@ in one response. Missing charges block later reservations until the host
 reconciles them. An interrupted process can leave an open hold. Reconcile
 it before releasing capacity. A saved write receipt requires no new inference.
 
-Use a `routing` callback for paid classification so admission precedes
-the request. Return a Python `Metered` or Workers `{ value, tokens, cost }`
-where value is the routing policy including the classification. Static
-routing facts require no callback. If no cost is reported, pass input,
+Use `provider.classify(question)` in Python or a `routing` callback in Workers for paid classification. Return a Python `Metered` or Workers `{ value, tokens, cost }`
+where value is the routing policy including the classification. In Python, set static prices on `provider.rates` without a classifier. If no cost is reported, pass input,
 cached input and output counts with per-million rates keyed by the selected
 generation tier, `classify` or `review`. Use the actual billed model's rates.
 

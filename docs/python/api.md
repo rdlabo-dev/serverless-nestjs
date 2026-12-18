@@ -7,13 +7,12 @@ Start with the [table lookup](README.md#ask-about-a-table) for a runnable exampl
 ```python
 from agent_inside import Agent
 
-agent = Agent(model, reviewer=None, tools=(),
+agent = Agent(model, tools=(),
               approve=None, contract_version=None, storage=None)
 ```
 
 Only `model` can be positional. Pass a [Chat Completions model](providers/README.md)
-or a [custom provider](providers/README.md#implement-the-provider). The model reviews proposals
-by default. Pass `reviewer` to use a separate provider. `Agent(None)` can resume
+or a [custom provider](providers/README.md#implement-the-provider). The provider's `review` method checks proposals. `Agent(None)` can resume
 a journal without inference and raises `TypeError` if generation is needed.
 
 - `tools` registers [read functions](tools.md), writes and drafts together. Bind each to the caller’s authorized services.
@@ -27,7 +26,7 @@ a journal without inference and raises `TypeError` if generation is needed.
 ## Agent.run
 
 ```python
-result = await agent.run(question, context=None, output=None, max_steps=None, routing=None, max_tokens=None,
+result = await agent.run(question, context=None, output=None, max_steps=None, max_tokens=None,
                          journal=None, prior=(), max_parallel_reads=None,
                          steering=None, operation=None, budget=None,
                          on_event=None, run_id=None)
@@ -41,7 +40,7 @@ Pass a question as text. All other arguments are keyword-only.
 | `output` | A [public result type](tools.md#validate-a-read-result) for the final model answer. |
 | `prior` | Supply earlier `(question, answer)` pairs from this conversation. |
 | `max_steps`, `max_tokens`, `max_parallel_reads` | Limit steps, token use and concurrent reads. Token accounting requires metered providers. |
-| `routing`, `steering` | Configure model selection or supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel). |
+| `steering` | Supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel). |
 | `operation`, `journal` | Reuse the same operation ID and journal to [recover a lost response](../../runtime/README.md#recover-a-lost-write-response). |
 | `budget` | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
 | `on_event`, `run_id` | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery. |

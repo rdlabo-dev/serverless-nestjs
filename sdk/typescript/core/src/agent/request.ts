@@ -10,7 +10,7 @@ import {
   type InvocationLimits,
 } from '../usage/invocation.js';
 import { outputContract, type OutputContract } from './output.js';
-import { checkKeys } from './admission.js';
+import { checkKeys, type HostAuthorized } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
 import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
@@ -45,13 +45,7 @@ interface OwnerOptions {
   scope?: readonly string[];
 }
 // Handles carry identity only. Reject misplaced grants even through variables.
-type NoAccessOverrides = {
-  principal?: never;
-  permissions?: never;
-  allowedTools?: never;
-  auth?: never;
-  storage?: never;
-};
+type RunBoundary = Omit<HostAuthorized, 'scope'> & { storage?: never };
 const runKeys = [
   'calendar',
   'ephemeral',
@@ -65,12 +59,10 @@ const runKeys = [
   'budget',
 ] as const;
 const invocationKeys = [...runKeys, 'scope'];
-export type ThreadOptions = OwnerOptions &
-  NoAccessOverrides &
-  NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
+export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
-export type ExecutionOptions<C extends object = object> = NoAccessOverrides &
+export type ExecutionOptions<C extends object = object> = RunBoundary &
   NoTopLevelLimits & {
     budget?: RunBudget | undefined;
     instructions?: string;

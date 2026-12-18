@@ -1,15 +1,5 @@
 import { checkPlanLimits } from '../usage/invocation.js';
 
-export const retiredSettings = [
-  'policies',
-  'lookup',
-  'guard',
-  'onToolError',
-  'readInstructions',
-  'sharedData',
-  'presentation',
-] as const;
-
 // Include non-enumerable and inherited settings without evaluating accessors.
 export function checkKeys(options: object, keys: readonly string[], target: string) {
   if (!options || typeof options !== 'object' || Array.isArray(options))
@@ -28,11 +18,10 @@ export function checkKeys(options: object, keys: readonly string[], target: stri
 
 const admissionKeys = ['allow', 'schema', 'transcript'] as const;
 export type WithoutRequest = {
-  [K in (typeof retiredSettings)[number] | (typeof admissionKeys)[number]]?: never;
+  [K in (typeof admissionKeys)[number]]?: never;
 };
 
 export function checkNoRequest(options: object) {
-  for (const key of retiredSettings) if (key in options) throw new TypeError('Unsupported setting: ' + key);
   if (admissionKeys.some(key => key in options))
     throw new TypeError('Validate the request schema and authorize the caller in the host');
 }
@@ -58,11 +47,9 @@ export function checkHostAccess(options: object) {
 }
 
 export function snapshotPlan<T extends object>(options: T) {
-  for (const key of ['routes', 'branches', ...retiredSettings])
-    if (key in options) throw new TypeError('Unsupported reply setting: ' + key);
   checkHostAccess(options);
   checkPlanLimits(options, true);
-  return snapshotOptions(options, [
+  const keys = [
     'onEvent',
     'provider',
     'models',
@@ -89,6 +76,16 @@ export function snapshotPlan<T extends object>(options: T) {
     'required',
     'directReads',
     'dialogue',
-    ...admissionKeys,
-  ]);
+    'retryInstructions',
+    'data',
+    'onProgress',
+    'unavailable',
+    'exhausted',
+    'aborted',
+    'invocationLimits',
+    'outputContract',
+  ];
+  checkNoRequest(options);
+  checkKeys(options, keys, 'reply');
+  return snapshotOptions(options, keys);
 }

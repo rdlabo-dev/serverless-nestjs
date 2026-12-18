@@ -46,7 +46,7 @@ test('request admission cannot silently disappear on a non-custom request', () =
     assert.throws(() => createStructuredAgent({ provider: structured, policies }), /policies/);
     assert.throws(() => createModelAssistant({ infer: unexpected, policies }), /policies/);
   }
-  for (const key of ['guard', 'onToolError', 'presentation', 'sharedData', 'readInstructions']) {
+  for (const key of ['guard', 'onToolError', 'presentation', 'sharedData', 'readInstructions', 'unknownSetting']) {
     const policy = { [key]: unexpected };
     assert.throws(() => createAgent({ provider, ...policy }), new RegExp(key));
     assert.throws(() => createStructuredAgent({ provider: structured, ...policy }), new RegExp(key));

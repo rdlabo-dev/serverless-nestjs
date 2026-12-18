@@ -140,7 +140,12 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
             reply({"content": "final answer"}, "stop"),
             reply({"tool_calls": [call("decide", '{"choice":"accept"}')]}),
         ]
-        agent = Agent(model=self.provider, reviewer=judge)
+
+        class Model:
+            generate = self.provider.generate
+            review = judge.review
+
+        agent = Agent(Model())
         events = [event async for event in agent.stream("White?", prior=[("Red?", "12")], run_id="run-1")]
         self.assertTrue(all(event["run_id"] == "run-1" for event in events))
         self.assertNotIn("final answer", str(events[:-1]))

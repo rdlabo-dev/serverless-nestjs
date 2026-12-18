@@ -23,6 +23,9 @@ async def replay(case):
         return f"Reserved {sku}."
 
     class Provider:
+        def classify(self, question):
+            return Metered(None, **next(charges))
+
         def generate(self, question, *, history, tier, tools, system):
             prompts.append(system)
             if history and "results" in history[-1]:
@@ -47,7 +50,6 @@ async def replay(case):
         case["question"],
         max_parallel_reads=2,
         max_steps=case.get("maxSteps"),
-        routing=Metered(None, **next(charges)),
         max_tokens=case.get("maxTokens"),
     )
     if result.finish_reason == "max_steps":

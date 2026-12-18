@@ -2,7 +2,11 @@ import { ToolKind } from '../../tools/define.js';
 import { threadSnapshot } from '../../context/snapshot.js';
 import { historyKey, threadKey } from '../../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
-import { agentFactory } from '../../agent/create.js';
+import { bindAgent } from '../../agent/conversation.js';
+import { toolAvailability } from '../../tools/access.js';
+import type { InvocationLimits } from '../../usage/invocation.js';
+import type { Observer } from '../../types/events.js';
+import type { Agent } from '../../types/agent.js';
 
 import { tool } from '../../index.js';
 import { tool as sdkTool } from 'ai';
@@ -16,7 +20,23 @@ import { openRouterJev, openRouterProvider } from '../openrouter/decisions.js';
 import type { JevDecision } from '../../types/provider.js';
 
 // Exercise the managed runtime directly with scripted tier and decision fixtures.
-const createAgent = agentFactory(managedRuntime);
+function createAgent({
+  limits,
+  onEvent,
+  ...config
+}: AssistantOptions & { limits?: InvocationLimits; onEvent?: Observer }) {
+  return bindAgent(managedRuntime(config), {
+    accounts: memoryBudgetStore(),
+    eligible: false,
+    delegates: false,
+    requiresScope: !!config.storage?.conversations,
+    storage: config.storage,
+    budget: config.budget,
+    limits,
+    onEvent,
+    availableTools: toolAvailability(config.tools ?? {}),
+  }) as Agent;
+}
 
 // The engine also accepts explicit snapshots for compaction and accounting tests.
 function managedFixture(options: AssistantOptions) {

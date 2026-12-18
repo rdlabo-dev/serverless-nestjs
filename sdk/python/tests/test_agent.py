@@ -8,6 +8,14 @@ from typing import Literal, NotRequired, TypedDict
 from agent_inside import Agent, Metered, ProviderFailure, Usage, action
 
 
+def classifier(decide):
+    class Model:
+        def classify(self, question):
+            return decide()
+
+    return Model()
+
+
 class Script:
     def __init__(self, *steps, verdict="accept"):
         self.steps = iter(steps)
@@ -112,6 +120,12 @@ class TurnReplayTests(unittest.TestCase):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_owns_review_and_classification(self):
+        with self.assertRaises(TypeError):
+            Agent(None, reviewer=None)
+        with self.assertRaises(TypeError):
+            await Agent(None).run("ready", routing={})
+
     async def test_typed_price_maps_preserve_finite_decimals(self):
         class Stock(TypedDict):
             prices: dict[str, float]
@@ -584,7 +598,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unmetered_classification_cannot_bypass_a_limit(self):
         with self.assertRaisesRegex(ValueError, "missing token count"):
-            await Agent(None).run("ready", max_tokens=1, routing={"classification": None})
+            await Agent(classifier(lambda: {"classification": None})).run("ready", max_tokens=1)
 
     async def test_default_generation_budget(self):
         provider = Script(*[{"calls": [call("stock", sku=42)]} for _ in range(5)], {"text": "unexpected"})
@@ -598,7 +612,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_zero_generations_preserves_the_python_stop_reason(self):
         account = Account()
-        result = await Agent(None).run("ready", max_steps=0, routing=self.fail, budget=account)
+        result = await Agent(classifier(self.fail)).run("ready", max_steps=0, budget=account)
         self.assertIsNone(account.snapshot)
         self.assertEqual(result.finish_reason, "max_steps")
 
@@ -618,14 +632,12 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(limits=limits):
                 invoked = []
                 with self.assertRaises(ValueError):
-                    await Agent(None).run("ready", routing=classify, **limits)
+                    await Agent(classifier(classify)).run("ready", **limits)
                 self.assertEqual(invoked, [])
 
     async def test_zero_tokens_prevent_classification(self):
         account = Account()
-        result = await Agent(None).run(
-            "ready", budget=account, max_tokens=0, routing=lambda: self.fail("unexpected classification")
-        )
+        result = await Agent(classifier(self.fail)).run("ready", budget=account, max_tokens=0)
         self.assertEqual(result.finish_reason, "budget_exceeded")
         self.assertEqual(account.attempts, [])
 
@@ -641,7 +653,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def classify():
             return Metered(ProviderFailure("transient"), 7, {"cost": 0.03})
 
-        result = await Agent(None).run("ready", budget=account, routing=classify)
+        result = await Agent(classifier(classify)).run("ready", budget=account)
         self.assertEqual(result.finish_reason, "unavailable")
         self.assertEqual(account.snapshot["tokens"], 7)
         self.assertEqual(account.snapshot["usd"], "0.03")
@@ -657,7 +669,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         rates = {"routine": {"input": 1, "output": 2}, "review": {"input": 10, "output": 20}}
         with self.assertRaises(asyncio.CancelledError):
-            await asyncio.create_task(Agent(Provider()).run("ready", budget=account, routing={"rates": rates}))
+            provider = Provider()
+            provider.rates = rates
+            await asyncio.create_task(Agent(provider).run("ready", budget=account))
         self.assertEqual(account.snapshot["usd"], "0.000007")
         self.assertEqual(account.attempts[0]["stage"], "routine")
 
@@ -676,13 +690,14 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Metered({"text": "done"}, 5, {"inputTokens": 3, "outputTokens": 2}),
             verdict=Metered("accept", 3, {"cost": 0.03}),
         )
-        result = await Agent(provider).run("ready", budget=account, routing=classify)
+        provider.classify = lambda question: classify()
+        result = await Agent(provider).run("ready", budget=account)
         self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("done", 11, 0.060007))
         self.assertEqual([a["stage"] for a in account.attempts], ["classify", "advanced", "advanced", "review"])
         self.assertEqual(account.snapshot["tokens"], 11)
         self.assertEqual(account.snapshot["holds"], {})
         self.assertEqual(account.snapshot["usd"], "0.060007")
-        denied = await Agent(None).run("again", budget=account, routing=lambda: self.fail("over budget"))
+        denied = await Agent(classifier(self.fail)).run("again", budget=account)
         self.assertEqual(denied.finish_reason, "budget_exceeded")
         self.assertEqual(denied.usage, Usage(0, 0, 0, 0))
 
@@ -736,7 +751,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.Future()
 
         model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}))
-        stream = Agent(model=model, reviewer=Judge()).stream("ready", budget=account)
+        model.review = Judge().review
+        stream = Agent(model).stream("ready", budget=account)
         await anext(stream)
         await asyncio.wait_for(reviewing.wait(), 2)
         await stream.aclose()
@@ -758,10 +774,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.fail("duplicate write")
 
         account = Account()
-        agent = Agent(None, tools=[reserve])
-        result = await agent.run(
-            "reserve", journal=Journal(), budget=account, routing=lambda: self.fail("unexpected classifier")
-        )
+        agent = Agent(classifier(self.fail), tools=[reserve])
+        result = await agent.run("reserve", journal=Journal(), budget=account)
         self.assertEqual(result.text, "saved")
         self.assertIsNone(account.snapshot)
 
@@ -1116,8 +1130,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
             provider = Script(Metered({"calls": [call("reserve")]}, 67), verdict=Metered("accept", 2))
             agent = Agent(provider, tools=[reserve], approve=lambda *_: self.fail("approval"))
-            routing = Metered({"classification": {}}, 2) if cap else None
-            result = await agent.run("reserve", max_tokens=cap, routing=routing)
+            provider.classify = lambda question: Metered({"classification": {}}, 2)
+            result = await agent.run("reserve", max_tokens=cap)
             self.assertEqual((result.finish_reason, result.usage.total_tokens), ("budget_exceeded", total))
 
     async def test_final_answer_needs_no_further_budget(self):
@@ -1146,7 +1160,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unknown_usage_never_looks_free(self):
         provider = Script(Metered({"text": "12"}, 5), verdict=Metered("accept", 2))
-        result = await Agent(provider).run("count", routing=lambda: Metered(None, None))
+        provider.classify = lambda question: Metered(None, None)
+        result = await Agent(provider).run("count")
         self.assertIsNone(result.usage.total_tokens)
         provider = Script(
             Metered({"text": "12"}, 5, {"inputTokens": 4.0, "outputTokens": 1}),
@@ -1379,11 +1394,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 tiers.append(tier)
                 return {"text": "12"}
 
-        agent = Agent(Provider(verdict="retry"))
-        await agent.run("count", max_steps=3, routing={"eligible": ["routine", "advanced"]})
-        await agent.run("count", max_steps=1, routing={"classification": None})
+        provider = Provider(verdict="retry")
+        decisions = iter(
+            [
+                {"eligible": ["routine", "advanced"]},
+                {"classification": None},
+                {"needsReasoning": True, "eligible": ["routine"]},
+            ]
+        )
+        provider.classify = lambda question: next(decisions)
+        agent = Agent(provider)
+        await agent.run("count", max_steps=3)
+        await agent.run("count", max_steps=1)
         with self.assertRaisesRegex(ValueError, "no eligible model"):
-            await agent.run("count", routing={"needsReasoning": True, "eligible": ["routine"]})
+            await agent.run("count")
         self.assertEqual(tiers, ["routine", "advanced", "advanced", "reasoning"])
 
     async def test_reject_ambiguous_registration(self):

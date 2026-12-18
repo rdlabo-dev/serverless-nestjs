@@ -85,7 +85,6 @@ class Agent:
         self,
         model,
         *,
-        reviewer=None,
         tools=(),
         approve=None,
         contract_version=None,
@@ -93,7 +92,6 @@ class Agent:
     ):
         self._storage = storage
         self._model = model
-        self._reviewer = model if reviewer is None else reviewer
         self._operations = _Operations(
             tools,
             approve=approve,
@@ -150,7 +148,6 @@ class Agent:
         context=None,
         output=None,
         max_steps=None,
-        routing=None,
         max_tokens=None,
         journal=None,
         prior=(),
@@ -200,8 +197,6 @@ class Agent:
                 # A synchronous observer can also cancel the current task.
                 await asyncio.sleep(0)
 
-        if callable(routing) and not turn.can_classify():
-            routing = None
         budget_scope = _budget_scope(budget) if self._operations.versioned else None
         saved = await _invoke(journal.load) if journal is not None else None
         grant = None
@@ -225,7 +220,6 @@ class Agent:
                 publish,
                 trace,
                 question,
-                routing,
                 journal,
                 saved,
                 prior,
@@ -261,7 +255,6 @@ class Agent:
         publish,
         trace,
         question,
-        routing,
         journal,
         saved,
         prior,
@@ -319,14 +312,18 @@ class Agent:
 
         answer = accepted_text = None
         offered = {}
-        classify = callable(routing)
-        if classify:
-            active["pending"] = {}
-            routing = await _invoke(routing) if saved is None else None
-        response, usage = _unpack(routing)
+        response, usage = None, {}
+        if saved is None and turn.can_classify():
+            classify = getattr(self._model, "classify", None)
+            if classify is not None:
+                active["pending"] = {}
+                response, usage = _unpack(await _invoke(classify, question))
+                if grant and not usage:
+                    raise ValueError("A budgeted classifier must report usage")
+            rates = getattr(self._model, "rates", None)
+            if rates is not None:
+                response = {**(response or {}), "rates": rates}
         if grant:
-            if classify and not usage:
-                raise ValueError("A budgeted classifier must report usage")
             active["pending"] = usage.copy() if usage else None
             usage["grant"] = grant
         if prior:
@@ -403,7 +400,7 @@ class Agent:
                 proposal = request["review"]
                 accepted_text = proposal.get("text") if schema else None
                 response, usage = await infer(
-                    self._reviewer.review,
+                    self._model.review,
                     deepcopy(request["review"]),
                     rubric=json.loads(request["rubric"]),
                     tools=deepcopy(offered),

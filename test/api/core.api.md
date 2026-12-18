@@ -273,22 +273,13 @@ export declare function scopeGrant(input: {
 };
 
 // agent/admission.d.ts
-export declare const retiredSettings: readonly [
-    'policies',
-    'lookup',
-    'guard',
-    'onToolError',
-    'readInstructions',
-    'sharedData',
-    'presentation'
-];
 declare const admissionKeys: readonly [
     'allow',
     'schema',
     'transcript'
 ];
 export type WithoutRequest = {
-    [K in (typeof retiredSettings)[number] | (typeof admissionKeys)[number]]?: never;
+    [K in (typeof admissionKeys)[number]]?: never;
 };
 declare const accessKeys: readonly [
     'auth',
@@ -310,15 +301,14 @@ import { type AssistantStorage } from '../conversation/store.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
-import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
     checkpoints?: never;
 };
 export declare const connectModel: unique symbol;
-export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
+export type AdapterSettings = Pick<DirectAssistantOptions, 'rates' | 'modelInputBytes'> & {
     tools?: Record<string, AgentOperation<object>>;
-    budget?: TurnBudget | TokenAllowance;
+    storage?: Pick<AssistantStorage, 'modelHistory'>;
 };
 export interface AdapterModel<R = unknown> {
     [connectModel](settings: AdapterSettings): R;
@@ -495,6 +485,7 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
 import type { ModelSchema } from '../schema.js';
 import { type CalendarOptions } from '../tools/calendar.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
+import { type HostAuthorized } from './admission.js';
 import { type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | {
     [key: string]: JsonValue;
@@ -507,11 +498,7 @@ export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 interface OwnerOptions {
     scope?: readonly string[];
 }
-type NoAccessOverrides = {
-    principal?: never;
-    permissions?: never;
-    allowedTools?: never;
-    auth?: never;
+type RunBoundary = Omit<HostAuthorized, 'scope'> & {
     storage?: never;
 };
 declare const runKeys: readonly [
@@ -526,12 +513,12 @@ declare const runKeys: readonly [
     'output',
     'budget'
 ];
-export type ThreadOptions = OwnerOptions & NoAccessOverrides & NoTopLevelLimits & {
+export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & {
     [K in (typeof runKeys)[number]]?: never;
 };
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
-export type ExecutionOptions<C extends object = object> = NoAccessOverrides & NoTopLevelLimits & {
+export type ExecutionOptions<C extends object = object> = RunBoundary & NoTopLevelLimits & {
     budget?: RunBudget | undefined;
     instructions?: string;
     onEvent?: import('../types/events.js').Observer;

@@ -11,7 +11,7 @@ import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../types/events.js';
 import { rethrowCause } from '../usage/settlement.js';
 import type { ThreadExecution } from '../types/runtime.js';
-import { checkNoRequest, snapshotPlan } from './admission.js';
+import { snapshotPlan } from './admission.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
@@ -139,7 +139,6 @@ export function createStructuredAgent<Reply extends object>(
 }
 
 function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextPlan) {
-  checkNoRequest(plan);
   if (!isTextPlan(plan)) return bindPlan(plan);
   const { catalog, availableTools } = structuredTools(plan.tools);
   const { settings, store } = textPlan(plan, catalog);

@@ -1,16 +1,13 @@
 import { memoryBudgetStore } from '../usage/budget-store.js';
-import type { Observer } from '../types/events.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
 import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import { needsOwner, requiresOwner, type OwnedCatalog } from '../tools/collection.js';
-import { checkLimitPlacement, validateLimits, type InvocationLimits } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor, executionKeys } from './interrupt.js';
 import { resolveStorage, type AssistantStorage } from '../conversation/store.js';
-import { registrationKeys } from './settings.js';
 import { checkKeys, snapshotOptions } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
@@ -19,17 +16,15 @@ import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntr
 import { bindAgent } from './conversation.js';
 import type { Runtime } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
-import { allowanceOptions, type BudgetOptions } from './request.js';
-import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 export type { Provider };
 type Approval = ExecutionConfig & { checkpoints?: never };
 type DirectModel = Omit<DirectAssistantOptions, 'provider' | 'models'> & { model: Provider };
 // The adapter carries its runtime so the root never loads optional peers.
 export const connectModel = Symbol('connectModel');
-export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
+export type AdapterSettings = Pick<DirectAssistantOptions, 'rates' | 'modelInputBytes'> & {
   tools?: Record<string, AgentOperation<object>>;
-  budget?: TurnBudget | TokenAllowance;
+  storage?: Pick<AssistantStorage, 'modelHistory'>;
 };
 export interface AdapterModel<R = unknown> {
   [connectModel](settings: AdapterSettings): R;
@@ -69,21 +64,6 @@ type CatalogAgent<T extends Catalog> =
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-// Only the internal transport fixtures accept raw connections and startup settings.
-type RuntimeSettings = {
-  tools?: Catalog;
-  limits?: InvocationLimits;
-  execution?: ExecutionConfig;
-  budget?: BudgetOptions | TurnBudget | import('../usage/budget.js').ReservedBudget;
-  storage?: AssistantStorage;
-  onEvent?: Observer;
-  memory?: never;
-  threads?: never;
-};
-export function agentFactory<Connection extends { budget?: unknown }>(connect: (config: Connection) => Runtime) {
-  return (input: Connection & Pick<RuntimeSettings, 'limits' | 'onEvent'>) => registerAgent(input, connect)() as Agent;
-}
-
 function adapted(config: DirectModel | AdaptedModel<Runtime>): config is AdaptedModel<Runtime> {
   return (
     !!config.model &&
@@ -155,16 +135,18 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
 
   const entries = tools && !Array.isArray(tools) && typeof tools === 'object' ? { ...tools } : tools;
   const { rates, modelInputBytes, modelHistory } = model as ModelFacts;
-  const options = {
+  const config = {
     model,
     tools: entries,
     ...(rates && { rates }),
     ...(modelInputBytes && { modelInputBytes }),
-  };
-  const attach = registerAgent(
-    { ...options, storage: modelHistory ? { modelHistory } : undefined },
-    connectModelRuntime,
-  );
+    storage: modelHistory ? resolveStorage({ modelHistory }) : undefined,
+  } as DirectModel | AdaptedModel<Runtime>;
+  const availableTools = toolAvailability(entries ?? {});
+  const { runtime, managed } = connectModelRuntime(config);
+  const accounts = memoryBudgetStore();
+  const operations = Object.values((entries ?? {}) as Catalog);
+  const delegates = operations.some(tool => delegated in tool);
   function threads(storage: ThreadStorage, execution?: ExecutionConfig) {
     if (storage && ('usage' in storage || 'modelHistory' in storage))
       throw new TypeError('Supply usage on the budget and model history on the connection');
@@ -173,67 +155,10 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
     if (execution && 'interrupts' in execution) throw new TypeError('Interrupts are derived from portable actions');
     return attach(checked, execution && snapshotOptions(execution, Object.keys(executionKeys)));
   }
-  const durable = Object.values(entries ?? {}).some(
-    t => t && typeof t === 'object' && delegated in t && t[delegated] !== true,
-  );
-  return Object.assign(durable ? {} : attach(), { threads }) as AgentOf<O>;
-}
-
-function connectModelRuntime(config: DirectModel | AdaptedModel<Runtime>) {
-  if (adapted(config)) {
-    const { model, ...settings } = config;
-    return model[connectModel](settings);
-  }
-  const { model, ...settings } = config;
-  if (!isDirect({ provider: model })) throw new TypeError('Expected a direct model or aiSdk(model)');
-  return directAssistant({ ...settings, provider: model });
-}
-
-function registerAgent<Connection extends { budget?: unknown }>(
-  input: object,
-  connect: (config: Connection) => Runtime,
-) {
-  const options = input as RuntimeSettings;
-  checkLimitPlacement(options);
-  checkKeys(options, registrationKeys, 'agent');
-
-  if (options.memory !== undefined || options.threads !== undefined)
-    throw new TypeError('Use agent.threads for history and context at run time');
-
-  const snapshot = snapshotOptions(options, registrationKeys);
-  const { onEvent, limits, execution: initialMode, ...config } = snapshot;
-  if ('auth' in snapshot) throw new TypeError('Invalid agent auth');
-  if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
-    config.tools = { ...config.tools };
-  const ceilings = validateLimits(limits);
-  const availableTools = toolAvailability(config.tools ?? {});
-  if (config.storage !== undefined) config.storage = resolveStorage(config.storage);
-
-  const { budget } = config;
-  if (budget && typeof budget === 'object') {
-    checkLimitPlacement(budget, 'budget');
-    if ('scope' in budget) throw new TypeError('Use budget.accountId');
-  }
-  const connection: { budget?: object } = config;
-  if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
-  const account = connection.budget;
-  const runtime = connect(connection as Connection);
-  const accounts = memoryBudgetStore();
-  const tools = Object.values(config.tools ?? {});
-  const delegates = tools.some(tool => delegated in tool);
-  return function attach(
-    storage: AssistantStorage | undefined = config.storage,
-    execution: ExecutionConfig | undefined = initialMode,
-  ) {
-    const services = executionFor(
-      execution,
-      runtime,
-      storage?.conversations && stateStore(storage.conversations),
-      account,
-    );
-    if (services?.checkpoints && account && 'reserve' in account)
-      throw new TypeError('Checkpoints require an identifiable token allowance');
-    for (const tool of tools) {
+  function attach(storage: AssistantStorage | undefined = config.storage, execution?: ExecutionConfig) {
+    const store = storage?.conversations && stateStore(storage.conversations);
+    const services = executionFor(execution, runtime, store);
+    for (const tool of operations) {
       if (!(delegated in tool)) continue;
       if (tool[delegated] !== true) {
         if (!services?.interrupts || services.checkpoints)
@@ -241,40 +166,44 @@ function registerAgent<Connection extends { budget?: unknown }>(
       } else if (execution) throw new TypeError('Delegation requires a non-durable parent');
     }
     const childAction =
-      tools.length === 1 &&
-      actionDefinition in tools[0] &&
+      operations.length === 1 &&
+      actionDefinition in operations[0] &&
       runtime.catalog.length === 1 &&
       resumable.has(runtime.catalog[0])
         ? runtime.catalog[0]
         : undefined;
     return bindAgent(runtime, {
       accounts,
-      managed: 'model' in config && adapted(config as DirectModel | AdaptedModel<Runtime>),
+      managed,
       reservationExecution:
-        execution && services?.interrupts
-          ? budget =>
-              executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations), budget)!
-          : undefined,
+        execution && services?.interrupts ? budget => executionFor(execution, runtime, store, budget)! : undefined,
       delegates,
       childAction,
       eligible:
         !storage &&
         !execution &&
-        !account &&
         !delegates &&
-        tools.length > 0 &&
+        operations.length > 0 &&
         (!!childAction ||
-          (tools.every(tool => readDefinition in tool) &&
-            runtime.catalog.length === tools.length &&
+          (operations.every(tool => readDefinition in tool) &&
+            runtime.catalog.length === operations.length &&
             runtime.catalog.every(isRead))),
-      requiresScope: !!storage?.conversations || (!!config.tools && needsOwner(config.tools)),
-
+      requiresScope: !!storage?.conversations || (!!entries && needsOwner(entries)),
       storage,
-      budget: account,
-      onEvent,
-      limits: ceilings,
       execution: services,
       availableTools,
     });
-  };
+  }
+  const durable = operations.some(t => delegated in t && t[delegated] !== true);
+  return Object.assign(durable ? {} : attach(), { threads }) as AgentOf<O>;
+}
+
+function connectModelRuntime(config: DirectModel | AdaptedModel<Runtime>) {
+  if (adapted(config)) {
+    const { model, ...settings } = config;
+    return { runtime: model[connectModel](settings), managed: true };
+  }
+  const { model, ...settings } = config;
+  if (!isDirect({ provider: model })) throw new TypeError('Expected a direct model or aiSdk(model)');
+  return { runtime: directAssistant({ ...settings, provider: model }), managed: false };
 }

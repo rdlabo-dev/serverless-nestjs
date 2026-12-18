@@ -8,7 +8,7 @@ import { lookup, isRead } from '../../tools/reads.js';
 import { compactResult, compressible } from '../../context/live-evidence.js';
 import { type Observation as RunObservation } from '../../conversation/observation.js';
 import { checkBoundTool } from '../../tools/contract.js';
-import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
+import { checkKeys, checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inferOnce } from './inference.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
 import { toModelMessages } from './messages.js';
@@ -112,6 +112,33 @@ export interface AssistantSession<T extends object> {
 export function createModelAssistant<T extends object>(options: AiAssistantOptions<T>) {
   checkNoRequest(options);
   if ('sdkTools' in options || 'hosted' in options) throw new TypeError('Register tools with tool()');
+  checkKeys(
+    options,
+    [
+      'model',
+      'routing',
+      'recall',
+      'tools',
+      'context',
+      'system',
+      'maxSteps',
+      'dispatch',
+      'signal',
+      'contextBytes',
+      'maxToolOutputBytes',
+      'infer',
+      'review',
+      'onUsage',
+      'onTool',
+      'unavailable',
+      'exhausted',
+      'aborted',
+      'answer',
+      'encode',
+      'pack',
+    ],
+    'model session',
+  );
   const { tools, ...settings } = options;
   if (Array.isArray(tools)) {
     for (const entry of tools) {
